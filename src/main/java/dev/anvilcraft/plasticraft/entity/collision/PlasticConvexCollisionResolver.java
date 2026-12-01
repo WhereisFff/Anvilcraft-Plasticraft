@@ -2,8 +2,10 @@ package dev.anvilcraft.plasticraft.entity.collision;
 
 import dev.anvilcraft.plasticraft.api.entity.CarrierMovableEntity;
 import dev.anvilcraft.plasticraft.api.entity.ShapedCollisionEntity;
+import dev.anvilcraft.plasticraft.button.MountedBottleCap;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondManager;
+import dev.dubhe.anvilcraft.block.entity.BigRedButtonBlockEntity;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -79,7 +81,7 @@ public final class PlasticConvexCollisionResolver {
             if (isBondedCompatibilityShape(blockCollision, bondedObstacles)) continue;
             addVoxelObstacle(obstacles, blockCollision);
         }
-        addBondedObstacles(obstacles, bondedObstacles, sweptBounds);
+        addBondedObstacles(obstacles, bondedObstacles, sweptBounds, movingShapes, requestedMovement, entity);
         addEntityObstacles(
             obstacles,
             entity,
@@ -169,12 +171,23 @@ public final class PlasticConvexCollisionResolver {
     private static void addBondedObstacles(
         List<PlasticConvexShape> output,
         List<BondedPlasticShapeIndex.Entry> bondedObstacles,
-        AABB sweptBounds
+        AABB sweptBounds,
+        List<PlasticConvexShape> movingShapes,
+        Vec3 movement,
+        Entity entity
     ) {
         AABB queryBounds = sweptBounds.inflate(CONTACT_EPSILON);
         for (BondedPlasticShapeIndex.Entry entry : bondedObstacles) {
-            for (PlasticConvexShape shape : entry.convexShapes()) {
-                if (shape.bounds().intersects(queryBounds)) output.add(shape);
+            List<PlasticConvexShape> shapes = entry.obstaclesFor(movingShapes, movement);
+            if (shapes != entry.convexShapes() && entity instanceof CarrierMoveContextHolder holder
+                && holder.plasticraft$getCarrierMoveContext() instanceof CarrierMoveContext context
+                && entity.level().getBlockEntity(entry.anchor()) instanceof BigRedButtonBlockEntity button) {
+                context.addBottleCap(MountedBottleCap.get(button));
+            }
+            for (PlasticConvexShape shape : shapes) {
+                if (shape.bounds().intersects(queryBounds)) {
+                    output.add(shape);
+                }
             }
         }
     }
@@ -281,7 +294,11 @@ public final class PlasticConvexCollisionResolver {
             if (isNewVoxelCollision(blockCollision, previousShape, targetShape)) return true;
         }
         for (BondedPlasticShapeIndex.Entry entry : bondedObstacles) {
-            if (isNewConvexCollision(entry.convexShapes(), previousBox, targetBox)) return true;
+            List<PlasticConvexShape> obstacles = entry.travel() == null ? entry.convexShapes()
+                : entry.obstaclesFor(List.of(PlasticConvexShape.box(previousBox)), movement);
+            if (isNewConvexCollision(obstacles, previousBox, targetBox)) {
+                return true;
+            }
         }
         for (Entity obstacle : level.getEntities(
             entity,
@@ -712,7 +729,7 @@ public final class PlasticConvexCollisionResolver {
             if (isBondedCompatibilityShape(blockCollision, bondedObstacles)) continue;
             addVoxelObstacle(obstacles, blockCollision);
         }
-        addBondedObstacles(obstacles, bondedObstacles, sweptBounds);
+        addBondedObstacles(obstacles, bondedObstacles, sweptBounds, List.of(), Vec3.ZERO, entity);
         return obstacles;
     }
 

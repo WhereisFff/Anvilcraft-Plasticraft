@@ -1,7 +1,7 @@
 package dev.anvilcraft.plasticraft.client.renderer.entity;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import dev.anvilcraft.plasticraft.client.gui.screen.PlasticHammerScreen;
+import dev.anvilcraft.plasticraft.client.event.PlasticHammerInteractionHandler;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
 import dev.anvilcraft.plasticraft.entity.ResinAnvilEntity;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -24,7 +24,7 @@ public class ResinAnvilRenderer extends PlasticEntityRenderer<ResinAnvilEntity> 
         PlasticRenderGeometry buffers,
         int packedLight
     ) {
-        PlasticHammerScreen.HammerPreview preview = PlasticHammerScreen.getPreview(entity);
+        var preview = PlasticHammerInteractionHandler.getPreview(entity);
         if (preview != null) {
             pose.pushPose();
             PlasticEntityRenderTransforms.applyPreview(pose, entity, preview.orientation());

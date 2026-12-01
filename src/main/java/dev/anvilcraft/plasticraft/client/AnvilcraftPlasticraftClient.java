@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.client;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.api.texture.PlasticTextureCache;
 import dev.anvilcraft.plasticraft.block.UniversalPlasticMeltCauldronBlock;
+import dev.anvilcraft.plasticraft.client.button.BigRedButtonBlockEntityRenderer;
 import dev.anvilcraft.plasticraft.client.event.PlasticraftPlacementPreviewRenderer;
 import dev.anvilcraft.plasticraft.client.hud.AdhesiveBondHud;
 import dev.anvilcraft.plasticraft.client.hud.BondedBlockTooltipProvider;
@@ -21,7 +22,9 @@ import dev.anvilcraft.plasticraft.client.renderer.PlasticPaletteTintManager;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticPreviewRenderTypes;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticTextureSpriteSource;
 import dev.anvilcraft.plasticraft.client.renderer.UniversalPlasticItemRenderer;
+import dev.anvilcraft.plasticraft.client.renderer.blockentity.ImprintWarehouseRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.Plastic3DPrintingComponentRenderer;
+import dev.anvilcraft.plasticraft.client.renderer.blockentity.PlasticImprintingComponentRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.PlasticMoldingChamberRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.entity.HardenedResinCauldronRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderHelper;
@@ -60,6 +63,7 @@ public final class AnvilcraftPlasticraftClient {
         modEventBus.addListener(PlasticraftFluids::registerClientExtensions);
         modEventBus.addListener(AnvilcraftPlasticraftClient::clientSetup);
         modEventBus.addListener(AnvilcraftPlasticraftClient::registerAdditionalModels);
+        modEventBus.addListener(BigRedButtonBlockEntityRenderer::registerModels);
         modEventBus.addListener(PlasticSelectionIntegration::reload);
         modEventBus.addListener(PlasticraftPlacementPreviewRenderer::reload);
         modEventBus.addListener(AnvilcraftPlasticraftClient::registerParticleProviders);
@@ -91,6 +95,8 @@ public final class AnvilcraftPlasticraftClient {
 
     private static void clientSetup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
+            // Registrum 在客户端初始化事件内注册原装按钮，排队到该事件结束后再安装扩展渲染器。
+            BigRedButtonBlockEntityRenderer.registerRenderer();
             PlasticSelectionIntegration.register();
             HudTooltipManager.INSTANCE.registerBlockTooltip(new BondedBlockTooltipProvider());
         });
@@ -129,6 +135,8 @@ public final class AnvilcraftPlasticraftClient {
         PlasticMoldingChamberRenderer.PRINTER_Z_EYE_MODEL.register(event);
         Plastic3DPrintingComponentRenderer.EYE_MODEL.register(event);
         Plastic3DPrintingComponentRenderer.SCREEN_MODEL.register(event);
+        PlasticImprintingComponentRenderer.SCREEN_MODEL.register(event);
+        ImprintWarehouseRenderer.registerModels(event);
         PlasticMoldingChamberRenderer.PRINTER_DOOR_LEFT_MODEL.register(event);
         PlasticMoldingChamberRenderer.PRINTER_DOOR_RIGHT_MODEL.register(event);
         HardenedResinCauldronRenderer.OUTLET_MODEL.register(event);

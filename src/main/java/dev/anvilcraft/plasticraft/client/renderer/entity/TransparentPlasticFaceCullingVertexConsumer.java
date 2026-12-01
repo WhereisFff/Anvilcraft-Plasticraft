@@ -90,6 +90,12 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
         if (!ClearPlasticRenderTypes.isDeferredPassActive() || !isTransparent(entity)) return delegate;
         Vec3 camera = ClearPlasticRenderTypes.deferredCamera();
         float partialTick = ClearPlasticRenderTypes.deferredPartialTick();
+        // 受击旋转只改变渲染姿态，静态遮挡面会裁掉已经露出的表面。
+        if (isWobbling(entity, partialTick)) {
+            return shadeBlockFaces
+                ? new TransparentPlasticFaceCullingVertexConsumer(entity, delegate, OccluderBuckets.EMPTY, List.of(), camera, true)
+                : delegate;
+        }
         // 成型网格按源 Cube 保留表面，自身内部相接的实体面同样参与遮挡。
         CachedOccluders self = cached(entity, partialTick);
         List<PlanarOccluder> neighbours = new ArrayList<>();
@@ -99,7 +105,9 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
             UniversalPlasticEntity.class,
             entity.getBoundingBox().inflate(CONTACT_EPSILON)
         )) {
-            if (other == entity || !other.isAlive() || !matches(entity, other)) continue;
+            if (other == entity || !other.isAlive() || !matches(entity, other) || isWobbling(other, partialTick)) {
+                continue;
+            }
             CachedOccluders neighbour = cached(other, partialTick);
             neighbours.addAll(neighbour.shared());
             if (!neighbour.volumes().isEmpty()) {
@@ -145,6 +153,10 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
 
     private static boolean isLiveWorldEntity(UniversalPlasticEntity entity) {
         return entity.level().getEntity(entity.getId()) == entity;
+    }
+
+    private static boolean isWobbling(UniversalPlasticEntity entity, float partialTick) {
+        return isLiveWorldEntity(entity) && PlasticEntityRenderer.hitWobbleAngle(entity, partialTick) != 0;
     }
 
     /** 方块渲染代理没有上一刻位置作为插值基准，必须直接取目标位置。 */

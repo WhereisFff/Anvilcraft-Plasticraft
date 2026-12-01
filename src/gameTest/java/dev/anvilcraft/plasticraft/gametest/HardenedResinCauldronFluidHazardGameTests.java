@@ -8,6 +8,7 @@ import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -63,6 +64,8 @@ public final class HardenedResinCauldronFluidHazardGameTests {
         HardenedResinCauldronEntity cauldron = createCauldron(helper, new Vec3(x + 0.5D, 2.0D, 3.5D));
         cauldron.tick();
         check(cauldron.isRemoved(), "world lava did not burn the cauldron");
+        check(helper.getLevel().getEntitiesOfClass(ItemEntity.class, cauldron.getBoundingBox().inflate(1)).isEmpty(),
+            "world lava left a cauldron item after burning it");
     }
 
     private static void assertCrossingWorldLavaBurnsCauldron(ExtendedGameTestHelper helper, int x) {

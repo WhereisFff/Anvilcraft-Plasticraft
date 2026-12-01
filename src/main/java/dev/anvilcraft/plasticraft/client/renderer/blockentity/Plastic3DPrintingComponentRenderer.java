@@ -116,7 +116,7 @@ public final class Plastic3DPrintingComponentRenderer
             TANK_MAX_X,
             fluidTop,
             TANK_MAX_Z,
-                FluidRenderOpacity.tint(fluid), bufferSource.getBuffer(FluidRenderOpacity.isOpaque(fluid) ? Sheets.cutoutBlockSheet() : Sheets.translucentBlockSheet()),
+                FluidRenderOpacity.tint(fluid), bufferSource.getBuffer(FluidRenderOpacity.renderType(fluid)),
                 poseStack.last(), packedLight, true, false
             );
     }

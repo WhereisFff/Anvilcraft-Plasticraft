@@ -23,6 +23,7 @@ import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingFormingMode;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingPrintedGeometry;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingPrinterMotion;
+import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingModelBounds;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.dubhe.anvilcraft.client.support.FluidRenderHelper;
@@ -87,6 +88,7 @@ public final class PlasticMoldingChamberRenderer extends PlasticBlockEntityRende
     private static final double WORLD_PROJECTION_LIFT_PIXELS = 0.05D;
     private static final float PROJECTION_HOLOGRAM_ALPHA = 0.55F;
     private static final double PRINTER_RENDER_MAX_Y = 58.0D;
+    private static final double PRINTER_DOOR_TRAVEL = 16;
     private static final float TANK_MIN_X = 10.6F / 16.0F;
     private static final float TANK_MAX_X = 14.4F / 16.0F;
     private static final float TANK_MIN_Y = 5.05F / 16.0F;
@@ -98,6 +100,7 @@ public final class PlasticMoldingChamberRenderer extends PlasticBlockEntityRende
     private static final float TANK_ORIGIN_Z = 7.0F / 16.0F;
 
     private final Map<PlasticMoldingChamberBlockEntity, CachedProjection> projectionCache = new WeakHashMap<>();
+    private final Map<PlasticMoldingChamberBlockEntity, CachedRenderBounds> boundsCache = new WeakHashMap<>();
     private final Map<PlasticMoldingChamberBlockEntity, CachedPrintedGeometry> printedCache = new WeakHashMap<>();
 
     public PlasticMoldingChamberRenderer(BlockEntityRendererProvider.Context context) {
@@ -113,6 +116,10 @@ public final class PlasticMoldingChamberRenderer extends PlasticBlockEntityRende
         int packedOverlay
     ) {
         renderStagingTank(chamber, poseStack, bufferSource, packedLight);
+        if (showsImprintWarehouse(chamber)) {
+            ImprintWarehouseRenderer.render(chamber, partialTick, poseStack, bufferSource, packedLight);
+            return;
+        }
         if (chamber.showsWorldProjection()) {
             renderProjection(chamber, poseStack, bufferSource);
         }
@@ -125,6 +132,11 @@ public final class PlasticMoldingChamberRenderer extends PlasticBlockEntityRende
         if (chamber.hasMoldCollision()) {
             renderMold(chamber, partialTick, poseStack, bufferSource);
         }
+    }
+
+    private static boolean showsImprintWarehouse(PlasticMoldingChamberBlockEntity chamber) {
+        return chamber.imprintingComponentPresent() && !chamber.printingDischargeOpen()
+            && (!chamber.isLocked() || chamber.cycleFormingMode() == MoldingFormingMode.IMPRINTING);
     }
 
     private static void renderStagingTank(
@@ -143,6 +155,9 @@ public final class PlasticMoldingChamberRenderer extends PlasticBlockEntityRende
         float fluidTop = Mth.lerp(fill, TANK_MIN_Y, TANK_MAX_Y);
         Direction facing = chamber.getBlockState().getValue(PlasticMoldingChamberBlock.FACING);
         float blockRotation = (facing.toYRot() + 180.0F) % 360.0F;
+        var model = FluidRenderOpacity.model(fluid);
+        RenderType layer = FluidRenderOpacity.renderType(fluid);
+        var tint = model.fluidTintSource();
 
         poseStack.pushPose();
         poseStack.translate(0.5F, 0.0F, 0.5F);
@@ -152,16 +167,21 @@ public final class PlasticMoldingChamberRenderer extends PlasticBlockEntityRende
         poseStack.mulPose(Axis.YP.rotationDegrees(45.0F));
         poseStack.translate(-TANK_ORIGIN_X, -TANK_ORIGIN_Y, -TANK_ORIGIN_Z);
         FluidRenderHelper.INSTANCE.renderFluidBox(
-                FluidRenderOpacity.model(fluid).stillMaterial().sprite(), FluidResource.of(fluid),
-                TANK_MIN_X,
+            model.stillMaterial().sprite(),
+            FluidResource.of(fluid),
+            TANK_MIN_X,
             TANK_MIN_Y,
             TANK_MIN_Z,
             TANK_MAX_X,
             fluidTop,
             TANK_MAX_Z,
-                FluidRenderOpacity.tint(fluid), bufferSource.getBuffer(FluidRenderOpacity.isOpaque(fluid) ? Sheets.cutoutBlockSheet() : Sheets.translucentBlockSheet()),
-                poseStack.last(), packedLight, true, false
-            );
+            tint == null ? -1 : tint.colorAsStack(fluid),
+            bufferSource.getBuffer(layer),
+            poseStack.last(),
+            packedLight,
+            true,
+            false
+        );
         poseStack.popPose();
     }
 
@@ -352,11 +372,11 @@ public final class PlasticMoldingChamberRenderer extends PlasticBlockEntityRende
         );
         renderPrinterModel(
             chamber, poseStack, bufferSource, packedLight, Sheets.cutoutBlockSheet(),
-            PRINTER_DOOR_LEFT_MODEL, doorProgress * 16.0D, 0.0D, 0.0D
+            PRINTER_DOOR_LEFT_MODEL, doorProgress * PRINTER_DOOR_TRAVEL, 0.0D, 0.0D
         );
         renderPrinterModel(
             chamber, poseStack, bufferSource, packedLight, Sheets.cutoutBlockSheet(),
-            PRINTER_DOOR_RIGHT_MODEL, doorProgress * -16.0D, 0.0D, 0.0D
+            PRINTER_DOOR_RIGHT_MODEL, -doorProgress * PRINTER_DOOR_TRAVEL, 0.0D, 0.0D
         );
         renderPrinterEye(chamber, poseStack, bufferSource, moveX, moveY, moveZ);
     }
@@ -607,35 +627,41 @@ public final class PlasticMoldingChamberRenderer extends PlasticBlockEntityRende
     }
 
     @Override
+    public boolean shouldRender(PlasticMoldingChamberBlockEntity chamber, Vec3 cameraPosition) {
+        int distance = this.getViewDistance();
+        return this.getRenderBoundingBox(chamber).distanceToSqr(cameraPosition) < distance * distance;
+    }
+
+    @Override
     public AABB getRenderBoundingBox(PlasticMoldingChamberBlockEntity chamber) {
         Direction front = chamber.getBlockState().getValue(PlasticMoldingChamberBlock.FACING);
-        Vec3 controller = Vec3.atLowerCornerOf(chamber.getBlockPos());
-        AABB bounds = new AABB(chamber.getBlockPos());
-        Optional<MoldingModelBounds> modelBounds = MoldingModelBounds.all(chamber.model());
-        double minX = modelBounds.map(modelRange -> modelRange.minimum().x()).orElse(0.0D);
-        double minY = modelBounds.map(modelRange -> modelRange.minimum().y()).orElse(0.0D);
-        double minZ = modelBounds.map(modelRange -> modelRange.minimum().z()).orElse(0.0D);
-        double maxX = modelBounds.map(modelRange -> modelRange.maximum().x()).orElse(48.0D);
-        double maxY = modelBounds.map(modelRange -> modelRange.maximum().y()).orElse(48.0D);
-        double maxZ = modelBounds.map(modelRange -> modelRange.maximum().z()).orElse(48.0D);
-        if (chamber.printingComponentPresent()) {
-            minX = Math.min(minX, 0.0D);
-            minY = Math.min(minY, 0.0D);
-            minZ = Math.min(minZ, 0.0D);
-            maxX = Math.max(maxX, 48.0D);
-            maxY = Math.max(maxY, PRINTER_RENDER_MAX_Y);
-            maxZ = Math.max(maxZ, 48.0D);
+        boolean printing = chamber.printingComponentPresent();
+        EditableMoldingModel model = chamber.model();
+        CachedRenderBounds cached = this.boundsCache.get(chamber);
+        if (cached != null && cached.front == front && cached.printing == printing && cached.model == model) {
+            return cached.bounds;
         }
-        for (double x : new double[]{minX, maxX}) {
-            for (double y : new double[]{minY, maxY}) {
-                for (double z : new double[]{minZ, maxZ}) {
-                    Vec3 point = PlasticMoldingChamberStructure.worldAlignedProjectionOffset(front, x, y, z)
-                        .add(controller);
-                    bounds = bounds.minmax(new AABB(point, point));
-                }
-            }
+
+        BlockPos controller = chamber.getBlockPos();
+        AABB bounds = PlasticMoldingChamberStructure.regionBounds(controller, front);
+        if (printing) {
+            double pixelsPerBlock = MoldingModelBounds.PIXELS_PER_BLOCK;
+            bounds = bounds.inflate(PRINTER_DOOR_TRAVEL / pixelsPerBlock, 0, 0)
+                .expandTowards(0, PRINTER_RENDER_MAX_Y / pixelsPerBlock - bounds.getYsize(), 0);
         }
-        return bounds.inflate(0.125D);
+        Optional<MoldingModelBounds> modelBounds = MoldingModelBounds.all(model);
+        if (modelBounds.isPresent()) {
+            MoldingModelBounds range = modelBounds.get();
+            MoldingVec3 min = range.minimum();
+            MoldingVec3 max = range.maximum();
+            bounds = bounds.minmax(new AABB(
+                PlasticMoldingChamberStructure.worldAlignedProjectionOffset(front, min.x(), min.y(), min.z()),
+                PlasticMoldingChamberStructure.worldAlignedProjectionOffset(front, max.x(), max.y(), max.z())
+            ).move(controller));
+        }
+        bounds = bounds.minmax(new AABB(controller)).inflate(0.5d);
+        this.boundsCache.put(chamber, new CachedRenderBounds(front, printing, model, bounds));
+        return bounds;
     }
 
     private static Vector3d worldDirectionToCamera(
@@ -657,6 +683,9 @@ public final class PlasticMoldingChamberRenderer extends PlasticBlockEntityRende
     }
 
     private record CachedProjection(long revision, EditorSceneMesh mesh) {
+    }
+
+    private record CachedRenderBounds(Direction front, boolean printing, EditableMoldingModel model, AABB bounds) {
     }
 
     private static final class CachedPrintedGeometry {

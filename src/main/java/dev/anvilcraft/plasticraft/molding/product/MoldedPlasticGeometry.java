@@ -17,7 +17,7 @@ import java.util.Map;
 /** 从持久化制造形状创建真实物理轮廓和独立交互轮廓。 */
 public final class MoldedPlasticGeometry {
     private static final double PIXELS_PER_BLOCK = 16.0D;
-    private static final double INTERACTION_EPSILON_PIXELS = 1.0D / 64.0D;
+    public static final double INTERACTION_EPSILON_PIXELS = 1.0D / 64.0D;
     private static final int CACHE_LIMIT = 128;
     private static final Map<MoldedPlasticData.ShapeKey, PlasticEntityGeometry> CACHE = new LinkedHashMap<>(
         CACHE_LIMIT,

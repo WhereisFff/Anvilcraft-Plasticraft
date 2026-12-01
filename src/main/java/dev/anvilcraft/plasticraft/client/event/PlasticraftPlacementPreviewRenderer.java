@@ -20,7 +20,7 @@ import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.item.AbstractPlasticEntityItem;
-import dev.anvilcraft.plasticraft.item.Plastic3DPrintingComponentItem;
+import dev.anvilcraft.plasticraft.item.PlasticMoldingComponentItem;
 import dev.anvilcraft.plasticraft.item.PlasticMoldingChamberItem;
 import dev.dubhe.anvilcraft.building.BuildingRodService;
 import dev.dubhe.anvilcraft.item.BuildingRodItem;
@@ -187,18 +187,18 @@ public final class PlasticraftPlacementPreviewRenderer {
             return null;
         }
         UseOnContext context = new UseOnContext(level, player, hand, stack, hit);
-        boolean installingPrinter = stack.getItem() instanceof Plastic3DPrintingComponentItem
+        boolean installingComponent = stack.getItem() instanceof PlasticMoldingComponentItem
             && level.getBlockState(hit.getBlockPos()).is(PlasticraftBlocks.PLASTIC_MOLDING_CHAMBER.get());
-        if (!installingPrinter && !PlacementInteractions.allowsPlacement(context)) {
+        if (!installingComponent && !PlacementInteractions.allowsPlacement(context)) {
             return null;
         }
-        return installingPrinter ? Plastic3DPrintingComponentItem.placementContext(context) : context;
+        return installingComponent ? PlasticMoldingComponentItem.placementContext(context) : context;
     }
 
     private static boolean supports(ItemStack stack) {
         return stack.getItem() instanceof AbstractPlasticEntityItem<?>
             || stack.getItem() instanceof PlasticMoldingChamberItem
-            || stack.getItem() instanceof Plastic3DPrintingComponentItem
+            || stack.getItem() instanceof PlasticMoldingComponentItem
             || stack.getItem() instanceof BlockItem item && item.getBlock() instanceof CondenserTowerBlock;
     }
 
@@ -306,6 +306,8 @@ public final class PlasticraftPlacementPreviewRenderer {
                 if (data != null) {
                     data.loadInto(blockEntity, level.registryAccess());
                 }
+            } else if (cell.state().is(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get())) {
+                blockEntity = PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get().newBlockEntity(local, cell.state());
             }
             scene.put(local, cell.state(), blockEntity);
         }

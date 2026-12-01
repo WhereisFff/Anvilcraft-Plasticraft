@@ -8,6 +8,7 @@ import dev.anvilcraft.lib.v2.util.predicate.BlockStatePredicate;
 import dev.anvilcraft.lib.v2.util.predicate.ItemIngredientPredicate;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.CondenserTowerBlock;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItemTags;
@@ -43,10 +44,12 @@ import net.minecraft.advancements.criterion.DataComponentMatchers;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponentExactPredicate;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.data.recipes.RecipeCategory;
 import net.minecraft.data.recipes.RecipeOutput;
+import net.minecraft.data.recipes.TransmuteRecipeBuilder;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.DyeColor;
@@ -63,6 +66,7 @@ import net.minecraft.world.level.block.state.properties.Half;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.conditions.ICondition;
+import net.neoforged.neoforge.common.crafting.DataComponentIngredient;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -78,6 +82,20 @@ public final class PlasticraftRecipeData {
     }
 
     private static void generateRecipes(RegistrumRecipeProvider provider) {
+        var button = ModBlocks.BIG_RED_BUTTON.asItem();
+        Ingredient plainButton = DataComponentIngredient.of(DataComponentPatch.builder()
+            .remove(PlasticraftDataComponents.BUTTON_CAP.get())
+            .remove(PlasticraftDataComponents.MOUNTED_BLOCK.get())
+            .remove(PlasticraftDataComponents.PLASTIC_BUTTON_CAP.get()).build(), button);
+        for (DyeColor color : DyeColor.values()) {
+            var result = new ItemStackTemplate(button, DataComponentPatch.builder().set(DataComponents.BASE_COLOR, color).build());
+            TransmuteRecipeBuilder.transmute(RecipeCategory.REDSTONE, plainButton,
+                    Ingredient.of(provider.getItems().getOrThrow(color.getTag())), result)
+                .group("anvilcraft:big_red_button")
+                .unlockedBy("has_big_red_button", provider.has(button))
+                .save(provider, ResourceKey.create(Registries.RECIPE, AnvilcraftPlasticraft.of("dyeing/big_button/" + color.getName())));
+        }
+
         // 有序合成：用树脂块构成砧面、树脂构成砧腰和底座，产出弹性树脂铁砧。
         provider.shaped(RecipeCategory.BUILDING_BLOCKS, PlasticraftBlocks.RESIN_ANVIL.asItem())
             .pattern("BBB")
@@ -187,6 +205,16 @@ public final class PlasticraftRecipeData {
             .define('F', ModItems.PIPE.get())
             .define('I', Items.IRON_INGOT)
             .unlockedBy("has_processor", provider.has(ModItems.PROCESSOR))
+            .save(provider);
+
+        provider.shaped(RecipeCategory.MISC, PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.asItem())
+            .pattern("IRI")
+            .pattern("PTP")
+            .define('I', Items.IRON_INGOT)
+            .define('R', Items.PISTON)
+            .define('P', ModItems.PIPE.get())
+            .define('T', ModBlocks.FLUID_TANK.get())
+            .unlockedBy("has_fluid_tank", provider.has(ModBlocks.FLUID_TANK))
             .save(provider);
 
         // 有序合成：在硬化树脂釜两侧加入磁铁锭，直接产出带磁化数据的硬化树脂釜。

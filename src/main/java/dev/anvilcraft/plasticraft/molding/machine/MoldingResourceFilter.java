@@ -1,0 +1,80 @@
+package dev.anvilcraft.plasticraft.molding.machine;
+
+import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
+import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
+import dev.dubhe.anvilcraft.init.block.ModBlocks;
+import dev.dubhe.anvilcraft.init.item.ModItems;
+import dev.dubhe.anvilcraft.item.ingredients.CapacitorItem;
+import dev.dubhe.anvilcraft.item.ingredients.SuperCapacitorItem;
+import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.item.ItemStack;
+
+/** 资源槽用同一过滤项校验手动投料和自动化输入。 */
+public enum MoldingResourceFilter implements StringRepresentable {
+    NONE("none", 0),
+    CAPACITOR("capacitor", 1),
+    SUPER_CAPACITOR("super_capacitor", 2),
+    PLASTIC_MELT("plastic_melt", 3),
+    MULTIPHASE_TRANSCENDIUM("multiphase_transcendium", 4),
+    CREATIVE_GENERATOR("creative_generator", 5),
+    SPACETIME_SUPERCOMPUTER("spacetime_supercomputer", 6);
+
+    private final String serializedName;
+    private final int protocolId;
+
+    MoldingResourceFilter(String serializedName, int protocolId) {
+        this.serializedName = serializedName;
+        this.protocolId = protocolId;
+    }
+
+    public boolean matches(ItemStack stack) {
+        return switch (this) {
+            case NONE -> PlasticMoldingChamberBlockEntity.isResourceInput(stack);
+            case CAPACITOR -> stack.getItem() instanceof CapacitorItem && !(stack.getItem() instanceof SuperCapacitorItem);
+            case SUPER_CAPACITOR -> stack.getItem() instanceof SuperCapacitorItem;
+            case PLASTIC_MELT -> PlasticMoldingChamberBlockEntity.isPlasticMeltContainer(stack);
+            case MULTIPHASE_TRANSCENDIUM -> PlasticMoldingChamberBlockEntity.isMultiphaseTranscendium(stack);
+            case CREATIVE_GENERATOR -> PlasticMoldingChamberBlockEntity.isCreativeGenerator(stack);
+            case SPACETIME_SUPERCOMPUTER -> PlasticMoldingChamberBlockEntity.isSpacetimeSupercomputer(stack);
+        };
+    }
+
+    public ItemStack displayStack() {
+        return switch (this) {
+            case NONE -> ItemStack.EMPTY;
+            case CAPACITOR -> ModItems.CAPACITOR.asStack();
+            case SUPER_CAPACITOR -> ModItems.SUPER_CAPACITOR.asStack();
+            case PLASTIC_MELT -> PlasticraftItems.UNIVERSAL_PLASTIC_MELT_BUCKET.asStack();
+            case MULTIPHASE_TRANSCENDIUM -> ModItems.MULTIPHASE_TRANSCENDIUM.asStack();
+            case CREATIVE_GENERATOR -> ModBlocks.CREATIVE_GENERATOR.asStack();
+            case SPACETIME_SUPERCOMPUTER -> ModBlocks.SPACETIME_SUPERCOMPUTER.asStack();
+        };
+    }
+
+    @Override
+    public String getSerializedName() {
+        return this.serializedName;
+    }
+
+    public int protocolId() {
+        return this.protocolId;
+    }
+
+    public static MoldingResourceFilter fromProtocolId(int id) {
+        for (MoldingResourceFilter filter : values()) {
+            if (filter.protocolId == id) {
+                return filter;
+            }
+        }
+        throw new IllegalArgumentException("Unknown molding resource filter: " + id);
+    }
+
+    public static MoldingResourceFilter fromSerializedName(String name) {
+        for (MoldingResourceFilter filter : values()) {
+            if (filter.serializedName.equals(name)) {
+                return filter;
+            }
+        }
+        return NONE;
+    }
+}

@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.molding.session;
 
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 
 import java.util.UUID;
@@ -10,6 +11,8 @@ public record MoldingSessionSnapshot(
     boolean writable,
     String writerName,
     long revision,
-    EditableMoldingModel model
+    EditableMoldingModel model,
+    ImprintPattern imprintPattern,
+    boolean imprintWallpaper
 ) {
 }

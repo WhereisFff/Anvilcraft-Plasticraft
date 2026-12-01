@@ -70,6 +70,7 @@ public record MoldingBlueprintDiskPacket(
             this.sessionId
         );
         if (chamber == null) return;
+        boolean accepted = false;
         try {
             MoldingBlueprintService.OperationResult result = switch (this.action) {
                 case LOAD -> MoldingBlueprintService.loadDiskModel(
@@ -98,14 +99,19 @@ public record MoldingBlueprintDiskPacket(
                     this.expectedDiskToken,
                     this.overwriteConfirmed
                 );
+                case LOAD_IMPRINT, STORE_IMPRINT -> MoldingBlueprintService.transferImprint(serverPlayer, chamber, this.sessionId,
+                    this.baseRevision, this.expectedDiskToken, this.overwriteConfirmed, this.action);
             };
             String success = switch (this.action) {
                 case LOAD -> "blueprint_loaded";
                 case STORE -> "blueprint_saved";
                 case WRITE_SHARED -> "blueprint_disk_written";
+                case LOAD_IMPRINT -> "imprint_disk_loaded";
+                case STORE_IMPRINT -> "imprint_disk_saved";
             };
             MoldingBlueprintResultPacket.send(serverPlayer, this.chamberPos, success, "");
-            if (this.action != MoldingBlueprintDiskAction.LOAD) {
+            accepted = true;
+            if (this.action == MoldingBlueprintDiskAction.STORE || this.action == MoldingBlueprintDiskAction.WRITE_SHARED) {
                 MoldingBlueprintListPacket.send(serverPlayer, this.chamberPos, result.selectedFileId());
             }
         } catch (BlueprintException exception) {
@@ -117,10 +123,13 @@ public record MoldingBlueprintDiskPacket(
             );
         }
         MoldingSessionSnapshot snapshot = chamber.sessionSnapshot(serverPlayer, this.sessionId);
-        PacketDistributor.sendToPlayer(
-            serverPlayer,
-            MoldingSessionSnapshotPacket.of(this.chamberPos, snapshot, "")
-        );
+        if (this.action == MoldingBlueprintDiskAction.LOAD_IMPRINT || this.action == MoldingBlueprintDiskAction.STORE_IMPRINT) {
+            if (this.action == MoldingBlueprintDiskAction.LOAD_IMPRINT || !accepted) {
+                MoldingImprintResultPacket.send(serverPlayer, this.chamberPos, snapshot, accepted, "");
+            }
+        } else {
+            PacketDistributor.sendToPlayer(serverPlayer, MoldingSessionSnapshotPacket.of(this.chamberPos, snapshot, ""));
+        }
         serverPlayer.containerMenu.broadcastChanges();
     }
 }

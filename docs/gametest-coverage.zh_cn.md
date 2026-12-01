@@ -107,6 +107,7 @@ GameTest 只验证**服务器运行时**的玩法契约：玩家或实体实际�
 - **`PlasticEntityPortalGameTests`**：塑料实体经传送门事件后保持身份；普通下落方块仍转末地尘作为对照。
 - **`PlasticEntityItemTransferGameTests`**：塑料锅与 Hopper / 漏斗矿车 / Chute 的物品传输。
 - **`HardenedResinCauldronFluidHazardGameTests`**：硬化树脂锅的熔岩储存、世界熔岩伤害、移动后位置与溢出清理。只管这一个固定形状的实体锅；成型锅的四材质熔岩耐受在 `MoldingProductGameTests`，不要搬进来。
+- **`ButtonCapGameTests`**：大红按钮的染色、拆盖、安装、复制与掉落，验证原材料及其组件在交互往返后保留。成型瓶盖的尺寸判定归入 `MoldingProductGameTests`，实体推动和跨区块选取归入 `PlasticConvexCollisionGameTests`。
 - **`CreativeColorVariantGameTests`**：创造十六色条目的公共物品数据。
 
 ## 新增或修改时

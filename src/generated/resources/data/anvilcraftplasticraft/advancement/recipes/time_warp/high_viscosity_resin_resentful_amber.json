@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:high_viscosity_resin_resentful_amber"
+        "recipe": "anvilcraftplasticraft:time_warp/high_viscosity_resin_resentful_amber"
       },
       "trigger": "minecraft:recipe_unlocked"
     }
@@ -26,7 +26,7 @@
   ],
   "rewards": {
     "recipes": [
-      "anvilcraftplasticraft:high_viscosity_resin_resentful_amber"
+      "anvilcraftplasticraft:time_warp/high_viscosity_resin_resentful_amber"
     ]
   }
 }

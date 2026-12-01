@@ -3,8 +3,9 @@ package dev.anvilcraft.plasticraft.client.renderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
-import dev.anvilcraft.plasticraft.client.gui.screen.PlasticHammerScreen;
+import dev.anvilcraft.plasticraft.client.event.PlasticHammerInteractionHandler;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderHelper;
+import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.entity.UniversalPlasticEntityRenderer;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
@@ -43,11 +44,15 @@ public final class ClearPlasticEntityRenderer {
     }
 
     public static boolean enqueue(BondedEntityBlockEntity blockEntity) {
-        if (!PlasticEntityRenderHelper.isTransparent(blockEntity.getBlockState())) return false;
-        if (blockEntity.isInitialized() && blockEntity.isHammerDeflected()) return false;
+        if (!PlasticEntityRenderHelper.isTransparent(blockEntity.getBlockState())) {
+            return false;
+        }
+        if (blockEntity.isInitialized() && blockEntity.isHammerDeflected()) {
+            return false;
+        }
         if (blockEntity.isInitialized()
             && (!(blockEntity.getOrCreateRenderEntity() instanceof UniversalPlasticEntity plastic)
-                || !PlasticEntityRenderHelper.isTransparent(plastic))) {
+                || !PlasticEntityRenderHelper.isTransparent(plastic) || PlasticHammerInteractionHandler.getPreview(plastic) != null)) {
             return false;
         }
         DEFERRED_BLOCK_ENTITIES.add(blockEntity);
@@ -82,10 +87,13 @@ public final class ClearPlasticEntityRenderer {
             }
             PoseStack pose = new PoseStack();
             pose.translate(position.x - camera.x, position.y - camera.y, position.z - camera.z);
+            if (entry.worldEntity) {
+                PlasticEntityRenderer.applyHitWobble(plastic, entry.partialTick, pose);
+            }
             int light = UniversalPlasticEntityRenderer.packedLight(plastic);
             renderer.renderOpaqueFluidContents(plastic, entry.partialTick, pose, contents, light);
             PlasticRenderGeometry shell = new PlasticRenderGeometry();
-            ClearPlasticRenderTypes.beginDeferredPass(camera, entry.partialTick);
+            ClearPlasticRenderTypes.beginDeferredPass(camera, partialTick);
             try {
                 renderer.extractGeometry(plastic, entry.partialTick, pose, shell, light);
             } finally {
@@ -132,15 +140,15 @@ public final class ClearPlasticEntityRenderer {
             if (!(entity instanceof UniversalPlasticEntity plastic)
                 || !plastic.isAlive()
                 || !PlasticEntityRenderHelper.isTransparent(plastic)
-                || PlasticHammerScreen.getPreview(plastic) != null) {
+                || PlasticHammerInteractionHandler.getPreview(plastic) != null) {
                 continue;
             }
-            plastics.add(new DeferredPlastic(plastic, partialTick, cameraDistance(plastic, partialTick, camera)));
+            plastics.add(new DeferredPlastic(plastic, partialTick, cameraDistance(plastic, partialTick, camera), true));
         }
         for (BondedEntityBlockEntity blockEntity : DEFERRED_BLOCK_ENTITIES) {
             UniversalPlasticEntity plastic = queuedPlastic(blockEntity, level);
             if (plastic == null || !plastic.isAlive()) continue;
-            plastics.add(new DeferredPlastic(plastic, 1.0F, cameraDistance(plastic, 1.0F, camera)));
+            plastics.add(new DeferredPlastic(plastic, 1.0F, cameraDistance(plastic, 1.0F, camera), false));
         }
         return plastics;
     }
@@ -179,6 +187,6 @@ public final class ClearPlasticEntityRenderer {
         return proxy;
     }
 
-    private record DeferredPlastic(UniversalPlasticEntity entity, float partialTick, double cameraDistance) {
+    private record DeferredPlastic(UniversalPlasticEntity entity, float partialTick, double cameraDistance, boolean worldEntity) {
     }
 }

@@ -19,6 +19,28 @@ public final class PlasticraftLanguageData {
 
     private static void generate(RegistrumLangProvider provider) {
         ConfigData.readConfigClass(provider, PlasticraftClientConfig.class);
+        provider.add("screen.anvilcraft.big_red_button.flowing", "Flowing Rainbow");
+        provider.add("screen.anvilcraft.big_red_button.gradient", "Color Cycle");
+        provider.add("block.anvilcraft.big_red_button.base", "Big Button Base");
+        provider.add("block.anvilcraft.big_red_button.black", "Big Black Button");
+        provider.add("block.anvilcraft.big_red_button.blue", "Big Blue Button");
+        provider.add("block.anvilcraft.big_red_button.brown", "Big Brown Button");
+        provider.add("block.anvilcraft.big_red_button.cyan", "Big Cyan Button");
+        provider.add("block.anvilcraft.big_red_button.gray", "Big Gray Button");
+        provider.add("block.anvilcraft.big_red_button.green", "Big Green Button");
+        provider.add("block.anvilcraft.big_red_button.large", "Large %s Button");
+        provider.add("block.anvilcraft.big_red_button.light_blue", "Big Light Blue Button");
+        provider.add("block.anvilcraft.big_red_button.light_gray", "Big Light Gray Button");
+        provider.add("block.anvilcraft.big_red_button.lime", "Big Lime Button");
+        provider.add("block.anvilcraft.big_red_button.magenta", "Big Magenta Button");
+        provider.add("block.anvilcraft.big_red_button.mounted", "%s Button");
+        provider.add("block.anvilcraft.big_red_button.orange", "Big Orange Button");
+        provider.add("block.anvilcraft.big_red_button.pink", "Big Pink Button");
+        provider.add("block.anvilcraft.big_red_button.purple", "Big Purple Button");
+        provider.add("block.anvilcraft.big_red_button.rgb", "Rainbow RGB Button");
+        provider.add("block.anvilcraft.big_red_button.small", "Small %s Button");
+        provider.add("block.anvilcraft.big_red_button.white", "Big White Button");
+        provider.add("block.anvilcraft.big_red_button.yellow", "Big Yellow Button");
         // 静态物品提示的翻译键与运行时 manager 共用同一份声明，避免两边漏改。
         PlasticItemTooltipManager.getNormalMap().forEach(
             (itemId, description) -> provider.add(
@@ -75,18 +97,47 @@ public final class PlasticraftLanguageData {
         );
         provider.add("item.anvilcraftplasticraft.molded_product_name", "%1$s %2$s");
         provider.add("item.anvilcraftplasticraft.molded_product_suffix.block", "Block");
+        provider.add("item.anvilcraftplasticraft.molded_product_suffix.bottle_cap", "Bottle Cap");
 
         // 塑料成型舱物品说明、容器标题和建模器界面语言文件生成。
         provider.add(
             "tooltip.anvilcraftplasticraft.plastic_molding_chamber",
             "Models and produces all kinds of plastic products"
         );
+        provider.add("tooltip.anvilcraftplasticraft.plastic_sticker", "Soft and flexible, sticks to any surface; remove with an axe");
+        provider.add("tooltip.anvilcraftplasticraft.plastic_wallpaper", "Rigid sheet, attaches wherever it fits; remove with an axe");
         provider.add(
             "container.anvilcraftplasticraft.plastic_molding_chamber",
             "Plastic Molding Chamber"
         );
         provider.add("screen.anvilcraftplasticraft.molding.search_type", "Search type");
         provider.add("screen.anvilcraftplasticraft.molding.search_json", "Search model");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.search", "Search textures");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.failed", "Could not read %1$s (%2$s)");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.missing", "This item has no available texture");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.single", "No other textures available");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.oversized", "%1$s × %2$s preview. Select up to 48 × 48 px to import.");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.locked", "Add all 16 dye colors to import textures");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.apply", "Copy the selected texture to the canvas");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.clear", "Clear the texture preview");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.import_selection", "Import the selected pixels");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.load_disk", "Load the drawing from the structure disk");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.export_png", "Export the canvas as a PNG to the texture folder");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.export_disk",
+            "Save the canvas to the structure disk. Shift: export a PNG to the texture folder");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.exported", "Exported %s to the texture folder");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.export_failed", "Could not export the PNG: %s");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_confirm_load",
+            "Click again to replace the current canvas with the disk drawing");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_disk_invalid", "The structure disk does not contain a drawing");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_disk_loaded", "Loaded the drawing from the structure disk");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_disk_saved", "Saved the drawing to the structure disk");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.folder", "Refresh textures. Shift-click to open the texture folder.");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.pin", "Pin or unpin the selected texture");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.copy", "Duplicate the selected texture file");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.delete", "Delete the selected texture file");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.delete_confirm", "Shift-click to delete the selected texture file");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.action_failed", "Could not update %1$s (%2$s)");
         provider.add("screen.anvilcraftplasticraft.molding.rename", "Rename");
         provider.add("screen.anvilcraftplasticraft.molding.numeric", "Numeric property");
         provider.add(
@@ -118,6 +169,7 @@ public final class PlasticraftLanguageData {
         // 大型炼药锅不在类型面板中显示，该名称只用于成品后缀。
         provider.add("screen.anvilcraftplasticraft.molding.type.large_cauldron", "Large Cauldron");
         provider.add("screen.anvilcraftplasticraft.molding.type.tray", "Tray");
+        provider.add("screen.anvilcraftplasticraft.molding.type.bottle_cap", "Bottle Cap");
         provider.add("screen.anvilcraftplasticraft.molding.type_invalid", "This shape does not seem able to do that");
         provider.add("screen.anvilcraftplasticraft.molding.model_too_large", "Model is too large to process");
         provider.add("screen.anvilcraftplasticraft.molding.type_override_active", "Type limit bypass active");
@@ -257,9 +309,41 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.molding.mode.continuous", "Continuous processing");
         provider.add("screen.anvilcraftplasticraft.molding.mode.redstone", "Redstone control");
         provider.add("screen.anvilcraftplasticraft.molding.mode.single", "Single processing");
+        provider.add("screen.anvilcraftplasticraft.molding.mode_roller_hint", "Scroll or drag horizontally to switch mode");
         provider.add("screen.anvilcraftplasticraft.molding.forming", "Forming method: %s");
         provider.add("screen.anvilcraftplasticraft.molding.forming.casting", "Casting");
         provider.add("screen.anvilcraftplasticraft.molding.forming.printing", "3D printing");
+        provider.add("screen.anvilcraftplasticraft.molding.forming.imprinting", "Imprinting");
+        provider.add("screen.anvilcraftplasticraft.molding.type.wallpaper", "Wallpaper");
+        provider.add("screen.anvilcraftplasticraft.molding.type.sticker", "Sticker");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.brush", "Brush (B)");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.eraser", "Eraser (E)");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.selection", "Rectangular selection (M)");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.place_selection", "Place selection");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.picker", "Color picker (Alt)");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.fill", "Flood fill");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.gradient", "Gradient from primary to secondary color");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.lasso", "Lasso selection (M)");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.wand", "Magic wand (M)");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.same_color", "Select matching colors (M)");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.radius", "Eraser radius: %s px");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.primary", "Edit primary color");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.secondary", "Edit secondary color");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.swap", "Swap primary and secondary colors (X)");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.hex", "Hex color (#RRGGBB)");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.hue", "Hue (H)");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.saturation", "Saturation (S)");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.value", "Value (V)");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.history", "Recent color %s");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.insert_dye", "Insert %s");
+        provider.add("message.anvilcraftplasticraft.molding.type_requires_imprinting", "This type requires an imprinting component");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_palette_locked", "This melt and its dyes cannot produce that color yet");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_missing_dye", "Click the pigment bar with a vanilla dye");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_duplicate_dye", "This pigment is already in the tank");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_incomplete", "Complete the molding chamber before imprinting");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_empty", "Draw at least one pixel before imprinting");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_missing_melt", "There is not enough plastic melt for this drawing");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_output_failed", "The chamber could not release the sheet");
         provider.add("screen.anvilcraftplasticraft.molding.printing_progress", "Printing: %1$s / %2$s voxels");
         provider.add(
             "screen.anvilcraftplasticraft.molding.high_precision_requires_component",
@@ -283,9 +367,15 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.molding.partial_downgrade", "This result will downgrade to a normal product");
         provider.add("screen.anvilcraftplasticraft.molding.energy", "Energy: %1$s / %2$s FE");
         provider.add("screen.anvilcraftplasticraft.molding.rated_power", "Charging power: %s kW");
-        provider.add("screen.anvilcraftplasticraft.molding.resource_slot", "Insert a capacitor to charge");
-        provider.add("screen.anvilcraftplasticraft.molding.resource_slot.fluid", "Insert a bucket of plastic melt to fill");
-        provider.add("screen.anvilcraftplasticraft.molding.resource_slot.type_override", "Insert Multiphase Transcendium to bypass type limits");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_slot.menu_hint", "Right-click to open menu");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.clear", "Clear filter");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.none", "Accepts all resource items");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.capacitor", "Charges the molding chamber");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.super_capacitor", "Charges the molding chamber");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.plastic_melt", "Supplies plastic melt");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.multiphase_transcendium", "Bypasses product type restrictions");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.creative_generator", "Waives material costs and model limits");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.spacetime_supercomputer", "Runs modules at 4× speed");
         provider.add("screen.anvilcraftplasticraft.molding.wait.none", "Standing by");
         provider.add("screen.anvilcraftplasticraft.molding.wait.invalid_model", "Invalid or empty model");
         provider.add("screen.anvilcraftplasticraft.molding.wait.structure_incomplete", "Chamber structure incomplete");
@@ -391,6 +481,8 @@ public final class PlasticraftLanguageData {
         provider.add("message.anvilcraftplasticraft.molding.type_cauldron_too_shallow", "A cauldron needs at least 8 px of cavity depth");
         provider.add("message.anvilcraftplasticraft.molding.type_cauldron_not_large", "A large cauldron needs more than 1600 px squared of top opening");
         provider.add("message.anvilcraftplasticraft.molding.type_tray_empty", "A tray model needs a solid bottom and top");
+        provider.add("message.anvilcraftplasticraft.molding.type_bottle_cap_footprint",
+            "The cap's bottom must be less than 12 px wide and less than 12 px deep");
         provider.add("message.anvilcraftplasticraft.molding.type_tray_outside_center", "A tray must fit inside the 48 x 48 px modeling area");
         provider.add("message.anvilcraftplasticraft.molding.type_tray_too_tall", "A tray may be at most 4 px tall");
         provider.add("message.anvilcraftplasticraft.molding.type_tray_surface_outside_bounds", "A tray surface may not extend below its bottom or above its top");

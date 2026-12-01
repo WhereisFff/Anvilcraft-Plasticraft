@@ -6,6 +6,8 @@ import com.google.gson.JsonParser;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
+import dev.anvilcraft.plasticraft.button.ButtonCap;
+import dev.anvilcraft.plasticraft.button.ButtonCaps;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
@@ -30,6 +32,10 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
 import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
+import dev.dubhe.anvilcraft.block.entity.BigRedButtonBlockEntity;
+import dev.dubhe.anvilcraft.block.utility.redstone.BigRedButtonBlock;
+import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
@@ -48,6 +54,7 @@ import net.minecraft.world.entity.projectile.arrow.Arrow;
 import net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
@@ -79,6 +86,147 @@ public final class PlasticConvexCollisionGameTests {
     private static final double MODEL_EPSILON = 1.0E-5D;
 
     private PlasticConvexCollisionGameTests() {
+    }
+
+    @GameTest(timeoutTicks = 35)
+    @EmptyTemplate("10x6x8")
+    @TestHolder(description = "六向塑料瓶盖阻挡侧移、按行程触发红石并在实体离开后释放")
+    static void mountedBottleCapPressesInSixDirections(ExtendedGameTestHelper helper) {
+        ItemStackTemplate cap = bottleCap(MoldingBottleCap.defaultModel());
+        List<ItemEntity> movers = new ArrayList<>();
+        List<BlockPos> positions = new ArrayList<>();
+        GameTestPlayer wallPlayer = helper.makeTickingMockServerPlayerInLevel(GameType.CREATIVE);
+        var login = wallPlayer.getOutboundPackets(ClientboundPlayerPositionPacket.class).reduce((first, last) -> last).orElseThrow();
+        wallPlayer.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(login.id()));
+        wallPlayer.setNoGravity(true);
+        for (Direction facing : Direction.values()) {
+            int index = movers.size();
+            BlockPos pos = helper.absolutePos(new BlockPos(2 + index % 3 * 3, 3, 2 + index / 3 * 3));
+            positions.add(pos);
+            helper.getLevel().setBlockAndUpdate(pos, ModBlocks.BIG_RED_BUTTON.getDefaultState().setValue(BigRedButtonBlock.FACING, facing));
+            BigRedButtonBlockEntity button = (BigRedButtonBlockEntity) helper.getLevel().getBlockEntity(pos);
+            ButtonCaps.set(button, ButtonCap.BASE, null, cap);
+            ItemEntity mover = new ItemEntity(helper.getLevel(), 0, 0, 0, new ItemStack(Items.STICK));
+            mover.setNoGravity(true);
+            mover.setDeltaMovement(Vec3.ZERO);
+            helper.getLevel().addFreshEntity(mover);
+            movers.add(mover);
+            Vec3 normal = facing.getUnitVec3();
+            Vec3 tangent = (facing.getAxis() == Direction.Axis.X ? Direction.SOUTH : Direction.EAST).getUnitVec3();
+            Vec3 center = Vec3.atCenterOf(pos);
+            Vec3 height = new Vec3(0, mover.getBbHeight() / 2, 0);
+            mover.setPos(center.subtract(normal.scale(0.1)).add(tangent.scale(0.625)).subtract(height));
+            Vec3 side = mover.position();
+            mover.move(MoverType.SELF, tangent.scale(-0.5));
+            check(Math.abs(side.distanceTo(mover.position()) - 0.25) < EPSILON, facing + " 的盖子侧壁未阻挡切向移动");
+            mover.setPos(center.add(normal.scale(0.125)).subtract(height));
+            mover.move(MoverType.SELF, normal.scale(-0.00625));
+        }
+        helper.startSequence().thenIdle(2).thenExecute(() -> {
+            for (int index = 0; index < movers.size(); index++) {
+                Direction facing = Direction.values()[index];
+                BlockPos pos = positions.get(index);
+                check(helper.getLevel().getSignal(pos, facing) == 0, facing + " 在不到 10% 行程时通电");
+                movers.get(index).move(MoverType.SELF, facing.getUnitVec3().scale(-0.00625));
+            }
+        }).thenIdle(2).thenExecute(() -> {
+            for (int index = 0; index < movers.size(); index++) {
+                Direction facing = Direction.values()[index];
+                BlockPos pos = positions.get(index);
+                check(helper.getLevel().getSignal(pos, facing) == 15, facing + " 达到 10% 行程后未通电");
+                ItemEntity mover = movers.get(index);
+                if (facing == Direction.EAST) {
+                    Vec3 target = Vec3.atCenterOf(pos).add(wallPlayer.getBbWidth() / 2 - 0.03125, -0.3, 0.1875);
+                    wallPlayer.snapTo(target.x + 0.25, target.y, target.z);
+                    wallPlayer.connection.resetPosition();
+                    wallPlayer.clearOutboundPackets();
+                    wallPlayer.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Pos(target.x, target.y, target.z, false, false));
+                    check(wallPlayer.position().distanceTo(target) < EPSILON
+                        && wallPlayer.getOutboundPackets(ClientboundPlayerPositionPacket.class).findAny().isEmpty(),
+                        "玩家向墙面瓶盖走入可压行程时被服务端退回");
+                }
+                mover.move(MoverType.SELF, facing.getUnitVec3().scale(-1));
+                Vec3 center = mover.getBoundingBox().getCenter();
+                check(Math.abs(center.subtract(Vec3.atCenterOf(pos)).dot(facing.getUnitVec3())) < EPSILON,
+                    facing + " 完全压下时未由实际盖面支撑实体");
+                mover.discard();
+            }
+        }).thenIdle(2).thenExecute(() -> {
+            check(helper.getLevel().getSignal(positions.get(Direction.EAST.ordinal()), Direction.EAST) == 15,
+                "先压下墙面按钮的实体离开后，另一实体仍抵住瓶盖时信号中断");
+            wallPlayer.discard();
+        }).thenIdle(3).thenExecute(() -> {
+            for (int index = 0; index < positions.size(); index++) {
+                Direction facing = Direction.values()[index];
+                BlockPos pos = positions.get(index);
+                check(helper.getLevel().getSignal(pos, facing) == 0, facing + " 在实体离开后仍输出红石");
+                Vec3 center = Vec3.atCenterOf(pos);
+                Vec3 normal = facing.getUnitVec3();
+                BlockHitResult hit = helper.getLevel().clip(new ClipContext(center.add(normal), center.subtract(normal),
+                    ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, movers.get(index)));
+                check(hit.getBlockPos().equals(pos) && hit.getLocation().distanceTo(center) < EPSILON, facing + " 离开后未回弹至原盖面");
+            }
+        }).thenSucceed();
+    }
+
+    private static ItemStackTemplate bottleCap(EditableMoldingModel model) {
+        BakedMoldingModel baked = MoldingModelBaker.bake(model);
+        int amount = Math.max(250, (baked.analysis().volume() + 3) / 4);
+        FluidStack melt = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), amount);
+        ItemStack item = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
+        MoldedPlasticData.set(item, MoldedPlasticData.manufacture(model, baked, melt, amount));
+        return ItemStackTemplate.fromNonEmptyStack(item);
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("25x5x5")
+    @TestHolder(description = "偏心瓶盖的真实薄面在相邻格内可拾取和按压，斜边外的空隙可穿过")
+    static void mountedBottleCapOverhangUsesRealSurface(ExtendedGameTestHelper helper) {
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        var level = helper.getLevel();
+        level.setBlockAndUpdate(pos, ModBlocks.BIG_RED_BUTTON.getDefaultState());
+        BigRedButtonBlockEntity button = (BigRedButtonBlockEntity) level.getBlockEntity(pos);
+        var model = MoldingBottleCap.defaultModel();
+        var arm = MoldingElement.cube("悬臂", new MoldingVec3(24, 20, 23.5), new MoldingVec3(354, 22, 24.5));
+        var wing = MoldingElement.cube("侧翼", new MoldingVec3(344, 22, 23), new MoldingVec3(364, 22, 25));
+        var rotatedWing = new MoldingElement(wing.id(), wing.name(), wing.groupId(), wing.from(), wing.to(),
+            new MoldingTransform(MoldingVec3.ZERO, new MoldingVec3(0, 45, 0), MoldingVec3.ONE, wing.transform().pivot()), true, false);
+        ButtonCaps.set(button, ButtonCap.BASE, null, bottleCap(model.withElements(List.of(model.elements().getFirst(), arm, rotatedWing))));
+        Vec3 center = Vec3.atCenterOf(pos);
+        Vec3 tip = center.add(20 + 15d / 16, 0.125, -5d / 16);
+        Vec3 hole = tip.add(0, 0, 10d / 16);
+        ItemEntity item = new ItemEntity(level, tip.x, tip.y + 0.5, tip.z, new ItemStack(Items.STICK));
+        item.setNoGravity(true);
+        item.setDeltaMovement(Vec3.ZERO);
+        level.addFreshEntity(item);
+        var hit = level.clip(new ClipContext(tip.add(0, 0.5, 0), tip.add(0, -0.25, 0),
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, item));
+        check(hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(pos)
+            && hit.getLocation().distanceTo(tip) < 0.001, "偏心薄翼的跨格命中位置与底面中心未对齐");
+        check(level.clip(new ClipContext(hole.add(0, 0.5, 0), hole.add(0, -0.25, 0),
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, item)).getType() == HitResult.Type.MISS,
+            "旋转薄翼外接盒中的空隙截断了射线");
+        item.setPos(hole.add(0, 0.5, 0));
+        item.move(MoverType.SELF, new Vec3(0, -0.75, 0));
+        check(item.getY() < hole.y - 0.24, "旋转薄翼外接盒中的空隙阻挡了实体");
+        item.setPos(tip.add(0, 0.5, 0));
+        item.move(MoverType.SELF, new Vec3(0, -1, 0));
+        check(Math.abs(item.getY() - tip.y + 0.125) < 0.001, "薄翼未在按钮行程末端托住实体");
+        helper.startSequence().thenIdle(2).thenExecute(() -> {
+            check(level.getSignal(pos, Direction.UP) == 15, "推压相邻格中的薄翼未触发按钮");
+            item.discard();
+            var sheet = MoldingElement.cube("薄盖", new MoldingVec3(20, 16, 20), new MoldingVec3(28, 16, 28));
+            ButtonCaps.set(button, ButtonCap.BASE, null, bottleCap(model.withElements(List.of(sheet))));
+        }).thenIdle(3).thenExecute(() -> {
+            check(level.getSignal(pos, Direction.UP) == 0, "更换纯薄片盖后仍保留旧盖的实体按压");
+            ItemEntity weight = new ItemEntity(level, center.x, center.y + 0.5, center.z, new ItemStack(Items.CLAY_BALL));
+            weight.setNoGravity(true);
+            weight.setDeltaMovement(Vec3.ZERO);
+            level.addFreshEntity(weight);
+            weight.move(MoverType.SELF, new Vec3(0, -1, 0));
+        }).thenIdle(2).thenExecute(() ->
+            check(level.getSignal(pos, Direction.UP) == 15, "纯薄片盖的实际可用行程未能触发按钮")
+        ).thenSucceed();
     }
 
     @GameTest(timeoutTicks = 20)

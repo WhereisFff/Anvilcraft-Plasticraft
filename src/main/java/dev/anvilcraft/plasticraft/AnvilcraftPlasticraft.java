@@ -159,7 +159,7 @@ public final class AnvilcraftPlasticraft {
         event.registerBlockEntity(
             Capabilities.Item.BLOCK,
             PlasticraftBlockEntities.PLASTIC_MOLDING_CHAMBER.get(),
-            (chamber, side) -> side == Direction.UP || side == Direction.DOWN ? null : chamber.clayItemHandler()
+            (chamber, side) -> side == Direction.UP || side == Direction.DOWN ? null : chamber.itemHandler()
         );
         event.registerBlockEntity(
             Capabilities.Fluid.BLOCK,
@@ -204,6 +204,6 @@ public final class AnvilcraftPlasticraft {
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        NetworkRegistrar.register(event.registrar("1"), MOD_ID);
+        NetworkRegistrar.register(event.registrar("4"), MOD_ID);
     }
 }

@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.mixin;
 
 import dev.anvilcraft.plasticraft.entity.physics.PlasticBlockEpoch;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticRestIndex;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -31,5 +32,8 @@ abstract class PlasticWorldChangeMixin {
     ) {
         PlasticBlockEpoch.bump();
         PlasticRestIndex.wakeAt((Level) (Object) this, pos);
+        if (chunk != null && previous != current && chunk.getBlockState(pos) == current) {
+            ImprintedSurfaces.hostChanged(chunk, pos, previous, current);
+        }
     }
 }

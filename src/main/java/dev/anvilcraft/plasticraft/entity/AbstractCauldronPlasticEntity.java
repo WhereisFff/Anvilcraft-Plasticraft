@@ -1015,12 +1015,15 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
 
     @Override
     public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
-        if (!this.plasticraft$isCauldron()) return super.hurtServer(level, source, amount);
-        if (source.getEntity() instanceof Player player
+        if (this.plasticraft$isCauldron()
+            && source.getEntity() instanceof Player player
             && player.getMainHandItem().getItem() instanceof AnvilHammerItem
             // 普通铁砧锤通过 DamageTypes.FALLING_ANVIL 伤害玩家目标，directEntity 为空；树脂锤
             // 的专用攻击事件仍使用 playerAttack，因此保留 directEntity==player 这一路径。
             && (source.is(DamageTypes.FALLING_ANVIL) || source.getDirectEntity() == player)) {
+            if (this.isRemoved() || this.isInvulnerableToBase(source)) {
+                return false;
+            }
             if (!this.level().isClientSide()) {
                 // 锤击落点只用于锁定真正被砸到的锅；配方工作格仍由锅底另行推导。
                 BlockPos impactPos = BlockPos.containing(this.getBoundingBox().getCenter());
@@ -1038,19 +1041,25 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
             // 不把锤击视作有效伤害，避免锅和库存掉落，也避免锤子的攻击逻辑再次消耗耐久。
             return false;
         }
-        if (this.isInvulnerableToBase(source)) return false;
-        if (!this.level().isClientSide() && !this.isRemoved()) {
-            List<ItemStack> contents = this.dropsContentsOnDestruction()
-                ? this.extractAllStacks()
-                : List.of();
+        return super.hurtServer(level, source, amount);
+    }
+
+    @Override
+    protected void onBeforeDestroy(ServerLevel level, DamageSource source) {
+        if (!this.plasticraft$isCauldron()) {
+            return;
+        }
+        if (this.dropsContentsOnDestruction()) {
+            List<ItemStack> contents = this.extractAllStacks();
             if (level.getGameRules().get(GameRules.ENTITY_DROPS)) {
                 for (ItemStack stack : contents) {
-                    if (!stack.isEmpty()) this.spawnAtLocation(level, stack);
+                    if (!stack.isEmpty()) {
+                        this.spawnAtLocation(level, stack);
+                    }
                 }
             }
-            this.discardPersistentContents();
         }
-        return super.hurtServer(level, source, amount);
+        this.discardPersistentContents();
     }
 
     @Override

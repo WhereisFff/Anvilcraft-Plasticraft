@@ -12,7 +12,12 @@ import dev.dubhe.anvilcraft.integration.jei.util.JeiRecipeUtil;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.constants.RecipeTypes;
-import mezz.jei.api.gui.handlers.IGuiProperties;
+import mezz.jei.api.constants.VanillaTypes;
+import mezz.jei.api.gui.builder.IClickableIngredientFactory;
+import mezz.jei.api.gui.handlers.IGhostIngredientHandler;
+import mezz.jei.api.gui.handlers.IGuiContainerHandler;
+import mezz.jei.api.ingredients.ITypedIngredient;
+import mezz.jei.api.runtime.IClickableIngredient;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.types.IRecipeType;
 import mezz.jei.api.registration.IGuiHandlerRegistration;
@@ -21,7 +26,7 @@ import mezz.jei.api.registration.IRecipeCategoryRegistration;
 import mezz.jei.api.registration.IRecipeRegistration;
 import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -32,6 +37,7 @@ import net.minecraft.world.item.crafting.RecipeHolder;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -129,47 +135,56 @@ public final class PlasticraftJeiPlugin implements IModPlugin {
 
     @Override
     public void registerGuiHandlers(IGuiHandlerRegistration registration) {
-        // 新版 JEI 会在空属性后回退到 AbstractContainerScreen 默认处理器，因此将界面标记为占满屏幕以隐藏侧栏。
-        registration.addGuiScreenHandler(PlasticMoldingChamberScreen.class, PlasticraftJeiPlugin::getFullScreenGuiProperties);
+        registration.addGuiContainerHandler(PlasticMoldingChamberScreen.class, new ChamberSlots());
+        registration.addGhostIngredientHandler(PlasticMoldingChamberScreen.class, new ImprintTextureDrop());
     }
 
-    private static IGuiProperties getFullScreenGuiProperties(PlasticMoldingChamberScreen screen) {
-        return new IGuiProperties() {
-            @Override
-            public Class<? extends Screen> screenClass() {
-                return screen.getClass();
-            }
+    private static final class ChamberSlots implements IGuiContainerHandler<PlasticMoldingChamberScreen> {
+        @Override
+        public List<Rect2i> getGuiExtraAreas(PlasticMoldingChamberScreen screen) {
+            return screen.sidePanelBounds();
+        }
 
-            @Override
-            public int guiLeft() {
-                return 0;
+        @Override
+        public Optional<? extends IClickableIngredient<?>> getClickableIngredientUnderMouse(
+            IClickableIngredientFactory factory, PlasticMoldingChamberScreen screen, double mouseX, double mouseY
+        ) {
+            var slot = screen.getHoveredSlot();
+            if (slot == null || !slot.hasItem()) {
+                return Optional.empty();
             }
+            Rect2i bounds = screen.slotBounds(slot);
+            if (!bounds.contains((int) Math.floor(mouseX), (int) Math.floor(mouseY))) {
+                return Optional.empty();
+            }
+            return factory.createBuilder(slot.getItem()).buildWithArea(bounds);
+        }
+    }
 
-            @Override
-            public int guiTop() {
-                return 0;
+    private static final class ImprintTextureDrop implements IGhostIngredientHandler<PlasticMoldingChamberScreen> {
+        @Override
+        public <T> List<Target<T>> getTargetsTyped(PlasticMoldingChamberScreen screen, ITypedIngredient<T> typed, boolean start) {
+            if (!screen.acceptsImprintTextureDrop() || typed.getIngredient(VanillaTypes.ITEM_STACK).isEmpty()) {
+                return List.of();
             }
+            return List.of(new Target<>() {
+                @Override
+                public Rect2i getArea() {
+                    return screen.imprintTextureDropArea();
+                }
 
-            @Override
-            public int guiXSize() {
-                return screen.width;
-            }
+                @Override
+                public void accept(T ingredient) {
+                    if (ingredient instanceof ItemStack stack) {
+                        screen.previewImprintItem(stack);
+                    }
+                }
+            });
+        }
 
-            @Override
-            public int guiYSize() {
-                return screen.height;
-            }
-
-            @Override
-            public int screenWidth() {
-                return screen.width;
-            }
-
-            @Override
-            public int screenHeight() {
-                return screen.height;
-            }
-        };
+        @Override
+        public void onComplete() {
+        }
     }
 
     static boolean isEnhancedRecipe(RecipeHolder<PlasmaJetBlastingRecipe> holder) {

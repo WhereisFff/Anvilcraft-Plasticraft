@@ -9,11 +9,15 @@ import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.inventory.PlasticMoldingChamberMenu;
+import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.bake.BakedMoldingModel;
 import dev.anvilcraft.plasticraft.molding.bake.ManufacturedMoldingGeometry;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintDisk;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintCycle;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPalette;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingCycleFeedback;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingFormingMode;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingMachineAction;
@@ -25,6 +29,7 @@ import dev.anvilcraft.plasticraft.molding.machine.MoldingPrintingPlan;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingPrintingVoxel;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingProcessSnapshot;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingProductionMode;
+import dev.anvilcraft.plasticraft.molding.machine.MoldingResourceFilter;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingWaitReason;
 import dev.anvilcraft.plasticraft.molding.machine.PlasticMoldingAnvilProcessor;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
@@ -55,6 +60,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.UUIDUtil;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
@@ -69,6 +77,8 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.ContainerData;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.DyeItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
@@ -88,6 +98,7 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.FluidType;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.transfer.CombinedResourceHandler;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.ResourceHandlerUtil;
 import net.neoforged.neoforge.transfer.access.ItemAccess;
@@ -121,6 +132,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     public static final int CLAY_LIMIT_MIN = 1;
     public static final int CLAY_LIMIT_MAX = 256;
     public static final int DEFAULT_CLAY_LIMIT = 256;
+    public static final int RESOURCE_LIMIT_MIN = 1;
+    public static final int RESOURCE_LIMIT_MAX = 256;
+    public static final int DEFAULT_RESOURCE_LIMIT = 64;
     public static final int CLAY_COLLECTION_INTERVAL = 40;
     public static final int MOLD_FILL_LAYERS = 3;
     public static final int MOLD_FILL_LAYER_TICKS = 4;
@@ -131,7 +145,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     public static final int PRINTING_CONSUMPTION_RATE = 1;
     public static final int MINIMUM_PROCESS_MELT = 250;
     public static final int PRINTING_DOOR_ANIMATION_TICKS = 10;
-    public static final int MENU_DATA_COUNT = 22;
+    public static final int MENU_DATA_COUNT = 27;
     private static final int REPAIR_INTERVAL = 20;
     private static final int CLIENT_SYNC_INTERVAL = 4;
     private static final String TAG_MODEL = "EditableModel";
@@ -139,6 +153,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     private static final String TAG_MACHINE_STATE = "MachineState";
     private static final String TAG_INVENTORY = "Inventory";
     private static final String TAG_CLAY_COUNT = "ClayCount";
+    private static final String TAG_RESOURCE_COUNT = "ResourceCount";
+    private static final String TAG_RESOURCE_FILTER = "ResourceFilter";
+    private static final String TAG_RESOURCE_LIMIT = "ResourceLimit";
     private static final String TAG_STRUCTURE_COMPLETE = "StructureComplete";
     private static final String TAG_CLAY_LIMIT = "ClayLimit";
     private static final String TAG_MOLDED_CLAY = "MoldedClay";
@@ -155,6 +172,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     private static final String TAG_CREATIVE_OVERRIDE = "CreativeOverrideLocked";
     private static final String TAG_CYCLE_FORMING_MODE = "CycleFormingMode";
     private static final String TAG_PRINTING_PROGRESS = "PrintingProgress";
+    private static final String TAG_PROCESSING_SPEED = "ProcessingSpeed";
     private static final String TAG_PRINTING_TOTAL = "PrintingTotal";
     private static final String TAG_PRINTING_MATERIAL = "PrintingMaterial";
     private static final String TAG_PRINTING_MELT_CONSUMED = "PrintingMeltConsumed";
@@ -172,9 +190,18 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     private static final String TAG_PRINTING_DISCHARGE_PRODUCT = "PrintingDischargeProduct";
     private static final String TAG_PRINTING_DOOR_STATE = "PrintingDoorState";
     private static final String TAG_PRINTING_DOOR_START = "PrintingDoorStart";
+    private static final String TAG_PRINTING_DOOR_DURATION = "PrintingDoorDuration";
     private static final String TAG_PRINTING_DOOR_REMAINING = "PrintingDoorRemaining";
 
     private final SimpleContainer inventory = new MoldingInventory() {
+        @Override
+        public boolean canPlaceItem(int slot, ItemStack stack) {
+            if (slot == RESOURCE_SLOT) {
+                return PlasticMoldingChamberBlockEntity.this.resourceFilter.matches(stack);
+            }
+            return super.canPlaceItem(slot, stack);
+        }
+
         @Override
         public void setChanged() {
             super.setChanged();
@@ -206,10 +233,17 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         }
     };
     private final ResourceHandler<FluidResource> fluidHandler = new ChamberFluidHandler();
-    private final ResourceHandler<ItemResource> clayItemHandler = new ClayItemHandler();
+    private final ResourceHandler<ItemResource> clayItemHandler = new ChamberItemSlot(CLAY_SLOT);
+    private final ResourceHandler<ItemResource> itemHandler = new CombinedResourceHandler<>(
+        this.clayItemHandler, new ChamberItemSlot(RESOURCE_SLOT)
+    );
     private final EnergyHandler energyStorage = new ChamberEnergyStorage();
     private final ContainerData menuData = new ChamberMenuData();
     private EditableMoldingModel model = EditableMoldingModel.empty();
+    private ImprintPattern imprintPattern = ImprintPattern.EMPTY;
+    private @Nullable ImprintCycle imprintCycle;
+    private boolean imprintWallpaper = true;
+    private int pigmentMask;
     private BakedMoldingModel bakedModel = MoldingModelBaker.bake(this.model);
     private PlasticMoldingMachineState machineState = PlasticMoldingMachineState.EDITABLE;
     private MoldingProductionMode selectedMode = MoldingProductionMode.REDSTONE;
@@ -225,6 +259,8 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     private long lastClientSyncGameTime = Long.MIN_VALUE;
     private boolean clientSyncPending;
     private int clayLimit = DEFAULT_CLAY_LIMIT;
+    private MoldingResourceFilter resourceFilter = MoldingResourceFilter.NONE;
+    private int resourceLimit = DEFAULT_RESOURCE_LIMIT;
     private int moldedClayBalls;
     private int requiredClayBalls;
     private int moldFillProgress;
@@ -232,6 +268,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     private boolean typeOverrideCommitted;
     private boolean creativeOverrideLocked;
     private int printingProgress;
+    private int lastProcessingSpeed = 1;
     private int printingTotal;
     private FluidStack printingMaterial = FluidStack.EMPTY;
     private int printingMeltConsumed;
@@ -240,10 +277,11 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         MoldingPrinterMotion.DEFAULT_POSITION,
         0L
     );
-    private int printingMotionTicksRemaining;
+    private int printingMotionStepsRemaining;
     private boolean printingDischargeOpen;
     private MoldingPrintingDoorState printingDoorState = MoldingPrintingDoorState.CLOSED;
     private long printingDoorStartGameTime;
+    private int printingDoorDuration = PRINTING_DOOR_ANIMATION_TICKS;
     private int printingDoorTicksRemaining;
     @Nullable
     private UUID printingDischargeProductId;
@@ -293,7 +331,14 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         chamber.tickRedstone(level);
         chamber.tickResourceSlot();
         chamber.tickGridCharging();
-        if (!chamber.tickPrintingDischarge()) chamber.tickMachine();
+        if (!chamber.tickPrintingDischarge()) {
+            chamber.tickMachine();
+        }
+        int speed = chamber.processingSpeedMultiplier();
+        if (speed != chamber.lastProcessingSpeed) {
+            chamber.lastProcessingSpeed = speed;
+            chamber.requestClientSync();
+        }
         chamber.tickCycleFeedback();
         chamber.flushClientSync();
         chamber.syncPowerState();
@@ -304,6 +349,10 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         super.onLoad();
         if (this.level != null && !this.level.isClientSide()) {
             if (this.machineState == PlasticMoldingMachineState.PROCESSING) {
+                if (this.cycleFormingMode == MoldingFormingMode.IMPRINTING) {
+                    this.syncProductionState(false);
+                    return;
+                }
                 if (this.isPrintingProcess()
                     && this.processingSnapshot != null) {
                     this.reconcilePrintingMotionTime();
@@ -347,6 +396,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     }
 
     public MoldingFormingMode formingMode() {
+        if (this.imprintingComponentPresent()) {
+            return MoldingFormingMode.IMPRINTING;
+        }
         return this.printingComponentPresent()
             ? MoldingFormingMode.PRINTING
             : MoldingFormingMode.CASTING;
@@ -358,6 +410,19 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
 
     public boolean printingComponentPresent() {
         return this.printingComponent() != null;
+    }
+
+    public boolean imprintingComponentPresent() {
+        return this.level != null && this.level.getBlockState(this.worldPosition.above())
+            .is(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get());
+    }
+
+    public ImprintPattern imprintPattern() {
+        return this.imprintPattern;
+    }
+
+    public @Nullable ImprintCycle imprintCycle() {
+        return this.imprintCycle;
     }
 
     private @Nullable Plastic3DPrintingComponentBlockEntity printingComponent() {
@@ -398,8 +463,8 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     public float printingDoorProgress(float partialTick) {
         if (this.level == null) return this.printingDoorState == MoldingPrintingDoorState.OPEN ? 1.0F : 0.0F;
         float linear = Math.clamp(
-            (this.level.getGameTime() + partialTick - this.printingDoorStartGameTime)
-                / PRINTING_DOOR_ANIMATION_TICKS,
+            (this.level.getGameTime() - this.printingDoorStartGameTime + partialTick)
+                / this.printingDoorDuration,
             0.0F,
             1.0F
         );
@@ -457,7 +522,15 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     }
 
     public boolean hasFormingRegionShape(MoldingRegionPart part) {
-        return this.printingComponentPresent() || part.up() < this.completedMoldLayers();
+        return part.up() < this.formingRegionLayers();
+    }
+
+    public boolean hasEnclosedFormingRegion() {
+        return this.printingComponentPresent();
+    }
+
+    public boolean hasImprintPlatformRegion() {
+        return this.imprintingComponentPresent();
     }
 
     /** 出料只对当前这件塑料制品放开成型区碰撞，舱顶和其他实体仍站得住。 */
@@ -479,6 +552,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         MoldingFormingMode formingMode = this.isLocked()
             ? this.cycleFormingMode()
             : this.formingMode();
+        if (formingMode == MoldingFormingMode.IMPRINTING) {
+            return false;
+        }
         if (formingMode == MoldingFormingMode.PRINTING) {
             return !this.isPrintingProcess() && !this.printingDischargeOpen;
         }
@@ -488,8 +564,13 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     }
 
     public void refreshFormingRegionShapes() {
-        if (this.level == null || this.level.isClientSide()) return;
+        if (this.level == null || this.level.isClientSide()) {
+            return;
+        }
         this.stopInterruptedPrinting();
+        if (this.cycleFormingMode == MoldingFormingMode.IMPRINTING && this.isLocked() && !this.imprintingComponentPresent()) {
+            this.endImprint();
+        }
         this.syncProductionState(true);
     }
 
@@ -510,7 +591,24 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         return capacitorEnergy(stack) > 0
             || isPlasticMeltContainer(stack)
             || isCreativeGenerator(stack)
-            || isMultiphaseTranscendium(stack);
+            || isMultiphaseTranscendium(stack)
+            || isSpacetimeSupercomputer(stack);
+    }
+
+    public int processingSpeedMultiplier() {
+        return processingSpeedMultiplier(this.inventory.getItem(RESOURCE_SLOT));
+    }
+
+    public static int processingSpeedMultiplier(ItemStack resource) {
+        return isSpacetimeSupercomputer(resource) ? 4 : 1;
+    }
+
+    public MoldingResourceFilter resourceFilter() {
+        return this.resourceFilter;
+    }
+
+    public int resourceLimit() {
+        return this.resourceLimit;
     }
 
     public int clayLimit() {
@@ -601,6 +699,10 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         return this.inventory;
     }
 
+    public ResourceHandler<ItemResource> itemHandler() {
+        return this.itemHandler;
+    }
+
     public ResourceHandler<ItemResource> clayItemHandler() {
         return this.clayItemHandler;
     }
@@ -642,7 +744,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
             writable,
             this.writerName,
             this.revision,
-            this.model
+            this.model,
+            this.imprintPattern,
+            this.imprintWallpaper
         );
     }
 
@@ -658,7 +762,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
             this.isWriter(player, sessionId),
             this.writerName,
             this.revision,
-            this.model
+            this.model,
+            this.imprintPattern,
+            this.imprintWallpaper
         );
     }
 
@@ -685,6 +791,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     ) {
         if (!this.isWriter(player, sessionId)) return EditOutcome.rejected("invalid_session", this);
         if (baseRevision != this.revision) return EditOutcome.rejected("stale_revision", this);
+        if (this.formingMode() == MoldingFormingMode.IMPRINTING) {
+            return EditOutcome.rejected("not_editable", this);
+        }
         if (this.machineState != PlasticMoldingMachineState.EDITABLE) {
             return EditOutcome.rejected("not_editable", this);
         }
@@ -701,6 +810,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
                 pushHistory(this.undoHistory, this.model);
             } else {
                 next = command.apply(this.model);
+                if (MoldingProductTypes.isImprint(next.requestedType())) {
+                    return EditOutcome.rejected("type_requires_imprinting", this);
+                }
                 MoldingModelBaker.bake(next);
                 pushHistory(this.undoHistory, this.model);
                 this.redoHistory.clear();
@@ -717,6 +829,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     public MachineOutcome toggleLock(long baseRevision) {
         if (baseRevision != this.revision) return MachineOutcome.rejected("stale_revision");
         if (this.printingDischargeOpen) return MachineOutcome.rejected("printing_output_pending");
+        if (this.canImprint()) {
+            return this.imprint();
+        }
         return this.machineState == PlasticMoldingMachineState.EDITABLE
             ? this.requestLock()
             : this.unlock();
@@ -731,6 +846,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     }
 
     private MachineOutcome prepareCurrentModelForCycle() {
+        if (this.formingMode() == MoldingFormingMode.IMPRINTING || MoldingProductTypes.isImprint(this.model.requestedType())) {
+            return MachineOutcome.rejected("not_editable");
+        }
         if (this.bakedModel.analysis().empty()) return MachineOutcome.rejected("empty_model");
         ItemStack resource = this.inventory.getItem(RESOURCE_SLOT);
         boolean creativeOverride = isCreativeGenerator(resource);
@@ -794,14 +912,22 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     }
 
     public MachineOutcome unlock() {
-        if (this.printingDischargeOpen) return MachineOutcome.rejected("printing_output_pending");
+        if (this.printingDischargeOpen) {
+            return MachineOutcome.rejected("printing_output_pending");
+        }
         if (this.machineState == PlasticMoldingMachineState.EDITABLE) {
             return MachineOutcome.rejected("not_locked");
         }
         if (this.machineState == PlasticMoldingMachineState.PROCESSING) {
             return MachineOutcome.rejected("processing");
         }
-        if (!this.returnBatchMelt()) return MachineOutcome.rejected("drain_batch_first");
+        if (this.cycleFormingMode == MoldingFormingMode.IMPRINTING) {
+            this.endImprint();
+            return MachineOutcome.success();
+        }
+        if (!this.returnBatchMelt()) {
+            return MachineOutcome.rejected("drain_batch_first");
+        }
         this.returnMoldedClay();
         this.requiredClayBalls = 0;
         this.moldFillProgress = 0;
@@ -818,24 +944,33 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     }
 
     public MachineOutcome setProductionMode(MoldingProductionMode mode, long baseRevision) {
-        if (baseRevision != this.revision) return MachineOutcome.rejected("stale_revision");
-        if (this.selectedMode == mode) return MachineOutcome.success();
+        if (baseRevision != this.revision) {
+            return MachineOutcome.rejected("stale_revision");
+        }
+        if (this.selectedMode == mode) {
+            return MachineOutcome.success();
+        }
         this.selectedMode = mode;
+        PlasticMoldingMachineState next = this.machineState;
         if (this.printingDischargeOpen) {
             this.cycleMode = mode;
-            this.setMachineState(mode == MoldingProductionMode.CONTINUOUS
+            next = mode == MoldingProductionMode.CONTINUOUS
                 ? PlasticMoldingMachineState.WAITING_NEXT_CYCLE
-                : PlasticMoldingMachineState.EDITABLE);
+                : PlasticMoldingMachineState.EDITABLE;
         } else if (this.machineState == PlasticMoldingMachineState.EDITABLE) {
             this.cycleMode = mode;
         } else if (this.machineState == PlasticMoldingMachineState.WAITING_NEXT_CYCLE
             && mode != MoldingProductionMode.CONTINUOUS) {
             this.cycleMode = mode;
             this.cycleFormingMode = this.formingMode();
-            this.setMachineState(PlasticMoldingMachineState.EDITABLE);
+            next = PlasticMoldingMachineState.EDITABLE;
             this.setWaitReason(MoldingWaitReason.NONE);
         }
-        this.setChanged();
+        if (next == this.machineState) {
+            this.syncProductionState(false);
+        } else {
+            this.setMachineState(next);
+        }
         return MachineOutcome.success();
     }
 
@@ -847,6 +982,31 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         if (this.clayLimit == limit) return MachineOutcome.success();
         this.clayLimit = limit;
         this.setChanged();
+        return MachineOutcome.success();
+    }
+
+    public MachineOutcome setResourceFilter(MoldingResourceFilter filter, long baseRevision) {
+        if (baseRevision != this.revision) {
+            return MachineOutcome.rejected("stale_revision");
+        }
+        if (this.resourceFilter != filter) {
+            this.resourceFilter = filter;
+            this.setChanged();
+        }
+        return MachineOutcome.success();
+    }
+
+    public MachineOutcome setResourceLimit(int limit, long baseRevision) {
+        if (baseRevision != this.revision) {
+            return MachineOutcome.rejected("stale_revision");
+        }
+        if (limit < RESOURCE_LIMIT_MIN || limit > RESOURCE_LIMIT_MAX) {
+            return MachineOutcome.rejected("invalid_resource_limit");
+        }
+        if (this.resourceLimit != limit) {
+            this.resourceLimit = limit;
+            this.setChanged();
+        }
         return MachineOutcome.success();
     }
 
@@ -862,9 +1022,12 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         this.leaseExpiresAt = player.level().getGameTime() + LEASE_TICKS;
         try {
             return switch (action) {
+                case ADD_PIGMENT -> this.addPigment(player, player.containerMenu.getCarried());
                 case TOGGLE_LOCK -> this.toggleLock(baseRevision);
                 case SET_MODE -> this.setProductionMode(MoldingProductionMode.fromProtocolId(value), baseRevision);
                 case SET_CLAY_LIMIT -> this.setClayLimit(value, baseRevision);
+                case SET_RESOURCE_FILTER -> this.setResourceFilter(MoldingResourceFilter.fromProtocolId(value), baseRevision);
+                case SET_RESOURCE_LIMIT -> this.setResourceLimit(value, baseRevision);
                 case INTERACT_STAGING_FLUID -> this.interactWithCarriedFluid(player)
                     ? MachineOutcome.success()
                     : MachineOutcome.rejected("fluid_interaction_failed");
@@ -874,6 +1037,175 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         } catch (IllegalArgumentException exception) {
             return MachineOutcome.rejected("invalid_machine_action");
         }
+    }
+
+    public MachineOutcome editImprint(ServerPlayer player, UUID sessionId, long baseRevision,
+                                      ImprintPattern pattern, boolean wallpaper) {
+        MachineOutcome access = this.validateBlueprintSession(player, sessionId, baseRevision);
+        if (!access.accepted()) {
+            return access;
+        }
+        if (!this.canImprint()) {
+            return MachineOutcome.rejected("not_editable");
+        }
+        if (!this.imprintPattern.equals(pattern) && !this.allowsImprint(pattern, this.imprintPattern)) {
+            return MachineOutcome.rejected("imprint_palette_locked");
+        }
+        this.imprintPattern = pattern.equals(ImprintPattern.EMPTY) ? ImprintPattern.EMPTY : pattern;
+        this.imprintWallpaper = wallpaper;
+        this.revision++;
+        this.requestClientSync();
+        return MachineOutcome.success();
+    }
+
+    private boolean canImprint() {
+        return this.machineState == PlasticMoldingMachineState.EDITABLE && !this.printingDischargeOpen
+            && this.imprintingComponentPresent();
+    }
+
+    private boolean allowsImprint(ImprintPattern pattern, @Nullable ImprintPattern previous) {
+        FluidStack melt = this.stagingTank.getFluid();
+        return ImprintPalette.allows(pattern, previous, PlasticMaterial.fromMelt(melt).orElse(PlasticMaterial.UNIVERSAL),
+            PlasticMeltColor.get(melt), this.pigmentMask);
+    }
+
+    public static @Nullable DyeColor imprintDyeColor(ItemStack stack) {
+        if (!(stack.getItem() instanceof DyeItem)
+            || !BuiltInRegistries.ITEM.getKey(stack.getItem()).getNamespace().equals("minecraft")) {
+            return null;
+        }
+        return stack.get(DataComponents.DYE);
+    }
+
+    public boolean addPigmentFromStack(ServerPlayer player, UUID sessionId, ItemStack stack) {
+        return this.heartbeat(player, sessionId) && this.addPigment(player, stack).accepted();
+    }
+
+    private MachineOutcome addPigment(ServerPlayer player, ItemStack stack) {
+        if (!this.canImprint()) {
+            return MachineOutcome.rejected("not_editable");
+        }
+        DyeColor color = imprintDyeColor(stack);
+        if (color == null) {
+            return MachineOutcome.rejected("imprint_missing_dye");
+        }
+        int pigment = 1 << color.getId();
+        if ((this.pigmentMask & pigment) != 0) {
+            return MachineOutcome.rejected("imprint_duplicate_dye");
+        }
+        this.pigmentMask |= pigment;
+        if (!player.hasInfiniteMaterials()) {
+            stack.shrink(1);
+        }
+        this.requestClientSync();
+        return MachineOutcome.success();
+    }
+
+    private MachineOutcome imprint() {
+        if (this.machineState != PlasticMoldingMachineState.EDITABLE) {
+            return MachineOutcome.rejected("not_editable");
+        }
+        return this.startImprint();
+    }
+
+    private MachineOutcome startImprint() {
+        if (!(this.level instanceof ServerLevel server) || this.printingDischargeOpen || !this.imprintingComponentPresent()
+            || (this.machineState != PlasticMoldingMachineState.EDITABLE
+                && this.machineState != PlasticMoldingMachineState.WAITING_NEXT_CYCLE)) {
+            return MachineOutcome.rejected("not_editable");
+        }
+        Direction front = this.getBlockState().getValue(PlasticMoldingChamberBlock.FACING);
+        if (!PlasticMoldingChamberStructure.isComplete(server, this.worldPosition, front)) {
+            return MachineOutcome.rejected("imprint_incomplete");
+        }
+        int amount = this.imprintPattern.meltCost();
+        if (amount == 0) {
+            return MachineOutcome.rejected("imprint_empty");
+        }
+        FluidStack melt = this.stagingTank.getFluid();
+        if (melt.getAmount() < amount) {
+            return MachineOutcome.rejected("imprint_missing_melt");
+        }
+        if (!this.allowsImprint(this.imprintPattern, null)) {
+            return MachineOutcome.rejected("imprint_palette_locked");
+        }
+        var bounds = this.imprintPattern.croppedBounds();
+        int totalTicks = Math.max(1, ImprintCycle.DURATION / this.processingSpeedMultiplier());
+        var cycle = new ImprintCycle(bounds.pattern(), bounds.originX(), bounds.originY(), this.imprintWallpaper,
+            PlasticMaterial.fromMelt(melt).orElseThrow(), PlasticMeltColor.get(melt), server.getGameTime(), totalTicks);
+        try (var tx = Transaction.openRoot()) {
+            if (this.stagingTank.extract(0, FluidResource.of(melt), amount, tx) != amount) {
+                return MachineOutcome.rejected("imprint_missing_melt");
+            }
+            tx.commit();
+        }
+        this.imprintCycle = cycle;
+        this.cycleMode = this.selectedMode;
+        this.cycleFormingMode = MoldingFormingMode.IMPRINTING;
+        this.setWaitReason(MoldingWaitReason.PROCESSING);
+        this.setMachineState(PlasticMoldingMachineState.PROCESSING);
+        return MachineOutcome.success();
+    }
+
+    private void tickImprint(ServerLevel server, ImprintCycle cycle) {
+        Direction front = this.getBlockState().getValue(PlasticMoldingChamberBlock.FACING);
+        if (!this.imprintingComponentPresent()) {
+            this.endImprint();
+            return;
+        }
+        if (!PlasticMoldingChamberStructure.isComplete(server, this.worldPosition, front)) {
+            // 跨区块时，必须等整个加工区域加载后才能判定结构损坏。
+            if (PlasticMoldingChamberStructure.regionPositions(this.worldPosition, front).stream().allMatch(server::isLoaded)) {
+                this.endImprint();
+            }
+            return;
+        }
+        long elapsed = server.getGameTime() - cycle.startGameTime();
+        int liftTick = Math.max(1, Math.round((float) ImprintCycle.LIFT_END * cycle.totalTicks() / ImprintCycle.DURATION));
+        if (elapsed == liftTick || elapsed == liftTick + Math.max(1, cycle.totalTicks() / 20)) {
+            this.releaseImprintParticles(server, cycle, front);
+        }
+        if (elapsed < cycle.totalTicks()) {
+            return;
+        }
+        var output = this.worldPosition.getCenter().add(0, 1, 0).relative(front, 0.75);
+        var product = new ItemEntity(server, output.x, output.y, output.z, cycle.product());
+        product.setDeltaMovement(front.getStepX() * 0.1, 0.08, front.getStepZ() * 0.1);
+        product.setDefaultPickUpDelay();
+        if (server.addFreshEntity(product)) {
+            MoldingCycleFeedback.success(server, this.worldPosition);
+            if (this.selectedMode == MoldingProductionMode.CONTINUOUS && this.imprintingComponentPresent()) {
+                this.imprintCycle = null;
+                this.cycleMode = MoldingProductionMode.CONTINUOUS;
+                this.setWaitReason(MoldingWaitReason.NONE);
+                this.setMachineState(PlasticMoldingMachineState.WAITING_NEXT_CYCLE);
+            } else {
+                this.endImprint();
+            }
+        }
+    }
+
+    private void releaseImprintParticles(ServerLevel server, ImprintCycle cycle, Direction front) {
+        var bed = this.worldPosition.relative(front.getOpposite(), 2).getBottomCenter().add(0, 0.30, 0);
+        var right = PlasticMoldingChamberStructure.right(front);
+        var random = server.getRandom();
+        double pixel = ImprintCycle.PLATEN_PIXEL / 16d;
+        for (int i = 0; i < 6; i++) {
+            double x = cycle.originX() + random.nextDouble() * cycle.cropped().width() - ImprintPattern.SIZE * 0.5;
+            double y = cycle.originY() + random.nextDouble() * cycle.cropped().height() - ImprintPattern.SIZE * 0.5;
+            var point = bed.relative(right, x * pixel).relative(front, y * pixel);
+            // 数量为零的粒子包会把三个分量作为单颗粒子的初速度，保留向上的速度。
+            server.sendParticles(i == 0 ? ParticleTypes.PORTAL : ParticleTypes.REVERSE_PORTAL, point.x, point.y, point.z,
+                0, random.triangle(0, 0.01), 0.02 + 0.03 * random.nextDouble(), random.triangle(0, 0.01), 1);
+        }
+    }
+
+    private void endImprint() {
+        this.imprintCycle = null;
+        this.cycleMode = this.selectedMode;
+        this.cycleFormingMode = this.formingMode();
+        this.setWaitReason(MoldingWaitReason.NONE);
+        this.setMachineState(PlasticMoldingMachineState.EDITABLE);
     }
 
     private boolean interactWithCarriedFluid(ServerPlayer player) {
@@ -915,6 +1247,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
 
     public MachineOutcome replaceEditableModel(EditableMoldingModel replacement, long baseRevision) {
         if (baseRevision != this.revision) return MachineOutcome.rejected("stale_revision");
+        if (this.formingMode() == MoldingFormingMode.IMPRINTING || MoldingProductTypes.isImprint(replacement.requestedType())) {
+            return MachineOutcome.rejected("not_editable");
+        }
         if (this.machineState != PlasticMoldingMachineState.EDITABLE) {
             return MachineOutcome.rejected("not_editable");
         }
@@ -993,32 +1328,64 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     }
 
     public boolean advancePrintingTick() {
-        if (!this.isPrintingProcess()
-            || this.processingSnapshot == null) {
+        if (!this.isPrintingProcess() || this.processingSnapshot == null) {
             return false;
         }
+        int speed = this.processingSpeedMultiplier();
+        int initialConsumption = this.printingMeltConsumed;
+        MoldingPrinterMotion previousMotion = this.printingMotion;
+        if (this.printingMotionStepsRemaining > 0 && speed != this.lastProcessingSpeed && this.level != null) {
+            long now = this.level.getGameTime();
+            // 装卸超算时从画面上的当前位置继续，已走过的工作步不再计入余程。
+            this.printingMotion = new MoldingPrinterMotion(previousMotion.position(now), previousMotion.to(), now,
+                Math.ceilDiv(this.printingMotionStepsRemaining, speed));
+        }
+        boolean finished = false;
+        for (int step = 0; step < speed; step++) {
+            finished = this.advancePrintingStep(this.printingMeltConsumed == initialConsumption);
+            if (finished || this.waitReason != MoldingWaitReason.PROCESSING) {
+                break;
+            }
+        }
+        if (previousMotion != this.printingMotion) {
+            this.syncPrinterMotion();
+        }
+        return finished;
+    }
+
+    private boolean advancePrintingStep(boolean chargeEnergy) {
         if (this.printingProgress >= this.printingTotal
             && this.printingMotionPhase == MoldingPrintingMotionPhase.IDLE) {
-            if (this.printingMotion.to().equals(MoldingPrinterMotion.DEFAULT_POSITION)) return true;
+            if (this.printingMotion.to().equals(MoldingPrinterMotion.DEFAULT_POSITION)) {
+                return true;
+            }
             this.startPrintingMotion(MoldingPrintingMotionPhase.RETURNING, MoldingPrinterMotion.DEFAULT_POSITION);
             return false;
         }
         if (this.printingMotionPhase == MoldingPrintingMotionPhase.RETURNING) {
-            if (!this.tickPrintingMotionComplete()) return false;
+            if (!this.advancePrintingMotion()) {
+                return false;
+            }
             this.completePrintingMotion(MoldingPrintingMotionPhase.IDLE);
             return true;
         }
-        if (this.printingProgress >= this.printingTotal) return false;
+        if (this.printingProgress >= this.printingTotal) {
+            return false;
+        }
         MoldingVec3 target = printingPosition(this.printingPlan().voxelAt(this.printingProgress));
         if (this.printingMotionPhase == MoldingPrintingMotionPhase.IDLE) {
             this.startPrintingMotion(MoldingPrintingMotionPhase.MOVING_TO_VOXEL, target);
             return false;
         }
         if (this.printingMotionPhase == MoldingPrintingMotionPhase.MOVING_TO_VOXEL) {
-            if (!this.tickPrintingMotionComplete()) return false;
+            if (!this.advancePrintingMotion()) {
+                return false;
+            }
             this.completePrintingMotion(MoldingPrintingMotionPhase.PRINTING_VOXEL);
         }
-        if (this.printingMotionPhase != MoldingPrintingMotionPhase.PRINTING_VOXEL) return false;
+        if (this.printingMotionPhase != MoldingPrintingMotionPhase.PRINTING_VOXEL) {
+            return false;
+        }
         Plastic3DPrintingComponentBlockEntity component = this.printingComponent();
         if (component == null) {
             this.setWaitReason(MoldingWaitReason.MISSING_PRINTING_COMPONENT);
@@ -1041,7 +1408,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
                 return false;
             }
         }
-        if (consumption > 0 && !this.consumeWorkingEnergy()) {
+        if (chargeEnergy && consumption > 0 && !this.consumeWorkingEnergy()) {
             this.setWaitReason(MoldingWaitReason.MISSING_POWER);
             return false;
         }
@@ -1052,10 +1419,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
             );
             if (consumed.getAmount() != consumption
                 || !FluidStack.isSameFluidSameComponents(simulated, consumed)) {
-                this.energy = Math.min(
-                    MoldingPowerBridge.capacity(),
-                    this.energy + MoldingPowerBridge.energyPerWorkingTick()
-                );
+                if (chargeEnergy) {
+                    this.energy += MoldingPowerBridge.energyPerWorkingTick();
+                }
                 this.setWaitReason(MoldingWaitReason.MOLD_READY);
                 return false;
             }
@@ -1079,12 +1445,15 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     }
 
     private void startPrintingMotion(MoldingPrintingMotionPhase phase, MoldingVec3 target) {
-        if (this.level == null) return;
-        MoldingVec3 from = this.printingMotion.position(this.level.getGameTime());
+        if (this.level == null) {
+            return;
+        }
+        long now = this.level.getGameTime();
+        MoldingVec3 from = this.printingMotion.position(now);
         this.printingMotionPhase = phase;
-        this.printingMotion = MoldingPrinterMotion.between(from, target, this.level.getGameTime());
-        this.printingMotionTicksRemaining = this.printingMotion.durationTicks();
-        this.syncPrinterMotion();
+        this.printingMotion = MoldingPrinterMotion.between(from, target, now, this.processingSpeedMultiplier());
+        // 服务端按普通工作步计距离，客户端按游戏刻插值，避免两个时钟重复应用倍率。
+        this.printingMotionStepsRemaining = MoldingPrinterMotion.travelTicks(from, target, 1);
     }
 
     private void completePrintingMotion(MoldingPrintingMotionPhase nextPhase) {
@@ -1093,29 +1462,31 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
             this.level == null ? 0L : this.level.getGameTime()
         );
         this.printingMotionPhase = nextPhase;
-        this.printingMotionTicksRemaining = 0;
-        this.syncPrinterMotion();
+        this.printingMotionStepsRemaining = 0;
     }
 
     private void resetPrintingMotion() {
         long gameTime = this.level == null ? 0L : this.level.getGameTime();
         this.printingMotionPhase = MoldingPrintingMotionPhase.IDLE;
         this.printingMotion = MoldingPrinterMotion.stationary(MoldingPrinterMotion.DEFAULT_POSITION, gameTime);
-        this.printingMotionTicksRemaining = 0;
+        this.printingMotionStepsRemaining = 0;
     }
 
-    private boolean tickPrintingMotionComplete() {
-        if (this.printingMotionTicksRemaining > 0) this.printingMotionTicksRemaining--;
-        return this.printingMotionTicksRemaining == 0;
+    private boolean advancePrintingMotion() {
+        if (this.printingMotionStepsRemaining > 0) {
+            this.printingMotionStepsRemaining--;
+        }
+        return this.printingMotionStepsRemaining == 0;
     }
 
     private void reconcilePrintingMotionTime() {
-        if (this.level == null || this.printingMotionTicksRemaining == 0) return;
+        if (this.level == null || this.printingMotionStepsRemaining == 0) {
+            return;
+        }
         long elapsed = Math.max(0L, this.level.getGameTime() - this.printingMotion.startGameTime());
-        this.printingMotionTicksRemaining = Math.max(
-            0,
-            this.printingMotion.durationTicks() - (int) Math.min(Integer.MAX_VALUE, elapsed)
-        );
+        int duration = this.printingMotion.durationTicks();
+        int remaining = Math.clamp((duration - Math.min(elapsed, duration)) * this.lastProcessingSpeed, 0, Integer.MAX_VALUE);
+        this.printingMotionStepsRemaining = Math.min(this.printingMotionStepsRemaining, remaining);
     }
 
     private void syncPrinterMotion() {
@@ -1277,6 +1648,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         this.printingDoorTicksRemaining = 0;
         this.printingDischargeProductId = null;
         this.processingSnapshot = null;
+        this.imprintCycle = null;
         this.typeOverrideCommitted = false;
         this.creativeOverrideLocked = false;
     }
@@ -1340,8 +1712,8 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         if (displayedMode == MoldingFormingMode.PRINTING) {
             lines.add(Component.translatable(
                 "tooltip.anvilcraftplasticraft.molding.printing_rates",
-                PRINTING_PUMP_RATE,
-                PRINTING_CONSUMPTION_RATE
+                PRINTING_PUMP_RATE * this.lastProcessingSpeed,
+                PRINTING_CONSUMPTION_RATE * this.lastProcessingSpeed
             ).withStyle(ChatFormatting.GRAY));
         }
         if (displayedMode == MoldingFormingMode.CASTING) {
@@ -1361,8 +1733,18 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         return lines;
     }
 
+    private boolean hasRedstoneSignal(Level level) {
+        if (level.hasNeighborSignal(this.worldPosition)) {
+            return true;
+        }
+        BlockPos top = this.worldPosition.above();
+        BlockState component = level.getBlockState(top);
+        return (component.is(PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.get())
+            || component.is(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get())) && level.hasNeighborSignal(top);
+    }
+
     private void tickRedstone(Level level) {
-        boolean powered = level.hasNeighborSignal(this.worldPosition);
+        boolean powered = this.hasRedstoneSignal(level);
         boolean rising = powered && !this.redstonePowered;
         if (powered != this.redstonePowered) {
             this.redstonePowered = powered;
@@ -1372,7 +1754,11 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
             && this.selectedMode == MoldingProductionMode.REDSTONE
             && this.machineState == PlasticMoldingMachineState.EDITABLE
             && !this.printingDischargeOpen) {
-            this.requestLock();
+            if (this.canImprint()) {
+                this.imprint();
+            } else {
+                this.requestLock();
+            }
         }
     }
 
@@ -1438,8 +1824,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         if (this.level == null) return;
         this.printingDoorState = state;
         this.printingDoorStartGameTime = this.level.getGameTime();
+        this.printingDoorDuration = Math.max(1, PRINTING_DOOR_ANIMATION_TICKS / this.processingSpeedMultiplier());
         this.printingDoorTicksRemaining = switch (state) {
-            case OPENING, CLOSING -> PRINTING_DOOR_ANIMATION_TICKS;
+            case OPENING, CLOSING -> this.printingDoorDuration;
             case CLOSED, OPEN -> 0;
         };
         this.syncProductionState(false);
@@ -1455,7 +1842,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         long elapsed = Math.max(0L, this.level.getGameTime() - this.printingDoorStartGameTime);
         this.printingDoorTicksRemaining = Math.max(
             0,
-            PRINTING_DOOR_ANIMATION_TICKS - (int) Math.min(Integer.MAX_VALUE, elapsed)
+            this.printingDoorDuration - (int) Math.min(Integer.MAX_VALUE, elapsed)
         );
     }
 
@@ -1472,13 +1859,20 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
 
     private void tickResourceSlot() {
         ItemStack input = this.inventory.getItem(RESOURCE_SLOT);
-        if (input.isEmpty()) return;
-        if (isCreativeGenerator(input) || isMultiphaseTranscendium(input)) return;
-        if (this.tryEmptyResourceFluidContainer(input)) return;
+        if (input.isEmpty() || isCreativeGenerator(input) || isMultiphaseTranscendium(input) || isSpacetimeSupercomputer(input)) {
+            return;
+        }
+        if (this.tryEmptyResourceFluidContainer(input)) {
+            return;
+        }
 
         int capacitorEnergy = capacitorEnergy(input);
-        if (capacitorEnergy <= 0 || MoldingPowerBridge.capacity() - this.energy < capacitorEnergy) return;
-        if (!(input.getItem() instanceof IFullCapacitor capacitor)) return;
+        if (capacitorEnergy <= 0 || MoldingPowerBridge.capacity() - this.energy < capacitorEnergy) {
+            return;
+        }
+        if (!(input.getItem() instanceof IFullCapacitor capacitor)) {
+            return;
+        }
         ItemStack emptyCapacitor = capacitor.getEmpty(input.copyWithCount(1));
         this.energy += capacitorEnergy;
         this.finishResourceInput(emptyCapacitor);
@@ -1547,8 +1941,12 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
             case EDITABLE -> {
             }
             case PROCESSING -> {
-                if (this.level instanceof ServerLevel serverLevel && this.isPrintingProcess()) {
-                    if (this.stopInterruptedPrinting()) return;
+                if (!(this.level instanceof ServerLevel serverLevel)) {
+                    return;
+                }
+                if (this.imprintCycle != null) {
+                    this.tickImprint(serverLevel, this.imprintCycle);
+                } else if (this.isPrintingProcess() && !this.stopInterruptedPrinting()) {
                     PlasticMoldingAnvilProcessor.tickPrinting(serverLevel, this);
                 }
             }
@@ -1556,8 +1954,11 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
             case MOLD_FILLING -> this.tickMoldFilling();
             case MOLD_READY -> this.tickMeltPump();
             case PROCESS_READY -> {
-                if (this.cycleFormingMode == MoldingFormingMode.PRINTING) this.tickPrintingStart();
-                else this.tickMeltPump();
+                if (this.cycleFormingMode == MoldingFormingMode.PRINTING) {
+                    this.tickPrintingStart();
+                } else {
+                    this.tickMeltPump();
+                }
             }
             case WAITING_NEXT_CYCLE -> this.tickWaitingNextCycle();
         }
@@ -1659,24 +2060,23 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
             this.setWaitReason(MoldingWaitReason.MOLD_READY);
             return;
         }
-        int nextProgress = this.moldFillProgress + 1;
-        int completedLayers = nextProgress / MOLD_FILL_LAYER_TICKS;
-        int nextClayTarget = nextProgress % MOLD_FILL_LAYER_TICKS == 0
-            ? clayTargetForLayer(completedLayers, this.requiredClayBalls)
-            : this.moldedClayBalls;
-        int requiredNow = Math.max(0, nextClayTarget - this.moldedClayBalls);
-        if (this.inventory.getItem(CLAY_SLOT).getCount() < requiredNow) {
+        int targetProgress = Math.min(MOLD_FILL_TICKS, this.moldFillProgress + this.processingSpeedMultiplier());
+        int nextProgress = this.moldFillProgress;
+        int clayTarget = this.moldedClayBalls;
+        int availableClay = clayTarget + this.inventory.getItem(CLAY_SLOT).getCount();
+        while (nextProgress < targetProgress) {
+            int nextLayer = (nextProgress + 1) / MOLD_FILL_LAYER_TICKS;
+            int requiredClay = clayTargetForLayer(nextLayer, this.requiredClayBalls);
+            if (requiredClay > availableClay) {
+                break;
+            }
+            clayTarget = requiredClay;
+            nextProgress++;
+        }
+        if (nextProgress == this.moldFillProgress) {
             this.setWaitReason(MoldingWaitReason.MISSING_CLAY);
             return;
         }
-        if (!this.hasWorkingEnergy()) {
-            this.setWaitReason(MoldingWaitReason.MISSING_POWER);
-            return;
-        }
-        this.advanceMoldFill(nextProgress, nextClayTarget);
-    }
-
-    private void advanceMoldFill(int nextProgress, int clayTarget) {
         if (!this.consumeWorkingEnergy()) {
             this.setWaitReason(MoldingWaitReason.MISSING_POWER);
             return;
@@ -1702,7 +2102,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
             this.setMachineState(PlasticMoldingMachineState.MOLD_READY);
             this.setWaitReason(MoldingWaitReason.MOLD_READY);
         } else {
-            this.setWaitReason(MoldingWaitReason.MOLD_FILLING);
+            this.setWaitReason(nextProgress < targetProgress ? MoldingWaitReason.MISSING_CLAY : MoldingWaitReason.MOLD_FILLING);
         }
         this.syncProductionState(previousRegionLayers != this.formingRegionLayers());
     }
@@ -1737,7 +2137,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         int pumpRate = this.cycleFormingMode == MoldingFormingMode.PRINTING
             ? PRINTING_PUMP_RATE
             : MOLDING_PUMP_RATE;
-        int transfer = Math.min(pumpRate, Math.min(remaining, this.stagingTank.getFluidAmount()));
+        int transfer = Math.min(pumpRate * this.processingSpeedMultiplier(), Math.min(remaining, this.stagingTank.getFluidAmount()));
         FluidStack candidate = this.stagingTank.getFluid().copyWithAmount(transfer);
         if (this.fillFormingFluid(candidate, IFluidHandler.FluidAction.SIMULATE) != transfer) {
             this.setWaitReason(MoldingWaitReason.BATCH_FULL);
@@ -1767,8 +2167,23 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     }
 
     private void tickWaitingNextCycle() {
+        if (this.cycleFormingMode == MoldingFormingMode.IMPRINTING && !this.imprintingComponentPresent()) {
+            this.endImprint();
+            return;
+        }
         if (!this.structureComplete) {
             this.setWaitReason(MoldingWaitReason.STRUCTURE_INCOMPLETE);
+            return;
+        }
+        if (this.formingMode() == MoldingFormingMode.IMPRINTING) {
+            MachineOutcome outcome = this.startImprint();
+            if (!outcome.accepted()) {
+                this.setWaitReason(switch (outcome.reason()) {
+                    case "imprint_missing_melt" -> MoldingWaitReason.MOLD_READY;
+                    case "imprint_incomplete" -> MoldingWaitReason.STRUCTURE_INCOMPLETE;
+                    default -> MoldingWaitReason.INVALID_MODEL;
+                });
+            }
             return;
         }
         if (!this.regionIsClear()) {
@@ -1776,7 +2191,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
             return;
         }
         MachineOutcome outcome = this.prepareCurrentModelForCycle();
-        if (!outcome.accepted()) this.setWaitReason(MoldingWaitReason.INVALID_MODEL);
+        if (!outcome.accepted()) {
+            this.setWaitReason(MoldingWaitReason.INVALID_MODEL);
+        }
     }
 
     private boolean stopInterruptedPrinting() {
@@ -2057,7 +2474,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         return PlasticMaterial.isMelt(stack);
     }
 
-    private static boolean isPlasticMeltContainer(ItemStack stack) {
+    public static boolean isPlasticMeltContainer(ItemStack stack) {
         return isPlasticMelt(FluidUtil.getFirstStackContained(stack.copyWithCount(1)));
     }
 
@@ -2069,6 +2486,10 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
 
     public static boolean isCreativeGenerator(ItemStack stack) {
         return !stack.isEmpty() && stack.is(ModBlocks.CREATIVE_GENERATOR.asItem());
+    }
+
+    public static boolean isSpacetimeSupercomputer(ItemStack stack) {
+        return !stack.isEmpty() && stack.is(ModBlocks.SPACETIME_SUPERCOMPUTER.asItem());
     }
 
     public static boolean isMultiphaseTranscendium(ItemStack stack) {
@@ -2085,7 +2506,10 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     }
 
     private int formingRegionLayers() {
-        return this.printingComponentPresent() ? MOLD_FILL_LAYERS : this.completedMoldLayers();
+        if (this.hasEnclosedFormingRegion()) {
+            return MOLD_FILL_LAYERS;
+        }
+        return this.hasImprintPlatformRegion() ? 1 : this.completedMoldLayers();
     }
 
     private int completedMoldLayers() {
@@ -2147,6 +2571,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         tag.putLong(TAG_REVISION, this.revision);
         this.saveInventory(tag.child(TAG_INVENTORY));
         tag.putInt(TAG_CLAY_COUNT, this.inventory.getItem(CLAY_SLOT).getCount());
+        tag.putInt(TAG_RESOURCE_COUNT, this.inventory.getItem(RESOURCE_SLOT).getCount());
         this.saveProduction(tag);
     }
 
@@ -2166,6 +2591,10 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         this.batchTank.setCapacity(this.bakedModel.analysis().minimumMeltMillibuckets());
         this.revision = Math.max(0L, tag.getLongOr(TAG_REVISION, 0L));
         this.loadInventory(tag);
+        this.lastProcessingSpeed = Math.clamp(tag.getIntOr(TAG_PROCESSING_SPEED, 1), 1, 4);
+        this.imprintPattern = tag.read("ImprintPattern", ImprintPattern.CODEC).orElse(ImprintPattern.EMPTY);
+        this.imprintWallpaper = tag.getBooleanOr("ImprintWallpaper", true);
+        this.pigmentMask = tag.getIntOr("Pigments", 0) & ImprintPalette.ALL_PIGMENTS;
         this.loadProduction(tag);
         this.clearLease();
     }
@@ -2173,11 +2602,10 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     private void saveInventory(ValueOutput output) {
         NonNullList<ItemStack> savedItems = NonNullList.withSize(INVENTORY_SIZE, ItemStack.EMPTY);
         for (int slot = 0; slot < INVENTORY_SIZE; slot++) {
-            savedItems.set(slot, this.inventory.getItem(slot).copy());
+            ItemStack stack = this.inventory.getItem(slot);
+            // 两个可扩容槽的数量独立保存，避免超过物品堆编解码器的上限。
+            savedItems.set(slot, slot == CLAY_SLOT || slot == RESOURCE_SLOT ? stack.copyWithCount(1) : stack.copy());
         }
-        ItemStack clay = savedItems.get(CLAY_SLOT);
-        // 1.21.1 的 ItemStack 编码不接受三位数数量，槽位保留物品组件，数量单独持久化。
-        if (!clay.isEmpty()) clay.setCount(1);
         ContainerHelper.saveAllItems(output, savedItems);
     }
 
@@ -2195,6 +2623,13 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         } else {
             clay.setCount(clayCount);
         }
+        ItemStack resource = this.inventory.getItem(RESOURCE_SLOT);
+        int count = Math.clamp(tag.getIntOr(TAG_RESOURCE_COUNT, 0), 0, RESOURCE_LIMIT_MAX);
+        if (count == 0) {
+            this.inventory.getItems().set(RESOURCE_SLOT, ItemStack.EMPTY);
+        } else if (!resource.isEmpty()) {
+            resource.setCount(count);
+        }
     }
 
     @Override
@@ -2207,9 +2642,20 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     }
 
     private void saveProduction(ValueOutput tag) {
+        tag.putInt(TAG_PROCESSING_SPEED, this.lastProcessingSpeed);
+        if (this.imprintPattern != ImprintPattern.EMPTY) {
+            tag.store("ImprintPattern", ImprintPattern.CODEC, this.imprintPattern);
+        }
+        tag.putBoolean("ImprintWallpaper", this.imprintWallpaper);
+        tag.putInt("Pigments", this.pigmentMask);
+        if (this.imprintCycle != null) {
+            tag.store("ImprintCycle", ImprintCycle.CODEC, this.imprintCycle);
+        }
         tag.putString(TAG_MACHINE_STATE, this.machineState.getSerializedName());
         tag.putBoolean(TAG_STRUCTURE_COMPLETE, this.structureComplete);
         tag.putInt(TAG_CLAY_LIMIT, this.clayLimit);
+        tag.putString(TAG_RESOURCE_FILTER, this.resourceFilter.getSerializedName());
+        tag.putInt(TAG_RESOURCE_LIMIT, this.resourceLimit);
         tag.putInt(TAG_MOLDED_CLAY, this.moldedClayBalls);
         tag.putInt(TAG_REQUIRED_CLAY, this.requiredClayBalls);
         tag.putInt(TAG_FILL_PROGRESS, this.moldFillProgress);
@@ -2232,10 +2678,11 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         tag.putDouble(TAG_PRINTING_MOTION_TO_Z, this.printingMotion.to().z());
         tag.putLong(TAG_PRINTING_MOTION_START, this.printingMotion.startGameTime());
         tag.putInt(TAG_PRINTING_MOTION_DURATION, this.printingMotion.durationTicks());
-        tag.putInt(TAG_PRINTING_MOTION_REMAINING, this.printingMotionTicksRemaining);
+        tag.putInt(TAG_PRINTING_MOTION_REMAINING, this.printingMotionStepsRemaining);
         tag.putBoolean(TAG_PRINTING_DISCHARGE_OPEN, this.printingDischargeOpen);
         tag.putString(TAG_PRINTING_DOOR_STATE, this.printingDoorState.name());
         tag.putLong(TAG_PRINTING_DOOR_START, this.printingDoorStartGameTime);
+        tag.putInt(TAG_PRINTING_DOOR_DURATION, this.printingDoorDuration);
         tag.putInt(TAG_PRINTING_DOOR_REMAINING, this.printingDoorTicksRemaining);
         if (this.printingDischargeProductId != null) {
             tag.store(TAG_PRINTING_DISCHARGE_PRODUCT, UUIDUtil.CODEC, this.printingDischargeProductId);
@@ -2250,6 +2697,8 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         this.processingSnapshot = null;
         this.machineState = PlasticMoldingMachineState.fromSerializedName(tag.getStringOr(TAG_MACHINE_STATE, ""));
         this.structureComplete = tag.getBooleanOr(TAG_STRUCTURE_COMPLETE, false);
+        this.resourceFilter = MoldingResourceFilter.fromSerializedName(tag.getStringOr(TAG_RESOURCE_FILTER, "none"));
+        this.resourceLimit = Math.clamp(tag.getIntOr(TAG_RESOURCE_LIMIT, DEFAULT_RESOURCE_LIMIT), RESOURCE_LIMIT_MIN, RESOURCE_LIMIT_MAX);
         this.clayLimit = tag.keySet().contains(TAG_CLAY_LIMIT)
             ? Math.clamp(tag.getIntOr(TAG_CLAY_LIMIT, 0), CLAY_LIMIT_MIN, CLAY_LIMIT_MAX)
             : DEFAULT_CLAY_LIMIT;
@@ -2262,6 +2711,13 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         this.selectedMode = MoldingProductionMode.fromSerializedName(tag.getStringOr(TAG_SELECTED_MODE, ""));
         this.cycleMode = MoldingProductionMode.fromSerializedName(tag.getStringOr(TAG_CYCLE_MODE, ""));
         this.cycleFormingMode = MoldingFormingMode.fromSerializedName(tag.getStringOr(TAG_CYCLE_FORMING_MODE, ""));
+        this.imprintCycle = null;
+        if (this.machineState == PlasticMoldingMachineState.PROCESSING && this.cycleFormingMode == MoldingFormingMode.IMPRINTING) {
+            this.imprintCycle = tag.read("ImprintCycle", ImprintCycle.CODEC).orElse(null);
+            if (this.imprintCycle == null) {
+                this.machineState = PlasticMoldingMachineState.EDITABLE;
+            }
+        }
         if (this.cycleFormingMode != MoldingFormingMode.PRINTING) {
             this.printingPlan = null;
         } else {
@@ -2314,10 +2770,10 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
             tag.getLongOr(TAG_PRINTING_MOTION_START, 0L),
             Math.max(0, tag.getIntOr(TAG_PRINTING_MOTION_DURATION, 0))
         );
-        this.printingMotionTicksRemaining = Math.clamp(
+        this.printingMotionStepsRemaining = Math.clamp(
             tag.getIntOr(TAG_PRINTING_MOTION_REMAINING, 0),
             0,
-            this.printingMotion.durationTicks()
+            Math.clamp((long) this.printingMotion.durationTicks() * this.lastProcessingSpeed, 0, Integer.MAX_VALUE)
         );
         this.printingDischargeOpen = tag.getBooleanOr(TAG_PRINTING_DISCHARGE_OPEN, false);
         try {
@@ -2328,10 +2784,12 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
                 : MoldingPrintingDoorState.CLOSED;
         }
         this.printingDoorStartGameTime = tag.getLongOr(TAG_PRINTING_DOOR_START, 0L);
+        this.printingDoorDuration = Math.clamp(tag.getIntOr(TAG_PRINTING_DOOR_DURATION, PRINTING_DOOR_ANIMATION_TICKS),
+            1, PRINTING_DOOR_ANIMATION_TICKS);
         this.printingDoorTicksRemaining = Math.clamp(
             tag.getIntOr(TAG_PRINTING_DOOR_REMAINING, 0),
             0,
-            PRINTING_DOOR_ANIMATION_TICKS
+            this.printingDoorDuration
         );
         this.printingDischargeProductId = tag.read(TAG_PRINTING_DISCHARGE_PRODUCT, UUIDUtil.CODEC).orElse(null);
         this.redstonePowered = tag.getBooleanOr(TAG_REDSTONE_POWERED, false);
@@ -2415,7 +2873,10 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
 
         @Override
         public int getMaxStackSize(ItemStack stack) {
-            return stack.is(Items.CLAY_BALL) ? CLAY_LIMIT_MAX : stack.getMaxStackSize();
+            if (stack.is(Items.CLAY_BALL)) {
+                return CLAY_LIMIT_MAX;
+            }
+            return isResourceInput(stack) ? RESOURCE_LIMIT_MAX : stack.getMaxStackSize();
         }
 
         @Override
@@ -2429,25 +2890,44 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         }
     }
 
-    private final class ClayItemHandler extends ItemStackResourceHandler {
+    private final class ChamberItemSlot extends ItemStackResourceHandler {
+        private final int slot;
+
+        private ChamberItemSlot(int slot) {
+            this.slot = slot;
+        }
+
         @Override
         protected ItemStack getStack() {
-            return inventory.getItem(CLAY_SLOT);
+            return inventory.getItem(this.slot);
         }
 
         @Override
         protected void setStack(ItemStack stack) {
-            inventory.setItem(CLAY_SLOT, stack);
+            inventory.setItem(this.slot, stack, true);
+        }
+
+        @Override
+        protected void onRootCommit(ItemStack previous) {
+            inventory.setChanged();
         }
 
         @Override
         protected boolean isValid(ItemResource resource) {
-            return resource.is(Items.CLAY_BALL);
+            return inventory.canPlaceItem(this.slot, resource.toStack(1));
         }
 
         @Override
         protected int getCapacity(ItemResource resource) {
-            return clayLimit;
+            return this.slot == CLAY_SLOT ? clayLimit : resourceLimit;
+        }
+
+        @Override
+        public int extract(int index, ItemResource resource, int amount, TransactionContext transaction) {
+            if (this.slot == RESOURCE_SLOT && creativeOverrideLocked && resource.is(ModBlocks.CREATIVE_GENERATOR.asItem())) {
+                return 0;
+            }
+            return super.extract(index, resource, amount, transaction);
         }
     }
 
@@ -2569,6 +3049,12 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
                 case 19 -> PlasticMoldingChamberBlockEntity.this.printingTotal;
                 case 20 -> PlasticMoldingChamberBlockEntity.this.printingDischargeOpen ? 1 : 0;
                 case 21 -> PlasticMoldingChamberBlockEntity.this.redoHistory.isEmpty() ? 0 : 1;
+                case 22 -> PlasticMoldingChamberBlockEntity.this.pigmentMask;
+                case 23 -> PlasticMeltColor.get(PlasticMoldingChamberBlockEntity.this.stagingTank.getFluid()).getId();
+                case 24 -> PlasticMaterial.fromMelt(PlasticMoldingChamberBlockEntity.this.stagingTank.getFluid())
+                    .orElse(PlasticMaterial.UNIVERSAL).ordinal();
+                case 25 -> PlasticMoldingChamberBlockEntity.this.resourceFilter.protocolId();
+                case 26 -> PlasticMoldingChamberBlockEntity.this.resourceLimit;
                 default -> 0;
             };
         }

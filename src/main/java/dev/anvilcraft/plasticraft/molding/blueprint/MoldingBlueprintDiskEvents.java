@@ -15,7 +15,10 @@ public final class MoldingBlueprintDiskEvents {
 
     @SubscribeEvent
     public static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
-        if (!event.getEntity().isShiftKeyDown() || !MoldingBlueprintDisk.hasBlueprintData(event.getItemStack())) return;
+        if (!event.getEntity().isShiftKeyDown() || (!MoldingBlueprintDisk.hasBlueprintData(event.getItemStack())
+            && !MoldingBlueprintDisk.hasImprint(event.getItemStack()))) {
+            return;
+        }
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
         if (event.getEntity() instanceof ServerPlayer player && MoldingBlueprintDisk.clear(event.getItemStack())) {

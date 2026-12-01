@@ -12,6 +12,7 @@ import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.util.ARGB;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -142,6 +143,7 @@ public final class PlasticRenderGeometry implements MultiBufferSource {
             put(0, x);
             put(1, y);
             put(2, z);
+            this.vertices[this.size - STRIDE + 6] = OverlayTexture.NO_OVERLAY;
             return this;
         }
 

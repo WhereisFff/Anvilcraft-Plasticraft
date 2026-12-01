@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.mixin;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import dev.anvilcraft.plasticraft.entity.collision.BondedPlasticShapeIndex;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticProjectileClipContext;
+import dev.dubhe.anvilcraft.block.utility.redstone.BigRedButtonBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.BlockGetter;
@@ -38,10 +39,17 @@ abstract class ClipContextMixin implements PlasticProjectileClipContext {
     private VoxelShape plasticraft$excludeCompatibilityShape(
         VoxelShape original, BlockState state, BlockGetter level, BlockPos pos
     ) {
-        if (!this.plasticraft$usesExactPlasticCollision()) return original;
+        boolean cap = state.getBlock() instanceof BigRedButtonBlock
+            && this.plasticraft$clipsBottleCaps();
+        if (!cap && !this.plasticraft$usesExactPlasticCollision()) return original;
         BondedPlasticShapeIndex.Entry entry = BondedPlasticShapeIndex.entryAt(level, pos);
         // 精确命中在整条射线遍历后统一比较，避免粗略轮廓提前截断后方方块和流体查询。
         return entry != null && !entry.convexShapes().isEmpty() && BondedPlasticShapeIndex.isCurrent(level, pos)
             ? Shapes.empty() : original;
+    }
+
+    @Override
+    public boolean plasticraft$clipsBottleCaps() {
+        return this.block == ClipContext.Block.OUTLINE || this.block == ClipContext.Block.COLLIDER;
     }
 }

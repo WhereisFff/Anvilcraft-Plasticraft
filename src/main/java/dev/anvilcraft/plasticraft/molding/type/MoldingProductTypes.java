@@ -28,6 +28,9 @@ public final class MoldingProductTypes {
     public static final Identifier CAULDRON_ID = AnvilcraftPlasticraft.of("cauldron");
     public static final Identifier LARGE_CAULDRON_ID = AnvilcraftPlasticraft.of("large_cauldron");
     public static final Identifier TRAY_ID = AnvilcraftPlasticraft.of("tray");
+    public static final Identifier BOTTLE_CAP_ID = AnvilcraftPlasticraft.of("bottle_cap");
+    public static final Identifier WALLPAPER_ID = AnvilcraftPlasticraft.of("wallpaper");
+    public static final Identifier STICKER_ID = AnvilcraftPlasticraft.of("sticker");
     private static final Map<Identifier, MoldingProductType> TYPES = createTypes();
 
     private MoldingProductTypes() {
@@ -78,6 +81,10 @@ public final class MoldingProductTypes {
 
     public static boolean isTray(Identifier id) {
         return storageKind(id) == MoldingProductType.StorageKind.TRAY;
+    }
+
+    public static boolean isImprint(Identifier id) {
+        return WALLPAPER_ID.equals(id) || STICKER_ID.equals(id);
     }
 
     public static boolean selectable(Identifier id) {
@@ -201,6 +208,9 @@ public final class MoldingProductTypes {
         register(types, new CauldronType());
         register(types, new LargeCauldronType());
         register(types, new TrayType());
+        register(types, new MoldingBottleCap());
+        register(types, new ImprintType(WALLPAPER_ID));
+        register(types, new ImprintType(STICKER_ID));
         return types;
     }
 
@@ -211,6 +221,18 @@ public final class MoldingProductTypes {
     private static void register(Map<Identifier, MoldingProductType> types, MoldingProductType type) {
         if (types.putIfAbsent(type.id(), type) != null) {
             throw new IllegalStateException("Duplicate molding product type " + type.id());
+        }
+    }
+
+    private record ImprintType(Identifier id) implements MoldingProductType {
+        @Override
+        public String translationKey() {
+            return typeTranslationKey(this.id);
+        }
+
+        @Override
+        public MoldingTypeValidation validate(MoldingFunctionalAnalysis analysis) {
+            return MoldingTypeValidation.invalid("requires_imprinting");
         }
     }
 

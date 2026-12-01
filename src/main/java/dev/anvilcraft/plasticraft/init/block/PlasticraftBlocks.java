@@ -18,6 +18,7 @@ import dev.anvilcraft.plasticraft.block.HighViscosityResinBlock;
 import dev.anvilcraft.plasticraft.block.HighViscosityResinCauldronBlock;
 import dev.anvilcraft.plasticraft.block.HighViscosityResinFluidBlock;
 import dev.anvilcraft.plasticraft.block.Plastic3DPrintingComponentBlock;
+import dev.anvilcraft.plasticraft.block.PlasticImprintingComponentBlock;
 import dev.anvilcraft.plasticraft.block.PlasticMoldingChamberBlock;
 import dev.anvilcraft.plasticraft.block.PlasticMoldingRegionBlock;
 import dev.anvilcraft.plasticraft.block.PlasticOilCauldronBlock;
@@ -38,6 +39,7 @@ import dev.anvilcraft.plasticraft.item.HardenedResinCauldronItem;
 import dev.anvilcraft.plasticraft.item.HeatResistantPlasticBlockItem;
 import dev.anvilcraft.plasticraft.item.HighViscosityResinBlockItem;
 import dev.anvilcraft.plasticraft.item.Plastic3DPrintingComponentItem;
+import dev.anvilcraft.plasticraft.item.PlasticMoldingComponentItem;
 import dev.anvilcraft.plasticraft.item.PlasticMoldingChamberItem;
 import dev.anvilcraft.plasticraft.item.ResinAnvilItem;
 import dev.anvilcraft.plasticraft.item.UniversalPlasticBlockItem;
@@ -118,6 +120,19 @@ public final class PlasticraftBlocks {
             .model(() -> (ctx, gen) -> gen.createWithExistingModel(ctx.get(), gen.modLoc("block/print_component")))
             .build()
             .register();
+
+    public static final BlockEntry<PlasticImprintingComponentBlock> PLASTIC_IMPRINTING_COMPONENT = AnvilcraftPlasticraft.REGISTRUM
+        .block("plastic_imprinting_component", PlasticImprintingComponentBlock::new)
+        .initialProperties(() -> Blocks.IRON_BLOCK)
+        .properties(properties -> properties.noOcclusion().strength(5, 1200).pushReaction(PushReaction.BLOCK))
+        .lang("Plastic Imprinting Component")
+        .tag(BlockTags.MINEABLE_WITH_PICKAXE)
+        .loot(RegistrumBlockLootTables::dropSelf)
+        .blockstate(() -> (ctx, gen) -> poweredMachineModels(gen, ctx.get(), "imprint_component_body", "imprint_component_off"))
+        .item(PlasticMoldingComponentItem::new)
+        .model(() -> (ctx, gen) -> gen.createWithExistingModel(ctx.get(), gen.modLoc("block/" + ctx.getName())))
+        .build()
+        .register();
 
     public static final BlockEntry<PlasticMoldingRegionBlock> PLASTIC_MOLDING_REGION = AnvilcraftPlasticraft.REGISTRUM
         .block("plastic_molding_region", PlasticMoldingRegionBlock::new)

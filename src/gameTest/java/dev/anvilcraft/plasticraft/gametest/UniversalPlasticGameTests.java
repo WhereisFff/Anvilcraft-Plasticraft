@@ -113,9 +113,12 @@ public final class UniversalPlasticGameTests {
             float health = protectedTarget.getHealth();
             laser.tick(helper.getLevel());
             check(clear.isAlive(), mode + " damaged transparent plastic");
-            check(opaque.isRemoved(), mode + " did not destroy its opaque plastic target");
+            check(opaque.isAlive(), mode + " destroyed its opaque plastic target on the first hit");
             check(targetPos.equals(laser.getIrradiateBlockPos()), mode + " did not stop at the opaque plastic surface");
             check(protectedTarget.getHealth() == health, mode + " damaged a mob behind the opaque plastic blocker");
+            laser.tick(helper.getLevel());
+            check(opaque.isRemoved(), mode + " did not destroy its opaque plastic target on the second hit");
+            check(clear.isAlive() && protectedTarget.getHealth() == health, mode + " damaged an entity outside its target");
             helper.getLevel().removeBlock(origin, false);
         }
         helper.succeed();
@@ -148,6 +151,56 @@ public final class UniversalPlasticGameTests {
         helper.succeed();
     }
 
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "7x5x7", floor = true)
+    @TestHolder(description = "Survival attacks break plastic entities only on a follow-up hit within ten ticks")
+    static void survivalEntityDestructionRequiresTwoHits(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos pos = helper.absolutePos(new BlockPos(3, 2, 3));
+        UniversalPlasticEntity entity = createUniversal(helper, pos.getBottomCenter(),
+            PlasticraftBlocks.UNIVERSAL_PLASTIC.getDefaultState(), PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack());
+        entity.setNoGravity(true);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var attack = level.damageSources().playerAttack(player);
+        AABB bounds = new AABB(pos).inflate(1);
+
+        helper.startSequence()
+            .thenExecute(() -> {
+                check(entity.hurtServer(level, attack, 1f) && entity.isAlive(), "first survival hit destroyed the plastic entity");
+                check(level.getEntitiesOfClass(ItemEntity.class, bounds).isEmpty(), "first survival hit dropped items");
+            })
+            .thenExecuteAfter(11, () -> {
+                check(entity.hurtServer(level, attack, 1f) && entity.isAlive(), "an expired hit still counted toward destruction");
+                check(level.getEntitiesOfClass(ItemEntity.class, bounds).isEmpty(), "a hit after expiry dropped items");
+            })
+            .thenExecuteAfter(10, () -> {
+                check(entity.hurtServer(level, attack, 1f) && entity.isRemoved(), "follow-up hit at ten ticks did not destroy plastic");
+                var drops = level.getEntitiesOfClass(ItemEntity.class, bounds);
+                check(drops.size() == 1 && drops.getFirst().getItem().is(PlasticraftBlocks.UNIVERSAL_PLASTIC.asItem())
+                    && drops.getFirst().getItem().getCount() == 1, "destruction did not drop exactly one plastic entity item");
+            })
+            .thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x5x7", floor = true)
+    @TestHolder(description = "Explosion and invulnerability-bypassing damage destroy plastic entities on the first hit")
+    static void specialDamageImmediatelyDestroysPlasticEntities(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var sources = level.damageSources();
+        var damage = List.of(sources.explosion(null, null), sources.genericKill());
+        for (int index = 0; index < damage.size(); index++) {
+            BlockPos pos = helper.absolutePos(new BlockPos(2 + index * 4, 2, 3));
+            UniversalPlasticEntity entity = createUniversal(helper, pos.getBottomCenter(),
+                PlasticraftBlocks.UNIVERSAL_PLASTIC.getDefaultState(), PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack());
+            var source = damage.get(index);
+            entity.setInvulnerable(source == sources.genericKill());
+            check(entity.hurtServer(level, source, 1f) && entity.isRemoved(),
+                source.getMsgId() + " did not destroy plastic immediately");
+        }
+        helper.succeed();
+    }
+
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "13x7x7", floor = true)
     @TestHolder(description = "Molded tanks and cauldrons retain lava in free and bonded forms")
@@ -161,7 +214,7 @@ public final class UniversalPlasticGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "11x6x7", floor = true)
-    @TestHolder(description = "Lit campfires and active electric heaters destroy non-heat-resistant plastic entities")
+    @TestHolder(description = "Two heat exposures from lit campfires and active electric heaters destroy non-heat-resistant plastic")
     static void hotSupportsDamagePlasticEntities(ExtendedGameTestHelper helper) {
         assertHeatSourceDamage(
             helper,
@@ -1767,6 +1820,8 @@ public final class UniversalPlasticGameTests {
         helper.setBlock(relativeSource, sourceState);
         for (PlasticMaterial material : PlasticMaterial.values()) {
             UniversalPlasticEntity plastic = createPlasticOnHeatSource(helper, material, relativeSource);
+            plastic.tick();
+            check(plastic.isAlive(), sourceName + " destroyed " + material.key() + " plastic on the first exposure");
             plastic.tick();
             if (material == PlasticMaterial.HEAT_RESISTANT) {
                 check(!plastic.isRemoved(), sourceName + " destroyed heat-resistant plastic");

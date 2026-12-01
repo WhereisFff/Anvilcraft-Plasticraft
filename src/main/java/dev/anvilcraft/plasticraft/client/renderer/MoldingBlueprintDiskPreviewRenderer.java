@@ -11,54 +11,33 @@ import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprint;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintDisk;
 import dev.anvilcraft.plasticraft.molding.model.MoldingModelBounds;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
+import dev.dubhe.anvilcraft.client.gui.tooltip.StructurePreviewPlacement;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
+import org.jspecify.annotations.Nullable;
 
 /** 在结构磁盘悬浮窗中渲染自包含成型蓝图。 */
-public final class MoldingBlueprintDiskPreviewRenderer {
-    private static final int PREVIEW_SIZE = 80;
-    private static final float MODEL_SIZE = 60.0F;
+final class MoldingBlueprintDiskPreviewRenderer {
     private static final float ROTATION_SPEED = 2.0F;
     private static final int MODEL_COLOR = 0xFF75BFFF;
     private static String cachedToken = "";
-    private static Preview cachedPreview;
+    private static @Nullable Preview cachedPreview;
 
     private MoldingBlueprintDiskPreviewRenderer() {
     }
 
-    public static boolean renderPreviewAt(GuiGraphicsExtractor graphics, ItemStack stack, int mouseX, int mouseY) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) return false;
-        Preview preview = preview(stack);
-        if (preview == null) return false;
-
-        int previewX = mouseX - PREVIEW_SIZE / 2;
-        int previewY = mouseY - PREVIEW_SIZE - 16;
-        if (previewY < 0) previewY = mouseY + 30;
-        int screenWidth = minecraft.getWindow().getGuiScaledWidth();
-        if (previewX + PREVIEW_SIZE > screenWidth) previewX = screenWidth - PREVIEW_SIZE - 5;
-        if (previewX < 0) previewX = 5;
-
-        graphics.nextStratum();
-        graphics.fill(
-            previewX - 2,
-            previewY - 2,
-            previewX + PREVIEW_SIZE + 2,
-            previewY + PREVIEW_SIZE + 2,
-            0xF0100010
-        );
-        graphics.outline(previewX - 2, previewY - 2, PREVIEW_SIZE + 4, PREVIEW_SIZE + 4, 0x505000FF);
-        renderModel(graphics, preview, previewX, previewY);
-        return true;
-    }
-
-    private static Preview preview(ItemStack stack) {
+    static @Nullable Preview preview(ItemStack stack) {
         String token = MoldingBlueprintDisk.previewToken(stack);
-        if (token.equals(cachedToken)) return cachedPreview;
+        if (token.isEmpty()) {
+            return null;
+        }
+        if (token.equals(cachedToken)) {
+            return cachedPreview;
+        }
         cachedToken = token;
         cachedPreview = MoldingBlueprintDisk.read(stack)
             .flatMap(blueprint -> MoldingModelBounds.visible(blueprint.model())
@@ -74,23 +53,24 @@ public final class MoldingBlueprintDiskPreviewRenderer {
         );
     }
 
-    private static void renderModel(
+    static void renderModel(
         GuiGraphicsExtractor graphics,
         Preview preview,
-        int previewX,
-        int previewY
+        StructurePreviewPlacement placement,
+        long gameTime
     ) {
         Minecraft minecraft = Minecraft.getInstance();
         MoldingVec3 size = preview.bounds.sizePixels();
         MoldingVec3 center = preview.bounds.minimum().add(preview.bounds.maximum()).scale(0.5D);
         double horizontalSize = Math.max(1.0D, Math.max(size.x(), size.z()));
         double verticalSize = Math.max(1.0D, size.y());
-        float scaleX = (float) (MODEL_SIZE / (horizontalSize * Mth.SQRT_OF_TWO));
-        float scaleY = (float) (MODEL_SIZE / verticalSize);
+        float modelSize = placement.size() * 0.75F;
+        float scaleX = (float) (modelSize / (horizontalSize * Mth.SQRT_OF_TWO));
+        float scaleY = (float) (modelSize / verticalSize);
         float scale = Math.min(scaleX, scaleY);
 
         DeltaTracker tracker = minecraft.getDeltaTracker();
-        float rotation = (minecraft.level.getGameTime() + tracker.getGameTimeDeltaPartialTick(true))
+        float rotation = (gameTime + tracker.getGameTimeDeltaPartialTick(true))
             * ROTATION_SPEED + 45.0F;
         PoseStack pose = new PoseStack();
         pose.scale(-1, -1, 1);
@@ -109,7 +89,7 @@ public final class MoldingBlueprintDiskPreviewRenderer {
                     .setColor(tint(vertex.color()));
             }
         }
-        PlasticGeometryPicture.add(graphics, buffers, previewX, previewY, PREVIEW_SIZE, PREVIEW_SIZE, scale);
+        PlasticGeometryPicture.add(graphics, buffers, placement.x(), placement.y(), placement.size(), placement.size(), scale);
     }
 
     private static int tint(int sourceColor) {
@@ -120,6 +100,6 @@ public final class MoldingBlueprintDiskPreviewRenderer {
         return 0xFF000000 | red << 16 | green << 8 | blue;
     }
 
-    private record Preview(MoldingModelBounds bounds, EditorSceneMesh mesh) {
+    record Preview(MoldingModelBounds bounds, EditorSceneMesh mesh) {
     }
 }

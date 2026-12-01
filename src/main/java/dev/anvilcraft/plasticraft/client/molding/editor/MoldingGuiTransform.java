@@ -1,5 +1,7 @@
 package dev.anvilcraft.plasticraft.client.molding.editor;
 
+import net.minecraft.client.renderer.Rect2i;
+
 /** GUI 逻辑坐标、屏幕坐标和实际 framebuffer 像素之间的统一换算。 */
 public record MoldingGuiTransform(double scale, double originX, double originY) {
     public MoldingGuiTransform {
@@ -34,6 +36,17 @@ public record MoldingGuiTransform(double scale, double originX, double originY) 
             Math.floor((screenWidth - visibleWidth * scale) * 0.5D),
             Math.floor((screenHeight - logicalHeight * scale) * 0.5D)
         );
+    }
+
+    public static int availableWidth(int screenWidth, boolean ingredientList) {
+        return ingredientList ? screenWidth - Math.min(94, screenWidth / 4) : screenWidth;
+    }
+
+    public Rect2i screenBounds(int x, int y, int width, int height) {
+        int left = (int) Math.floor(this.toScreenX(x));
+        int top = (int) Math.floor(this.toScreenY(y));
+        return new Rect2i(left, top, (int) Math.ceil(this.toScreenX(x + width)) - left,
+            (int) Math.ceil(this.toScreenY(y + height)) - top);
     }
 
     public double toLogicalX(double screenX) {

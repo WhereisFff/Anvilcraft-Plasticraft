@@ -4,6 +4,7 @@ import com.mojang.serialization.MapCodec;
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
+import dev.anvilcraft.plasticraft.item.PlasticMoldingComponentItem;
 import dev.dubhe.anvilcraft.item.utility.DiskItem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -102,10 +103,12 @@ public class PlasticMoldingChamberBlock extends BaseEntityBlock {
         InteractionHand hand,
         BlockHitResult hitResult
     ) {
-        if (!level.getBlockState(pos.above()).is(PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.get())) {
-            if (stack.is(PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.asItem())
+        BlockState above = level.getBlockState(pos.above());
+        if (!above.is(PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.get())
+            && !above.is(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get())) {
+            if (stack.getItem() instanceof PlasticMoldingComponentItem
                 || hand == InteractionHand.MAIN_HAND
-                    && player.getOffhandItem().is(PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.asItem())) {
+                    && player.getOffhandItem().getItem() instanceof PlasticMoldingComponentItem) {
                 return InteractionResult.PASS;
             }
         }

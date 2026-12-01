@@ -216,7 +216,7 @@ public enum PlasticMaterial {
     }
 
     public Identifier paletteTexture() {
-        return AnvilcraftPlasticraft.of("textures/palette/" + this.key + "_palette.png");
+        return AnvilcraftPlasticraft.of("textures/colormap/" + this.key + "_palette.png");
     }
 
     public Identifier sprite(DyeColor color) {

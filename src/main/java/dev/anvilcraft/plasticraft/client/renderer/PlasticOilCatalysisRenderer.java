@@ -15,7 +15,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.Sheets;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.util.context.ContextKey;
@@ -309,7 +309,7 @@ public final class PlasticOilCatalysisRenderer {
             maxX + BOX_OFFSET,
             maxY + BOX_OFFSET,
             maxZ + BOX_OFFSET,
-            FluidRenderOpacity.tint(overlay), buffers.getBuffer(deferredTransparent ? ClearPlasticRenderTypes.fluid() : Sheets.translucentBlockSheet()),
+            FluidRenderOpacity.tint(overlay), buffers.getBuffer(deferredTransparent ? ClearPlasticRenderTypes.fluid() : RenderTypes.translucentMovingBlock()),
             pose.last(),
             packedLight,
             renderBottom,

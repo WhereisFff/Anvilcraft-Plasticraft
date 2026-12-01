@@ -19,29 +19,43 @@ import java.util.Map;
 /** 成型舱结构落点以及固定世界轴模型投影相对控制器的坐标映射。 */
 public final class PlasticMoldingChamberStructure {
     public static final int PART_COUNT = 27;
+    static final int IMPRINT_PLATFORM_HEIGHT = 4;
     private static final Map<Direction, VoxelShape[]> REGION_SELECTION_SHAPES = new EnumMap<>(Direction.class);
+    private static final Map<Direction, VoxelShape[]> IMPRINT_PLATFORM_SHAPES = new EnumMap<>(Direction.class);
 
     static {
         for (Direction front : Direction.Plane.HORIZONTAL) {
             VoxelShape[] shapes = new VoxelShape[PART_COUNT];
+            VoxelShape[] platforms = new VoxelShape[PART_COUNT];
             for (MoldingRegionPart part : MoldingRegionPart.values()) {
-                BlockPos region = BlockPos.ZERO;
-                AABB bounds = regionBounds(controllerPos(region, front, part), front);
-                shapes[part.ordinal()] = Shapes.create(bounds.move(-region.getX(), -region.getY(), -region.getZ()));
+                AABB bounds = regionBounds(controllerPos(BlockPos.ZERO, front, part), front);
+                shapes[part.ordinal()] = Shapes.create(bounds);
+                platforms[part.ordinal()] = part.up() == 0
+                    ? Shapes.box(bounds.minX, 0, bounds.minZ, bounds.maxX, IMPRINT_PLATFORM_HEIGHT / 16d, bounds.maxZ)
+                    : Shapes.empty();
             }
             REGION_SELECTION_SHAPES.put(front, shapes);
+            IMPRINT_PLATFORM_SHAPES.put(front, platforms);
         }
     }
 
     private PlasticMoldingChamberStructure() {
     }
 
-    /** 打印舱 27 格共用同一 3x3x3 选取轮廓，避免准星落在舱内时画出单格边框。 */
+    /** 加工舱的 27 个部件共用整个防护罩的选取轮廓。 */
     public static VoxelShape regionSelectionShape(Direction front, MoldingRegionPart part) {
         if (!front.getAxis().isHorizontal()) {
             throw new IllegalArgumentException("Molding chamber front must be horizontal");
         }
         return REGION_SELECTION_SHAPES.get(front)[part.ordinal()];
+    }
+
+    /** 底层各部件共用整块压印底板的选区，以便从任一端看到完整轮廓。 */
+    public static VoxelShape imprintPlatformSelectionShape(Direction front, MoldingRegionPart part) {
+        if (!front.getAxis().isHorizontal()) {
+            throw new IllegalArgumentException("Molding chamber front must be horizontal");
+        }
+        return IMPRINT_PLATFORM_SHAPES.get(front)[part.ordinal()];
     }
 
     public static Direction back(Direction front) {

@@ -5423,6 +5423,50 @@ public final class PlasticAnvilGameTests {
         return new Vec3(faceBox.maxX - entity.getX(), center.y - entity.getY(), center.z - entity.getZ());
     }
 
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x5x7", floor = true)
+    @TestHolder(description = "A cauldron retains items and fluid until it breaks and creative attacks drop only its contents")
+    static void cauldronDestructionDropsContents(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        for (GameType mode : List.of(GameType.SURVIVAL, GameType.CREATIVE)) {
+            boolean creative = mode == GameType.CREATIVE;
+            Vec3 relativePos = new Vec3(creative ? 6.5d : 2.5d, 2, 3.5d);
+            HardenedResinCauldronEntity cauldron = createPot(helper, relativePos, PlasticEntityOrientation.DEFAULT);
+            var input = PlasticraftTestData.items(cauldron.getInput());
+            var fluids = PlasticraftTestData.fluids(cauldron.getFluidHandler());
+            check(input.insertItem(0, new ItemStack(Items.COBBLESTONE, 3), false).isEmpty(), "could not fill cauldron input");
+            check(fluids.fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE) == 1000,
+                "could not fill cauldron with water");
+            AABB bounds = cauldron.getBoundingBox().inflate(1);
+            var attack = level.damageSources().playerAttack(helper.makeMockPlayer(mode));
+            check(cauldron.hurtServer(level, attack, 1f), mode + " first hit was rejected");
+            if (!creative) {
+                check(cauldron.isAlive(), "first survival hit destroyed the cauldron");
+                check(countItem(input, Items.COBBLESTONE) == 3, "first survival hit changed the cauldron input");
+                check(fluids.getFluidInTank(0).is(Fluids.WATER) && fluids.getFluidInTank(0).getAmount() == 1000,
+                    "first survival hit changed the stored water");
+                check(level.getEntitiesOfClass(ItemEntity.class, bounds).isEmpty(), "first survival hit dropped cauldron items");
+                check(cauldron.hurtServer(level, attack, 1f), "second survival hit was rejected");
+            }
+            check(cauldron.isRemoved(), mode + " did not destroy the cauldron");
+            var drops = level.getEntitiesOfClass(ItemEntity.class, bounds);
+            int contents = 0;
+            int bodies = 0;
+            for (ItemEntity drop : drops) {
+                ItemStack stack = drop.getItem();
+                if (stack.is(Items.COBBLESTONE)) {
+                    contents += stack.getCount();
+                }
+                if (stack.is(PlasticraftBlocks.HARDEND_RESIN_CAULDRON.asItem())) {
+                    bodies += stack.getCount();
+                }
+            }
+            check(contents == 3, mode + " destruction did not drop all of the cauldron input");
+            check(bodies == (creative ? 0 : 1), mode + " destruction dropped the wrong number of cauldrons");
+        }
+        helper.succeed();
+    }
+
     private static int countItem(IItemHandler handler, Item item) {
         int count = 0;
         for (int slot = 0; slot < handler.getSlots(); slot++) {

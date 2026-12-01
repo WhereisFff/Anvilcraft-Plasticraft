@@ -292,6 +292,7 @@ abstract class EntityCarrierCollisionMixin implements CarrierMoveContextHolder {
         CarrierMoveContext context = this.plasticraft$carrierMoveContext;
         if (context == null) return;
         this.plasticraft$carrierMoveContext = context.parent();
+        context.pressBottleCaps(self);
         if (EntityBondManager.isFollower(self)) return;
         Vec3 actualMovement = self.position().subtract(context.startPosition());
         AABB startBox = self.getBoundingBox().move(-actualMovement.x, -actualMovement.y, -actualMovement.z);

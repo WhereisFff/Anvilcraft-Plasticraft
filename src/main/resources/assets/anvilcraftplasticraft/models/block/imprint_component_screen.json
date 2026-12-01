@@ -1,0 +1,26 @@
+{
+	"format_version": "1.9.0",
+	"credit": "Made with Blockbench",
+	"parent": "minecraft:block/block",
+	"ambientocclusion": false,
+	"textures": {
+		"screen": {
+			"force_translucent": true,
+			"sprite": "anvilcraftplasticraft:block/imprint_component_screen"
+		},
+		"particle": "anvilcraftplasticraft:block/plastic_molding_chamber"
+	},
+	"elements": [
+		{
+			"name": "screen",
+			"from": [0, 10, 13.9],
+			"to": [16, 18, 14],
+			"shade": false,
+			"light_emission": 15,
+			"faces": {
+				"north": {"uv": [0, 0, 16, 8], "texture": "#screen"},
+				"south": {"uv": [0, 0, 16, 8], "texture": "#screen"}
+			}
+		}
+	]
+}

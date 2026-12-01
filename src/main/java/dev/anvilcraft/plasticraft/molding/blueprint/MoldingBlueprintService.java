@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.molding.blueprint;
 
 import dev.anvilcraft.plasticraft.block.PlasticMoldingMachineState;
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
+import dev.anvilcraft.plasticraft.molding.machine.MoldingFormingMode;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -21,7 +22,7 @@ public final class MoldingBlueprintService {
         String expectedDiskToken,
         boolean overwriteConfirmed
     ) throws BlueprintException {
-        requireSession(chamber, player, sessionId, baseRevision);
+        requireDiskSession(chamber, player, sessionId, baseRevision, false);
         ItemStack currentDisk = requireDisk(chamber);
         verifyDisk(currentDisk, expectedDiskToken, overwriteConfirmed);
 
@@ -46,6 +47,36 @@ public final class MoldingBlueprintService {
         return new OperationResult(stored.fileId(), stored.blueprint().fileRevision());
     }
 
+    public static OperationResult transferImprint(ServerPlayer player, PlasticMoldingChamberBlockEntity chamber, UUID sessionId,
+                                                  long baseRevision, String expectedDiskToken, boolean confirmed,
+                                                  MoldingBlueprintDiskAction action) throws BlueprintException {
+        requireDiskSession(chamber, player, sessionId, baseRevision, true);
+        ItemStack disk = requireDisk(chamber);
+        var draft = chamber.sessionSnapshot(player, sessionId);
+        if (action == MoldingBlueprintDiskAction.STORE_IMPRINT) {
+            verifyDisk(disk, expectedDiskToken, confirmed);
+            if (draft.imprintPattern().meltCost() == 0) {
+                throw failure("imprint_empty", "");
+            }
+            chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.DISK_SLOT,
+                MoldingBlueprintDisk.writeImprint(disk, draft.imprintPattern(), draft.imprintWallpaper()));
+            chamber.inventory().setChanged();
+        } else if (action == MoldingBlueprintDiskAction.LOAD_IMPRINT) {
+            verifyDisk(disk, expectedDiskToken, true);
+            var imprint = MoldingBlueprintDisk.readImprint(disk).orElseThrow(() -> failure("imprint_disk_invalid", ""));
+            if (!confirmed && draft.imprintPattern().meltCost() > 0) {
+                throw failure("imprint_confirm_load", "");
+            }
+            var result = chamber.editImprint(player, sessionId, baseRevision, imprint.pattern(), imprint.wallpaper());
+            if (!result.accepted()) {
+                throw failure(result.reason(), "");
+            }
+        } else {
+            throw new IllegalArgumentException("Unsupported imprint disk action " + action);
+        }
+        return new OperationResult("", 0);
+    }
+
     public static OperationResult writeSharedModelToDisk(
         ServerPlayer player,
         PlasticMoldingChamberBlockEntity chamber,
@@ -56,7 +87,7 @@ public final class MoldingBlueprintService {
         String expectedDiskToken,
         boolean overwriteConfirmed
     ) throws BlueprintException {
-        requireSession(chamber, player, sessionId, baseRevision);
+        requireDiskSession(chamber, player, sessionId, baseRevision, false);
         ItemStack currentDisk = requireDisk(chamber);
         MinecraftServer server = player.level().getServer();
         if (server == null) throw failure("server_unavailable", "Server is unavailable");
@@ -80,7 +111,7 @@ public final class MoldingBlueprintService {
         String expectedDiskToken,
         boolean draftOverwriteConfirmed
     ) throws BlueprintException {
-        requireSession(chamber, player, sessionId, baseRevision);
+        requireDiskSession(chamber, player, sessionId, baseRevision, false);
         ItemStack currentDisk = requireDisk(chamber);
         if (!MoldingBlueprintDisk.stateToken(currentDisk).equals(expectedDiskToken)) {
             throw failure("stale_disk", "The disk changed before the operation completed");
@@ -106,11 +137,12 @@ public final class MoldingBlueprintService {
         return new OperationResult("", blueprint.fileRevision());
     }
 
-    private static void requireSession(
+    private static void requireDiskSession(
         PlasticMoldingChamberBlockEntity chamber,
         ServerPlayer player,
         UUID sessionId,
-        long baseRevision
+        long baseRevision,
+        boolean imprintDisk
     ) throws BlueprintException {
         PlasticMoldingChamberBlockEntity.MachineOutcome outcome = chamber.validateBlueprintSession(
             player,
@@ -118,6 +150,13 @@ public final class MoldingBlueprintService {
             baseRevision
         );
         if (!outcome.accepted()) throw failure(outcome.reason(), outcome.reason());
+        boolean editable = chamber.machineState() == PlasticMoldingMachineState.EDITABLE;
+        MoldingFormingMode mode = editable ? chamber.formingMode() : chamber.cycleFormingMode();
+        // 切换工作界面前发出的磁盘请求也必须服从当前压印周期的编辑锁。
+        boolean imprint = mode == MoldingFormingMode.IMPRINTING;
+        if (imprint != imprintDisk || imprint && !editable) {
+            throw failure("not_editable", "");
+        }
     }
 
     private static ItemStack requireDisk(PlasticMoldingChamberBlockEntity chamber) throws BlueprintException {

@@ -2,7 +2,7 @@ package dev.anvilcraft.plasticraft.client.renderer.entity;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import dev.anvilcraft.plasticraft.client.gui.screen.PlasticHammerScreen;
+import dev.anvilcraft.plasticraft.client.event.PlasticHammerInteractionHandler;
 import dev.anvilcraft.plasticraft.client.renderer.ClearPlasticRenderTypes;
 import dev.anvilcraft.plasticraft.client.renderer.FluidRenderOpacity;
 import dev.anvilcraft.plasticraft.client.renderer.IgnitedFluidFlameRenderer;
@@ -20,7 +20,6 @@ import dev.anvilcraft.plasticraft.molding.product.PlasticCauldronLayout;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.dubhe.anvilcraft.client.support.FluidRenderHelper;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
@@ -67,7 +66,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
         PlasticRenderGeometry buffers,
         int packedLight
     ) {
-        PlasticHammerScreen.HammerPreview preview = PlasticHammerScreen.getPreview(entity);
+        var preview = PlasticHammerInteractionHandler.getPreview(entity);
         if (preview != null) {
             pose.pushPose();
             PlasticEntityRenderTransforms.applyPreview(pose, entity, preview.orientation());
@@ -320,7 +319,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
             );
                 } else if (renderPass == FluidLayerRenderPass.OPAQUE_ONLY) {
                     // 预绘必须写入主目标深度；FluidRenderHelper 的 buffers 重载会自行选择 translucent。
-                    VertexConsumer consumer = buffers.getBuffer(Sheets.cutoutBlockSheet());
+                    VertexConsumer consumer = buffers.getBuffer(FluidRenderOpacity.renderType(fluid));
                     FluidRenderHelper.INSTANCE.renderFluidBox(
                 FluidRenderOpacity.model(fluid).stillMaterial().sprite(), FluidResource.of(fluid),
                 metrics.minX(),
@@ -341,7 +340,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
                         metrics.maxX(),
                         layerTop,
                         metrics.maxZ(),
-                FluidRenderOpacity.tint(fluid), buffers.getBuffer(FluidRenderOpacity.isOpaque(fluid) ? Sheets.cutoutBlockSheet() : Sheets.translucentBlockSheet()),
+                FluidRenderOpacity.tint(fluid), buffers.getBuffer(FluidRenderOpacity.renderType(fluid)),
                 pose.last(), packedLight, true, false
             );
                 }

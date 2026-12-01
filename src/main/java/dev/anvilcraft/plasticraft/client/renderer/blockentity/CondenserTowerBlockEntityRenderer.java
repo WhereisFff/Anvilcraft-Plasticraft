@@ -8,8 +8,9 @@ import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
 import dev.dubhe.anvilcraft.client.support.FluidRenderHelper;
 import dev.dubhe.anvilcraft.util.LiquidEnchantmentClientFluidTypeExtension;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
@@ -64,9 +65,10 @@ public final class CondenserTowerBlockEntityRenderer extends PlasticBlockEntityR
     ) {
         IClientFluidTypeExtensions properties = IClientFluidTypeExtensions.of(fluid.getFluid());
         TextureAtlasSprite texture = FluidRenderOpacity.model(fluid).stillMaterial().sprite();
-        boolean opaque = FluidRenderOpacity.isOpaque(fluid)
-            || fluid.is(NeoForgeMod.MILK.value());
-        VertexConsumer vertices = buffers.getBuffer(opaque ? Sheets.cutoutBlockSheet() : Sheets.translucentBlockSheet());
+        RenderType layer = fluid.is(NeoForgeMod.MILK.value())
+            ? RenderTypes.cutoutMovingBlock()
+            : FluidRenderOpacity.renderType(fluid);
+        VertexConsumer vertices = buffers.getBuffer(layer);
         int light = withFluidLight(packedLight, fluid);
         int[] colors = properties instanceof LiquidEnchantmentClientFluidTypeExtension extension
             ? extension.getLayerColors(fluid)

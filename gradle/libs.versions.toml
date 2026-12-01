@@ -3,9 +3,9 @@ minecraft = "26.1.2"
 neoForge = "26.1.2.114"
 jei = "29.43.0.106"
 jade = "26.1.1+neoforge"
-anvillib = "2.0.0"
-ageratum = "0.0.1+build.156"
-anvilcraft = "1.6.0+snapshot.2993"
+anvillib = "2.0.1+snapshot.711"
+ageratum = "1.0.0"
+anvilcraft = "1.6.0"
 modDevGradle = "2.0.147"
 
 [libraries]

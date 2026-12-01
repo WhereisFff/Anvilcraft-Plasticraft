@@ -7,7 +7,9 @@ import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.blueprint.BlueprintException;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprint;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintCodec;
+import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.DyeColor;
@@ -19,6 +21,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /** 从模组内置蓝图创建各材料、各功能类型的创造模式演示制品。 */
 public final class MoldedPlasticDemoItemStacks {
@@ -28,7 +31,8 @@ public final class MoldedPlasticDemoItemStacks {
         new DemoDefinition("fluid-tank.json", MoldingProductTypes.TANK_ID),
         new DemoDefinition("anvil.json", MoldingProductTypes.ANVIL_ID),
         new DemoDefinition("cauldron.json", MoldingProductTypes.CAULDRON_ID),
-        new DemoDefinition("bracket.json", MoldingProductTypes.TRAY_ID)
+        new DemoDefinition("bracket.json", MoldingProductTypes.TRAY_ID),
+        new DemoDefinition(MoldingProductTypes.BOTTLE_CAP_ID, MoldingBottleCap::defaultModel)
     );
     // 大型塑料炼药锅只能由玩家自制大开口模型升级得到，故不列入创造栏演示制品
     public static final List<Identifier> PRODUCT_TYPES = List.of(
@@ -37,7 +41,8 @@ public final class MoldedPlasticDemoItemStacks {
         MoldingProductTypes.TANK_ID,
         MoldingProductTypes.ANVIL_ID,
         MoldingProductTypes.CAULDRON_ID,
-        MoldingProductTypes.TRAY_ID
+        MoldingProductTypes.TRAY_ID,
+        MoldingProductTypes.BOTTLE_CAP_ID
     );
 
     private MoldedPlasticDemoItemStacks() {
@@ -48,7 +53,7 @@ public final class MoldedPlasticDemoItemStacks {
     }
 
     public static List<ItemStack> all(PlasticMaterial material) {
-        return DemoDataHolder.DATA.stream().map(data -> createStack(data, material)).toList();
+        return DemoDataHolder.DATA.stream().map(data -> createStack(data, material, DyeColor.WHITE)).toList();
     }
 
     public static List<ItemStack> creativeProducts(PlasticMaterial material) {
@@ -58,12 +63,16 @@ public final class MoldedPlasticDemoItemStacks {
     }
 
     public static Optional<ItemStack> product(PlasticMaterial material, Identifier type) {
+        return product(material, type, DyeColor.WHITE);
+    }
+
+    public static Optional<ItemStack> product(PlasticMaterial material, Identifier type, DyeColor color) {
         if (MoldingProductTypes.NORMAL_ID.equals(type)) {
-            return Optional.of(material.productStack(DyeColor.WHITE));
+            return Optional.of(material.productStack(color));
         }
         for (int index = 0; index < DEFINITIONS.size(); index++) {
             if (DEFINITIONS.get(index).type().equals(type)) {
-                return Optional.of(createStack(DemoDataHolder.DATA.get(index), material));
+                return Optional.of(createStack(DemoDataHolder.DATA.get(index), material, color));
             }
         }
         return Optional.empty();
@@ -78,44 +87,48 @@ public final class MoldedPlasticDemoItemStacks {
             .filter(material -> stack.is(material.productBlock().asItem()));
     }
 
-    private static ItemStack createStack(MoldedPlasticData data, PlasticMaterial material) {
+    private static ItemStack createStack(MoldedPlasticData data, PlasticMaterial material, DyeColor color) {
         FluidStack moldedMaterial = new FluidStack(material.melt(), data.material().getAmount());
-        if (material.supportsDyeing()) PlasticMeltColor.set(moldedMaterial, DyeColor.WHITE);
-        ItemStack stack = material.productStack(DyeColor.WHITE);
+        if (material.supportsDyeing()) {
+            PlasticMeltColor.set(moldedMaterial, color);
+        }
+        ItemStack stack = material.productStack(color);
         MoldedPlasticData.set(stack, data.withMaterial(moldedMaterial));
         PlasticItemData.markDemonstrationModel(stack);
         return stack;
     }
 
     private static MoldedPlasticData load(DemoDefinition definition) {
-        String path = RESOURCE_ROOT + definition.fileName();
+        EditableMoldingModel model = definition.model().get();
+        BakedMoldingModel baked = MoldingModelBaker.bake(model);
+        int meltMillibuckets = baked.analysis().minimumMeltMillibuckets();
+        MoldedPlasticData data = MoldedPlasticData.manufacture(
+            model, baked, new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), meltMillibuckets), meltMillibuckets
+        );
+        if (!definition.type().equals(model.requestedType()) || !definition.type().equals(data.finalType())) {
+            throw new IllegalStateException("Invalid molded plastic demonstration model " + definition.type() + ": " + model.name());
+        }
+        return data;
+    }
+
+    private static EditableMoldingModel loadModel(String fileName) {
+        String path = RESOURCE_ROOT + fileName;
         try (InputStream input = MoldedPlasticDemoItemStacks.class.getResourceAsStream(path)) {
             if (input == null) {
                 throw new IllegalStateException("Missing molded plastic demonstration blueprint " + path);
             }
             String text = new String(input.readAllBytes(), StandardCharsets.UTF_8);
             MoldingBlueprint blueprint = MoldingBlueprintCodec.decode(text);
-            if (!definition.type().equals(blueprint.model().requestedType())) {
-                throw new IllegalStateException("Unexpected molded plastic demonstration type in " + path);
-            }
-            BakedMoldingModel baked = MoldingModelBaker.bake(blueprint.model());
-            int meltMillibuckets = baked.analysis().minimumMeltMillibuckets();
-            MoldedPlasticData data = MoldedPlasticData.manufacture(
-                blueprint.model(),
-                baked,
-                new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), meltMillibuckets),
-                meltMillibuckets
-            );
-            if (!definition.type().equals(data.finalType())) {
-                throw new IllegalStateException("Invalid molded plastic demonstration blueprint " + path);
-            }
-            return data;
+            return blueprint.model();
         } catch (IOException | BlueprintException exception) {
             throw new IllegalStateException("Unable to load molded plastic demonstration blueprint " + path, exception);
         }
     }
 
-    private record DemoDefinition(String fileName, Identifier type) {
+    private record DemoDefinition(Identifier type, Supplier<EditableMoldingModel> model) {
+        private DemoDefinition(String fileName, Identifier type) {
+            this(type, () -> loadModel(fileName));
+        }
     }
 
     private static final class DemoDataHolder {

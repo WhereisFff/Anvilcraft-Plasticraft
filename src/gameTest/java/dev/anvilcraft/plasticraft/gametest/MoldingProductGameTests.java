@@ -5,6 +5,7 @@ import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
@@ -24,7 +25,10 @@ import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingShellAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingVolumeMask;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
+import dev.anvilcraft.plasticraft.molding.model.MoldingCommand;
 import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContentSummary;
@@ -38,10 +42,13 @@ import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticCrateAcce
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticCrateStorage;
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticStorageHandle;
 import dev.anvilcraft.plasticraft.molding.product.storage.PlasticraftStorages;
+import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductPreview;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.molding.type.MoldingTypeValidation;
 import dev.dubhe.anvilcraft.AnvilCraft;
+import dev.dubhe.anvilcraft.block.logistics.chute.ChuteBlock;
+import dev.dubhe.anvilcraft.block.logistics.chute.SimpleChuteBlock;
 import dev.dubhe.anvilcraft.block.entity.storage.CrateBlockEntity;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.init.block.ModFluids;
@@ -65,8 +72,11 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
@@ -100,6 +110,210 @@ import java.util.UUID;
 /** TODO-06 功能类型、容量派生和无菜单能力的服务端回归测试。 */
 public final class MoldingProductGameTests {
     private MoldingProductGameTests() {
+    }
+
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "6x5x5", floor = true)
+    @TestHolder(description = "完整墙纸跨过凹面后支撑红石粉，破坏宿主会移除延伸部分")
+    static void wallpaperSupportsDust(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        level.setBlockAndUpdate(pos, Blocks.CAULDRON.defaultBlockState());
+        var wire = Blocks.REDSTONE_WIRE.defaultBlockState();
+        var hit = new BlockHitResult(Vec3.atLowerCornerOf(pos).add(0.95, 1, 0.5), Direction.UP, pos, false);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        int[] pixels = new int[40 * 16];
+        Arrays.fill(pixels, -1);
+        pixels[8 * 40 + 8] = 0;
+        helper.assertTrue(useSheet(player, hit, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 40, 16, pixels), "带孔墙纸未能铺在锅沿");
+        helper.assertTrue(!wire.canSurvive(level, pos.above()), "有孔的墙纸错误地支撑了红石粉");
+        level.removeBlock(pos, false);
+        level.setBlockAndUpdate(pos, Blocks.CAULDRON.defaultBlockState());
+        pixels[8 * 40 + 8] = -1;
+        ItemStack blueSheet = PlasticraftItems.PLASTIC_WALLPAPER.asStack();
+        PlasticItemData.setMaterial(blueSheet, PlasticMaterial.ENGINEERING.key());
+        PlasticMeltColor.set(blueSheet, DyeColor.BLUE);
+        helper.assertTrue(useSheet(player, hit, blueSheet, 40, 16, pixels), "完整墙纸未能跨格铺在锅沿");
+        var attached = ImprintedSurfaces.get(level, pos);
+        if (attached == null) {
+            throw helper.assertionException("完整墙纸未写入宿主");
+        }
+        var reloaded = ImprintedSurfaces.CODEC.encodeStart(NbtOps.INSTANCE, attached)
+            .flatMap(tag -> ImprintedSurfaces.CODEC.parse(NbtOps.INSTANCE, tag)).getOrThrow();
+        helper.assertTrue(reloaded.tilesAt(pos).stream().anyMatch(tile -> tile.material() == PlasticMaterial.ENGINEERING
+            && tile.color() == DyeColor.BLUE && tile.contains(0.25, 0.25)), "墙纸保存后丢失蓝色工程塑料或亚像素位置");
+        helper.assertTrue(level.getBlockState(pos).is(Blocks.CAULDRON), "墙纸替换了宿主炼药锅");
+        helper.assertTrue(wire.canSurvive(level, pos.above()) && wire.canSurvive(level, pos.east().above()), "跨格墙纸未提供完整上表面");
+        helper.assertTrue(!level.noCollision(new AABB(pos).deflate(0.45, 0, 0.45).move(0, 0.99, 0)), "墙纸未封住锅口的碰撞");
+        var dust = new ItemStack(Items.REDSTONE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, dust);
+        var outerHit = new BlockHitResult(pos.east().getCenter().add(0, 0.5, 0), Direction.UP, pos.east(), false);
+        helper.assertTrue(dust.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, outerHit)).consumesAction()
+            && level.getBlockState(pos.east().above()).is(Blocks.REDSTONE_WIRE), "红石粉未放置在墙纸延伸格上方");
+        level.removeBlock(pos, false);
+        helper.assertTrue(level.isEmptyBlock(pos.east().above()), "拆除锚点后延伸格上的红石粉仍留在空中");
+        helper.assertTrue(!useSheet(player, hit, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 1, 1, new int[]{-1}),
+            "已经拆除的锚点仍允许墙纸悬空放置");
+        level.setBlockAndUpdate(pos, Blocks.OAK_FENCE.defaultBlockState());
+        level.setBlockAndUpdate(pos.east(), Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(pos.above(), Blocks.CHEST.defaultBlockState());
+        Vec3 chestCenter = Vec3.atLowerCornerOf(pos.above()).add(0.5, 0.7, 0.5);
+        var chestSide = level.clip(new ClipContext(chestCenter.add(1, 0, 0), chestCenter,
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        int[] square = new int[16 * 16];
+        Arrays.fill(square, -1);
+        helper.assertTrue(chestSide.getBlockPos().equals(pos.above()) && chestSide.getDirection() == Direction.EAST
+            && !useSheet(player, chestSide, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 16, 16, square),
+            "竖直墙纸穿过了从下方斜邻格伸出的栅栏连接臂");
+        level.removeBlock(pos.east(), false);
+        helper.assertTrue(useSheet(player, chestSide, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 16, 16, square),
+            "移除横向连接臂后不相交的栅栏柱仍阻挡墙纸");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "6x5x5", floor = true)
+    @TestHolder(description = "贴纸沿溜槽可见的同高面裁切，墙纸在空间足够时保留准星居中的完整图案")
+    static void stickerFollowsCollisionPlane(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(pos.east(), Blocks.OAK_SLAB.defaultBlockState());
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        int[] pixels = new int[32 * 16];
+        Arrays.fill(pixels, -1);
+        var hit = new BlockHitResult(Vec3.atLowerCornerOf(pos).add(0.95, 1, 0.5), Direction.UP, pos, false);
+        helper.assertTrue(useSheet(player, hit, PlasticraftItems.PLASTIC_STICKER.asStack(), 32, 16, pixels), "贴纸未能跳过凹面");
+        level.setBlockAndUpdate(pos.east(), Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
+        var raised = new BlockHitResult(pos.east().getCenter().add(0, 0.5, 0), Direction.UP, pos.east(), false);
+        helper.assertTrue(useSheet(player, raised, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "凹面上方留下了悬空的贴纸");
+        level.setBlockAndUpdate(pos, Blocks.OAK_SLAB.defaultBlockState());
+        var lower = new BlockHitResult(Vec3.atLowerCornerOf(pos).add(0.95, 0.5, 0.5), Direction.UP, pos, false);
+        ItemStack blocked = PlasticraftItems.PLASTIC_WALLPAPER.asStack();
+        helper.assertTrue(!useSheet(player, lower, blocked, 32, 16, pixels) && blocked.getCount() == 1, "实体障碍未阻止整张墙纸或物品被提前消耗");
+        level.setBlockAndUpdate(pos.above(), Blocks.STONE.defaultBlockState());
+        helper.assertTrue(useSheet(player, lower, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "上方方块遮挡了半砖间隙中的贴面");
+        level.setBlockAndUpdate(pos, Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
+        level.setBlockAndUpdate(pos, Blocks.OAK_SLAB.defaultBlockState());
+        helper.assertTrue(useSheet(player, lower, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "宿主变形后仍保留旧贴面");
+        BlockPos chute = helper.absolutePos(new BlockPos(2, 3, 3));
+        level.setBlockAndUpdate(chute, ModBlocks.CHUTE.getDefaultState());
+        Vec3 center = chute.getCenter().add(1d / 32, 0, 1d / 32);
+        var underside = level.clip(new ClipContext(center.add(0, -1, 0), center.add(0, 0.4, 0),
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        helper.assertTrue(underside.getBlockPos().equals(chute) && underside.getDirection() == Direction.DOWN, "下方视线未命中溜槽底面");
+        int[] sheet = new int[16 * 16];
+        Arrays.fill(sheet, -1);
+        helper.assertTrue(useSheet(player, underside, PlasticraftItems.PLASTIC_STICKER.asStack(), 16, 16, sheet), "整格贴纸未附着到溜槽底面");
+        helper.assertTrue(!useSheet(player, underside, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "溜槽底面同一像素可重复附着");
+        Vec3 sideCenter = chute.getCenter().add(0, 0.036, 0.027);
+        var side = level.clip(new ClipContext(sideCenter.add(1, 0, 0), sideCenter,
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        helper.assertTrue(side.getBlockPos().equals(chute) && side.getDirection() == Direction.EAST
+            && useSheet(player, side, PlasticraftItems.PLASTIC_STICKER.asStack(), 16, 16, sheet), "溜槽上沿挡住了下部侧面的整张贴纸");
+        var installed = ImprintedSurfaces.get(level, chute);
+        helper.assertTrue(installed != null && installed.tilesAt(chute).stream().filter(tile -> tile.face() == Direction.EAST)
+            .anyMatch(tile -> tile.contains(8, 8) && !tile.contains(8, 3) && !tile.contains(1, 8)), "贴纸跨过了溜槽下部侧面的凸缘或凹陷");
+        level.removeBlock(chute, false);
+        level.setBlockAndUpdate(chute, ModBlocks.CHUTE.getDefaultState());
+        helper.assertTrue(useSheet(player, underside, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 16, 16, sheet), "普通溜槽下方的整格墙纸未能铺开");
+
+        BlockPos torch = helper.absolutePos(new BlockPos(1, 3, 1));
+        level.setBlockAndUpdate(torch.below(), Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(torch, Blocks.TORCH.defaultBlockState());
+        Vec3 torchCenter = torch.getCenter().add(0, -0.18, 0);
+        var flameSide = level.clip(new ClipContext(torchCenter.add(0.7, 0, 0), torchCenter,
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        helper.assertTrue(level.getBlockState(torch).getCollisionShape(level, torch).isEmpty() && flameSide.getBlockPos().equals(torch)
+            && useSheet(player, flameSide, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}),
+            "可点选但没有实体碰撞的火把侧面无法粘贴");
+
+        BlockPos tube = helper.absolutePos(new BlockPos(4, 3, 3));
+        level.setBlockAndUpdate(tube.south(), ModBlocks.CHUTE.getDefaultState().setValue(ChuteBlock.FACING, Direction.NORTH));
+        level.setBlockAndUpdate(tube, ModBlocks.SIMPLE_CHUTE.getDefaultState().setValue(SimpleChuteBlock.FACING, Direction.NORTH));
+        Vec3 crosshair = Vec3.atLowerCornerOf(tube).add(0.5613, 3.975 / 16, 0.5719);
+        var tubeHit = new BlockHitResult(crosshair, Direction.DOWN, tube, false);
+        int[] corners = new int[16 * 16];
+        corners[0] = -1;
+        corners[15 * 16 + 15] = -1;
+        helper.assertTrue(useSheet(player, tubeHit, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 16, 16, corners),
+            "横向简易溜槽下方有空间，中心透明的墙纸仍无法放置");
+        helper.assertTrue(level.getBlockState(tube).is(ModBlocks.SIMPLE_CHUTE.get()), "邻居更新后测试用横向简易溜槽失去送料连接");
+        Vec3 firstEdge = crosshair.add(-0.5, 0, 0.5);
+        Vec3 on = firstEdge.add(0.002, 0, -0.002);
+        Vec3 off = firstEdge.add(-0.002, 0, -0.002);
+        helper.assertTrue(ImprintedSurfaces.hitWallpaper(level, new BlockHitResult(on, Direction.DOWN, BlockPos.containing(on), false))
+            && !ImprintedSurfaces.hitWallpaper(level, new BlockHitResult(off, Direction.DOWN, BlockPos.containing(off), false)),
+            "墙纸边缘未准确跟随亚像素准星中心或越过了跨格裁切边界");
+        level.removeBlock(tube, false);
+        var horizontal = ModBlocks.SIMPLE_CHUTE.getDefaultState().setValue(SimpleChuteBlock.FACING, Direction.NORTH);
+        level.setBlockAndUpdate(tube, horizontal);
+        Vec3 pipeCenter = Vec3.atLowerCornerOf(tube).add(0.5, 0.46, 0.29);
+        var pipeSide = level.clip(new ClipContext(pipeCenter.add(1, 0, 0), pipeCenter,
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        helper.assertTrue(pipeSide.getBlockPos().equals(tube) && pipeSide.getDirection() == Direction.EAST
+            && useSheet(player, pipeSide, PlasticraftItems.PLASTIC_STICKER.asStack(), 16, 16, sheet), "横向简易溜槽侧面未能附着整格贴纸");
+        level.removeBlock(tube, false);
+        level.setBlockAndUpdate(tube, horizontal);
+        var modelSide = new BlockHitResult(pipeSide.getLocation().add(0.025 / 16, 0, 0), Direction.EAST, tube, false);
+        helper.assertTrue(useSheet(player, modelSide, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 16, 16, sheet), "横向简易溜槽侧面未能铺开整格墙纸");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "斧头从背面或宿主表面揭下整张印品，保留同一宿主上的另一张贴纸")
+    static void axeRemovesHitSheet(ExtendedGameTestHelper helper) {
+        helper.catchException(() -> verifyAxeRemoval(helper));
+    }
+
+    private static void verifyAxeRemoval(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos anchor = helper.absolutePos(new BlockPos(3, 4, 3));
+        level.setBlockAndUpdate(anchor, Blocks.OAK_LOG.defaultBlockState());
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(anchor.getCenter().add(0, -1, -2));
+        var top = new BlockHitResult(anchor.getCenter().add(0, 0.5, 0), Direction.UP, anchor, false);
+        int[] paper = new int[48 * 16];
+        Arrays.fill(paper, -1);
+        check(useSheet(player, top, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 48, 16, paper), "跨格墙纸铺设失败");
+        var north = new BlockHitResult(anchor.getCenter().add(0, 0, -0.5), Direction.NORTH, anchor, false);
+        check(useSheet(player, north, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "同一原木的侧面贴纸放置失败");
+        var wirePos = anchor.west().above();
+        var wire = Blocks.REDSTONE_WIRE.defaultBlockState();
+        check(wire.canSurvive(level, wirePos), "跨格墙纸没有提供红石支撑");
+        level.setBlockAndUpdate(wirePos, wire);
+        var extension = anchor.east();
+        var from = extension.getCenter().add(0, -1.75, 0);
+        var ray = new ClipContext(from, from.add(0, 3, 0), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player);
+        var up = new Vec3(0, 1, 0);
+        level.setBlockAndUpdate(extension.below(), Blocks.STONE.defaultBlockState());
+        var obstacle = level.clip(ray);
+        check(obstacle.getBlockPos().equals(extension.below())
+            && ImprintedSurfaces.pickForAxe(level, from, up, 3, obstacle) == obstacle, "斧头穿过遮挡方块选中了墙纸");
+        level.removeBlock(extension.below(), false);
+        var back = level.clip(ray);
+        check(back.getBlockPos().equals(extension) && back.getDirection() == Direction.DOWN, "未能从下方瞄准墙纸的延伸部分");
+        var miss = BlockHitResult.miss(ray.getTo(), Direction.DOWN, BlockPos.containing(ray.getTo()));
+        check(ImprintedSurfaces.pickForAxe(level, from, up, 3, miss) instanceof BlockHitResult picked
+            && picked.getBlockPos().equals(extension), "宿主模型留空的位置无法用斧头选中墙纸");
+        var axe = new ItemStack(Items.IRON_AXE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, axe);
+        check(player.gameMode.useItemOn(player, level, axe, InteractionHand.MAIN_HAND, back).consumesAction(),
+            "斧头未从背面命中墙纸");
+        check(level.isEmptyBlock(wirePos) && !wire.canSurvive(level, wirePos), "揭下墙纸后远端仍留下碰撞或红石支撑");
+        check(player.gameMode.useItemOn(player, level, axe, InteractionHand.MAIN_HAND, north).consumesAction()
+            && level.getBlockState(anchor).is(Blocks.OAK_LOG), "揭墙纸破坏了同一宿主的贴纸，或揭贴纸时误剥了树皮");
+        check(player.gameMode.useItemOn(player, level, axe, InteractionHand.MAIN_HAND, north).consumesAction()
+            && level.getBlockState(anchor).is(Blocks.STRIPPED_OAK_LOG), "贴纸移除后原木未恢复正常的斧头交互");
+        player.discard();
+        helper.succeed();
+    }
+
+    private static boolean useSheet(Player player, BlockHitResult hit, ItemStack sheet, int width, int height, int[] pixels) {
+        sheet.set(PlasticraftDataComponents.IMPRINT_PATTERN.get(), new ImprintPattern(width, height, pixels));
+        player.setItemInHand(InteractionHand.MAIN_HAND, sheet);
+        return sheet.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit)).consumesAction();
     }
 
     @GameTest(timeoutTicks = 20)
@@ -366,6 +580,32 @@ public final class MoldingProductGameTests {
             "ember-anvil could not be assigned the anvil type");
         check(MoldingModelBaker.bake(emberAnvilModel(false)).functionalAnalysis().anvilShape().valid(),
             "ordinary 12 x 12 bottom did not pass the minimum rule");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "3x3x3", floor = true)
+    @TestHolder(description = "瓶盖允许底面以上向外延伸，底面任一边达到底座尺寸就降为普通制品")
+    static void bottleCapFootprint(ExtendedGameTestHelper helper) {
+        Identifier type = MoldingProductTypes.BOTTLE_CAP_ID;
+        var selectCap = new MoldingCommand.SetRequestedType(type);
+        var model = selectCap.apply(EditableMoldingModel.empty());
+        check(model.elements().isEmpty(), "空模型选择瓶盖后出现了额外元素");
+        check(type.equals(model.requestedType()), "空模型未记录所选的瓶盖类型");
+        check(type.equals(completeData(MoldingBottleCap.defaultModel()).finalType()), "原装尺寸的示例模型未成型为瓶盖");
+        MoldingElement top = MoldingElement.cube("外沿", vec(3, 17, 6), vec(34, 25, 23));
+        MoldingElement foot = MoldingElement.cube("底面", vec(10, 16, 11), vec(21.85, 17, 20));
+        var custom = model.withElements(List.of(foot, top));
+        check(selectCap.apply(custom).equals(custom), "选择瓶盖类型覆盖了已有自定义模型");
+        check(type.equals(completeData(custom).finalType()), "超过底座宽度的外沿导致瓶盖降级");
+        var partial = MoldedPlasticData.manufacture(custom, MoldingModelBaker.bake(custom),
+            new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 250), 250);
+        check(type.equals(partial.finalType()), "以部分熔体成型时，符合底面限制的瓶盖失去了功能");
+        for (MoldingVec3 end : List.of(vec(22, 17, 20), vec(18, 17, 23), vec(22.15, 17, 22))) {
+            var wide = custom.withElements(List.of(MoldingElement.cube("底面", vec(10, 16, 11), end), top));
+            check(MoldingProductTypes.NORMAL_ID.equals(completeData(wide).finalType()),
+                "底面延伸至 " + end + " 的模型仍然可以成型为瓶盖");
+        }
         helper.succeed();
     }
 

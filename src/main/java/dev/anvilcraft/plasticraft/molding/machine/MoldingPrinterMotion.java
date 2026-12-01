@@ -22,7 +22,11 @@ public record MoldingPrinterMotion(
     }
 
     public static MoldingPrinterMotion between(MoldingVec3 from, MoldingVec3 to, long startGameTime) {
-        return new MoldingPrinterMotion(from, to, startGameTime, duration(from, to));
+        return between(from, to, startGameTime, 1);
+    }
+
+    public static MoldingPrinterMotion between(MoldingVec3 from, MoldingVec3 to, long startGameTime, int speed) {
+        return new MoldingPrinterMotion(from, to, startGameTime, travelTicks(from, to, speed));
     }
 
     public static MoldingPrinterMotion stationary(MoldingVec3 position, long gameTime) {
@@ -47,12 +51,12 @@ public record MoldingPrinterMotion(
             : 1.0D - 2.0D * (1.0D - value) * (1.0D - value);
     }
 
-    private static int duration(MoldingVec3 from, MoldingVec3 to) {
+    public static int travelTicks(MoldingVec3 from, MoldingVec3 to, int speed) {
         MoldingVec3 distance = to.subtract(from);
         double longestAxis = Math.max(
             Math.max(Math.abs(distance.x()), Math.abs(distance.y())),
             Math.abs(distance.z())
         );
-        return longestAxis == 0.0D ? 0 : Math.max(1, (int) Math.ceil(longestAxis));
+        return Math.max(1, (int) Math.ceil(longestAxis / Math.max(1, speed)));
     }
 }

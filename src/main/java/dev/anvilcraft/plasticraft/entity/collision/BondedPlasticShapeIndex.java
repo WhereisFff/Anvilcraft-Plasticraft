@@ -2,7 +2,10 @@ package dev.anvilcraft.plasticraft.entity.collision;
 
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
+import dev.anvilcraft.plasticraft.button.MountedBottleCap;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
+import dev.dubhe.anvilcraft.block.entity.BigRedButtonBlockEntity;
+import dev.dubhe.anvilcraft.block.utility.redstone.BigRedButtonBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.util.Mth;
@@ -21,11 +24,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.WeakHashMap;
+import java.util.function.LongConsumer;
 
-/** 按锚点区块索引全部方块化塑料的真实凸体和兼容轮廓。 */
+/** 将方块化塑料和按钮瓶盖登记在其碰撞与交互轮廓实际占用的区块中。 */
 public final class BondedPlasticShapeIndex {
     private static final double SHAPE_EPSILON = 1.0E-7D;
-    private static final double MAX_ANCHOR_REACH = 3.01D;
     private static final Map<Level, LevelIndex> LEVELS = new WeakHashMap<>();
 
     private BondedPlasticShapeIndex() {
@@ -35,14 +38,21 @@ public final class BondedPlasticShapeIndex {
         Level level = bonded.getLevel();
         if (level == null) return;
         BlockPos anchor = bonded.getBlockPos().immutable();
-        Entry replacement = createEntry(bonded, anchor);
+        replace(level, anchor, createEntry(bonded, anchor));
+    }
+
+    public static void replace(Level level, BlockPos anchor, @Nullable Entry replacement) {
         synchronized (LEVELS) {
             LevelIndex index = LEVELS.get(level);
             if (index != null) {
                 index.remove(anchor);
-                if (index.isEmpty()) LEVELS.remove(level);
+                if (index.isEmpty()) {
+                    LEVELS.remove(level);
+                }
             }
-            if (replacement == null) return;
+            if (replacement == null) {
+                return;
+            }
             LEVELS.computeIfAbsent(level, ignored -> new LevelIndex()).put(replacement);
         }
     }
@@ -64,12 +74,16 @@ public final class BondedPlasticShapeIndex {
         return entries(getter, bounds, QueryKind.EXTENDED_COLLISION);
     }
 
-    public static List<Entry> extendedInteractionEntries(BlockGetter getter, AABB bounds) {
+    public static List<Entry> rayEntries(BlockGetter getter, AABB bounds) {
         return entries(getter, bounds, QueryKind.EXTENDED_INTERACTION);
     }
 
     public static boolean isCurrent(BlockGetter getter, BlockPos anchor) {
         BlockState state = getter.getBlockState(anchor);
+        if (state.getBlock() instanceof BigRedButtonBlock) {
+            return getter.getBlockEntity(anchor) instanceof BigRedButtonBlockEntity button
+                && MountedBottleCap.get(button).installed();
+        }
         return state.getBlock() instanceof AbstractPlasticEntityBlock<?>
             && state.hasProperty(AbstractPlasticEntityBlock.BONDED)
             && state.getValue(AbstractPlasticEntityBlock.BONDED)
@@ -110,13 +124,18 @@ public final class BondedPlasticShapeIndex {
             bonded.getAdhesiveLocalFace()
         );
         PlasticEntityCollisionBox collisionBox = geometry.collisionBoxAt(position, bonded.getPlasticOrientation());
-        VoxelShape collision = collisionBox.shape();
         VoxelShape interaction = geometry.interactionShapeAt(position, bonded.getPlasticOrientation());
+        return createEntry(anchor, collisionBox, interaction, null);
+    }
+
+    public static Entry createEntry(
+        BlockPos anchor, PlasticEntityCollisionBox collisionBox, VoxelShape interaction, MountedBottleCap.@Nullable Travel travel
+    ) {
+        VoxelShape collision = collisionBox.shape();
         List<PlasticConvexShape> convexShapes = collisionBox.convexComponents();
         AABB collisionBounds = convexBounds(convexShapes);
         if (collisionBounds == null) collisionBounds = worldBounds(collision);
         AABB interactionBounds = worldBounds(interaction);
-        if (collisionBounds == null && interactionBounds == null) return null;
         return new Entry(
             anchor,
             collisionBox,
@@ -126,7 +145,8 @@ public final class BondedPlasticShapeIndex {
             collisionBounds,
             interactionBounds,
             collisionBounds != null && !isInsideAnchorBlock(collisionBounds, anchor),
-            interactionBounds != null && !isInsideAnchorBlock(interactionBounds, anchor)
+            interactionBounds != null && !isInsideAnchorBlock(interactionBounds, anchor),
+            travel
         );
     }
 
@@ -160,7 +180,8 @@ public final class BondedPlasticShapeIndex {
         @Nullable AABB collisionBounds,
         @Nullable AABB interactionBounds,
         boolean collisionExtendsAnchor,
-        boolean interactionExtendsAnchor
+        boolean interactionExtendsAnchor,
+        MountedBottleCap.@Nullable Travel travel
     ) {
         public Entry {
             Objects.requireNonNull(anchor, "anchor");
@@ -168,6 +189,10 @@ public final class BondedPlasticShapeIndex {
             Objects.requireNonNull(collisionShape, "collisionShape");
             Objects.requireNonNull(interactionShape, "interactionShape");
             convexShapes = List.copyOf(convexShapes);
+        }
+
+        public List<PlasticConvexShape> obstaclesFor(List<PlasticConvexShape> moving, Vec3 movement) {
+            return this.travel == null ? this.convexShapes : this.travel.obstaclesFor(moving, movement, this.convexShapes);
         }
     }
 
@@ -181,16 +206,44 @@ public final class BondedPlasticShapeIndex {
         private final Map<Long, Map<Long, Entry>> entriesByChunk = new HashMap<>();
 
         private void put(Entry entry) {
-            this.entriesByChunk.computeIfAbsent(chunkKey(entry.anchor), ignored -> new HashMap<>())
-                .put(entry.anchor.asLong(), entry);
+            visitChunks(entry, key -> this.entriesByChunk.computeIfAbsent(key, ignored -> new HashMap<>())
+                .put(entry.anchor.asLong(), entry));
         }
 
         private void remove(BlockPos anchor) {
-            long chunkKey = chunkKey(anchor);
-            Map<Long, Entry> entries = this.entriesByChunk.get(chunkKey);
-            if (entries == null) return;
-            entries.remove(anchor.asLong());
-            if (entries.isEmpty()) this.entriesByChunk.remove(chunkKey);
+            Entry entry = this.get(anchor);
+            if (entry == null) {
+                return;
+            }
+            visitChunks(entry, key -> {
+                Map<Long, Entry> entries = this.entriesByChunk.get(key);
+                entries.remove(anchor.asLong());
+                if (entries.isEmpty()) {
+                    this.entriesByChunk.remove(key);
+                }
+            });
+        }
+
+        private static void visitChunks(Entry entry, LongConsumer visitor) {
+            // 锚点可在模型外，仍保留入口供卸载、更新和方块位置查询。
+            AABB bounds = new AABB(entry.anchor());
+            if (entry.collisionBounds != null) {
+                bounds = bounds.minmax(entry.collisionBounds);
+            }
+            if (entry.interactionBounds != null) {
+                bounds = bounds.minmax(entry.interactionBounds);
+            }
+            int maxX = section(bounds.maxX);
+            int maxZ = section(bounds.maxZ);
+            for (int x = section(bounds.minX); x <= maxX; x++) {
+                for (int z = section(bounds.minZ); z <= maxZ; z++) {
+                    visitor.accept(ChunkPos.pack(x, z));
+                }
+            }
+        }
+
+        private static int section(double coordinate) {
+            return SectionPos.blockToSectionCoord(Mth.floor(coordinate));
         }
 
         private @Nullable Entry get(BlockPos anchor) {
@@ -203,10 +256,10 @@ public final class BondedPlasticShapeIndex {
         }
 
         private List<Entry> query(AABB bounds, QueryKind kind) {
-            int minChunkX = SectionPos.blockToSectionCoord(Mth.floor(bounds.minX - MAX_ANCHOR_REACH));
-            int maxChunkX = SectionPos.blockToSectionCoord(Mth.floor(bounds.maxX + MAX_ANCHOR_REACH));
-            int minChunkZ = SectionPos.blockToSectionCoord(Mth.floor(bounds.minZ - MAX_ANCHOR_REACH));
-            int maxChunkZ = SectionPos.blockToSectionCoord(Mth.floor(bounds.maxZ + MAX_ANCHOR_REACH));
+            int minChunkX = section(bounds.minX);
+            int maxChunkX = section(bounds.maxX);
+            int minChunkZ = section(bounds.minZ);
+            int maxChunkZ = section(bounds.maxZ);
             List<Entry> result = new ArrayList<>();
             for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
                 for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
@@ -218,10 +271,15 @@ public final class BondedPlasticShapeIndex {
                             case EXTENDED_INTERACTION -> entry.interactionBounds;
                         };
                         if (kind == QueryKind.EXTENDED_COLLISION && !entry.collisionExtendsAnchor
-                            || kind == QueryKind.EXTENDED_INTERACTION && !entry.interactionExtendsAnchor) {
+                            || kind == QueryKind.EXTENDED_INTERACTION && !entry.interactionExtendsAnchor && entry.travel == null) {
                             continue;
                         }
-                        if (entryBounds != null && entryBounds.intersects(bounds)) result.add(entry);
+                        // 同一轮廓在查询与模型重叠的首个区块返回一次。
+                        if (entryBounds != null && entryBounds.intersects(bounds)
+                            && chunkX == Math.max(minChunkX, section(entryBounds.minX))
+                            && chunkZ == Math.max(minChunkZ, section(entryBounds.minZ))) {
+                            result.add(entry);
+                        }
                     }
                 }
             }

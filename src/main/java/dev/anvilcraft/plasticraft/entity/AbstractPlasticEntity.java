@@ -49,12 +49,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.world.entity.EntityEvent;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.InterpolationHandler;
@@ -105,7 +107,9 @@ import java.util.UUID;
 public abstract class AbstractPlasticEntity extends FallingBlockEntity
     implements PlasticGravityTypeProvider, CarrierMovableEntity, ShapedCollisionEntity {
     public static final float COLLISION_SIZE = 1.0F;
+    public static final float WOBBLE_DURATION_TICKS = 5f;
 
+    private static final long HIT_BREAK_WINDOW_TICKS = 10L;
     private static final double AIR_DRAG = 0.98D;
     private static final double FLUID_VERTICAL_DRAG = 0.82D;
     private static final double FLUID_HORIZONTAL_DRAG = 0.86D;
@@ -189,6 +193,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     private double clientCarrierMoveStartY;
     private double clientCarrierMoveStartZ;
     private long hammerReturnAt = -1L;
+    private long lastHit = Long.MIN_VALUE / 2;
     private boolean plasticGeometryReady;
     private PlasticEntityGeometry cachedGeometry;
     private PlasticEntityOrientation cachedGeometryOrientation;
@@ -2417,15 +2422,57 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     @Override
     public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
-        if (this.isInvulnerableToBase(source)) {
+        if (this.isRemoved() || this.isInvulnerableToBase(source)) {
             return false;
         }
+        boolean creative = isCreativePlayerDamage(source);
+        long gameTime = level.getGameTime();
+        if (!creative
+            && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
+            && !source.is(DamageTypeTags.IS_EXPLOSION)
+            && gameTime - this.lastHit > HIT_BREAK_WINDOW_TICKS) {
+            this.lastHit = gameTime;
+            level.broadcastEntityEvent(this, EntityEvent.ARMORSTAND_WOBBLE);
+            this.gameEvent(GameEvent.ENTITY_DAMAGE, source.getEntity());
+            return true;
+        }
+        this.onBeforeDestroy(level, source);
         this.playBlockBreakEffect();
-        if (!isCreativePlayerDamage(source) && level.getGameRules().get(GameRules.ENTITY_DROPS)) {
+        if (!creative && level.getGameRules().get(GameRules.ENTITY_DROPS)) {
             this.spawnDropAtGeometry(this.getDropStack());
         }
         this.discard();
         return true;
+    }
+
+    /** 允许子类在实体移除前处理其持有的内容物。 */
+    protected void onBeforeDestroy(ServerLevel level, DamageSource source) {}
+
+    @Override
+    public void handleEntityEvent(byte event) {
+        if (event != EntityEvent.ARMORSTAND_WOBBLE) {
+            super.handleEntityEvent(event);
+            return;
+        }
+        if (this.level().isClientSide()) {
+            this.lastHit = this.level().getGameTime();
+            Vec3 center = this.getBoundingBox().getCenter();
+            this.level().playLocalSound(
+                center.x,
+                center.y,
+                center.z,
+                this.getDisplayState().getSoundType().getHitSound(),
+                this.getSoundSource(),
+                0.7f,
+                0.95f + this.random.nextFloat() * 0.1f,
+                false
+            );
+        }
+    }
+
+    /** 客户端记录收到事件的世界时刻，使完整晃动不受传输延迟影响。 */
+    public long lastHit() {
+        return this.lastHit;
     }
 
     @Override

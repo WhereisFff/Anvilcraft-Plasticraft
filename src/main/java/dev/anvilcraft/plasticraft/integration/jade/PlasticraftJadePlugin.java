@@ -14,6 +14,7 @@ import dev.anvilcraft.plasticraft.integration.jade.provider.PlasticEntityProvide
 import dev.anvilcraft.plasticraft.integration.jade.provider.PlasticFluidStorageProvider;
 import dev.anvilcraft.plasticraft.integration.jade.provider.PlasticItemStorageProvider;
 import dev.anvilcraft.plasticraft.integration.jade.provider.PlasticMoldingChamberProvider;
+import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Block;
 import snownee.jade.api.IWailaClientRegistration;
@@ -26,6 +27,7 @@ import snownee.jade.api.WailaPlugin;
 public final class PlasticraftJadePlugin implements IWailaPlugin {
     @Override
     public void register(IWailaCommonRegistration registration) {
+        registration.blockOperations().pick(ModBlocks.BIG_RED_BUTTON.getKey());
         registration.registerEntityDataProvider(PlasticEntityProvider.INSTANCE, AbstractPlasticEntity.class);
         registration.registerEntityDataProvider(BondedEntityProvider.INSTANCE, Entity.class);
         registration.registerBlockDataProvider(BondedBlockProvider.INSTANCE, Block.class);

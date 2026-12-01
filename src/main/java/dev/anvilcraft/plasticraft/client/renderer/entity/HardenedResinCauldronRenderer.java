@@ -3,7 +3,7 @@ package dev.anvilcraft.plasticraft.client.renderer.entity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
-import dev.anvilcraft.plasticraft.client.gui.screen.PlasticHammerScreen;
+import dev.anvilcraft.plasticraft.client.event.PlasticHammerInteractionHandler;
 import dev.anvilcraft.plasticraft.client.renderer.FluidRenderOpacity;
 import dev.anvilcraft.plasticraft.client.renderer.IgnitedFluidFlameRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticBlockModel;
@@ -52,7 +52,7 @@ public class HardenedResinCauldronRenderer extends PlasticEntityRenderer<Hardene
         PlasticRenderGeometry buffers,
         int packedLight
     ) {
-        PlasticHammerScreen.HammerPreview preview = PlasticHammerScreen.getPreview(entity);
+        var preview = PlasticHammerInteractionHandler.getPreview(entity);
         if (preview != null) {
             pose.pushPose();
             PlasticEntityRenderTransforms.applyPreview(pose, entity, preview.orientation());
@@ -98,7 +98,7 @@ public class HardenedResinCauldronRenderer extends PlasticEntityRenderer<Hardene
                 innerMax,
                 fluidTop,
                 innerMax,
-                FluidRenderOpacity.tint(fluid), buffers.getBuffer(FluidRenderOpacity.isOpaque(fluid) ? Sheets.cutoutBlockSheet() : Sheets.translucentBlockSheet()),
+                FluidRenderOpacity.tint(fluid), buffers.getBuffer(FluidRenderOpacity.renderType(fluid)),
                 pose.last(), packedLight, true, false
             );
             PlasticOilCatalysisRenderer.renderContainerOverlay(

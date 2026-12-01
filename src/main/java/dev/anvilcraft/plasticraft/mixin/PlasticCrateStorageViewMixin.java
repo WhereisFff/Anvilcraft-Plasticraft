@@ -21,14 +21,14 @@ import java.util.UUID;
 @Mixin(value = StorageServerStub.class, remap = false)
 abstract class PlasticCrateStorageViewMixin {
     @Redirect(
-        method = "getView(Lnet/minecraft/core/HolderLookup$Provider;Ljava/util/UUID;J)"
+        method = "getView(Lnet/minecraft/core/HolderLookup$Provider;Ljava/util/UUID;JZ)"
             + "Ldev/dubhe/anvilcraft/rpc/StorageServerStub$StorageView;",
         at = @At(value = "INVOKE",
             target = "Ldev/dubhe/anvilcraft/block/container/storage/CrateBlock;getNearbyCrates"
                 + "(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;)Ljava/util/List;")
     )
     private static List<CrateBlockEntity> plasticraft$nearbyCrates(
-        Level level, BlockPos pos, HolderLookup.Provider registries, UUID playerId, long source
+        Level level, BlockPos pos, HolderLookup.Provider registries, UUID playerId, long source, boolean crafting
     ) {
         if (MoldedPlasticCrateAccess.isSource(source) && level instanceof ServerLevel serverLevel) {
             ServerPlayer player = serverLevel.getServer().getPlayerList().getPlayer(playerId);
@@ -38,14 +38,14 @@ abstract class PlasticCrateStorageViewMixin {
     }
 
     @Redirect(
-        method = "getView(Lnet/minecraft/core/HolderLookup$Provider;Ljava/util/UUID;J)"
+        method = "getView(Lnet/minecraft/core/HolderLookup$Provider;Ljava/util/UUID;JZ)"
             + "Ldev/dubhe/anvilcraft/rpc/StorageServerStub$StorageView;",
         at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ServerLevel;getBlockEntity(Lnet/minecraft/core/BlockPos;)"
                 + "Lnet/minecraft/world/level/block/entity/BlockEntity;", remap = true)
     )
     private static @Nullable BlockEntity plasticraft$crateSource(
-        ServerLevel level, BlockPos pos, HolderLookup.Provider registries, UUID playerId, long source
+        ServerLevel level, BlockPos pos, HolderLookup.Provider registries, UUID playerId, long source, boolean crafting
     ) {
         if (MoldedPlasticCrateAccess.isSource(source)) {
             ServerPlayer player = level.getServer().getPlayerList().getPlayer(playerId);
