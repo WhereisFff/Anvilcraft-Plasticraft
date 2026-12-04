@@ -20,7 +20,7 @@ The recipe accepts a charged or empty Super Capacitor, and the chamber inherits 
 
 The chamber's staging tank holds 8B, or 8000mB, and accepts universal, engineering, clear, heat-resistant and elastic plastic melt. Each stored clay ball uses 4mB of the same tank. With 250 clay balls in storage, 7000mB remains for melt. Clay in the mold frees up its storage space. Both resource slots work at once. They can discharge two capacitors or empty two melt containers in the same tick when the chamber has room for both. Note that the casting batch and printing component have their own separate storage and do not share this capacity. The base pump rate is 250 mB/gt.
 
-A Spacetime Supercomputer speeds up casting and printing. A stack of any size in one slot gives 4× speed. Putting one in each slot gives 16× speed and raises the pump rate to 4000 mB/gt.
+A Spacetime Supercomputer speeds up casting, printing, and imprinting. A stack of any size in one slot gives 4× speed. Putting one in each slot gives 16× speed and raises the pump rate to 4000 mB/gt.
 
 The arithmetic is easy: one complete product needs 1mB of melt for every 4 cubic pixels, rounded up, with a minimum batch of 250mB
 

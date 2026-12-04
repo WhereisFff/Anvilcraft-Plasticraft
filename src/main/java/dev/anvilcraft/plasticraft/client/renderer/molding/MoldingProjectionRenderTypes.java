@@ -1,22 +1,24 @@
 package dev.anvilcraft.plasticraft.client.renderer.molding;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderStateShard;
 import net.minecraft.client.renderer.RenderType;
-import org.lwjgl.opengl.GL11;
 
-/**
- * 成型舱世界投影的全息层。不能把每个 Cube 单独半透明叠加:
- * 重叠处会越叠越深,内部面也会填满负形空洞。
- * 先只写深度再上色,整份模型只留下朝向相机的外表面,立体层次与不透明时一致。
- */
+/** 打印件写入世界深度，透明投影按最近表面着色。 */
 public final class MoldingProjectionRenderTypes {
-    private static final RenderType VOLUME_DEPTH = new HologramDepthRenderType(true);
-    private static final RenderType PLANE_DEPTH = new HologramDepthRenderType(false);
+    private static final RenderType OPAQUE = RenderType.create("anvilcraftplasticraft:printed_opaque",
+        DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS, RenderType.BIG_BUFFER_SIZE, false, false,
+        RenderType.CompositeState.builder()
+            .setShaderState(new RenderStateShard.ShaderStateShard(GameRenderer::getPositionColorShader))
+            .setDepthTestState(RenderStateShard.LEQUAL_DEPTH_TEST)
+            .setCullState(RenderStateShard.NO_CULL)
+            .createCompositeState(false));
+    private static final RenderType VOLUME_DEPTH = createDepthType("anvilcraftplasticraft:molding_projection_depth", RenderStateShard.CULL);
+    private static final RenderType PLANE_DEPTH = createDepthType("anvilcraftplasticraft:molding_projection_plane_depth",
+        RenderStateShard.NO_CULL);
     private static final RenderType VOLUME_COLOR = createColorType(
         "anvilcraftplasticraft:molding_projection_color",
         RenderStateShard.CULL
@@ -27,6 +29,10 @@ public final class MoldingProjectionRenderTypes {
     );
 
     private MoldingProjectionRenderTypes() {
+    }
+
+    public static RenderType opaque() {
+        return OPAQUE;
     }
 
     public static RenderType depth(boolean volume) {
@@ -47,7 +53,9 @@ public final class MoldingProjectionRenderTypes {
     }
 
     private static void end(MultiBufferSource buffers, RenderType first, RenderType second) {
-        if (!(buffers instanceof MultiBufferSource.BufferSource source)) return;
+        if (!(buffers instanceof MultiBufferSource.BufferSource source)) {
+            return;
+        }
         source.endBatch(first);
         source.endBatch(second);
     }
@@ -63,6 +71,7 @@ public final class MoldingProjectionRenderTypes {
             RenderType.CompositeState.builder()
                 .setShaderState(new RenderStateShard.ShaderStateShard(GameRenderer::getPositionColorShader))
                 .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
+                .setOutputState(RenderStateShard.ITEM_ENTITY_TARGET)
                 .setWriteMaskState(RenderStateShard.COLOR_WRITE)
                 .setDepthTestState(RenderStateShard.LEQUAL_DEPTH_TEST)
                 .setCullState(cull)
@@ -70,36 +79,14 @@ public final class MoldingProjectionRenderTypes {
         );
     }
 
-    /** 只写深度、不写颜色。同一网格稍后用半透明上色时,更远的内部面通不过深度测试。 */
-    private static final class HologramDepthRenderType extends RenderType {
-        private HologramDepthRenderType(boolean cull) {
-            super(
-                "anvilcraftplasticraft:molding_projection_depth",
-                DefaultVertexFormat.POSITION_COLOR,
-                VertexFormat.Mode.QUADS,
-                RenderType.BIG_BUFFER_SIZE,
-                false,
-                false,
-                () -> {
-                    RenderSystem.setShader(GameRenderer::getPositionColorShader);
-                    RenderSystem.disableBlend();
-                    RenderSystem.colorMask(false, false, false, false);
-                    RenderSystem.depthMask(true);
-                    RenderSystem.enableDepthTest();
-                    RenderSystem.depthFunc(GL11.GL_LEQUAL);
-                    if (cull) {
-                        RenderSystem.enableCull();
-                    } else {
-                        RenderSystem.disableCull();
-                    }
-                },
-                () -> {
-                    RenderSystem.colorMask(true, true, true, true);
-                    RenderSystem.depthMask(true);
-                    RenderSystem.enableCull();
-                    RenderSystem.defaultBlendFunc();
-                }
-            );
-        }
+    private static RenderType createDepthType(String name, RenderStateShard.CullStateShard cull) {
+        return RenderType.create(name, DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS,
+            RenderType.BIG_BUFFER_SIZE, false, false, RenderType.CompositeState.builder()
+                .setShaderState(new RenderStateShard.ShaderStateShard(GameRenderer::getPositionColorShader))
+                .setOutputState(RenderStateShard.ITEM_ENTITY_TARGET)
+                .setWriteMaskState(RenderStateShard.DEPTH_WRITE)
+                .setDepthTestState(RenderStateShard.LEQUAL_DEPTH_TEST)
+                .setCullState(cull)
+                .createCompositeState(false));
     }
 }

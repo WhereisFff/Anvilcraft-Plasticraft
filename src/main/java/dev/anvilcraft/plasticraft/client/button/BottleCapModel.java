@@ -7,6 +7,7 @@ import dev.anvilcraft.plasticraft.button.ButtonMaterial;
 import dev.anvilcraft.plasticraft.button.MountedBottleCap;
 import dev.anvilcraft.plasticraft.client.renderer.MoldedPlasticMeshRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.MoldedTrayComponentRenderer;
+import dev.anvilcraft.plasticraft.client.renderer.StickerRenderTarget;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderTransforms;
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
@@ -30,6 +31,7 @@ final class BottleCapModel {
     final Vec3 origin;
     private final @Nullable Direction outlet;
     private final boolean translucent;
+    private final @Nullable MountedStickers stickers;
     private final EnumMap<Direction, MoldedPlasticMeshRenderer.PreparedTankFluids> fluids = new EnumMap<>(Direction.class);
 
     static BottleCapModel get(ButtonMaterial material) {
@@ -47,8 +49,11 @@ final class BottleCapModel {
         this.outlet = MoldingProductTypes.isCauldron(this.data.finalType())
             ? MoldedPlasticCauldronState.get(stack).flatMap(MoldedPlasticCauldronState::outletSide).orElse(null) : null;
         var body = MoldedTrayComponentRenderer.renderBounds(this.data);
-        this.bounds = this.outlet == null ? body : body.minmax(MoldedPlasticMeshRenderer.cauldronOutletBounds(this.data, this.outlet));
+        var solidBounds = this.outlet == null ? body : body.minmax(MoldedPlasticMeshRenderer.cauldronOutletBounds(this.data, this.outlet));
         this.translucent = PlasticMaterial.fromMelt(this.data.material()).map(PlasticMaterial::isTransparent).orElse(false);
+        this.stickers = MountedStickers.from(stack, this.data, this.translucent);
+        var ink = this.stickers == null ? null : this.stickers.bounds();
+        this.bounds = ink == null ? solidBounds : solidBounds.minmax(ink);
     }
 
     static void pose(PoseStack pose, Direction facing, float press, Vec3 origin) {
@@ -58,7 +63,18 @@ final class BottleCapModel {
         pose.translate(-origin.x, -origin.y, -origin.z);
     }
 
-    void render(PoseStack pose, MultiBufferSource buffers, int light, int overlay, Direction up) {
+    void render(PoseStack pose, MultiBufferSource buffers, int light, int overlay, Direction up,
+                boolean orthographic,
+                StickerRenderTarget target) {
+        if (this.stickers == null) {
+            this.renderBody(pose, buffers, light, overlay, up);
+        } else {
+            this.stickers.render(pose, buffers, light, overlay, orthographic, target,
+                (local, output) -> this.renderBody(local, output, light, overlay, up));
+        }
+    }
+
+    private void renderBody(PoseStack pose, MultiBufferSource buffers, int light, int overlay, Direction up) {
         if (MoldingProductTypes.isTank(this.data.finalType()) && !this.data.limitOverride() && !this.data.contents().isEmpty()) {
             var layers = this.fluids.computeIfAbsent(up, face -> MoldedPlasticMeshRenderer.prepareTankFluids(this.data,
                 Vec3.atLowerCornerOf(face.getNormal())));

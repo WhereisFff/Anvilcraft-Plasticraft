@@ -6,12 +6,15 @@ import dev.anvilcraft.plasticraft.button.ButtonMaterial;
 import dev.anvilcraft.plasticraft.button.MountedButtonBlock;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronContents;
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
+import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
+import java.util.List;
 import java.util.function.Supplier;
 
 /** Plasticraft 物品数据组件注册入口。 */
@@ -61,6 +64,16 @@ public final class PlasticraftDataComponents {
                 .networkSynchronized(MoldedPlasticCauldronState.STREAM_CODEC)
                 .build()
         );
+
+    public static final Supplier<DataComponentType<List<EntitySticker>>> ENTITY_STICKERS = COMPONENTS.register(
+        "entity_stickers", () -> DataComponentType.<List<EntitySticker>>builder().persistent(EntitySticker.CODEC.listOf())
+            .networkSynchronized(EntitySticker.STREAM_CODEC).build()
+    );
+    public static final Supplier<DataComponentType<ImprintPattern>> IMPRINT_PATTERN = COMPONENTS.register(
+        "imprint_pattern",
+        () -> DataComponentType.<ImprintPattern>builder().persistent(ImprintPattern.CODEC)
+            .networkSynchronized(ImprintPattern.STREAM_CODEC).build()
+    );
 
     private PlasticraftDataComponents() {
     }

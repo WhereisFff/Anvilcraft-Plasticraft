@@ -277,6 +277,8 @@ public final class PlasticraftPlacementPreviewRenderer {
                 if (data != null) {
                     blockEntity.loadWithComponents(data.copyTag(), level.registryAccess());
                 }
+            } else if (cell.state().is(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get())) {
+                blockEntity = PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get().newBlockEntity(local, cell.state());
             }
             scene.put(local, cell.state(), blockEntity);
         }

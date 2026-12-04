@@ -7,6 +7,7 @@ import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveTransit;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityAdhesion;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondState;
 import dev.anvilcraft.plasticraft.entity.adhesive.SlidingAdhesionData;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
@@ -100,6 +101,13 @@ public final class PlasticraftAttachments {
         "sliding_block_adhesion",
         () -> AttachmentType.builder(SlidingAdhesionData::empty)
             .sync(SlidingAdhesionData.STREAM_CODEC)
+            .build()
+    );
+
+    public static final Supplier<AttachmentType<ImprintedSurfaces>> IMPRINTED_SURFACES = ATTACHMENTS.register(
+        "imprinted_surfaces", () -> AttachmentType.builder(() -> ImprintedSurfaces.EMPTY)
+            .serialize(ImprintedSurfaces.CODEC)
+            .sync(ImprintedSurfaces.SYNC)
             .build()
     );
 

@@ -4,6 +4,10 @@
     {
       "predicate": {"custom_model_data": 1},
       "model": "anvilcraftplasticraft:item/hardend_resin_anvil_magnetic"
+    },
+    {
+      "predicate": {"anvilcraftplasticraft:has_stickers": 1},
+      "model": "anvilcraftplasticraft:item/universal_plastic"
     }
   ]
 }

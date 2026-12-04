@@ -1,0 +1,23 @@
+{
+	"format_version": "1.9.0",
+	"credit": "Made with Blockbench",
+	"parent": "minecraft:block/block",
+	"ambientocclusion": false,
+	"render_type": "minecraft:translucent",
+	"elements": [
+		{
+			"name": "scan_line",
+			"from": [-10, -11.8, 5],
+			"to": [26, -11.8, 6.5],
+			"shade": false,
+			"neoforge_data": {"block_light": 15, "sky_light": 15},
+			"faces": {
+				"up": {"uv": [0.125, 15.65625, 4.625, 15.84375], "texture": "#ink"}
+			}
+		}
+	],
+	"textures": {
+		"particle": "anvilcraftplasticraft:block/imprint_warehouse",
+		"ink": "anvilcraftplasticraft:block/imprint_warehouse"
+	}
+}

@@ -23,12 +23,15 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
-/** 无物理碰撞但保持选取、交互和区域占用的轻量部件。 */
+/** 按当前加工舱或铸模高度提供选取、交互和碰撞的区域部件。 */
 public class PlasticMoldingRegionBlock extends Block {
     public static final MapCodec<PlasticMoldingRegionBlock> CODEC = simpleCodec(PlasticMoldingRegionBlock::new);
     public static final DirectionProperty FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final EnumProperty<MoldingRegionPart> PART = EnumProperty.create("part", MoldingRegionPart.class);
     private static final int VALIDATION_DELAY = 40;
+    private static final VoxelShape IMPRINT_PLATFORM_COLLISION = Block.box(
+        0, 0, 0, 16, PlasticMoldingChamberStructure.IMPRINT_PLATFORM_HEIGHT, 16
+    );
 
     public PlasticMoldingRegionBlock(Properties properties) {
         super(properties.dynamicShape());
@@ -129,7 +132,10 @@ public class PlasticMoldingRegionBlock extends Block {
             || !chamber.hasFormingRegionShape(part)) {
             return Shapes.empty();
         }
-        return chamber.printingComponentPresent()
+        if (chamber.hasImprintPlatformRegion()) {
+            return PlasticMoldingChamberStructure.imprintPlatformSelectionShape(front, part);
+        }
+        return chamber.hasEnclosedFormingRegion()
             ? PlasticMoldingChamberStructure.regionSelectionShape(front, part)
             : Shapes.block();
     }
@@ -151,7 +157,7 @@ public class PlasticMoldingRegionBlock extends Block {
             || chamber.ignoresFormingRegionCollision(context)) {
             return Shapes.empty();
         }
-        return Shapes.block();
+        return chamber.hasImprintPlatformRegion() ? IMPRINT_PLATFORM_COLLISION : Shapes.block();
     }
 
     @Override

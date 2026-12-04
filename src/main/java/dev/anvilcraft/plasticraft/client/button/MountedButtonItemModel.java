@@ -1,6 +1,7 @@
 package dev.anvilcraft.plasticraft.client.button;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.anvilcraft.plasticraft.client.renderer.StickerRenderTarget;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -25,7 +26,8 @@ public final class MountedButtonItemModel extends BlockEntityWithoutLevelRendere
     @Override
     public void renderByItem(ItemStack stack, ItemDisplayContext context, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
         BigRedButtonBlockEntityRenderer.model(BigRedButtonBlockEntityRenderer.BASE, pose, buffers, light, overlay);
-        BigRedButtonBlockEntityRenderer.renderCap(stack.getComponents(), null, Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false),
-            pose, buffers, light, overlay);
+        BigRedButtonBlockEntityRenderer.renderCap(stack.getComponents(), null,
+            Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false),
+            pose, buffers, light, overlay, context == ItemDisplayContext.GUI, StickerRenderTarget.forItem(context));
     }
 }

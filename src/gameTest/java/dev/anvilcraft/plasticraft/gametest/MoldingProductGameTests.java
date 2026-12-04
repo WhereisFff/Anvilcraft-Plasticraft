@@ -1,5 +1,13 @@
 package dev.anvilcraft.plasticraft.gametest;
 
+import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
+import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
+import dev.anvilcraft.plasticraft.molding.imprint.EntityStickerTarget;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
+import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
 import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
 import dev.anvilcraft.plasticraft.molding.model.MoldingCommand;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
@@ -45,7 +53,10 @@ import dev.anvilcraft.plasticraft.molding.product.storage.PlasticraftStorages;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductPreview;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.molding.type.MoldingTypeValidation;
+import dev.anvilcraft.plasticraft.network.EntityStickerPacket;
 import dev.dubhe.anvilcraft.AnvilCraft;
+import dev.dubhe.anvilcraft.block.ChuteBlock;
+import dev.dubhe.anvilcraft.block.SimpleChuteBlock;
 import dev.dubhe.anvilcraft.block.entity.storage.CrateBlockEntity;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.init.block.ModFluids;
@@ -65,14 +76,18 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
@@ -2131,5 +2146,646 @@ public final class MoldingProductGameTests {
 
     private static void check(boolean condition, String message) {
         if (!condition) throw new GameTestAssertException(message);
+    }
+
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "6x5x5", floor = true)
+    @TestHolder(description = "完整墙纸跨过凹面后支撑红石粉，破坏宿主会移除延伸部分")
+    static void wallpaperSupportsDust(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        level.setBlockAndUpdate(pos, Blocks.CAULDRON.defaultBlockState());
+        final var wire = Blocks.REDSTONE_WIRE.defaultBlockState();
+        var hit = new BlockHitResult(Vec3.atLowerCornerOf(pos).add(0.95, 1, 0.5), Direction.UP, pos, false);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        int[] pixels = new int[40 * 16];
+        Arrays.fill(pixels, -1);
+        pixels[8 * 40 + 8] = 0;
+        helper.assertTrue(useSheet(player, hit, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 40, 16, pixels), "带孔墙纸未能铺在锅沿");
+        helper.assertTrue(!wire.canSurvive(level, pos.above()), "有孔的墙纸错误地支撑了红石粉");
+        level.removeBlock(pos, false);
+        level.setBlockAndUpdate(pos, Blocks.CAULDRON.defaultBlockState());
+        pixels[8 * 40 + 8] = -1;
+        ItemStack blueSheet = PlasticraftItems.PLASTIC_WALLPAPER.asStack();
+        PlasticItemData.setMaterial(blueSheet, PlasticMaterial.ENGINEERING.key());
+        PlasticMeltColor.set(blueSheet, DyeColor.BLUE);
+        helper.assertTrue(useSheet(player, hit, blueSheet, 40, 16, pixels), "完整墙纸未能跨格铺在锅沿");
+        var attached = ImprintedSurfaces.get(level, pos);
+        if (attached == null) {
+            throw new GameTestAssertException("完整墙纸未写入宿主");
+        }
+        var reloaded = ImprintedSurfaces.CODEC.encodeStart(NbtOps.INSTANCE, attached)
+            .flatMap(tag -> ImprintedSurfaces.CODEC.parse(NbtOps.INSTANCE, tag)).getOrThrow();
+        helper.assertTrue(reloaded.tilesAt(pos).stream().anyMatch(tile -> tile.material() == PlasticMaterial.ENGINEERING
+            && tile.color() == DyeColor.BLUE && tile.contains(0.25, 0.25)), "墙纸保存后丢失蓝色工程塑料或亚像素位置");
+        helper.assertTrue(level.getBlockState(pos).is(Blocks.CAULDRON), "墙纸替换了宿主炼药锅");
+        helper.assertTrue(wire.canSurvive(level, pos.above()) && wire.canSurvive(level, pos.east().above()), "跨格墙纸未提供完整上表面");
+        helper.assertTrue(!level.noCollision(new AABB(pos).deflate(0.45, 0, 0.45).move(0, 0.99, 0)), "墙纸未封住锅口的碰撞");
+        var dust = new ItemStack(Items.REDSTONE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, dust);
+        var outerHit = new BlockHitResult(pos.east().getCenter().add(0, 0.5, 0), Direction.UP, pos.east(), false);
+        helper.assertTrue(dust.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, outerHit)).consumesAction()
+            && level.getBlockState(pos.east().above()).is(Blocks.REDSTONE_WIRE), "红石粉未放置在墙纸延伸格上方");
+        level.removeBlock(pos, false);
+        helper.assertTrue(level.isEmptyBlock(pos.east().above()), "拆除锚点后延伸格上的红石粉仍留在空中");
+        helper.assertTrue(!useSheet(player, hit, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 1, 1, new int[]{-1}),
+            "已经拆除的锚点仍允许墙纸悬空放置");
+        level.setBlockAndUpdate(pos, Blocks.OAK_FENCE.defaultBlockState());
+        level.setBlockAndUpdate(pos.east(), Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(pos.above(), Blocks.CHEST.defaultBlockState());
+        Vec3 chestCenter = Vec3.atLowerCornerOf(pos.above()).add(0.5, 0.7, 0.5);
+        var chestSide = level.clip(new ClipContext(chestCenter.add(1, 0, 0), chestCenter,
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        int[] square = new int[16 * 16];
+        Arrays.fill(square, -1);
+        helper.assertTrue(chestSide.getBlockPos().equals(pos.above()) && chestSide.getDirection() == Direction.EAST
+            && !useSheet(player, chestSide, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 16, 16, square),
+            "竖直墙纸穿过了从下方斜邻格伸出的栅栏连接臂");
+        level.removeBlock(pos.east(), false);
+        helper.assertTrue(useSheet(player, chestSide, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 16, 16, square),
+            "移除横向连接臂后不相交的栅栏柱仍阻挡墙纸");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "6x5x5", floor = true)
+    @TestHolder(description = "贴纸沿溜槽可见的同高面裁切，墙纸在空间足够时保留准星居中的完整图案")
+    static void stickerFollowsCollisionPlane(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(pos.east(), Blocks.OAK_SLAB.defaultBlockState());
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        int[] pixels = new int[32 * 16];
+        Arrays.fill(pixels, -1);
+        var hit = new BlockHitResult(Vec3.atLowerCornerOf(pos).add(0.95, 1, 0.5), Direction.UP, pos, false);
+        helper.assertTrue(useSheet(player, hit, PlasticraftItems.PLASTIC_STICKER.asStack(), 32, 16, pixels), "贴纸未能跳过凹面");
+        level.setBlockAndUpdate(pos.east(), Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
+        var raised = new BlockHitResult(pos.east().getCenter().add(0, 0.5, 0), Direction.UP, pos.east(), false);
+        helper.assertTrue(useSheet(player, raised, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "凹面上方留下了悬空的贴纸");
+        level.setBlockAndUpdate(pos, Blocks.OAK_SLAB.defaultBlockState());
+        var lower = new BlockHitResult(Vec3.atLowerCornerOf(pos).add(0.95, 0.5, 0.5), Direction.UP, pos, false);
+        ItemStack blocked = PlasticraftItems.PLASTIC_WALLPAPER.asStack();
+        helper.assertTrue(!useSheet(player, lower, blocked, 32, 16, pixels) && blocked.getCount() == 1, "实体障碍未阻止整张墙纸或物品被提前消耗");
+        level.setBlockAndUpdate(pos.above(), Blocks.STONE.defaultBlockState());
+        helper.assertTrue(useSheet(player, lower, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "上方方块遮挡了半砖间隙中的贴面");
+        level.setBlockAndUpdate(pos, Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
+        level.setBlockAndUpdate(pos, Blocks.OAK_SLAB.defaultBlockState());
+        helper.assertTrue(useSheet(player, lower, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "宿主变形后仍保留旧贴面");
+        BlockPos chute = helper.absolutePos(new BlockPos(2, 3, 3));
+        level.setBlockAndUpdate(chute, ModBlocks.CHUTE.getDefaultState());
+        Vec3 center = chute.getCenter().add(1d / 32, 0, 1d / 32);
+        var underside = level.clip(new ClipContext(center.add(0, -1, 0), center.add(0, 0.4, 0),
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        helper.assertTrue(underside.getBlockPos().equals(chute) && underside.getDirection() == Direction.DOWN, "下方视线未命中溜槽底面");
+        int[] sheet = new int[16 * 16];
+        Arrays.fill(sheet, -1);
+        helper.assertTrue(useSheet(player, underside, PlasticraftItems.PLASTIC_STICKER.asStack(), 16, 16, sheet), "整格贴纸未附着到溜槽底面");
+        helper.assertTrue(useSheet(player, underside, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}),
+            "新贴纸无法覆盖溜槽底面的旧贴纸");
+        Vec3 sideCenter = chute.getCenter().add(0, 0.036, 0.027);
+        var side = level.clip(new ClipContext(sideCenter.add(1, 0, 0), sideCenter,
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        helper.assertTrue(side.getBlockPos().equals(chute) && side.getDirection() == Direction.EAST
+            && useSheet(player, side, PlasticraftItems.PLASTIC_STICKER.asStack(), 16, 16, sheet), "溜槽上沿挡住了下部侧面的整张贴纸");
+        var installed = ImprintedSurfaces.get(level, chute);
+        helper.assertTrue(installed != null && installed.tilesAt(chute).stream().filter(tile -> tile.face() == Direction.EAST)
+            .anyMatch(tile -> tile.contains(8, 8) && !tile.contains(8, 3) && !tile.contains(1, 8)), "贴纸跨过了溜槽下部侧面的凸缘或凹陷");
+        level.removeBlock(chute, false);
+        level.setBlockAndUpdate(chute, ModBlocks.CHUTE.getDefaultState());
+        helper.assertTrue(useSheet(player, underside, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 16, 16, sheet), "普通溜槽下方的整格墙纸未能铺开");
+
+        BlockPos torch = helper.absolutePos(new BlockPos(1, 3, 1));
+        level.setBlockAndUpdate(torch.below(), Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(torch, Blocks.TORCH.defaultBlockState());
+        Vec3 torchCenter = torch.getCenter().add(0, -0.18, 0);
+        var flameSide = level.clip(new ClipContext(torchCenter.add(0.7, 0, 0), torchCenter,
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        helper.assertTrue(level.getBlockState(torch).getCollisionShape(level, torch).isEmpty() && flameSide.getBlockPos().equals(torch)
+            && useSheet(player, flameSide, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}),
+            "可点选但没有实体碰撞的火把侧面无法粘贴");
+
+        BlockPos tube = helper.absolutePos(new BlockPos(4, 3, 3));
+        level.setBlockAndUpdate(tube.south(), ModBlocks.CHUTE.getDefaultState().setValue(ChuteBlock.FACING, Direction.NORTH));
+        level.setBlockAndUpdate(tube, ModBlocks.SIMPLE_CHUTE.getDefaultState().setValue(SimpleChuteBlock.FACING, Direction.NORTH));
+        Vec3 crosshair = Vec3.atLowerCornerOf(tube).add(0.5613, 3.975 / 16, 0.5719);
+        var tubeHit = new BlockHitResult(crosshair, Direction.DOWN, tube, false);
+        int[] corners = new int[16 * 16];
+        corners[0] = -1;
+        corners[15 * 16 + 15] = -1;
+        helper.assertTrue(useSheet(player, tubeHit, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 16, 16, corners),
+            "横向简易溜槽下方有空间，中心透明的墙纸仍无法放置");
+        helper.assertTrue(level.getBlockState(tube).is(ModBlocks.SIMPLE_CHUTE.get()), "邻居更新后测试用横向简易溜槽失去送料连接");
+        Vec3 firstEdge = crosshair.add(-0.5, 0, 0.5);
+        Vec3 on = firstEdge.add(0.002, 0, -0.002);
+        Vec3 off = firstEdge.add(-0.002, 0, -0.002);
+        helper.assertTrue(ImprintedSurfaces.hitWallpaper(level, new BlockHitResult(on, Direction.DOWN, BlockPos.containing(on), false))
+            && !ImprintedSurfaces.hitWallpaper(level, new BlockHitResult(off, Direction.DOWN, BlockPos.containing(off), false)),
+            "墙纸边缘未准确跟随亚像素准星中心或越过了跨格裁切边界");
+        level.removeBlock(tube, false);
+        var horizontal = ModBlocks.SIMPLE_CHUTE.getDefaultState().setValue(SimpleChuteBlock.FACING, Direction.NORTH);
+        level.setBlockAndUpdate(tube, horizontal);
+        Vec3 pipeCenter = Vec3.atLowerCornerOf(tube).add(0.5, 0.46, 0.29);
+        var pipeSide = level.clip(new ClipContext(pipeCenter.add(1, 0, 0), pipeCenter,
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        helper.assertTrue(pipeSide.getBlockPos().equals(tube) && pipeSide.getDirection() == Direction.EAST
+            && useSheet(player, pipeSide, PlasticraftItems.PLASTIC_STICKER.asStack(), 16, 16, sheet), "横向简易溜槽侧面未能附着整格贴纸");
+        level.removeBlock(tube, false);
+        level.setBlockAndUpdate(tube, horizontal);
+        var modelSide = new BlockHitResult(pipeSide.getLocation().add(0.025 / 16, 0, 0), Direction.EAST, tube, false);
+        helper.assertTrue(useSheet(player, modelSide, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 16, 16, sheet), "横向简易溜槽侧面未能铺开整格墙纸");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "斧头从背面或宿主表面揭下整张印品，保留同一宿主上的另一张贴纸")
+    static void axeRemovesHitSheet(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos anchor = helper.absolutePos(new BlockPos(3, 4, 3));
+        level.setBlockAndUpdate(anchor, Blocks.OAK_LOG.defaultBlockState());
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(anchor.getCenter().add(0, -1, -2));
+        var top = new BlockHitResult(anchor.getCenter().add(0, 0.5, 0), Direction.UP, anchor, false);
+        int[] paper = new int[48 * 16];
+        Arrays.fill(paper, -1);
+        check(useSheet(player, top, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 48, 16, paper), "跨格墙纸铺设失败");
+        var north = new BlockHitResult(anchor.getCenter().add(0, 0, -0.5), Direction.NORTH, anchor, false);
+        check(useSheet(player, north, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "同一原木的侧面贴纸放置失败");
+        var wirePos = anchor.west().above();
+        var wire = Blocks.REDSTONE_WIRE.defaultBlockState();
+        check(wire.canSurvive(level, wirePos), "跨格墙纸没有提供红石支撑");
+        level.setBlockAndUpdate(wirePos, wire);
+        var extension = anchor.east();
+        var paperFace = new BlockHitResult(extension.getCenter().add(0, 0.5, 0), Direction.UP, extension, false);
+        var paperTile = ImprintedSurfaces.tileAtHit(level, paperFace);
+        check(paperTile != null && paperTile.wallpaper(), "墙纸悬空部分未建立可命中的正面");
+        check(!useSheet(player, paperFace, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 1, 1, new int[]{-1}),
+            "第二张墙纸覆盖了原墙纸");
+        check(useSheet(player, paperFace, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}),
+            "贴纸无法附在墙纸悬空的正面");
+        var first = ImprintedSurfaces.tileAtHit(level, paperFace);
+        check(first != null && !first.wallpaper()
+            && useSheet(player, paperFace, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{0x80ABBCCD}),
+            "墙纸上的旧贴纸阻挡了新贴纸");
+        var replacement = ImprintedSurfaces.tileAtHit(level, paperFace);
+        var present = ImprintedSurfaces.get(level, extension);
+        check(replacement != null && !replacement.wallpaper() && !replacement.sheetId().equals(first.sheetId())
+            && present != null && present.tilesAt(extension).stream().noneMatch(tile -> tile.sheetId().equals(first.sheetId())),
+            "墙纸上的旧贴纸完全覆盖后仍能命中或留有空锚");
+        var axe = new ItemStack(Items.IRON_AXE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, axe);
+        check(player.gameMode.useItemOn(player, level, axe, InteractionHand.MAIN_HAND, paperFace).consumesAction()
+            && ImprintedSurfaces.tileAtHit(level, paperFace) == paperTile && wire.canSurvive(level, wirePos),
+            "揭掉最上面的贴纸后应直接命中原墙纸，并保留墙纸的红石支撑");
+        var paperJoin = new BlockHitResult(top.getLocation().add(0.5d, 0, 0), Direction.UP, anchor, false);
+        check(useSheet(player, paperJoin, PlasticraftItems.PLASTIC_STICKER.asStack(), 4, 1, new int[]{-1, -1, -1, -1}),
+            "贴纸无法同时附着在墙纸的空中延伸部分和方块上方");
+        var onPaper = new BlockHitResult(paperJoin.getLocation().add(1d / 16, 0, 0), Direction.UP, extension, false);
+        var attached = ImprintedSurfaces.tileAtHit(level, onPaper);
+        check(attached != null && !attached.wallpaper(), "横跨宿主与墙纸的贴纸未覆盖延伸部分");
+        Vec3 extensionOrigin = Vec3.atLowerCornerOf(extension);
+        var underside = new BlockHitResult(extensionOrigin.add(0.75d, 1 - ImprintTile.THICKNESS, 0.5d),
+            Direction.DOWN, extension, false);
+        var edge = new BlockHitResult(extensionOrigin.add(0.75d, 1 - ImprintTile.THICKNESS / 2, 1),
+            Direction.SOUTH, extension, false);
+        check(useSheet(player, underside, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1})
+            && useSheet(player, edge, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}),
+            "墙纸的背面或薄边未承托裁切后的贴纸");
+        player.setItemInHand(InteractionHand.MAIN_HAND, axe);
+        var from = extension.getCenter().add(0, -1.75, 0);
+        var ray = new ClipContext(from, from.add(0, 3, 0), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player);
+        var up = new Vec3(0, 1, 0);
+        level.setBlockAndUpdate(extension.below(), Blocks.STONE.defaultBlockState());
+        var obstacle = level.clip(ray);
+        check(obstacle.getBlockPos().equals(extension.below())
+            && ImprintedSurfaces.pickForAxe(level, from, up, 3, obstacle) == obstacle, "斧头穿过遮挡方块选中了墙纸");
+        level.removeBlock(extension.below(), false);
+        var back = level.clip(ray);
+        check(back.getBlockPos().equals(extension) && back.getDirection() == Direction.DOWN, "未能从下方瞄准墙纸的延伸部分");
+        var miss = BlockHitResult.miss(ray.getTo(), Direction.DOWN, BlockPos.containing(ray.getTo()));
+        check(ImprintedSurfaces.pickForAxe(level, from, up, 3, miss) instanceof BlockHitResult picked
+            && picked.getBlockPos().equals(extension), "宿主模型留空的位置无法用斧头选中墙纸");
+        check(player.gameMode.useItemOn(player, level, axe, InteractionHand.MAIN_HAND, back).consumesAction(),
+            "斧头未从背面命中墙纸");
+        check(level.isEmptyBlock(wirePos) && !wire.canSurvive(level, wirePos), "揭下墙纸后远端仍留下碰撞或红石支撑");
+        var onHost = new BlockHitResult(paperJoin.getLocation().add(-1d / 16, 0, 0), Direction.UP, anchor, false);
+        var remaining = ImprintedSurfaces.tileAtHit(level, onHost);
+        check(remaining != null && remaining.sheetId().equals(attached.sheetId()) && ImprintedSurfaces.tileAtHit(level, onPaper) == null,
+            "揭下墙纸后未正确删除失去承托的贴纸，或误删方块承托的部分");
+        check(ImprintedSurfaces.tileAtHit(level, underside) == null && ImprintedSurfaces.tileAtHit(level, edge) == null,
+            "墙纸背面或薄边的贴纸失去承托后仍留在空中");
+        check(player.gameMode.useItemOn(player, level, axe, InteractionHand.MAIN_HAND, north).consumesAction()
+            && level.getBlockState(anchor).is(Blocks.OAK_LOG), "揭墙纸破坏了同一宿主的贴纸，或揭贴纸时误剥了树皮");
+        check(player.gameMode.useItemOn(player, level, axe, InteractionHand.MAIN_HAND, north).consumesAction()
+            && level.getBlockState(anchor).is(Blocks.STRIPPED_OAK_LOG), "贴纸移除后原木未恢复正常的斧头交互");
+        assertBlockStickerCoverage(player, anchor, axe);
+        player.discard();
+        helper.succeed();
+    }
+
+    private static void assertBlockStickerCoverage(ServerPlayer player, BlockPos pos, ItemStack axe) {
+        var level = player.level();
+        var points = new ArrayList<BlockHitResult>();
+        for (int index = 6; index <= 10; index++) {
+            Vec3 point = Vec3.atLowerCornerOf(pos).add((index + 0.5d) / 16, 1, 0.5d);
+            points.add(new BlockHitResult(point, Direction.UP, pos, false));
+        }
+        var left = points.getFirst();
+        var firstCut = points.get(1);
+        var hole = points.get(2);
+        var right = points.getLast();
+        var rightCenter = new BlockHitResult(right.getLocation().add(-1d / 32, 0, 0), Direction.UP, pos, false);
+        check(useSheet(player, firstCut, PlasticraftItems.PLASTIC_STICKER.asStack(), 3, 1, new int[]{-1, -1, 0})
+            && useSheet(player, rightCenter, PlasticraftItems.PLASTIC_STICKER.asStack(), 2, 1, new int[]{-1, -1}),
+            "无法准备同一方块上的两张旧贴纸");
+        var oldLeft = ImprintedSurfaces.tileAtHit(level, left);
+        var oldRight = ImprintedSurfaces.tileAtHit(level, right);
+        check(oldLeft != null && oldRight != null && !oldLeft.sheetId().equals(oldRight.sheetId()), "两张旧贴纸未分别记录");
+        check(useSheet(player, hole, PlasticraftItems.PLASTIC_STICKER.asStack(), 5, 1, new int[]{0, 0x80886644, 0, -1, 0}),
+            "新贴纸无法覆盖两张旧贴纸的局部");
+        var cover = ImprintedSurfaces.tileAtHit(level, firstCut);
+        var data = ImprintedSurfaces.get(level, pos);
+        var secondCut = points.get(3);
+        check(cover != null && data != null && ImprintedSurfaces.tileAtHit(level, secondCut) == cover
+            && ImprintedSurfaces.tileAtHit(level, hole) == null, "覆盖区域或透明孔的命中错误");
+        check(data.tilesAt(pos).stream().anyMatch(tile -> tile.sheetId().equals(oldLeft.sheetId())
+            && tile.contains(6.5d, 8) && !tile.contains(7.5d, 8))
+            && data.tilesAt(pos).stream().anyMatch(tile -> tile.sheetId().equals(oldRight.sheetId())
+            && tile.contains(10.5d, 8) && !tile.contains(9.5d, 8)), "覆盖后的两张旧贴纸未保留各自标识与精确边界");
+        player.setItemInHand(InteractionHand.MAIN_HAND, axe);
+        check(player.gameMode.useItemOn(player, level, axe, InteractionHand.MAIN_HAND, firstCut).consumesAction()
+            && ImprintedSurfaces.tileAtHit(level, firstCut) == null && ImprintedSurfaces.tileAtHit(level, secondCut) == null
+            && ImprintedSurfaces.tileAtHit(level, left) != null && ImprintedSurfaces.tileAtHit(level, right) != null,
+            "斧头未一起揭下新贴纸的两个裁片，或被覆盖的旧像素重新出现");
+    }
+
+    private static boolean useSheet(Player player, BlockHitResult hit, ItemStack sheet, int width, int height, int[] pixels) {
+        sheet.set(PlasticraftDataComponents.IMPRINT_PATTERN.get(), new ImprintPattern(width, height, pixels));
+        player.setItemInHand(InteractionHand.MAIN_HAND, sheet);
+        return sheet.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit)).consumesAction();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "21x5x5", floor = true)
+    @TestHolder(description = "跨区块贴纸的空锚保留到最后一个有色裁片被覆盖")
+    static void stickerCoverageKeepsCrossChunkAnchor(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var start = helper.absolutePos(new BlockPos(2, 2, 2));
+        var anchor = start.east(15 - Math.floorMod(start.getX(), 16));
+        var west = anchor.west();
+        var east = anchor.east();
+        for (var pos : List.of(west, anchor, east)) {
+            level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+        }
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var center = new BlockHitResult(anchor.getCenter().add(0, 0.5, 0), Direction.UP, anchor, false);
+        int[] pixels = new int[48];
+        pixels[7] = -1;
+        pixels[39] = -1;
+        check(useSheet(player, center, PlasticraftItems.PLASTIC_STICKER.asStack(), 48, 1, pixels), "无法贴放两端着色的跨区块贴纸");
+        var anchorData = ImprintedSurfaces.get(level, anchor);
+        check(anchorData != null && anchorData.tilesAt(anchor).size() == 1 && anchorData.tilesAt(anchor).getFirst().areas().isEmpty(),
+            "透明中心未留下空锚");
+        var sheet = anchorData.tilesAt(anchor).getFirst().sheetId();
+        var westernPixel = new BlockHitResult(west.getCenter().add(-1d / 32, 0.5, 0), Direction.UP, west, false);
+        var easternPixel = new BlockHitResult(east.getCenter().add(-1d / 32, 0.5, 0), Direction.UP, east, false);
+        check(useSheet(player, westernPixel, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{0x804488CC}),
+            "西端裁片未被新贴纸覆盖");
+        var partialAnchor = ImprintedSurfaces.get(level, anchor);
+        var easternFragment = ImprintedSurfaces.tileAtHit(level, easternPixel);
+        check(partialAnchor != null && partialAnchor.tilesAt(anchor).stream().anyMatch(tile -> tile.sheetId().equals(sheet))
+            && easternFragment != null && easternFragment.sheetId().equals(sheet), "覆盖西端时误删了跨区块残片或空锚");
+        check(useSheet(player, easternPixel, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{0x804488CC}),
+            "东端裁片未被新贴纸覆盖");
+        var finishedAnchor = ImprintedSurfaces.get(level, anchor);
+        check(finishedAnchor != null && finishedAnchor.tilesAt(anchor).stream().noneMatch(tile -> tile.sheetId().equals(sheet)),
+            "最后一个裁片被覆盖后仍保留旧贴纸的空锚");
+        check(useSheet(player, center, PlasticraftItems.PLASTIC_STICKER.asStack(), 48, 1, pixels), "无法建立第二张跨区块贴纸");
+        level.removeBlock(west, false);
+        var partlyRemoved = ImprintedSurfaces.get(level, anchor);
+        check(partlyRemoved != null && !partlyRemoved.tilesAt(anchor).isEmpty(), "拆除西端宿主时误删了仍有裁片的空锚");
+        level.removeBlock(east, false);
+        var fullyRemoved = ImprintedSurfaces.get(level, anchor);
+        check(fullyRemoved == null || fullyRemoved.tilesAt(anchor).isEmpty(), "拆除最后一个裁片的宿主后留下了空锚");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "贴纸沿成型制品的正交面、斜面和零厚度面裁切，保持墙纸与重叠贴放行为")
+    static void stickersClipToMoldedFaces(ExtendedGameTestHelper helper) {
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        MoldingElement cube = MoldingElement.cube("Cube", vec(0, 0, 0), vec(16, 8, 16));
+        MoldingElement slope = new MoldingElement(cube.id(), "Slope", cube.groupId(), cube.from(), cube.to(),
+            new MoldingTransform(MoldingVec3.ZERO, vec(0, 0, 25), MoldingVec3.ONE, cube.transform().pivot()), true, false);
+        MoldingElement plane = MoldingElement.cube("Plane", vec(0, 12, 0), vec(16, 12, 16));
+        UniversalPlasticEntity regular = stickerProduct(helper, new BlockPos(2, 2, 2), List.of(cube));
+        final UniversalPlasticEntity adjacent = stickerProduct(helper, new BlockPos(3, 2, 2), List.of(cube));
+        final UniversalPlasticEntity angled = stickerProduct(helper, new BlockPos(4, 2, 2), List.of(slope));
+        final UniversalPlasticEntity thin = stickerProduct(helper, new BlockPos(2, 2, 4), List.of(cube, plane));
+        aimStickerDown(player, regular.getBoundingBox().getCenter());
+        var blockedSheet = stickerStack(1, 1);
+        var blockedPacket = new EntityStickerPacket(regular.getId(), null, InteractionHand.MAIN_HAND,
+            stickerContact(helper, player).plane(), 0, 0, false, false);
+        BlockPos obstacle = new BlockPos(2, 3, 2);
+        helper.setBlock(obstacle, Blocks.STONE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, blockedSheet);
+        blockedPacket.handleOnServer(player);
+        helper.assertTrue(blockedSheet.getCount() == 1 && regular.stickers().isEmpty(), "贴纸交互包穿过了挡在实体前的方块");
+        helper.setBlock(obstacle, Blocks.AIR);
+
+        for (UniversalPlasticEntity entity : List.of(regular, angled, thin)) {
+            Vec3 center = entity.getBoundingBox().getCenter();
+            aimStickerDown(player, center);
+            var target = new EntityStickerTarget(entity, null);
+            var wallpaper = PlasticraftItems.PLASTIC_WALLPAPER.asStack();
+            wallpaper.set(PlasticraftDataComponents.IMPRINT_PATTERN.get(), new ImprintPattern(1, 1, new int[]{-1}));
+            player.setItemInHand(InteractionHand.MAIN_HAND, wallpaper);
+            helper.assertTrue(!target.use(player, InteractionHand.MAIN_HAND, 0, 0, false)
+                && wallpaper.getCount() == 1 && entity.stickers().isEmpty(),
+                "成型制品接受或消耗了墙纸");
+            ItemStack sheet = stickerStack(32, 32);
+            player.setItemInHand(InteractionHand.MAIN_HAND, sheet);
+            helper.assertTrue(target.use(player, InteractionHand.MAIN_HAND, 0, 0, false), "成型制品的表面无法贴放图案");
+            helper.assertTrue(sheet.isEmpty() && entity.stickers().size() == 1, "贴放后没有消耗物品并记录一张贴纸");
+            var original = entity.stickers().getFirst();
+            ItemStack duplicate = stickerStack(1, 1);
+            player.setItemInHand(InteractionHand.MAIN_HAND, duplicate);
+            helper.assertTrue(target.use(player, InteractionHand.MAIN_HAND, 0, 0, false)
+                && duplicate.isEmpty() && entity.stickers().size() == 2,
+                "新贴纸无法覆盖同一面上的旧贴纸");
+            var remaining = entity.stickers().getFirst();
+            helper.assertTrue(remaining.sheetId().equals(original.sheetId())
+                && Math.abs(stickerArea(remaining) + stickerArea(entity.stickers().getLast()) - stickerArea(original)) < 1e-8,
+                "实体旧贴纸未按新贴纸的裁切面积扣除覆盖，或丢失了整张贴纸的标识");
+        }
+        helper.assertTrue(Math.abs(angled.stickers().getFirst().plane().normal().x) > 0.3d, "斜面贴纸被投影到正交面");
+        helper.assertTrue(Math.abs(regular.stickers().stream().mapToDouble(MoldingProductGameTests::stickerArea).sum() - 1) < 0.001d
+            && adjacent.stickers().isEmpty(),
+            "超出一格表面的图案没有沿边界裁切，或延伸到了相邻实体");
+        helper.assertTrue(!thin.stickers().getFirst().plane().matches(regular.stickers().getFirst().plane()),
+            "贴纸穿过零厚度表面贴到了下方实体面");
+
+        var front = thin.stickers().getFirst();
+        var geometry = thin.plasticraft$getGeometry();
+        Vec3 point = geometry.worldPointAt(thin.position(), thin.getOrientation(), front.plane().point(0, 0));
+        Vec3 center = thin.getBoundingBox().getCenter();
+        Vec3 reverseEye = new Vec3(center.x, point.y - 0.125d, center.z);
+        player.setPos(reverseEye.subtract(0, player.getEyeHeight(), 0));
+        player.setXRot(-90);
+        var back = stickerContact(helper, player);
+        helper.assertTrue(front.plane().normal().dot(back.plane().normal()) < -0.99d, "零厚度面的背面未被单独选取");
+        ItemStack backSheet = stickerStack(3, 3);
+        player.setItemInHand(InteractionHand.MAIN_HAND, backSheet);
+        new EntityStickerPacket(thin.getId(), null, InteractionHand.MAIN_HAND, back.plane(), 0, 0, true, false).handleOnServer(player);
+        helper.assertTrue(backSheet.isEmpty() && thin.stickers().size() == 3 && thin.stickers().contains(front),
+            "两侧的图案共用同一重叠检查或背面贴放包未生效");
+        assertStickerSurfaceBoundaries(helper, player, adjacent);
+        player.discard();
+        helper.succeed();
+    }
+
+    private static void assertStickerSurfaceBoundaries(
+        ExtendedGameTestHelper helper,
+        ServerPlayer player,
+        UniversalPlasticEntity flat
+    ) {
+        var plane = MoldingElement.cube("Plane", vec(0, 12, 0), vec(16, 12, 16));
+        var diagonal = new MoldingElement(plane.id(), "Diagonal", plane.groupId(), plane.from(), plane.to(),
+            new MoldingTransform(MoldingVec3.ZERO, vec(12, 45, 0), MoldingVec3.ONE, plane.transform().pivot()), true, false);
+        var pedestal = MoldingElement.cube("Pedestal", vec(6, 0, 6), vec(10, 4, 10));
+        var thin = stickerProduct(helper, new BlockPos(5, 2, 5), List.of(pedestal, diagonal));
+        var bounds = thin.getBoundingBox();
+        Vec3 corner = new Vec3(bounds.maxX - 0.1d, bounds.getCenter().y, bounds.maxZ - 0.1d);
+        aimStickerDown(player, corner);
+        ItemStack sheet = stickerStack(1, 1);
+        player.setItemInHand(InteractionHand.MAIN_HAND, sheet);
+        var thinTarget = new EntityStickerTarget(thin, null);
+        helper.assertTrue(!thinTarget.use(player, InteractionHand.MAIN_HAND, 0, 0, false) && sheet.getCount() == 1,
+            "射线经过零厚度斜四边形外接盒的空角时仍贴上了贴纸");
+        aimStickerDown(player, bounds.getCenter());
+        helper.assertTrue(thinTarget.use(player, InteractionHand.MAIN_HAND, 0, 0, false)
+                && Math.abs(thin.stickers().getFirst().plane().normal().y) < 0.99d,
+            "同一斜四边形的实际表面无法贴放");
+
+        var base = MoldingElement.cube("Base", vec(0, 0, 0), vec(16, 8, 16));
+        var raised = MoldingElement.cube("Raised", vec(12, 8, 0), vec(16, 12, 8));
+        var stepped = stickerProduct(helper, new BlockPos(5, 2, 3), List.of(base, raised));
+        var steppedBounds = stepped.getBoundingBox();
+        aimStickerDown(player, steppedBounds.getCenter().add(-0.25d, 0, 0));
+        player.setItemInHand(InteractionHand.MAIN_HAND, stickerStack(32, 32));
+        helper.assertTrue(new EntityStickerTarget(stepped, null).use(player, InteractionHand.MAIN_HAND, 0, 0, false), "凸台旁的底面无法贴放");
+        helper.assertTrue(Math.abs(stickerArea(stepped.stickers().getFirst()) - 0.875d) < 0.001d, "贴纸没有裁掉同一实体凸台覆盖的八分之一格");
+
+        aimStickerDown(player, flat.getBoundingBox().getCenter());
+        ItemStack ring = PlasticraftItems.PLASTIC_STICKER.asStack();
+        ring.set(PlasticraftDataComponents.IMPRINT_PATTERN.get(), new ImprintPattern(3, 3, new int[]{-1, -1, -1, -1, 0, -1, -1, -1, -1}));
+        var flatTarget = new EntityStickerTarget(flat, null);
+        player.setItemInHand(InteractionHand.MAIN_HAND, ring);
+        helper.assertTrue(flatTarget.use(player, InteractionHand.MAIN_HAND, 0, 0, true), "带孔色块无法贴放");
+        ItemStack hole = stickerStack(1, 1);
+        player.setItemInHand(InteractionHand.MAIN_HAND, hole);
+        helper.assertTrue(flatTarget.use(player, InteractionHand.MAIN_HAND, 0, 0, true) && hole.isEmpty(), "透明孔洞拒绝另一张贴纸填入");
+        ItemStack edge = stickerStack(1, 1);
+        player.setItemInHand(InteractionHand.MAIN_HAND, edge);
+        helper.assertTrue(flatTarget.use(player, InteractionHand.MAIN_HAND, 0.125d, 0, true)
+            && edge.isEmpty() && flat.stickers().size() == 3,
+            "色块边缘相接时被视为重叠");
+        var cover = PlasticraftItems.PLASTIC_STICKER.asStack();
+        cover.set(PlasticraftDataComponents.IMPRINT_PATTERN.get(), new ImprintPattern(3, 1, new int[]{0x804488CC, 0, -1}));
+        player.setItemInHand(InteractionHand.MAIN_HAND, cover);
+        var oldRing = flat.stickers().getFirst();
+        var oldHole = flat.stickers().get(1);
+        helper.assertTrue(flatTarget.use(player, InteractionHand.MAIN_HAND, 0, 0, true) && cover.isEmpty(), "带透明孔的新贴纸无法覆盖旧贴纸");
+        helper.assertTrue(flat.stickers().getFirst().sheetId().equals(oldRing.sheetId())
+            && Math.abs(stickerArea(flat.stickers().getFirst()) - 6d / 256) < 1e-8, "新贴纸未扣除带孔旧贴纸的两个着色像素");
+        helper.assertTrue(flat.stickers().contains(oldHole), "透明孔改变了下方贴纸的数据");
+        var pixel = oldHole.patches().getFirst().vertices();
+        double middleU = pixel.stream().mapToDouble(EntitySticker.Point::u).average().orElseThrow();
+        double middleV = pixel.stream().mapToDouble(EntitySticker.Point::v).average().orElseThrow();
+        var contact = stickerContact(helper, player);
+        aimStickerDown(player, contact.pose().world(oldHole.plane().point(middleU, middleV)));
+        var axe = new ItemStack(Items.IRON_AXE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, axe);
+        helper.assertTrue(oldHole.equals(stickerContact(helper, player).sticker()), "透明孔处未命中下方贴纸");
+        aimStickerDown(player, flat.getBoundingBox().getCenter());
+        player.setItemInHand(InteractionHand.MAIN_HAND, stickerStack(5, 3));
+        helper.assertTrue(flatTarget.use(player, InteractionHand.MAIN_HAND, 0, 0, true) && flat.stickers().size() == 1,
+            "一张贴纸完全覆盖多张时仍保留旧贴纸");
+        player.setItemInHand(InteractionHand.MAIN_HAND, axe);
+        helper.assertTrue(flatTarget.use(player, InteractionHand.MAIN_HAND, 0, 0, false)
+            && axe.getDamageValue() == 1 && flat.stickers().isEmpty(),
+            "揭掉新贴纸后旧贴纸重新出现");
+    }
+
+    private static double stickerArea(EntitySticker sticker) {
+        double sum = 0;
+        for (var patch : sticker.patches()) {
+            double twiceArea = 0;
+            var vertices = patch.vertices();
+            var previous = vertices.getLast();
+            for (var point : vertices) {
+                twiceArea += previous.u() * point.v() - point.u() * previous.v();
+                previous = point;
+            }
+            sum += Math.abs(twiceArea) / 2;
+        }
+        return sum;
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "贴纸随塑料制品移动和旋转，胶合状态可继续贴放和单独揭除")
+    static void stickersTravelThroughBonding(ExtendedGameTestHelper helper) {
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        BlockPos start = new BlockPos(2, 2, 2);
+        final BlockPos bondedPos = new BlockPos(4, 2, 4);
+        UniversalPlasticEntity entity = stickerProduct(helper, start, List.of(MoldingElement.cube("Wide", vec(0, 0, 0), vec(32, 8, 16))));
+        aimStickerDown(player, entity.getBoundingBox().getCenter());
+        player.setItemInHand(InteractionHand.MAIN_HAND, stickerStack(3, 3));
+        check(new EntityStickerTarget(entity, null).use(player, InteractionHand.MAIN_HAND, 0, 0, false), "自由实体贴放失败");
+        var original = entity.stickers().getFirst();
+        entity.setPos(entity.position().add(2, 0, 2));
+        var orientation = new PlasticEntityOrientation(Direction.UP, 1);
+        check(entity.startHammerDeflection(orientation) && entity.getOrientation().equals(orientation), "制品未进入锤击旋转姿态");
+        check(entity.stickers().equals(List.of(original)), "移动或锤击旋转改变了局部贴纸");
+
+        var level = helper.getLevel();
+        var absolute = helper.absolutePos(bondedPos);
+        check(BondedFallingBlocks.putPatch(level, absolute.below(), Direction.UP), "胶合测试未能准备支撑面的树脂贴片");
+        check(AdhesiveBondingService.bondEntityFromPatch(level, entity, absolute.below(), Direction.UP), "带贴纸的实体无法胶合");
+        var state = level.getBlockState(absolute);
+        check(state.getValue(AbstractPlasticEntityBlock.BONDED), "树脂胶合未建立方块状态");
+        var bonded = (BondedEntityBlockEntity) level.getBlockEntity(absolute);
+        var fixed = (UniversalPlasticEntity) bonded.getOrCreateRenderEntity();
+        check(fixed.stickers().equals(List.of(original)), "胶合后遗失了原贴纸");
+        var bounds = fixed.getBoundingBox();
+        Vec3 center = bounds.getCenter();
+        Vec3 second = bounds.getXsize() > bounds.getZsize() ? center.add(0.75d, 0, 0) : center.add(0, 0, 0.75d);
+        BlockPos through = BlockPos.containing(second);
+        check(through.getX() != absolute.getX() || through.getZ() != absolute.getZ(), "竖直射线未离开胶合锚点所在列");
+        aimStickerDown(player, second);
+        var secondPlane = stickerContact(helper, player).plane();
+        var sheet = stickerStack(3, 3);
+        player.setItemInHand(InteractionHand.MAIN_HAND, sheet);
+        new EntityStickerPacket(-1, absolute, InteractionHand.MAIN_HAND, secondPlane, 0, 0, false, false).handleOnServer(player);
+        check(sheet.isEmpty() && fixed.stickers().size() == 2, "胶合制品的贴放包未添加贴纸");
+        var secondSticker = fixed.stickers().getLast();
+        var covering = stickerStack(3, 3);
+        player.setItemInHand(InteractionHand.MAIN_HAND, covering);
+        new EntityStickerPacket(-1, absolute, InteractionHand.MAIN_HAND, secondPlane, 0, 0, false, false).handleOnServer(player);
+        check(covering.isEmpty() && fixed.stickers().size() == 2 && !fixed.stickers().contains(secondSticker),
+            "胶合制品保留了完全覆盖的贴纸");
+        ItemStack axe = new ItemStack(Items.IRON_AXE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, axe);
+        new EntityStickerPacket(-1, absolute, InteractionHand.MAIN_HAND, secondPlane, 0, 0, false, true).handleOnServer(player);
+        check(axe.getDamageValue() == 1, "胶合制品的揭除包未扣除一点斧头耐久");
+        check(fixed.stickers().equals(List.of(original)), "揭除第二张贴纸时改变了第一张");
+        check(!new EntityStickerTarget(fixed, bonded).use(player, InteractionHand.MAIN_HAND, 0, 0, false) && axe.getDamageValue() == 1,
+            "斧头未命中时仍拦截交互或扣除耐久");
+
+        var component = PlasticraftDataComponents.ENTITY_STICKERS.get();
+        var picked = state.getCloneItemStack(new BlockHitResult(absolute.getCenter(), Direction.UP, absolute, false),
+            level, absolute, player);
+        check(List.of(original).equals(picked.get(component)), "胶合制品的创造拾取丢失了贴纸");
+        var released = (UniversalPlasticEntity) bonded.releaseEntity(null);
+        check(released != null && released.stickers().equals(List.of(original)), "拆胶后遗失了原贴纸");
+        helper.setBlock(bondedPos, state);
+        var rebound = (BondedEntityBlockEntity) level.getBlockEntity(absolute);
+        check(rebound.initialize(released, released.getBlockState(), Direction.UP, orientation, true), "制品再次胶合失败");
+        released.discard();
+        check(level.destroyBlock(absolute, true, player) && level.getEntitiesOfClass(ItemEntity.class, new AABB(absolute).inflate(1))
+            .stream().anyMatch(drop -> List.of(original).equals(drop.getItem().get(component))), "胶合制品被破坏后掉落物丢失了贴纸");
+        player.discard();
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x6x7", floor = true)
+    @TestHolder(description = "贴纸随制品收起、掉落、两种创造拾取和存档往返，空白制品仍可堆叠")
+    static void stickersSurviveProductItemRoundTrips(ExtendedGameTestHelper helper) {
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        BlockPos start = new BlockPos(2, 2, 2);
+        UniversalPlasticEntity entity = stickerProduct(helper, start, List.of(MoldingElement.cube("Cube", vec(0, 0, 0), vec(16, 8, 16))));
+        var component = PlasticraftDataComponents.ENTITY_STICKERS.get();
+        ItemStack blank = entity.getPickResult();
+        check(!blank.has(component) && blank.getMaxStackSize() > 1, "无贴纸的制品失去了原有的堆叠能力");
+        aimStickerDown(player, entity.getBoundingBox().getCenter());
+        player.setItemInHand(InteractionHand.MAIN_HAND, stickerStack(5, 5));
+        check(new EntityStickerTarget(entity, null).use(player, InteractionHand.MAIN_HAND, 0, 0, false), "制品贴放失败");
+        var stickers = List.copyOf(entity.stickers());
+        ItemStack initial = entity.getPickResult();
+        ItemStack complete = entity.getCompletePickResult();
+        check(stickers.equals(initial.get(component)), "普通中键未保留原贴纸");
+        check(stickers.equals(complete.get(component)), "Ctrl 中键未保留原贴纸");
+
+        CompoundTag saved = entity.saveWithoutId(new CompoundTag());
+        var loaded = new UniversalPlasticEntity(PlasticraftEntities.UNIVERSAL_PLASTIC.get(), helper.getLevel());
+        loaded.load(saved);
+        check(loaded.stickers().equals(stickers), "实体 NBT 往返后丢失贴纸");
+
+        player.setShiftKeyDown(true);
+        player.setItemInHand(InteractionHand.MAIN_HAND, PlasticraftItems.RESIN_ANVIL_HAMMER.asStack());
+        check(entity.interact(player, InteractionHand.MAIN_HAND).consumesAction(), "铁砧锤无法收起带贴纸的制品");
+        ItemStack recovered = ItemStack.EMPTY;
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            ItemStack candidate = player.getInventory().getItem(slot);
+            if (stickers.equals(candidate.get(component))) {
+                recovered = candidate;
+                break;
+            }
+        }
+        check(!recovered.isEmpty(), "铁砧锤收起后的物品丢失贴纸");
+        player.setShiftKeyDown(false);
+        player.setItemInHand(InteractionHand.MAIN_HAND, recovered);
+        BlockPos support = helper.absolutePos(new BlockPos(5, 1, 3));
+        BlockHitResult hit = new BlockHitResult(support.getCenter().add(0, 0.5d, 0), Direction.UP, support, false);
+        check(recovered.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit)).consumesAction(), "带贴纸的物品无法再次放置");
+        var level = helper.getLevel();
+        var placed = level.getEntitiesOfClass(UniversalPlasticEntity.class, new AABB(support.above())).stream().findFirst()
+            .orElseThrow(() -> new GameTestAssertException("再次放置后无塑料制品实体"));
+        check(placed.stickers().equals(stickers), "重新放置后的实体丢失贴纸");
+
+        var bounds = placed.getBoundingBox().inflate(1);
+        var damage = level.damageSources().playerAttack(player);
+        placed.hurt(damage, 1);
+        placed.hurt(damage, 1);
+        check(placed.isRemoved() && level.getEntitiesOfClass(ItemEntity.class, bounds).stream()
+            .anyMatch(drop -> stickers.equals(drop.getItem().get(component))), "打碎带贴纸的制品后没有掉落保留贴纸的物品");
+        player.discard();
+        helper.succeed();
+    }
+
+    private static UniversalPlasticEntity stickerProduct(
+        ExtendedGameTestHelper helper,
+        BlockPos pos,
+        List<MoldingElement> elements
+    ) {
+        var model = new EditableMoldingModel(EditableMoldingModel.CURRENT_FORMAT_VERSION, "Sticker test",
+            MoldingProductTypes.NORMAL_ID, elements, List.of());
+        return createProduct(helper, pos, completeData(model), PlasticMaterial.UNIVERSAL, DyeColor.CYAN);
+    }
+
+    private static ItemStack stickerStack(int width, int height) {
+        int[] pixels = new int[width * height];
+        Arrays.fill(pixels, -1);
+        ItemStack stack = PlasticraftItems.PLASTIC_STICKER.asStack();
+        stack.set(PlasticraftDataComponents.IMPRINT_PATTERN.get(), new ImprintPattern(width, height, pixels));
+        return stack;
+    }
+
+    private static void aimStickerDown(Player player, Vec3 target) {
+        player.setPos(target.add(0, 0.5d, 0));
+        player.setYRot(0);
+        player.setXRot(90);
+    }
+
+    private static EntityStickerTarget.Contact stickerContact(ExtendedGameTestHelper helper, Player player) {
+        var contact = EntityStickerTarget.pick(player, player.getEyePosition(), player.getLookAngle(), 1).contact();
+        if (contact == null) {
+            throw new GameTestAssertException("准星未选中任何实体贴纸面");
+        }
+        return contact;
     }
 }

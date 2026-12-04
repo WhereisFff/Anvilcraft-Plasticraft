@@ -1,0 +1,26 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "P": {
+      "item": "anvilcraft:pipe"
+    },
+    "R": {
+      "item": "minecraft:piston"
+    },
+    "T": {
+      "item": "anvilcraft:fluid_tank"
+    }
+  },
+  "pattern": [
+    "IRI",
+    "PTP"
+  ],
+  "result": {
+    "count": 1,
+    "id": "anvilcraftplasticraft:plastic_imprinting_component"
+  }
+}

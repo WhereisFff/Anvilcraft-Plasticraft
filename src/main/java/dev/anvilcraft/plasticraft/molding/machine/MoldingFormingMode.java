@@ -5,7 +5,8 @@ import net.minecraft.util.StringRepresentable;
 /** 由顶部打印组件结构自动决定的成型方式，与三种生产触发方式相互独立。 */
 public enum MoldingFormingMode implements StringRepresentable {
     CASTING("casting"),
-    PRINTING("printing");
+    PRINTING("printing"),
+    IMPRINTING("imprinting");
 
     private final String serializedName;
 

@@ -38,6 +38,7 @@ import java.util.function.Supplier;
  * 常规放置和贴实体面放置仍由共用基类负责。
  */
 public class ResinAnvilEntity extends AbstractPlasticEntity implements ElasticCollisionEntity, IShockEntity {
+    public static final float MODEL_SCALE = 0.99F;
     private static final PlasticEntityGeometry GEOMETRY = BuiltInPlasticEntityModels.RESIN_ANVIL.geometry();
     private static final ShockAnvilBehavior SHOCK_ANVIL_BEHAVIOR = new ShockAnvilBehavior(
         BlockMiningEffect.NORMAL,

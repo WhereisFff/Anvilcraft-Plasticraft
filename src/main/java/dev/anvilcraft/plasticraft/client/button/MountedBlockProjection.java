@@ -9,6 +9,7 @@ import dev.anvilcraft.lib.v2.cube.client.SelectionPart;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.button.ButtonMount;
 import dev.anvilcraft.plasticraft.button.MountedButtonBlock;
+import dev.anvilcraft.plasticraft.client.renderer.StickerRenderTarget;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderHelper;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderTransforms;
 import dev.anvilcraft.plasticraft.client.selection.PlasticSelectionGeometry;
@@ -83,6 +84,7 @@ public final class MountedBlockProjection {
     private final boolean chromatic;
     private final @Nullable BlockState plastic;
     private final boolean translucent;
+    private final @Nullable MountedStickers stickers;
     private final @Nullable SelectionPart entityOutline;
     private @Nullable List<SelectionPart> selection;
 
@@ -121,6 +123,7 @@ public final class MountedBlockProjection {
         this.plastic = plastic;
         this.translucent = plastic != null && (PlasticEntityRenderHelper.isTransparent(plastic) || stack.getItem() instanceof ResinAnvilItem);
         this.molded = stack.has(PlasticraftDataComponents.MOLDED_PLASTIC.get()) ? BottleCapModel.get(mounted.material()) : null;
+        this.stickers = this.plastic == null || this.molded != null ? null : MountedStickers.from(stack, null, this.translucent);
         this.chromatic = mounted.state().is(ModBlocks.CHROMATIC_STONE.get());
         var mount = this.plastic != null ? ButtonMount.forPlastic(mounted)
             : level == null ? ButtonMount.forBlock(mounted.state()) : ButtonMount.forMounted(mounted, level.registryAccess());
@@ -128,9 +131,11 @@ public final class MountedBlockProjection {
             this.view = null;
             this.entityOutline = this.plastic == null ? null : PlasticSelectionGeometry.fromShape(mount.outline(Direction.UP, false));
             var shape = Fit.fromMount(mount);
-            if (this.molded != null) {
+            var rendered = this.molded != null ? this.molded.bounds : this.stickers == null ? null : this.stickers.bounds();
+            if (rendered != null) {
                 shape.apply(this.local, PlasticEntityOrientation.fromLegacyState(mounted.state()));
-                shape = new Fit(shape.anchor(), shape.scale(), shape.bounds().minmax(BigRedButtonBlockEntityRenderer.transform(this.molded.bounds, this.local)));
+                shape = new Fit(shape.anchor(), shape.scale(),
+                    shape.bounds().minmax(BigRedButtonBlockEntityRenderer.transform(rendered, this.local)));
             }
             this.fit = shape;
             return;
@@ -298,7 +303,8 @@ public final class MountedBlockProjection {
     }
 
     void render(float partialTick, PoseStack pose, MultiBufferSource buffers, int light, int overlay,
-                Direction facing, @Nullable Double dance) {
+                Direction facing, @Nullable Double dance, boolean orthographic,
+                StickerRenderTarget target) {
         if (ACTIVE.contains(this.mounted)) {
             return;
         }
@@ -309,20 +315,18 @@ public final class MountedBlockProjection {
                 BigRedButtonBlockEntityRenderer.model(BigRedButtonBlockEntityRenderer.chromaticModel(this.mounted), pose, buffers, light, overlay);
                 return;
             }
-            if (this.plastic != null) {
+            var state = this.plastic;
+            if (state != null) {
                 var orientation = PlasticEntityOrientation.fromLegacyState(this.mounted.state());
                 this.fit.apply(pose, orientation);
                 Direction up = BigRedButtonBlockEntityRenderer.localDirection(facing, Direction.UP);
                 if (this.molded != null) {
-                    this.molded.render(pose, buffers, light, overlay, orientation.localDirection(up));
+                    this.molded.render(pose, buffers, light, overlay, orientation.localDirection(up), orthographic, target);
+                } else if (this.stickers != null) {
+                    this.stickers.render(pose, buffers, light, overlay, orthographic, target,
+                        (local, output) -> this.renderPlastic(state, local, output, light, overlay));
                 } else {
-                    var dispatcher = Minecraft.getInstance().getBlockRenderer();
-                    if (this.translucent) {
-                        dispatcher.getModelRenderer().renderModel(pose.last(), buffers.getBuffer(Sheets.translucentItemSheet()),
-                            this.plastic, dispatcher.getBlockModel(this.plastic), 1, 1, 1, light, overlay);
-                    } else {
-                        dispatcher.renderSingleBlock(this.plastic, pose, buffers, light, overlay);
-                    }
+                    this.renderPlastic(state, pose, buffers, light, overlay);
                 }
                 return;
             }
@@ -344,6 +348,16 @@ public final class MountedBlockProjection {
         } finally {
             pose.popPose();
             ACTIVE.removeLast();
+        }
+    }
+
+    private void renderPlastic(BlockState state, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
+        var dispatcher = Minecraft.getInstance().getBlockRenderer();
+        if (this.translucent) {
+            dispatcher.getModelRenderer().renderModel(pose.last(), buffers.getBuffer(Sheets.translucentItemSheet()),
+                state, dispatcher.getBlockModel(state), 1, 1, 1, light, overlay);
+        } else {
+            dispatcher.renderSingleBlock(state, pose, buffers, light, overlay);
         }
     }
 

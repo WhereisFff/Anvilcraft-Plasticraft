@@ -12,6 +12,7 @@ import dev.anvilcraft.plasticraft.button.ChromaticButtonMode;
 import dev.anvilcraft.plasticraft.button.MountedBottleCap;
 import dev.anvilcraft.plasticraft.button.MountedButtonBlock;
 import dev.anvilcraft.plasticraft.client.event.ButtonWheels;
+import dev.anvilcraft.plasticraft.client.renderer.StickerRenderTarget;
 import dev.anvilcraft.plasticraft.client.selection.PlasticSelectionGeometry;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
@@ -185,24 +186,25 @@ public final class BigRedButtonBlockEntityRenderer implements BlockEntityRendere
 
     @Override
     public void render(BigRedButtonBlockEntity button, float tick, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
-        renderCap(button.components(), button, tick, pose, buffers, light, overlay);
+        renderCap(button.components(), button, tick, pose, buffers, light, overlay, false, StickerRenderTarget.WORLD);
     }
 
     static void renderCap(DataComponentMap data, @Nullable BigRedButtonBlockEntity button, float tick, PoseStack pose,
-                          MultiBufferSource buffers, int light, int overlay) {
+                          MultiBufferSource buffers, int light, int overlay, boolean orthographic, StickerRenderTarget target) {
         var cap = state(data, button, tick);
         pose.pushPose();
         try {
             cap.pose(pose, cap.progress);
             if (cap.bottle != null) {
-                cap.bottle.render(pose, buffers, light, overlay, MountedBottleCap.orientation(cap.facing).localDirection(Direction.UP));
+                cap.bottle.render(pose, buffers, light, overlay, MountedBottleCap.orientation(cap.facing).localDirection(Direction.UP),
+                    orthographic, target);
             } else if (cap.mounted != null) {
                 var projection = MountedBlockProjection.get(cap.mounted, button);
                 var local = projection.localPose();
                 cap.pose(local, cap.progress);
                 Double dance = button != null && cap.mounted.state().is(ModBlocks.SMART_BLOCK_PLACER.get())
                     ? MountedButtonAnimation.get(button).danceTime(tick) : null;
-                projection.render(tick, pose, buffers, light, overlay, cap.facing, dance);
+                projection.render(tick, pose, buffers, light, overlay, cap.facing, dance, orthographic, target);
             } else if (cap.model != null) {
                 model(cap.model, pose, buffers, light, overlay);
             }

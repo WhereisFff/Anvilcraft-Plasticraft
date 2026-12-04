@@ -4,6 +4,8 @@
   "package": "dev.anvilcraft.plasticraft.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "ImprintBlockPlaceContextMixin",
+    "ImprintedSurfaceShapeMixin",
     "MoldingResourceDragMixin",
     "AbstractArrowCollisionMixin",
     "AdhesiveEntityLifecycleMixin",
@@ -52,6 +54,8 @@
     "BottleCapPhysicsMixin"
   ],
   "client": [
+    "ImprintedSheetPickingMixin",
+    "LocalPlayerStickerSelectionMixin",
     "WheelScreenAccessor",
     "HammerWheelDirectionInvoker",
     "HammerWheelLabelInvoker",

@@ -16,19 +16,27 @@ import dev.anvilcraft.plasticraft.client.particle.GaseousOilFlameParticle;
 import dev.anvilcraft.plasticraft.client.renderer.AdhesivePatchRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.DynamicPlasticTextureManager;
 import dev.anvilcraft.plasticraft.client.renderer.IgnitedFluidFlameRenderer;
+import dev.anvilcraft.plasticraft.client.renderer.ImprintedSurfaceRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticPaletteTintManager;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticPreviewRenderTypes;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticTextureSpriteSource;
+import dev.anvilcraft.plasticraft.client.renderer.StickerAtlas;
+import dev.anvilcraft.plasticraft.client.renderer.StickerItemRenderer;
+import dev.anvilcraft.plasticraft.client.renderer.StickerRenderTypes;
 import dev.anvilcraft.plasticraft.client.renderer.UniversalPlasticItemRenderer;
+import dev.anvilcraft.plasticraft.client.renderer.blockentity.ImprintWarehouseRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.Plastic3DPrintingComponentRenderer;
+import dev.anvilcraft.plasticraft.client.renderer.blockentity.PlasticImprintingComponentRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.PlasticMoldingChamberRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.entity.HardenedResinCauldronRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.molding.MoldingViewportResources;
 import dev.anvilcraft.plasticraft.client.selection.PlasticSelectionGeometry;
 import dev.anvilcraft.plasticraft.client.selection.PlasticSelectionIntegration;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.PlasticraftParticles;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
+import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.item.PlasticraftCreativeTabState;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
@@ -38,6 +46,7 @@ import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.ItemBlockRenderTypes;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.item.ItemProperties;
+import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
@@ -57,6 +66,8 @@ import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
 import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
+import java.util.List;
+
 /** 注册 Plasticraft 的客户端渲染、色板和界面入口。 */
 @Mod(value = AnvilcraftPlasticraft.MOD_ID, dist = Dist.CLIENT)
 public final class AnvilcraftPlasticraftClient {
@@ -75,8 +86,10 @@ public final class AnvilcraftPlasticraftClient {
         modEventBus.addListener(AnvilcraftPlasticraftClient::registerItemColors);
         modEventBus.addListener(AnvilcraftPlasticraftClient::registerClientExtensions);
         modEventBus.addListener(PlasticPreviewRenderTypes::registerShader);
+        modEventBus.addListener(StickerRenderTypes::registerShader);
         modEventBus.addListener(PlasticTextureSpriteSource::registerType);
         NeoForge.EVENT_BUS.addListener(AnvilcraftPlasticraftClient::clearPlasticTextureCache);
+        NeoForge.EVENT_BUS.addListener(StickerAtlas.INSTANCE::clientTick);
         AnvilCraftClientApiBootstrap.register();
         // 硬化树脂和树脂均为固定颜色材料，不注册方块或物品着色处理器。
         // 后续支持调色板的材料在此按需注册。
@@ -85,6 +98,8 @@ public final class AnvilcraftPlasticraftClient {
     private static void clearPlasticTextureCache(ClientPlayerNetworkEvent.LoggingOut event) {
         PlasticTextureCache.clear();
         DynamicPlasticTextureManager.INSTANCE.clear();
+        StickerAtlas.INSTANCE.clear();
+        ImprintedSurfaceRenderer.clearEntityAim();
         MoldingViewportResources.INSTANCE.closeAll();
         PlasticraftCreativeTabState.reset();
         PlasticSelectionGeometry.clear();
@@ -138,6 +153,11 @@ public final class AnvilcraftPlasticraftClient {
             ItemBlockRenderTypes.setRenderLayer(
                 PlasticraftFluids.FLOWING_ELASTIC_PLASTIC_MELT.get(), RenderType.translucent());
             ItemBlockRenderTypes.setRenderLayer(PlasticraftBlocks.ELASTIC_PLASTIC.get(), RenderType.translucent());
+            for (var block : List.of(PlasticraftBlocks.HARDEND_RESIN_ANVIL, PlasticraftBlocks.RESIN_ANVIL,
+                PlasticraftBlocks.HARDEND_RESIN_CAULDRON)) {
+                ItemProperties.register(block.asItem(), AnvilcraftPlasticraft.of("has_stickers"),
+                    (stack, level, entity, seed) -> stack.has(PlasticraftDataComponents.ENTITY_STICKERS.get()) ? 1 : 0);
+            }
             for (PlasticMaterial material : PlasticMaterial.values()) {
                 ItemProperties.register(
                     material.productBlock().asItem(),
@@ -221,6 +241,14 @@ public final class AnvilcraftPlasticraftClient {
         event.registerItem(new IClientItemExtensions() {
             @Override
             public BlockEntityWithoutLevelRenderer getCustomRenderer() {
+                return StickerItemRenderer.getInstance();
+            }
+        }, PlasticraftItems.PLASTIC_STICKER.get(), PlasticraftItems.PLASTIC_WALLPAPER.get(),
+            PlasticraftBlocks.RESIN_ANVIL.asItem(), PlasticraftBlocks.HARDEND_RESIN_ANVIL.asItem(),
+            PlasticraftBlocks.HARDEND_RESIN_CAULDRON.asItem());
+        event.registerItem(new IClientItemExtensions() {
+            @Override
+            public BlockEntityWithoutLevelRenderer getCustomRenderer() {
                 return UniversalPlasticItemRenderer.getInstance();
             }
         }, PlasticraftBlocks.UNIVERSAL_PLASTIC.asItem(), PlasticraftBlocks.ENGINEERING_PLASTIC.asItem(),
@@ -238,6 +266,10 @@ public final class AnvilcraftPlasticraftClient {
         event.register(PlasticMoldingChamberRenderer.PRINTER_Z_EYE_MODEL);
         event.register(Plastic3DPrintingComponentRenderer.EYE_MODEL);
         event.register(Plastic3DPrintingComponentRenderer.SCREEN_MODEL);
+        event.register(PlasticImprintingComponentRenderer.SCREEN_MODEL);
+        ImprintWarehouseRenderer.registerModels(event);
+        event.register(ModelResourceLocation.standalone(AnvilcraftPlasticraft.of("item/plastic_wallpaper_base")));
+        event.register(ModelResourceLocation.standalone(AnvilcraftPlasticraft.of("item/plastic_sticker_base")));
         event.register(PlasticMoldingChamberRenderer.PRINTER_DOOR_LEFT_MODEL);
         event.register(PlasticMoldingChamberRenderer.PRINTER_DOOR_RIGHT_MODEL);
         event.register(HardenedResinCauldronRenderer.OUTLET_MODEL);
@@ -262,6 +294,7 @@ public final class AnvilcraftPlasticraftClient {
         event.registerReloadListener(MoldingViewportResources.INSTANCE);
         event.registerReloadListener(PlasticPaletteTintManager.INSTANCE);
         event.registerReloadListener(DynamicPlasticTextureManager.INSTANCE);
+        event.registerReloadListener(StickerAtlas.INSTANCE);
         event.registerReloadListener((ResourceManagerReloadListener) resourceManager -> {
         });
     }

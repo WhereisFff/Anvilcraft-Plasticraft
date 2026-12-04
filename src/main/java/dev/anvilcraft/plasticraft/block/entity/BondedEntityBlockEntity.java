@@ -716,7 +716,7 @@ public class BondedEntityBlockEntity extends BlockEntity
         this.bondedCollisionShape = null;
     }
 
-    private void captureCachedEntity(boolean sync) {
+    public void captureCachedEntity(boolean sync) {
         if (!this.initialized || this.renderEntity == null || this.level == null || this.level.isClientSide) return;
         CompoundTag savedEntity = new CompoundTag();
         if (!this.renderEntity.save(savedEntity)) return;

@@ -119,6 +119,11 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
         int packedOverlay
     ) {
         renderStagingTank(chamber, poseStack, bufferSource, packedLight);
+        if (chamber.imprintingComponentPresent() && !chamber.printingDischargeOpen()
+            && (!chamber.isLocked() || chamber.cycleFormingMode() == MoldingFormingMode.IMPRINTING)) {
+            ImprintWarehouseRenderer.render(chamber, partialTick, poseStack, bufferSource, packedLight);
+            return;
+        }
         if (chamber.showsWorldProjection()) {
             renderProjection(chamber, poseStack, bufferSource);
         }
@@ -272,7 +277,7 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
         }
         renderPrintedGeometry(
             bufferSource,
-            RenderType.debugQuads(),
+            MoldingProjectionRenderTypes.opaque(),
             pose,
             front,
             cached.geometry,
@@ -601,7 +606,7 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
         Level level = chamber.getLevel();
         int skyDarken = level == null ? 0 : level.getSkyDarken();
         Map<BlockPos, Float> lightCache = useWorldLight && level != null ? new HashMap<>() : Map.of();
-        VertexConsumer consumer = bufferSource.getBuffer(RenderType.debugQuads());
+        VertexConsumer consumer = bufferSource.getBuffer(MoldingProjectionRenderTypes.opaque());
         for (EditorScenePart part : mesh.parts()) {
             for (int index : part.indices()) {
                 EditorVertex vertex = part.vertices().get(index);

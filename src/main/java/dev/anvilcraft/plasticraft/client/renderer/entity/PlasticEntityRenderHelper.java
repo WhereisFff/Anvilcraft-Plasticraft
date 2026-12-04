@@ -3,7 +3,10 @@ package dev.anvilcraft.plasticraft.client.renderer.entity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.plasticraft.client.renderer.ClearPlasticRenderTypes;
+import dev.anvilcraft.plasticraft.client.renderer.EntityStickerRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.MoldedPlasticMeshRenderer;
+import dev.anvilcraft.plasticraft.client.renderer.StickerGeometry;
+import dev.anvilcraft.plasticraft.client.renderer.StickerRenderTarget;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.ResinAnvilEntity;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
@@ -17,9 +20,11 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.entity.item.FallingBlockEntity;
+import org.jspecify.annotations.Nullable;
 
 /** 实体化塑料制品共用的方块模型渲染逻辑。 */
 public final class PlasticEntityRenderHelper {
@@ -38,9 +43,12 @@ public final class PlasticEntityRenderHelper {
         RenderType renderType = isTransparent(state)
             ? ClearPlasticRenderTypes.block()
             : entity instanceof ResinAnvilEntity
-                ? Sheets.translucentItemSheet()
+                ? (ClearPlasticRenderTypes.isDeferredPassActive()
+                    ? ClearPlasticRenderTypes.molded(TextureAtlas.LOCATION_BLOCKS) : Sheets.translucentItemSheet())
                 : Sheets.cutoutBlockSheet();
-        VertexConsumer consumer = buffers.getBuffer(renderType);
+        var sorted = beginStickers(entity, pose, buffers, packedLight);
+        final int first = sorted != null && isTransparent(state) ? sorted.beginCube() : -1;
+        VertexConsumer consumer = (sorted == null ? buffers : sorted).getBuffer(renderType);
         if (entity instanceof UniversalPlasticEntity universal) {
             consumer = TransparentPlasticFaceCullingVertexConsumer.wrapWithBlockFaceShading(universal, consumer);
         }
@@ -60,6 +68,10 @@ public final class PlasticEntityRenderHelper {
             OverlayTexture.NO_OVERLAY
         );
         TransparentPlasticFaceCullingVertexConsumer.finish(consumer);
+        finishStickers(entity, pose, buffers, packedLight, sorted);
+        if (first >= 0) {
+            sorted.endCube(first, pose);
+        }
     }
 
     /** 实体、轮盘缩略图和终点预览必须从同一份同步模型数据选择外观。 */
@@ -72,18 +84,59 @@ public final class PlasticEntityRenderHelper {
     ) {
         if (entity instanceof UniversalPlasticEntity universal
             && universal.getMoldedData().isPresent()) {
+            var sorted = beginStickers(entity, pose, buffers, packedLight);
+            var data = universal.getMoldedData().orElseThrow();
+            final int first = sorted != null && data.contents().isEmpty() ? sorted.beginCube() : -1;
             MoldedPlasticMeshRenderer.render(
-                universal.getMoldedData().orElseThrow(),
+                data,
                 pose,
-                buffers,
+                sorted == null ? buffers : sorted,
                 packedLight,
                 0xFFFFFFFF,
                 isTransparent(universal),
                 universal
             );
+            finishStickers(entity, pose, buffers, packedLight, sorted);
+            if (first >= 0) {
+                var shape = entity.plasticraft$getGeometry();
+                if (shape.convexShapes().size() == 1 && shape.sheetFaces().isEmpty() && shape.interactionVolumes().isEmpty()) {
+                    sorted.endConvex(first, pose, shape.convexShapes().getFirst());
+                }
+            }
             return;
         }
         renderBlock(entity, dispatcher, pose, buffers, packedLight);
+    }
+
+    private static @Nullable StickerGeometry beginStickers(AbstractPlasticEntity entity, PoseStack pose,
+                                                         MultiBufferSource buffers, int light) {
+        if (ClearPlasticRenderTypes.isDeferredPassActive() && buffers instanceof StickerGeometry shared) {
+            return shared;
+        }
+        if (entity.stickers().isEmpty()
+            || !(entity instanceof ResinAnvilEntity || entity instanceof UniversalPlasticEntity plastic && isTransparent(plastic))) {
+            return null;
+        }
+        EntityStickerRenderer.render(entity.stickers(), pose, buffers, light, OverlayTexture.NO_OVERLAY,
+            EntityStickerRenderer.Pass.OPAQUE_DEPTH);
+        return new StickerGeometry();
+    }
+
+    private static void finishStickers(AbstractPlasticEntity entity, PoseStack pose, MultiBufferSource buffers,
+                                       int light, @Nullable StickerGeometry sorted) {
+        if (entity.stickers().isEmpty()) {
+            return;
+        }
+        if (sorted == null) {
+            EntityStickerRenderer.renderOpaque(entity.stickers(), entity.plasticraft$getGeometry(), pose, buffers,
+                light, OverlayTexture.NO_OVERLAY);
+        } else {
+            EntityStickerRenderer.render(entity.stickers(), pose, sorted, light, OverlayTexture.NO_OVERLAY,
+                EntityStickerRenderer.Pass.TRANSLUCENT_SHELL);
+            if (sorted != buffers) {
+                sorted.draw(new PoseStack(), buffers, false, StickerRenderTarget.CURRENT);
+            }
+        }
     }
 
     /** 逐帧多次问询，因此避开熔体栈复制和 Optional 链。 */

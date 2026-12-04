@@ -4,7 +4,9 @@ package dev.anvilcraft.plasticraft.molding.blueprint;
 public enum MoldingBlueprintDiskAction {
     LOAD(0),
     STORE(1),
-    WRITE_SHARED(2);
+    WRITE_SHARED(2),
+    LOAD_IMPRINT(3),
+    STORE_IMPRINT(4);
 
     private final int protocolId;
 

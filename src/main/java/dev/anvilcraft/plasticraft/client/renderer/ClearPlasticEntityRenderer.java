@@ -7,14 +7,19 @@ import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.client.event.PlasticHammerInteractionHandler;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderHelper;
 import dev.anvilcraft.plasticraft.client.renderer.entity.UniversalPlasticEntityRenderer;
+import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
+import dev.anvilcraft.plasticraft.entity.PlasticModelPose;
+import dev.anvilcraft.plasticraft.entity.ResinAnvilEntity;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.phys.AABB;
@@ -41,15 +46,39 @@ public final class ClearPlasticEntityRenderer {
     );
     private static final Map<BondedEntityBlockEntity, UniversalPlasticEntity> STATIC_BLOCK_PROXIES = new WeakHashMap<>();
 
+    private static boolean collectingMounted;
+    private static StickerGeometry mountedDepth;
+    private static StickerGeometry mountedShells;
+
+    public static boolean collectingMounted() {
+        return collectingMounted;
+    }
+
+    public static void collectMounted(StickerGeometry depth, StickerGeometry shells) {
+        if (mountedShells == null) {
+            mountedDepth = depth;
+            mountedShells = shells;
+        } else {
+            mountedDepth.append(depth);
+            mountedShells.append(shells);
+        }
+    }
+
     private ClearPlasticEntityRenderer() {
     }
 
     public static boolean enqueue(BondedEntityBlockEntity blockEntity) {
-        if (!PlasticEntityRenderHelper.isTransparent(blockEntity.getBlockState())) return false;
-        if (blockEntity.isInitialized() && blockEntity.isHammerDeflected()) return false;
+        var state = blockEntity.getBlockState();
+        if (!PlasticEntityRenderHelper.isTransparent(state)
+            && !(blockEntity.isInitialized() && state.is(PlasticraftBlocks.RESIN_ANVIL.get()))) {
+            return false;
+        }
+        if (blockEntity.isInitialized() && blockEntity.isHammerDeflected()) {
+            return false;
+        }
         if (blockEntity.isInitialized()
-            && (!(blockEntity.getOrCreateRenderEntity() instanceof UniversalPlasticEntity plastic)
-                || !PlasticEntityRenderHelper.isTransparent(plastic) || PlasticHammerInteractionHandler.getPreview(plastic) != null)) {
+            && (!(blockEntity.getOrCreateRenderEntity() instanceof AbstractPlasticEntity plastic)
+                || !deferred(plastic) || PlasticHammerInteractionHandler.getPreview(plastic) != null)) {
             return false;
         }
         DEFERRED_BLOCK_ENTITIES.add(blockEntity);
@@ -58,7 +87,14 @@ public final class ClearPlasticEntityRenderer {
 
     @SubscribeEvent
     public static void renderLevel(RenderLevelStageEvent event) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
+            collectingMounted = true;
+            mountedDepth = null;
+            mountedShells = null;
+            return;
+        }
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) {
+            collectingMounted = false;
             renderOpaqueFluidPrepass(event);
             return;
         }
@@ -67,6 +103,8 @@ public final class ClearPlasticEntityRenderer {
         ClientLevel level = minecraft.level;
         if (level == null) {
             DEFERRED_BLOCK_ENTITIES.clear();
+            mountedDepth = null;
+            mountedShells = null;
             return;
         }
 
@@ -83,14 +121,27 @@ public final class ClearPlasticEntityRenderer {
             List<DeferredPlastic> plastics = collectPlastics(level, partialTick, camera);
             // 距离在收集时就算好；交给比较器每次比较时再算等于把包围盒运算乘上排序的比较次数。
             plastics.sort(Comparator.comparingDouble(DeferredPlastic::cameraDistance).reversed());
+            StickerGeometry shells = mountedShells;
             for (DeferredPlastic plastic : plastics) {
-                renderPlastic(event, pose, buffers, dispatcher, plastic.entity, plastic.partialTick);
+                if (shells == null && !plastic.entity.stickers().isEmpty()) {
+                    shells = new StickerGeometry();
+                    shells.trackCubes();
+                    break;
+                }
+            }
+            for (DeferredPlastic plastic : plastics) {
+                renderPlastic(event, pose, shells == null ? buffers : shells, dispatcher, plastic.entity, plastic.partialTick);
+            }
+            if (shells != null) {
+                shells.sortWorldStickers(event.getModelViewMatrix());
+                shells.draw(new PoseStack(), buffers, false, StickerRenderTarget.WORLD);
             }
             // 逐实体刷写会把批次数量钉死在实体数量上。共享同一图集的相邻实体交给 BufferSource 自然合批：
             // RenderType 切换（例如壳体与内部流体交替）本就会强制刷写，因此绘制顺序仍是排序后的由远及近。
             buffers.endBatch();
         } finally {
             dispatcher.setRenderShadow(true);
+            mountedShells = null;
             ClearPlasticRenderTypes.endDeferredPass();
             pose.popPose();
             DEFERRED_BLOCK_ENTITIES.clear();
@@ -109,7 +160,9 @@ public final class ClearPlasticEntityRenderer {
         Vec3 camera = event.getCamera().getPosition();
         List<DeferredPlastic> plastics = collectPlastics(level, partialTick, camera);
         // 没有透明塑料时不必绑定目标，也不必为延迟阶段复制一次全屏深度。
-        if (plastics.isEmpty()) return;
+        if (plastics.isEmpty() && mountedDepth == null) {
+            return;
+        }
         PoseStack pose = event.getPoseStack();
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
         EntityRenderDispatcher dispatcher = minecraft.getEntityRenderDispatcher();
@@ -117,8 +170,35 @@ public final class ClearPlasticEntityRenderer {
         pose.translate(-camera.x, -camera.y, -camera.z);
         minecraft.getMainRenderTarget().bindWrite(false);
         try {
+            StickerGeometry depth = mountedDepth;
+            mountedDepth = null;
             for (DeferredPlastic plastic : plastics) {
-                renderOpaqueFluidContents(event, pose, buffers, dispatcher, plastic.entity, plastic.partialTick);
+                if (plastic.entity instanceof UniversalPlasticEntity universal) {
+                    renderOpaqueFluidContents(event, pose, buffers, dispatcher, universal, plastic.partialTick);
+                }
+                if (plastic.entity.stickers().isEmpty()) {
+                    continue;
+                }
+                var position = plastic.entity.getPosition(plastic.partialTick);
+                var bounds = plastic.entity.getBoundingBox().move(position.subtract(plastic.entity.position()));
+                if (!event.getFrustum().isVisible(bounds)) {
+                    continue;
+                }
+                if (depth == null) {
+                    depth = new StickerGeometry();
+                }
+                pose.pushPose();
+                pose.translate(position.x, position.y, position.z);
+                pose.mulPose(PlasticModelPose.of(plastic.entity, null, plastic.partialTick).matrix());
+                EntityStickerRenderer.render(plastic.entity.stickers(), pose, depth,
+                    packedLight(dispatcher, plastic.entity, plastic.partialTick), OverlayTexture.NO_OVERLAY,
+                    EntityStickerRenderer.Pass.OPAQUE_DEPTH);
+                pose.popPose();
+            }
+            if (depth != null) {
+                depth.groupOpaqueMaterials();
+                depth.draw(new PoseStack(), buffers, false, StickerRenderTarget.CURRENT);
+                buffers.endLastBatch();
             }
             buffers.endBatch(RenderType.cutout());
             buffers.endBatch(RenderType.entityCutoutNoCull(InventoryMenu.BLOCK_ATLAS));
@@ -141,23 +221,28 @@ public final class ClearPlasticEntityRenderer {
     private static List<DeferredPlastic> collectPlastics(ClientLevel level, float partialTick, Vec3 camera) {
         List<DeferredPlastic> plastics = new ArrayList<>();
         for (Entity entity : level.entitiesForRendering()) {
-            if (!(entity instanceof UniversalPlasticEntity plastic)
+            if (!(entity instanceof AbstractPlasticEntity plastic)
                 || !plastic.isAlive()
-                || !PlasticEntityRenderHelper.isTransparent(plastic)
+                || !deferred(plastic)
                 || PlasticHammerInteractionHandler.getPreview(plastic) != null) {
                 continue;
             }
             plastics.add(new DeferredPlastic(plastic, partialTick, cameraDistance(plastic, partialTick, camera)));
         }
         for (BondedEntityBlockEntity blockEntity : DEFERRED_BLOCK_ENTITIES) {
-            UniversalPlasticEntity plastic = queuedPlastic(blockEntity, level);
+            AbstractPlasticEntity plastic = queuedPlastic(blockEntity, level);
             if (plastic == null || !plastic.isAlive()) continue;
             plastics.add(new DeferredPlastic(plastic, 1.0F, cameraDistance(plastic, 1.0F, camera)));
         }
         return plastics;
     }
 
-    private static double cameraDistance(UniversalPlasticEntity entity, float partialTick, Vec3 camera) {
+    private static boolean deferred(AbstractPlasticEntity entity) {
+        return entity instanceof UniversalPlasticEntity plastic && PlasticEntityRenderHelper.isTransparent(plastic)
+            || entity instanceof ResinAnvilEntity && !entity.stickers().isEmpty();
+    }
+
+    private static double cameraDistance(AbstractPlasticEntity entity, float partialTick, Vec3 camera) {
         Vec3 position = entity.getPosition(partialTick);
         AABB bounds = entity.getBoundingBox().move(position.subtract(entity.position()));
         return bounds.getCenter().distanceToSqr(camera);
@@ -168,7 +253,7 @@ public final class ClearPlasticEntityRenderer {
         PoseStack pose,
         MultiBufferSource buffers,
         EntityRenderDispatcher dispatcher,
-        UniversalPlasticEntity plastic,
+        AbstractPlasticEntity plastic,
         float partialTick
     ) {
         Vec3 position = plastic.getPosition(partialTick);
@@ -187,12 +272,17 @@ public final class ClearPlasticEntityRenderer {
                 partialTick,
                 pose,
                 buffers,
-                UniversalPlasticEntityRenderer.packedLight(plastic)
+                packedLight(dispatcher, plastic, partialTick)
             );
             return true;
         } finally {
             pose.popPose();
         }
+    }
+
+    private static int packedLight(EntityRenderDispatcher dispatcher, AbstractPlasticEntity entity, float partialTick) {
+        return entity instanceof UniversalPlasticEntity plastic ? UniversalPlasticEntityRenderer.packedLight(plastic)
+            : dispatcher.getPackedLightCoords(entity, partialTick);
     }
 
     private static void renderOpaqueFluidContents(
@@ -224,17 +314,18 @@ public final class ClearPlasticEntityRenderer {
         }
     }
 
-    private static UniversalPlasticEntity queuedPlastic(BondedEntityBlockEntity blockEntity, ClientLevel level) {
+    private static AbstractPlasticEntity queuedPlastic(BondedEntityBlockEntity blockEntity, ClientLevel level) {
         if (blockEntity.isRemoved()
-            || blockEntity.getLevel() != level
-            || !PlasticEntityRenderHelper.isTransparent(blockEntity.getBlockState())) {
+            || blockEntity.getLevel() != level) {
             return null;
         }
         if (blockEntity.isInitialized()) {
-            return blockEntity.getOrCreateRenderEntity() instanceof UniversalPlasticEntity plastic
-                && PlasticEntityRenderHelper.isTransparent(plastic)
+            return blockEntity.getOrCreateRenderEntity() instanceof AbstractPlasticEntity plastic && deferred(plastic)
                 ? plastic
                 : null;
+        }
+        if (!PlasticEntityRenderHelper.isTransparent(blockEntity.getBlockState())) {
+            return null;
         }
         PlasticMaterial material = PlasticMaterial.fromProductBlock(blockEntity.getBlockState()).orElseThrow();
         UniversalPlasticEntity proxy = STATIC_BLOCK_PROXIES.get(blockEntity);
@@ -252,6 +343,6 @@ public final class ClearPlasticEntityRenderer {
         return proxy;
     }
 
-    private record DeferredPlastic(UniversalPlasticEntity entity, float partialTick, double cameraDistance) {
+    private record DeferredPlastic(AbstractPlasticEntity entity, float partialTick, double cameraDistance) {
     }
 }

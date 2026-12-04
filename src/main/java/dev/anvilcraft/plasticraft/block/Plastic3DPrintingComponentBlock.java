@@ -15,7 +15,6 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -85,21 +84,5 @@ public class Plastic3DPrintingComponentBlock extends PlasticMoldingComponentBloc
         CollisionContext context
     ) {
         return SHAPES.getOrDefault(state.getValue(FACING), NORTH_SHAPE);
-    }
-
-    private static VoxelShape rotateHorizontal(VoxelShape shape, Direction facing) {
-        int times = (facing.get2DDataValue() - Direction.NORTH.get2DDataValue() + 4) % 4;
-        VoxelShape result = shape;
-        for (int step = 0; step < times; step++) {
-            VoxelShape rotated = Shapes.empty();
-            for (AABB box : result.toAabbs()) {
-                rotated = Shapes.or(
-                    rotated,
-                    Shapes.box(1.0D - box.maxZ, box.minY, box.minX, 1.0D - box.minZ, box.maxY, box.maxX)
-                );
-            }
-            result = rotated;
-        }
-        return result.optimize();
     }
 }

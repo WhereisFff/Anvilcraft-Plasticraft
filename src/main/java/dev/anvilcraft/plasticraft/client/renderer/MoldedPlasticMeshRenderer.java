@@ -487,7 +487,7 @@ public final class MoldedPlasticMeshRenderer {
      * {@code Vector3f}，几百个制品实体同屏时这是渲染线程最大的分配来源；因此这里复用暂存向量，
      * 并改用一次写满整个顶点的重载，让 {@code BufferBuilder} 走直接写内存的快路径。</p>
      */
-    private static void renderMesh(
+    static void renderMesh(
         float[] vertices,
         PoseStack pose,
         VertexConsumer consumer,
@@ -801,7 +801,7 @@ public final class MoldedPlasticMeshRenderer {
         }
     }
 
-    private static final class PreparedMesh {
+    static final class PreparedMesh {
         private final float[] volumeVertices;
         private final float[] zeroThicknessVertices;
         private float[] coreVertices;
@@ -907,7 +907,7 @@ public final class MoldedPlasticMeshRenderer {
             return offset + VERTEX_STRIDE;
         }
 
-        private static float[] createVertices(
+        static float[] createVertices(
             List<MoldingQuad> quads,
             PlasticTextureLayout layout,
             boolean includeVolume,

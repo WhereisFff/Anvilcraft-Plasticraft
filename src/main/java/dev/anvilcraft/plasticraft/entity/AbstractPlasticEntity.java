@@ -25,8 +25,10 @@ import dev.anvilcraft.plasticraft.entity.physics.PlasticRestIndex;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticSlidingRailPhysics;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticWallSnapping;
 import dev.anvilcraft.plasticraft.entity.redstone.PlasticObserverContact;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
+import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
 import dev.anvilcraft.plasticraft.recipe.HardenedResinCauldronSupport;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
 import dev.dubhe.anvilcraft.block.item.PipeBlockItem;
@@ -495,12 +497,31 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         return this.prepareDropStack(copy);
     }
 
+    public final List<EntitySticker> stickers() {
+        return this.entityData.get(PICK_STACK).getOrDefault(PlasticraftDataComponents.ENTITY_STICKERS.get(), List.of());
+    }
+
+    public final void setStickers(List<EntitySticker> stickers) {
+        ItemStack stack = this.dropStack.isEmpty() ? this.createDefaultDropStack() : this.dropStack.copy();
+        if (stickers.isEmpty()) {
+            stack.remove(PlasticraftDataComponents.ENTITY_STICKERS.get());
+        } else {
+            stack.set(PlasticraftDataComponents.ENTITY_STICKERS.get(), List.copyOf(stickers));
+        }
+        // 贴纸只改变表面，保留成型库存和托盘的运行状态。
+        this.dropStack = stack;
+        this.entityData.set(PICK_STACK, stack.copy());
+    }
+
     public final void setDropStack(ItemStack stack) {
         this.dropStack = stack == null ? ItemStack.EMPTY : stack.copy();
         if (this.dropStack.getCount() > 1) {
             this.dropStack.setCount(1);
         }
         if (!this.dropStack.isEmpty()) {
+            if (this.dropStack.getOrDefault(PlasticraftDataComponents.ENTITY_STICKERS.get(), List.of()).isEmpty()) {
+                this.dropStack.remove(PlasticraftDataComponents.ENTITY_STICKERS.get());
+            }
             PlasticItemData.setMaterial(this.dropStack, this.materialKey());
             if (!this.supportsDyeing()) PlasticItemData.clearColor(this.dropStack);
         }

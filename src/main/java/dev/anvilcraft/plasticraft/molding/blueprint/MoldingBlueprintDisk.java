@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.molding.blueprint;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelHasher;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingModelPersistence;
 import dev.dubhe.anvilcraft.init.item.ModComponents;
@@ -12,6 +13,7 @@ import dev.dubhe.anvilcraft.item.property.component.StoredItem;
 import dev.dubhe.anvilcraft.item.property.component.StructureDiskData;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.world.item.ItemStack;
 
 import java.nio.charset.StandardCharsets;
@@ -25,6 +27,7 @@ public final class MoldingBlueprintDisk {
     public static final int SCHEMA_VERSION = 1;
     private static final String STORED_FROM = AnvilcraftPlasticraft.of("plastic_molding_chamber").toString();
     private static final String TAG_BLUEPRINT = "AnvilcraftPlasticraftBlueprint";
+    private static final String TAG_IMPRINT = "AnvilcraftPlasticraftImprint";
     private static final String TAG_SCHEMA = "SchemaVersion";
     private static final String TAG_FILE_REVISION = "FileRevision";
     private static final String TAG_NAME = "Name";
@@ -50,6 +53,33 @@ public final class MoldingBlueprintDisk {
         return data != null && data.tag().contains(TAG_BLUEPRINT, CompoundTag.TAG_COMPOUND);
     }
 
+    public static boolean hasImprint(ItemStack stack) {
+        if (!isStructureDisk(stack) || stack.has(ModComponents.STRUCTURE_DISK_DATA)) {
+            return false;
+        }
+        DiskData data = stack.get(ModComponents.DISK_DATA);
+        return data != null && data.tag().contains(TAG_IMPRINT, CompoundTag.TAG_COMPOUND);
+    }
+
+    public static Optional<Imprint> readImprint(ItemStack stack) {
+        if (!hasImprint(stack)) {
+            return Optional.empty();
+        }
+        DiskData diskData = stack.get(ModComponents.DISK_DATA);
+        if (diskData == null) {
+            return Optional.empty();
+        }
+        var data = diskData.tag().getCompound(TAG_IMPRINT);
+        if (!data.contains("Wallpaper", CompoundTag.TAG_BYTE) || !data.contains("Pattern")) {
+            return Optional.empty();
+        }
+        return ImprintPattern.CODEC.parse(NbtOps.INSTANCE, data.get("Pattern")).result()
+            .map(pattern -> new Imprint(pattern, data.getBoolean("Wallpaper")));
+    }
+
+    public record Imprint(ImprintPattern pattern, boolean wallpaper) {
+    }
+
     public static String previewToken(ItemStack stack) {
         if (!hasBlueprintData(stack)) return "";
         DiskData data = stack.get(ModComponents.DISK_DATA);
@@ -63,10 +93,26 @@ public final class MoldingBlueprintDisk {
     }
 
     public static ItemStack writeCopy(ItemStack source, MoldingBlueprint blueprint) {
-        if (!isStructureDisk(source)) throw new IllegalArgumentException("Item is not an AnvilCraft structure disk");
-        ItemStack replacement = source.copy();
         CompoundTag data = new CompoundTag();
         writeToTag(data, blueprint);
+        return withDiskData(source, data);
+    }
+
+    public static ItemStack writeImprint(ItemStack source, ImprintPattern pattern, boolean wallpaper) {
+        CompoundTag data = new CompoundTag();
+        writeSource(data);
+        CompoundTag image = new CompoundTag();
+        image.put("Pattern", ImprintPattern.CODEC.encodeStart(NbtOps.INSTANCE, pattern).getOrThrow());
+        image.putBoolean("Wallpaper", wallpaper);
+        data.put(TAG_IMPRINT, image);
+        return withDiskData(source, data);
+    }
+
+    private static ItemStack withDiskData(ItemStack source, CompoundTag data) {
+        if (!isStructureDisk(source)) {
+            throw new IllegalArgumentException("Item is not an AnvilCraft structure disk");
+        }
+        ItemStack replacement = source.copy();
         replacement.remove(ModComponents.STRUCTURE_DISK_DATA);
         replacement.remove(ModComponents.DISPLAY_ITEM);
         replacement.set(ModComponents.DISK_DATA, new DiskData(data));
@@ -74,18 +120,23 @@ public final class MoldingBlueprintDisk {
     }
 
     public static boolean clear(ItemStack stack) {
-        if (!hasBlueprintData(stack)) return false;
+        if (!hasBlueprintData(stack) && !hasImprint(stack)) {
+            return false;
+        }
         stack.remove(ModComponents.DISK_DATA);
         stack.remove(ModComponents.DISPLAY_ITEM);
         return true;
     }
 
-    public static void writeToTag(CompoundTag data, MoldingBlueprint blueprint) {
+    private static void writeSource(CompoundTag data) {
         data.putString("StoredFrom", STORED_FROM);
         CompoundTag groups = new CompoundTag();
         groups.putString("0", STORED_FROM);
         data.put("CompatibleGroups", groups);
+    }
 
+    public static void writeToTag(CompoundTag data, MoldingBlueprint blueprint) {
+        writeSource(data);
         CompoundTag encoded = new CompoundTag();
         encoded.putInt(TAG_SCHEMA, SCHEMA_VERSION);
         encoded.putLong(TAG_FILE_REVISION, blueprint.fileRevision());

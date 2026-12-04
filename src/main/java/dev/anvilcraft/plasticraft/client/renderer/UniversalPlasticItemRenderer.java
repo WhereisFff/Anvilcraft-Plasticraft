@@ -5,11 +5,14 @@ import com.google.common.cache.CacheBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderHelper;
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticGeometry;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
+import org.jspecify.annotations.Nullable;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -49,13 +52,29 @@ public final class UniversalPlasticItemRenderer extends BlockEntityWithoutLevelR
         int packedOverlay
     ) {
         MoldedPlasticData data = MoldedPlasticData.get(stack).orElse(null);
+        var sheets = stack.get(PlasticraftDataComponents.ENTITY_STICKERS.get());
+        boolean translucent = data == null ? PlasticEntityRenderHelper.isTransparent(Block.byItem(stack.getItem()).defaultBlockState())
+            : PlasticMaterial.fromMelt(data.material()).map(PlasticMaterial::isTransparent).orElse(false);
+        var surface = sheets == null || sheets.isEmpty() ? null
+            : EntityStickerRenderer.surface(sheets, data == null ? null : MoldedPlasticGeometry.get(data), translucent);
+        if (surface != null && translucent) {
+            var geometry = new StickerGeometry();
+            renderItem(stack, data, surface, true, new PoseStack(), geometry, packedLight, packedOverlay);
+            geometry.draw(pose, buffers, displayContext == ItemDisplayContext.GUI, StickerRenderTarget.forItem(displayContext));
+        } else {
+            renderItem(stack, data, surface, translucent, pose, buffers, packedLight, packedOverlay);
+        }
+    }
+
+    private void renderItem(ItemStack stack, @Nullable MoldedPlasticData data, EntityStickerRenderer.@Nullable Surface surface,
+                            boolean translucent, PoseStack pose, MultiBufferSource buffers, int packedLight, int packedOverlay) {
         if (data == null) {
             Block productBlock = Block.byItem(stack.getItem());
             BlockState state = productBlock.defaultBlockState();
             if (state.hasProperty(DyeableMaterial.COLOR)) {
                 state = state.setValue(DyeableMaterial.COLOR, PlasticMeltColor.get(stack));
             }
-            if (PlasticEntityRenderHelper.isTransparent(state)) {
+            if (translucent) {
                 renderClearPlasticBlock(state, pose, buffers, packedLight, packedOverlay);
             } else {
                 Minecraft.getInstance().getBlockRenderer().renderSingleBlock(
@@ -66,6 +85,9 @@ public final class UniversalPlasticItemRenderer extends BlockEntityWithoutLevelR
                     packedOverlay
                 );
             }
+            if (surface != null) {
+                surface.renderShell(pose, buffers, packedLight, packedOverlay, false);
+            }
             return;
         }
         AABB bounds = MoldedTrayComponentRenderer.renderBounds(data);
@@ -73,7 +95,6 @@ public final class UniversalPlasticItemRenderer extends BlockEntityWithoutLevelR
             ? MoldedPlasticCauldronState.get(stack).flatMap(MoldedPlasticCauldronState::outletSide).orElse(null)
             : null;
         if (outlet != null) bounds = bounds.minmax(MoldedPlasticMeshRenderer.cauldronOutletBounds(data, outlet));
-        boolean translucent = PlasticMaterial.fromMelt(data.material()).map(PlasticMaterial::isTransparent).orElse(false);
         double largestSize = Math.max(bounds.getXsize(), Math.max(bounds.getYsize(), bounds.getZsize()));
         if (!Double.isFinite(largestSize) || largestSize <= 0.0D) return;
         Vec3 center = bounds.getCenter();
@@ -113,6 +134,9 @@ public final class UniversalPlasticItemRenderer extends BlockEntityWithoutLevelR
             packedLight,
             packedOverlay
         );
+        if (surface != null) {
+            surface.renderShell(pose, buffers, packedLight, packedOverlay, false);
+        }
         pose.popPose();
     }
 

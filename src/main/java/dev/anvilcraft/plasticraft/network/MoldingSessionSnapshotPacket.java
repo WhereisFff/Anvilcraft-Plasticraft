@@ -5,6 +5,7 @@ import dev.anvilcraft.lib.v2.network.packet.IPacket;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.inventory.PlasticMoldingChamberMenu;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingModelStreams;
 import dev.anvilcraft.plasticraft.molding.session.MoldingSessionSnapshot;
@@ -24,6 +25,8 @@ public record MoldingSessionSnapshotPacket(
     String writerName,
     long revision,
     EditableMoldingModel model,
+    ImprintPattern imprintPattern,
+    boolean imprintWallpaper,
     String reason
 ) implements IClientboundPacket {
     public static final Type<MoldingSessionSnapshotPacket> TYPE = IPacket.type(
@@ -37,6 +40,8 @@ public record MoldingSessionSnapshotPacket(
             buffer.writeUtf(packet.writerName, 64);
             buffer.writeVarLong(packet.revision);
             MoldingModelStreams.writeModel(buffer, packet.model);
+            ImprintPattern.STREAM_CODEC.encode(buffer, packet.imprintPattern);
+            buffer.writeBoolean(packet.imprintWallpaper);
             buffer.writeUtf(packet.reason, 64);
         },
         buffer -> new MoldingSessionSnapshotPacket(
@@ -46,6 +51,8 @@ public record MoldingSessionSnapshotPacket(
             buffer.readUtf(64),
             buffer.readVarLong(),
             MoldingModelStreams.readModel(buffer),
+            ImprintPattern.STREAM_CODEC.decode(buffer),
+            buffer.readBoolean(),
             buffer.readUtf(64)
         )
     );
@@ -62,6 +69,8 @@ public record MoldingSessionSnapshotPacket(
             snapshot.writerName(),
             snapshot.revision(),
             snapshot.model(),
+            snapshot.imprintPattern(),
+            snapshot.imprintWallpaper(),
             reason
         );
     }
@@ -83,7 +92,9 @@ public record MoldingSessionSnapshotPacket(
                 this.writable,
                 this.writerName,
                 this.revision,
-                this.model
+                this.model,
+                this.imprintPattern,
+                this.imprintWallpaper
             ));
         }
         if (!this.reason.isEmpty()) {

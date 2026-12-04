@@ -17,6 +17,7 @@ import dev.anvilcraft.plasticraft.block.HighViscosityResinBlock;
 import dev.anvilcraft.plasticraft.block.HighViscosityResinCauldronBlock;
 import dev.anvilcraft.plasticraft.block.HighViscosityResinFluidBlock;
 import dev.anvilcraft.plasticraft.block.Plastic3DPrintingComponentBlock;
+import dev.anvilcraft.plasticraft.block.PlasticImprintingComponentBlock;
 import dev.anvilcraft.plasticraft.block.PlasticMoldingChamberBlock;
 import dev.anvilcraft.plasticraft.block.PlasticMoldingRegionBlock;
 import dev.anvilcraft.plasticraft.block.PlasticOilCauldronBlock;
@@ -138,6 +139,40 @@ public final class PlasticraftBlocks {
             .model((context, provider) -> provider.withExistingParent(
                 context.getName(),
                 provider.modLoc("block/print_component")
+            ))
+            .build()
+            .register();
+    public static final BlockEntry<PlasticImprintingComponentBlock> PLASTIC_IMPRINTING_COMPONENT =
+        AnvilcraftPlasticraft.REGISTRUM
+            .block("plastic_imprinting_component", PlasticImprintingComponentBlock::new)
+            .initialProperties(() -> Blocks.IRON_BLOCK)
+            .properties(properties -> properties
+                .noOcclusion()
+                .strength(5.0F, 1200.0F)
+                .sound(SoundType.METAL)
+                .pushReaction(PushReaction.BLOCK))
+            .lang("Plastic Imprinting Component")
+            .tag(BlockTags.MINEABLE_WITH_PICKAXE)
+            .loot(RegistrumBlockLootTables::dropSelf)
+            .blockstate((context, provider) -> {
+                // 世界中有电外观只用机身；screen1 由方块实体按全亮半透明绘制，避免超出方块的平滑光照把顶部插值变黑。
+                ModelFile powered = provider.models().getExistingFile(
+                    provider.modLoc("block/imprint_component_body")
+                );
+                ModelFile unpowered = provider.models().getExistingFile(
+                    provider.modLoc("block/imprint_component_off")
+                );
+                provider.getVariantBuilder(context.get()).forAllStates(state -> ConfiguredModel.builder()
+                    .modelFile(state.getValue(PlasticImprintingComponentBlock.POWERED) ? powered : unpowered)
+                    .rotationY(
+                        ((int) state.getValue(PlasticImprintingComponentBlock.FACING).toYRot() + 180) % 360
+                    )
+                    .build());
+            })
+            .item(PlasticMoldingComponentItem::new)
+            .model((context, provider) -> provider.withExistingParent(
+                context.getName(),
+                provider.modLoc("block/plastic_imprinting_component")
             ))
             .build()
             .register();

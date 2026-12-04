@@ -84,7 +84,7 @@ public final class Plastic3DPrintingComponentRenderer
             renderStandaloneModel(
                 poseStack, bufferSource, dispatcher, SCREEN_MODEL, Sheets.translucentCullBlockSheet()
             );
-            renderStandaloneModel(poseStack, bufferSource, dispatcher, EYE_MODEL, RenderType.cutout());
+            renderStandaloneModel(poseStack, bufferSource, dispatcher, EYE_MODEL, Sheets.cutoutBlockSheet());
         }
         poseStack.popPose();
     }

@@ -9,6 +9,7 @@ import dev.anvilcraft.lib.v2.cube.geometry.SelectionGeometry;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.CondenserTowerBlock;
 import dev.anvilcraft.plasticraft.block.Plastic3DPrintingComponentBlock;
+import dev.anvilcraft.plasticraft.block.PlasticImprintingComponentBlock;
 import dev.anvilcraft.plasticraft.block.PlasticMoldingChamberBlock;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.MachineModelTransforms;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
@@ -49,6 +50,11 @@ public final class MachineBlockSelection {
         CubeSelection.registerDynamic(PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.get(), MACHINE_BOUNDS, false, (level, pos, state, tick) ->
             staticParts(level, pos, state, state.getValue(Plastic3DPrintingComponentBlock.POWERED) ? Variant.PRINTER_ON : Variant.PRINTER_OFF,
                 state.getValue(Plastic3DPrintingComponentBlock.FACING)));
+        CubeSelection.registerDynamic(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get(), MACHINE_BOUNDS, false,
+            (level, pos, state, tick) ->
+            staticParts(level, pos, state, state.getValue(PlasticImprintingComponentBlock.POWERED)
+                ? Variant.IMPRINT_ON : Variant.IMPRINT_OFF,
+                state.getValue(PlasticImprintingComponentBlock.FACING)));
         CubeSelection.registerDynamic(PlasticraftBlocks.CONDENSER_TOWER.get(), new AABB(0, 0, 0, 1, 1, 1), false,
             (level, pos, state, tick) -> {
                 List<SelectionPart> parts = models.tower().get(state.getValue(CondenserTowerBlock.HALF));
@@ -137,7 +143,9 @@ public final class MachineBlockSelection {
         CHAMBER_ON("plastic_molding_chamber"),
         CHAMBER_OFF("plastic_molding_chamber_off"),
         PRINTER_ON("print_component_body", "print_component_screen", "print_component_eye"),
-        PRINTER_OFF("print_component_off");
+        PRINTER_OFF("print_component_off"),
+        IMPRINT_ON("imprint_component_body", "imprint_component_screen"),
+        IMPRINT_OFF("imprint_component_off");
 
         private final List<String> models;
 

@@ -6,6 +6,7 @@ import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.item.HighViscosityResinBucketItem;
 import dev.anvilcraft.plasticraft.item.ClearPlasticGranuleItem;
 import dev.anvilcraft.plasticraft.item.ClearPlasticMeltBucketItem;
+import dev.anvilcraft.plasticraft.item.ImprintedSheetItem;
 import dev.anvilcraft.plasticraft.item.ResinAnvilHammerItem;
 import dev.anvilcraft.plasticraft.item.UniversalPlasticGranuleItem;
 import dev.anvilcraft.plasticraft.item.UniversalPlasticMeltBucketItem;
@@ -23,6 +24,9 @@ import java.util.function.Supplier;
 
 /** 不依附于方块条目的 Plasticraft 物品注册。 */
 public final class PlasticraftItems {
+    public static final ItemEntry<ImprintedSheetItem> PLASTIC_WALLPAPER = sheet("plastic_wallpaper", "Plastic Wallpaper", true);
+    public static final ItemEntry<ImprintedSheetItem> PLASTIC_STICKER = sheet("plastic_sticker", "Plastic Sticker", false);
+
     public static final ItemEntry<ResinAnvilHammerItem> RESIN_ANVIL_HAMMER = AnvilcraftPlasticraft.REGISTRUM
         .item("resin_anvil_hammer", ResinAnvilHammerItem::new)
         .lang("Resin Anvil Hammer")
@@ -186,6 +190,13 @@ public final class PlasticraftItems {
                     .renderType("minecraft:translucent");
             })
             .register();
+
+    private static ItemEntry<ImprintedSheetItem> sheet(String id, String name, boolean wallpaper) {
+        return AnvilcraftPlasticraft.REGISTRUM.item(id, properties -> new ImprintedSheetItem(properties, wallpaper))
+            .lang(name)
+            .model((ctx, gen) -> {})
+            .register();
+    }
 
     private PlasticraftItems() {
     }

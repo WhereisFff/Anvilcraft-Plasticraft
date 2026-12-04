@@ -100,7 +100,9 @@ public class PlasticMoldingChamberBlock extends BaseEntityBlock {
         InteractionHand hand,
         BlockHitResult hitResult
     ) {
-        if (!level.getBlockState(pos.above()).is(PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.get())) {
+        BlockState above = level.getBlockState(pos.above());
+        if (!above.is(PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.get())
+            && !above.is(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get())) {
             if (stack.getItem() instanceof PlasticMoldingComponentItem
                 || hand == InteractionHand.MAIN_HAND
                     && player.getOffhandItem().getItem() instanceof PlasticMoldingComponentItem) {

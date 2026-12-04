@@ -28,6 +28,20 @@ Without a 3D Printing Component, an ordinary model uses Casting. Hold <ref item=
 
 If the model does not meet the selected product type, there is a way out: place <ref item="anvilcraft:multiphase_transcendium"/> in the resource slot and the chamber processes it as that type instead of rejecting the cycle. It cannot bypass the Casting or Printing size limit, and one is consumed per cycle only when the type actually needs overriding
 
+## Printing wallpaper and stickers
+
+Hold a <ref item="anvilcraftplasticraft:plastic_imprinting_component"/> and right-click the chamber to install it. Open the chamber, choose wallpaper or sticker, and draw a pattern on the 48×48 canvas. The buffered melt supplies its base color, and dyes unlock additional shades. The open printing platform behind the chamber lets you watch the process from its base.
+
+Each colored pixel uses 1 mB of melt, and transparent pixels use none. The roller reveals the pattern row by row. After the roller lifts and retracts, purple light rises from the platform, the pattern fades to white, and the finished item ejects from the front of the printing component. A cycle takes about three seconds. The pattern and dyes stay locked during printing. Removing the component or obstructing the production area interrupts the cycle and retains the draft. The melt used for that cycle is spent.
+
+Stickers and wallpaper snap to a 16×16 pixel grid on block faces. Hold `Ctrl` for free placement. Hold `Alt` to pin the preview while moving the crosshair. Releasing `Alt` keeps the offset from the crosshair.
+
+Right-click the surface of a free-moving or bonded plastic entity with a patterned sticker. Sloped and zero-thickness faces also accept stickers. Each sticker clips to the valid surface in the selected plane and stays on a single entity. Grid snapping, `Ctrl` for free placement, and `Alt` to pin the preview also work on entities. The offset follows the selected surface.
+
+The painted parts of a new sticker replace the older sticker artwork facing the same way on the same plane, on blocks and plastic entities. Transparent holes leave the older artwork visible. Apply wallpaper to blocks, with each sheet covering its own area. Stickers can be layered over the front of wallpaper and leave the wallpaper underneath intact.
+
+Right-click a printed sheet with an axe to peel off all of its remaining pieces at the cost of one durability point. The parts of older stickers removed by an overlap stay gone after you peel off the top sticker. Stickers follow a plastic entity through movement, rotation, and bonding. Picking up the product with an anvil hammer or breaking it for drops preserves its stickers for the next placement. In Creative mode, middle-clicking copies the stickers with the product, with or without `Ctrl`.
+
 ## Related
 
 - [Edit, import and save models](010_model_editor_and_import.md)

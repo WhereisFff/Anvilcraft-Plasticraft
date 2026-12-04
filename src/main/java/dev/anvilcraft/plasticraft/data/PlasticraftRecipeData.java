@@ -220,6 +220,16 @@ public final class PlasticraftRecipeData {
             .unlockedBy("has_processor", RegistrumRecipeProvider.has(ModItems.PROCESSOR))
             .save(provider, AnvilcraftPlasticraft.of("plastic_3d_printing_component"));
 
+        ShapedRecipeBuilder.shaped(RecipeCategory.MISC, PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.asItem())
+            .pattern("IRI")
+            .pattern("PTP")
+            .define('I', Items.IRON_INGOT)
+            .define('R', Items.PISTON)
+            .define('P', ModItems.PIPE.get())
+            .define('T', ModBlocks.FLUID_TANK.get())
+            .unlockedBy("has_fluid_tank", RegistrumRecipeProvider.has(ModBlocks.FLUID_TANK))
+            .save(provider, AnvilcraftPlasticraft.of("plastic_imprinting_component"));
+
         // 有序合成：在硬化树脂釜两侧加入磁铁锭，直接产出带磁化数据的硬化树脂釜。
         ItemStack magneticCauldron = PlasticraftBlocks.HARDEND_RESIN_CAULDRON.asStack();
         PlasticItemData.setMaterial(magneticCauldron, "hardened_resin");

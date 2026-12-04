@@ -12,8 +12,11 @@ import dev.dubhe.anvilcraft.integration.jei.util.JeiRecipeUtil;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.constants.RecipeTypes;
+import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.gui.builder.IClickableIngredientFactory;
+import mezz.jei.api.gui.handlers.IGhostIngredientHandler;
 import mezz.jei.api.gui.handlers.IGuiContainerHandler;
+import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.runtime.IClickableIngredient;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.registration.IGuiHandlerRegistration;
@@ -130,6 +133,33 @@ public final class PlasticraftJeiPlugin implements IModPlugin {
     @Override
     public void registerGuiHandlers(IGuiHandlerRegistration registration) {
         registration.addGuiContainerHandler(PlasticMoldingChamberScreen.class, new ChamberSlots());
+        registration.addGhostIngredientHandler(PlasticMoldingChamberScreen.class, new ImprintTextureDrop());
+    }
+
+    private static final class ImprintTextureDrop implements IGhostIngredientHandler<PlasticMoldingChamberScreen> {
+        @Override
+        public <T> List<Target<T>> getTargetsTyped(PlasticMoldingChamberScreen screen, ITypedIngredient<T> typed, boolean start) {
+            if (!screen.acceptsImprintTextureDrop() || typed.getIngredient(VanillaTypes.ITEM_STACK).isEmpty()) {
+                return List.of();
+            }
+            return List.of(new Target<>() {
+                @Override
+                public Rect2i getArea() {
+                    return screen.imprintTextureDropArea();
+                }
+
+                @Override
+                public void accept(T ingredient) {
+                    if (ingredient instanceof ItemStack stack) {
+                        screen.previewImprintItem(stack);
+                    }
+                }
+            });
+        }
+
+        @Override
+        public void onComplete() {
+        }
     }
 
     private static final class ChamberSlots implements IGuiContainerHandler<PlasticMoldingChamberScreen> {

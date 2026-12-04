@@ -71,6 +71,7 @@ public final class PlasticraftItemGroups {
                 sections.accept(PlasticraftBlocks.CONDENSER_TOWER.asItem());
                 sections.accept(PlasticraftBlocks.PLASTIC_MOLDING_CHAMBER.asItem());
                 sections.accept(PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.asItem());
+                sections.accept(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.asItem());
                 for (PlasticMaterial material : PlasticMaterial.values()) {
                     boolean expand = expandVariants.test(material);
                     sections.section(plasticSection(material), section -> {

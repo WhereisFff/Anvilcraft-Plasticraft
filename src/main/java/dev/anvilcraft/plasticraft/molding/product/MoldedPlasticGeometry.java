@@ -72,7 +72,11 @@ public final class MoldedPlasticGeometry {
             convexShapes,
             toBlocks(data.rotationPivot()),
             toBlocks(data.entityOrigin()),
-            additionalSelection
+            additionalSelection,
+            data.zeroThicknessQuads().stream().map(quad -> new PlasticConvexShape.Face(
+                List.of(toBlocks(quad.first()), toBlocks(quad.second()), toBlocks(quad.third()), toBlocks(quad.fourth())),
+                new Vec3(quad.normal().x(), quad.normal().y(), quad.normal().z())
+            )).toList()
         );
     }
 
