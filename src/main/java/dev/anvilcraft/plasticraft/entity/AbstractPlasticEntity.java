@@ -3,14 +3,13 @@ package dev.anvilcraft.plasticraft.entity;
 import dev.anvilcraft.plasticraft.api.entity.CarrierMovableEntity;
 import dev.anvilcraft.plasticraft.api.entity.PlasticGravityTypeProvider;
 import dev.anvilcraft.plasticraft.api.entity.ShapedCollisionEntity;
-import dev.anvilcraft.plasticraft.api.item.EntityFacePlaceableItem;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
-import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.block.piston.PlasticPistonOccupancy;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveFaces;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondManager;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondState;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticCarrierPrediction;
+import dev.anvilcraft.plasticraft.entity.collision.PlasticConvexShape;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityCollisionBox;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityContactResolver;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
@@ -19,18 +18,20 @@ import dev.anvilcraft.plasticraft.entity.physics.PlasticBlockEpoch;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticEntityGridSnapping;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticEntityPhysics;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticEntityRestState;
-import dev.anvilcraft.plasticraft.entity.physics.PlasticFallingBlockSupport;
+import dev.anvilcraft.plasticraft.entity.physics.PlasticFaceSupport;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticFluidPhysics;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticMagnetism;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticRestIndex;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticSlidingRailPhysics;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticWallSnapping;
 import dev.anvilcraft.plasticraft.entity.redstone.PlasticObserverContact;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
+import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
+import dev.anvilcraft.plasticraft.recipe.HardenedResinCauldronSupport;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
 import dev.dubhe.anvilcraft.init.ModSoundEvents;
-import dev.dubhe.anvilcraft.item.block.PipeBlockItem;
 import dev.dubhe.anvilcraft.item.tool.AnvilHammerItem;
 import dev.dubhe.anvilcraft.item.tool.MultitoolItem;
 import dev.dubhe.anvilcraft.item.tool.MultitoolMode;
@@ -49,6 +50,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -66,13 +68,12 @@ import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
-import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.entity.EntityInLevelCallback;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.material.PushReaction;
@@ -90,7 +91,6 @@ import org.jspecify.annotations.Nullable;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -108,6 +108,9 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     implements PlasticGravityTypeProvider, CarrierMovableEntity, ShapedCollisionEntity {
     public static final float COLLISION_SIZE = 1.0F;
     public static final float WOBBLE_DURATION_TICKS = 5f;
+
+    private boolean processingMovement;
+    private @Nullable BlockPos pendingRecipeDamage;
 
     private static final long HIT_BREAK_WINDOW_TICKS = 10L;
     private static final double AIR_DRAG = 0.98D;
@@ -175,7 +178,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     private long lastSidePushCarrierGameTime = Long.MIN_VALUE;
     private boolean sideEntityPushInProgress;
     private final PlasticSlidingRailPhysics.State slidingRailState = new PlasticSlidingRailPhysics.State();
-    private Set<BlockPos> supportedFallingBlocks = Set.of();
+    private PlasticFaceSupport.@Nullable Registration faceSupport;
     private boolean clientSnapshotPending;
     private int clientSnapshotSteps;
     private float clientSnapshotYRot;
@@ -492,12 +495,31 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         return this.prepareDropStack(copy);
     }
 
+    public final List<EntitySticker> stickers() {
+        return this.entityData.get(PICK_STACK).getOrDefault(PlasticraftDataComponents.ENTITY_STICKERS.get(), List.of());
+    }
+
+    public final void setStickers(List<EntitySticker> stickers) {
+        ItemStack stack = this.dropStack.isEmpty() ? this.createDefaultDropStack() : this.dropStack.copy();
+        if (stickers.isEmpty()) {
+            stack.remove(PlasticraftDataComponents.ENTITY_STICKERS.get());
+        } else {
+            stack.set(PlasticraftDataComponents.ENTITY_STICKERS.get(), List.copyOf(stickers));
+        }
+        // 贴纸只改变表面，保留成型库存和托盘的运行状态。
+        this.dropStack = stack;
+        this.entityData.set(PICK_STACK, stack.copy());
+    }
+
     public final void setDropStack(ItemStack stack) {
         this.dropStack = stack == null ? ItemStack.EMPTY : stack.copy();
         if (this.dropStack.getCount() > 1) {
             this.dropStack.setCount(1);
         }
         if (!this.dropStack.isEmpty()) {
+            if (this.dropStack.getOrDefault(PlasticraftDataComponents.ENTITY_STICKERS.get(), List.of()).isEmpty()) {
+                this.dropStack.remove(PlasticraftDataComponents.ENTITY_STICKERS.get());
+            }
             PlasticItemData.setMaterial(this.dropStack, this.materialKey());
             if (!this.supportsDyeing()) PlasticItemData.clearColor(this.dropStack);
         }
@@ -575,7 +597,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     /** 后续塑料类型可用自身的损坏状态或耐久模型替代销毁行为。 */
     protected void handleAnvilCraftLandingDamage(BlockPos centerPos) {
-        this.applyAnvilCraftRecipeDamage(centerPos);
+        this.requestRecipeDamage(centerPos);
     }
 
     /** 功能类型可在逐格落砧事件之前执行只按整次落地生效的流程。 */
@@ -585,6 +607,19 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     /** 功能类型可在普通落砧配方发布前执行并消费单格落地流程。 */
     protected boolean handleAdditionalAnvilCraftLanding(AnvilEvent.OnLand event) {
         return false;
+    }
+
+    public boolean isProcessingImpact() {
+        return this.processingMovement;
+    }
+
+    /** 同一轮移动可同时触发实体接触和方块落砧，全部加工后统一结算损伤。 */
+    public void requestRecipeDamage(BlockPos pos) {
+        if (this.processingMovement) {
+            this.pendingRecipeDamage = pos;
+        } else {
+            this.applyAnvilCraftRecipeDamage(pos);
+        }
     }
 
     /** 不伪造落地事件，直接应用 DamageAnvil 配方结果。 */
@@ -767,10 +802,20 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
         if (this.restState.isResting() && !this.tickWhileResting()) return;
 
-        this.supportedFallingBlocks = PlasticFallingBlockSupport.updateSupportChecks(
-            this,
-            this.supportedFallingBlocks
-        );
+        this.processingMovement = true;
+        try {
+            this.tickServerMovement();
+        } finally {
+            this.processingMovement = false;
+            BlockPos damagePos = this.pendingRecipeDamage;
+            this.pendingRecipeDamage = null;
+            if (damagePos != null && !this.isRemoved()) {
+                this.applyAnvilCraftRecipeDamage(damagePos);
+            }
+        }
+    }
+
+    private void tickServerMovement() {
         // FallingBlockEntity.tick 有意跳过 Entity#baseTick。
         // 此处保留通常由 baseTick 推进的插值和边沿触发状态。
         this.xo = this.getX();
@@ -884,7 +929,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         } else {
             this.initializeExistingBlockContact(gravityDirection);
         }
-        this.handleSweptCauldronImpact(positionBeforeAcceleration);
+        this.handleSweptCauldronImpact(positionBeforeAcceleration, accelerationActualMovement);
         if (this.isRemoved()) return;
         Entity support = gravityDirection == null
             ? null
@@ -953,7 +998,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             );
         }
         this.handleNewCollisionContacts(requestedMovement, actualMovement);
-        this.handleSweptCauldronImpact(positionBeforeMove);
+        this.handleSweptCauldronImpact(positionBeforeMove, actualMovement);
         if (this.isRemoved()) return;
         PlasticFluidPhysics.FluidContact postMoveFluid = PlasticFluidPhysics.sample(this);
         boolean onSlidingRailAfterMove = this.slidingRailState.isOnSlidingRail(this);
@@ -1353,58 +1398,63 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         for (Direction direction : Direction.values()) {
             if ((newContacts & PlasticEntityPhysics.directionMask(direction)) == 0) continue;
             this.playImpactSound(direction, Math.abs(requested.get(direction.getAxis())));
+            if (direction == this.getOrientation().attachmentFace().getOpposite() && !PlasticCauldrons.isCauldron(this)) {
+                for (PlasticCauldron pot : HardenedResinCauldronSupport.findImpactTargets(this, direction)) {
+                    if (!EntityBondManager.areInSameComponent(this, pot.plasticraft$cauldronEntity())) {
+                        pot.processAnvilImpact(this, direction);
+                    }
+                }
+            }
             if (this.cachedHasBlockSupport(direction)) {
-                this.onBondedBlockImpact(direction);
                 continue;
             }
             Entity contact = this.cachedFindSupport(direction);
-            if (contact != null) {
+            if (contact != null && !PlasticCauldrons.isCauldron(contact)) {
                 this.onEntityImpact(contact, direction, (float) Math.abs(requested.get(direction.getAxis())));
             }
         }
     }
 
     /** 真实凹形碰撞允许砧底进入锅口，因此配方碰撞单独按两个功能平面的穿越判断。 */
-    private void handleSweptCauldronImpact(Vec3 startPosition) {
-        if (this.level().isClientSide() || startPosition.equals(this.position())) return;
-        Vec3 movement = this.position().subtract(startPosition);
-        AABB sweptBounds = this.getBoundingBox()
-            .move(-movement.x, -movement.y, -movement.z)
+    private void handleSweptCauldronImpact(Vec3 startPosition, Vec3 movement) {
+        PlasticCauldron self = PlasticCauldrons.of(this);
+        Direction opening = this.getOrientation().attachmentFace();
+        Direction face = self == null ? opening.getOpposite() : opening;
+        if (movement.get(face.getAxis()) * face.getAxisDirection().getStep() <= PlasticEntityPhysics.FACE_EPSILON) {
+            return;
+        }
+        Vec3 endPosition = startPosition.add(movement);
+        AABB sweptBounds = this.plasticraft$getCollisionBox().bounds()
+            .move(startPosition.subtract(this.position()))
             .expandTowards(movement)
             .inflate(PlasticEntityPhysics.FACE_EPSILON);
-        PlasticCauldron self = PlasticCauldrons.of(this);
         if (self != null) {
             for (AbstractPlasticEntity anvil : this.level().getEntitiesOfClass(
                 AbstractPlasticEntity.class,
                 sweptBounds,
-                candidate -> candidate != this && candidate.isAlive()
+                candidate -> candidate != this && candidate.isAlive() && !EntityBondManager.areInSameComponent(this, candidate)
             )) {
                 self.processSweptAnvilImpact(
                     anvil,
                     anvil.position(),
                     anvil.position(),
                     startPosition,
-                    this.position()
+                    endPosition
                 );
             }
             return;
         }
-        for (PlasticCauldron pot : PlasticCauldrons.findIn(this.level(), sweptBounds)) {
+        for (PlasticCauldron pot : HardenedResinCauldronSupport.findCauldrons(this.level(), sweptBounds)) {
+            if (EntityBondManager.areInSameComponent(this, pot.plasticraft$cauldronEntity())) {
+                continue;
+            }
             pot.processSweptAnvilImpact(
                 this,
                 startPosition,
-                this.position(),
+                endPosition,
                 pot.position(),
                 pot.position()
             );
-        }
-    }
-
-    private void onBondedBlockImpact(Direction impactDirection) {
-        BlockPos contactPos = PlasticEntityPhysics.landingPosition(this, impactDirection);
-        if (this.level().getBlockEntity(contactPos) instanceof BondedEntityBlockEntity bonded
-            && bonded.isInitialized()) {
-            bonded.processAnvilImpact(this, impactDirection);
         }
     }
 
@@ -1467,6 +1517,9 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     private void postLandingEvent(Direction gravityDirection) {
         if (this.level().isClientSide() || !this.triggersAnvilCraftLandingEvents(gravityDirection)) return;
         List<BlockPos> landingPositions = PlasticEntityPhysics.landingPositions(this, gravityDirection);
+        if (landingPositions.isEmpty()) {
+            return;
+        }
         BlockPos centerPos = landingPositions.getFirst();
         float fallDistance = this.directionalFallDistance;
         this.handleLandingOnce(centerPos, fallDistance);
@@ -1476,7 +1529,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             if (this.isRemoved()) break;
             AnvilEvent.OnLand event = new AnvilEvent.OnLand(
                 (ServerLevel) this.level(),
-                landingPos,
+                this.level().getBlockState(landingPos).is(BlockTags.CAULDRONS) ? landingPos.above() : landingPos,
                 this,
                 fallDistance
             );
@@ -1861,12 +1914,6 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         return this.currentPushGravityDirection();
     }
 
-    public final void plasticraft$recordSupportedFallingBlock(BlockPos pos) {
-        Set<BlockPos> positions = new HashSet<>(this.supportedFallingBlocks);
-        positions.add(pos.immutable());
-        this.supportedFallingBlocks = positions;
-    }
-
     public final void plasticraft$applyTransferredPush(Entity pusher, Vec3 movement) {
         if (!EntityBondManager.hasBonds(this)) {
             this.finishTransferredSidePush(pusher, this.moveWithCarrierDisplacement(pusher, movement));
@@ -1877,6 +1924,61 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         if (leader instanceof AbstractPlasticEntity plasticLeader) {
             plasticLeader.finishTransferredSidePush(pusher, moved);
         }
+    }
+
+    @Override
+    public void setLevelCallback(EntityInLevelCallback callback) {
+        if (callback == EntityInLevelCallback.NULL) {
+            super.setLevelCallback(callback);
+            return;
+        }
+        if (this.faceSupport == null) {
+            this.faceSupport = new PlasticFaceSupport.Registration();
+        }
+        // 原版只在原始坐标改变时通知区段索引，同一回调也覆盖传送和活塞移动。
+        super.setLevelCallback(new EntityInLevelCallback() {
+            @Override
+            public void onMove() {
+                callback.onMove();
+                AbstractPlasticEntity.this.updateFaceSupport();
+            }
+
+            @Override
+            public void onRemove(RemovalReason reason) {
+                callback.onRemove(reason);
+            }
+        });
+    }
+
+    @Override
+    public void onAddedToLevel() {
+        super.onAddedToLevel();
+        this.updateFaceSupport();
+    }
+
+    public boolean hasFullPatch(Vec3 center, Direction side) {
+        return this.faceSupport != null && this.faceSupport.hasFullPatch(center, side);
+    }
+
+    public boolean suppliesFace(BlockPos pos, Direction side) {
+        return this.faceSupport != null && this.faceSupport.has(pos, side);
+    }
+
+    private void updateFaceSupport() {
+        if (this.faceSupport != null) {
+            this.faceSupport.update(this);
+        }
+    }
+
+    @Override
+    public void onRemoval(RemovalReason reason) {
+        PlasticFaceSupport.Registration registration = this.faceSupport;
+        this.faceSupport = null;
+        if (registration != null) {
+            boolean notify = reason != RemovalReason.UNLOADED_TO_CHUNK && reason != RemovalReason.UNLOADED_WITH_PLAYER;
+            registration.clear(this.level(), notify);
+        }
+        super.onRemoval(reason);
     }
 
     /** 侧面接触是否参与共用的连续承载移动。 */
@@ -1970,6 +2072,9 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         this.supportCacheGameTime = Long.MIN_VALUE;
         if (this.plasticGeometryReady) {
             this.setBoundingBox(this.makeBoundingBox());
+            if (this.faceSupport != null) {
+                this.faceSupport.update(this, true);
+            }
         }
     }
 
@@ -2075,8 +2180,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     @Override
     public final InteractionResult interact(Player player, InteractionHand hand, Vec3 location) {
-        InteractionResult hit = this.interactAt(player, location, hand);
-        return hit == InteractionResult.PASS ? this.interact(player, hand) : hit;
+        return this.interactAt(player, location, hand);
     }
 
     public final InteractionResult interact(Player player, InteractionHand hand) {
@@ -2369,36 +2473,63 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         return InteractionResult.PASS;
     }
 
-    public InteractionResult interactAt(Player player, Vec3 location, InteractionHand hand) {
+    public final InteractionResult interactAt(Player player, Vec3 location, InteractionHand hand) {
+        InteractionResult aimed = this.interactAtHit(player, location, hand);
+        if (aimed != InteractionResult.PASS) {
+            return aimed;
+        }
+        InteractionResult action = this.interactBeforeSurfaceUse(player, hand);
+        if (action != InteractionResult.PASS) {
+            return action;
+        }
+        if (!this.allowsSurfaceUse(player, hand, location)) {
+            return player.getItemInHand(hand).isEmpty() ? InteractionResult.PASS : InteractionResult.CONSUME.withoutItem();
+        }
+        return PlasticSurfaceUse.use(this, player, hand, location);
+    }
+
+    /** 粘合方块与活动实体共用命中部位的操作，随后由各自的载体处理菜单和物品放置。 */
+    public InteractionResult interactAtHit(Player player, Vec3 location, InteractionHand hand) {
         this.plasticraft$wakeFromRest();
-        ItemStack stack = player.getItemInHand(hand);
-        if (!player.isShiftKeyDown() && stack.getItem() instanceof AnvilHammerItem) {
+        if (!player.isShiftKeyDown() && player.getItemInHand(hand).getItem() instanceof AnvilHammerItem) {
             return this.plasticraft$useAnvilHammer(player, hand, this.nearestInteractionFace(location));
         }
-        if (!player.isShiftKeyDown()) return InteractionResult.PASS;
-
-        if (this.anvilcraft$acceptMagnetization(player, stack)) {
-            return InteractionResult.SUCCESS;
-        }
-        if (stack.isEmpty()) return InteractionResult.PASS;
-        BlockHitResult hit = this.placementHit(location);
-        if (!this.level().getBlockState(hit.getBlockPos()).canBeReplaced()) return InteractionResult.FAIL;
-        if (stack.getItem() instanceof EntityFacePlaceableItem entityItem) {
-            if (this.level().isClientSide()) return InteractionResult.SUCCESS;
-            return entityItem.plasticraft$placeOnEntityFace(this.level(), player, hand, stack, hit);
-        }
-        if (stack.getItem() instanceof BlockItem || stack.getItem() instanceof PipeBlockItem) {
-            return stack.useOn(new UseOnContext(this.level(), player, hand, stack, hit));
-        }
         return InteractionResult.PASS;
+    }
+
+    protected InteractionResult interactBeforeSurfaceUse(Player player, InteractionHand hand) {
+        return this.interact(player, hand);
+    }
+
+    public boolean allowsSurfaceUse(Player player, InteractionHand hand, Vec3 location) {
+        ItemStack stack = player.getItemInHand(hand);
+        return !stack.isEmpty() && !(stack.getItem() instanceof AnvilHammerItem);
     }
 
     /** 实体表面的放置命中使用实际几何外侧单元，供交互与放置预览共用。 */
     public final BlockHitResult placementHit(Vec3 relativeLocation) {
         Vec3 absoluteHit = this.position().add(relativeLocation);
         Direction face = this.nearestInteractionFace(relativeLocation);
+        Direction precise = null;
+        // 斜面上的实际命中点可能与外包围盒表面相隔数格，物品应从玩家点中的位置使用。
+        for (PlasticConvexShape component : this.plasticraft$getCollisionBox().convexComponents()) {
+            if (component.isAxisAlignedBox() || !component.contains(absoluteHit, PlasticEntityPhysics.FACE_EPSILON)) {
+                continue;
+            }
+            for (PlasticConvexShape.Face surface : component.faces()) {
+                if (Math.abs(surface.signedDistance(absoluteHit)) <= PlasticEntityPhysics.FACE_EPSILON) {
+                    precise = Direction.getApproximateNearest(surface.normal());
+                    if (precise == face) {
+                        return new BlockHitResult(absoluteHit, face, this.outsideFaceBlockPos(absoluteHit, face), false);
+                    }
+                }
+            }
+        }
+        if (precise != null) {
+            return new BlockHitResult(absoluteHit, precise, this.outsideFaceBlockPos(absoluteHit, precise), false);
+        }
         Vec3 faceLocation = AdhesiveFaces.faceLocation(this, absoluteHit, face);
-        return new BlockHitResult(faceLocation, face, outsideFaceBlockPos(faceLocation, face), false);
+        return new BlockHitResult(faceLocation, face, this.outsideFaceBlockPos(faceLocation, face), false);
     }
 
     public final Direction nearestInteractionFace(Vec3 relativeLocation) {
@@ -2406,7 +2537,13 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         return AdhesiveFaces.hitFace(this, absolute);
     }
 
-    private static BlockPos outsideFaceBlockPos(Vec3 faceLocation, Direction face) {
+    private BlockPos outsideFaceBlockPos(Vec3 faceLocation, Direction face) {
+        if (this.faceSupport != null) {
+            BlockPos outside = this.faceSupport.outside(faceLocation, face);
+            if (outside != null) {
+                return outside;
+            }
+        }
         int x = Mth.floor(faceLocation.x);
         int y = Mth.floor(faceLocation.y);
         int z = Mth.floor(faceLocation.z);

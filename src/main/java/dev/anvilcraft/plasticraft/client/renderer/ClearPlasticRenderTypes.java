@@ -30,7 +30,7 @@ public final class ClearPlasticRenderTypes {
     private static final Function<Identifier, RenderType> MOLDED = Util.memoize(texture -> type("clear_molded", MOLDED_SHELL, texture, true));
 
     private static RenderPipeline shell(String name, RenderPipeline base) {
-        return base.toBuilder().withLocation(AnvilcraftPlasticraft.of("pipeline/" + name))
+        return base.toBuilder().withLocation(Identifier.fromNamespaceAndPath(AnvilcraftPlasticraft.MOD_ID, "pipeline/" + name))
             .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false)).build();
     }
 
@@ -46,6 +46,7 @@ public final class ClearPlasticRenderTypes {
     public static void register(RegisterRenderPipelinesEvent event) {
         event.registerPipeline(BLOCK_SHELL);
         event.registerPipeline(MOLDED_SHELL);
+        StickerRenderTypes.register(event);
     }
 
     private ClearPlasticRenderTypes() {

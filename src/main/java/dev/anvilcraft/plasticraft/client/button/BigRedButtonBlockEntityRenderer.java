@@ -90,8 +90,8 @@ public class BigRedButtonBlockEntityRenderer
         BlockEntityRenderer.super.extractRenderState(blockEntity, state, partialTick, cameraPosition, breakProgress);
         extractButtonState(blockEntity, state, partialTick);
         state.model = state.capModel == null ? null : FeatureRendererSupport.initialize(state.capModel, blockEntity);
-        if (state.plastic != null) {
-            state.projection = BottleCapModel.geometry(state.plastic, state.lightCoords);
+        if (state.appearance != null) {
+            state.projection = BottleCapModel.geometry(state.appearance, null, state.facing, true);
         } else if (state.mounted == null) {
             state.projection = null;
         } else {
@@ -109,9 +109,11 @@ public class BigRedButtonBlockEntityRenderer
         state.facing = blockEntity.getBlockState().getValue(BigRedButtonBlock.FACING);
         var mounted = ButtonWheels.previewMountedBlock(blockEntity);
         state.mounted = mounted == null ? null
-            : MountedBlockProjection.displayBlock(mounted, ButtonDisplayPower.get(blockEntity).isDisplayPowered());
+            : mounted.withGridPower(ButtonDisplayPower.get(blockEntity).isDisplayPowered());
         var components = blockEntity.components();
-        state.plastic = BottleCapModel.data(components);
+        var material = ButtonCaps.plastic(components);
+        state.appearance = material == null ? null : BottleCapModel.appearance(material);
+        state.plastic = state.appearance == null ? null : state.appearance.data();
         if (state.plastic != null) {
             var cap = MountedBottleCap.get(blockEntity);
             state.origin = cap.installed() ? cap.modelOrigin() : MountedBottleCap.modelOrigin(state.plastic);
@@ -134,6 +136,8 @@ public class BigRedButtonBlockEntityRenderer
                 if (state.capModel != null) {
                     consumer.accept(state.capModel, pose);
                 }
+            } else if (BottleCapModel.supports(state.mounted)) {
+                return;
             } else if (state.mounted.state().is(ModBlocks.CHROMATIC_STONE)) {
                 consumer.accept(chromaticModel(state.mounted), pose);
             } else {
@@ -186,13 +190,14 @@ public class BigRedButtonBlockEntityRenderer
         var state = new BigRedButtonRenderState();
         extractButtonState(button, state, Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false));
         AABB base = new AABB(button.getBlockPos());
-        if (state.plastic != null) {
+        if (state.plastic != null && state.appearance != null) {
             var bounds = new AABB.Builder();
+            var rendered = BottleCapModel.bounds(state.appearance);
             for (float progress : new float[]{0, 1}) {
                 state.progress = progress;
                 var pose = new PoseStack();
                 applyCapPose(state, pose);
-                includeBounds(bounds, state.plastic.surfaceBounds(), pose);
+                includeBounds(bounds, rendered, pose);
             }
             return base.minmax(bounds.build().move(button.getBlockPos()));
         }
@@ -244,9 +249,7 @@ public class BigRedButtonBlockEntityRenderer
 
     private static void applyCapPose(BigRedButtonRenderState state, PoseStack pose) {
         if (state.plastic != null) {
-            pose.translate(MountedBottleCap.mountPoint(state.facing, state.progress));
-            pose.mulPose(BlockModelRotation.get(MountedBlockView.rotation(state.facing)).transformation().getMatrix());
-            pose.translate(-state.origin.x, -state.origin.y, -state.origin.z);
+            BottleCapModel.applyBottlePose(pose, state.facing, state.progress, state.origin);
             return;
         }
         pose.translate(0.5, 0.5, 0.5);

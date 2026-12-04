@@ -5,7 +5,6 @@ import dev.anvilcraft.plasticraft.button.ButtonDisplayPower;
 import dev.anvilcraft.plasticraft.button.MountedBottleCap;
 import dev.anvilcraft.plasticraft.button.MountedButtonBlock;
 import dev.anvilcraft.plasticraft.client.button.MountedButtonAnimation;
-import dev.dubhe.anvilcraft.api.power.IPowerComponent;
 import dev.dubhe.anvilcraft.api.power.PowerGrid;
 import dev.dubhe.anvilcraft.block.entity.BigRedButtonBlockEntity;
 import dev.dubhe.anvilcraft.block.utility.redstone.BigRedButtonBlock;
@@ -61,7 +60,7 @@ abstract class ButtonBlockEntityMixin extends BlockEntity implements ButtonDispl
             return;
         }
         var mounted = MountedButtonBlock.get(this.components());
-        this.plasticraft$powered = mounted != null && mounted.state().hasProperty(IPowerComponent.OVERLOAD)
+        this.plasticraft$powered = mounted != null && mounted.usesGridPower()
             && PowerGrid.findPowerGridContains(this.level, this.worldPosition.getCenter()).filter(PowerGrid::isWorking).isPresent();
         this.plasticraft$powerChecked = true;
     }

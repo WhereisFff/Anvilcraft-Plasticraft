@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import dev.anvilcraft.lib.v2.cube.client.CubeSelection;
 import dev.anvilcraft.lib.v2.cube.client.OutlineRenderer;
 import dev.anvilcraft.lib.v2.cube.client.SelectionPart;
+import dev.anvilcraft.lib.v2.cube.geometry.PackedOutline;
 import dev.anvilcraft.lib.v2.rendering.projection.ProjectionRenderer;
 import dev.anvilcraft.lib.v2.rendering.projection.ProjectionScene;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
@@ -14,10 +15,12 @@ import dev.anvilcraft.plasticraft.block.PlasticMoldingChamberStructure;
 import dev.anvilcraft.plasticraft.block.entity.Plastic3DPrintingComponentBlockEntity;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
 import dev.anvilcraft.plasticraft.client.selection.MachineBlockSelection;
+import dev.anvilcraft.plasticraft.client.selection.MultipartPlacementOutline;
 import dev.anvilcraft.plasticraft.client.selection.PlasticSelectionGeometry;
 import dev.anvilcraft.plasticraft.config.PlasticraftClientConfig.PlacementPreviewMode;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
+import dev.anvilcraft.plasticraft.entity.PlasticSurfaceUse;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.item.AbstractPlasticEntityItem;
 import dev.anvilcraft.plasticraft.item.PlasticMoldingComponentItem;
@@ -152,7 +155,7 @@ public final class PlasticraftPlacementPreviewRenderer {
         }
     }
 
-    public static @Nullable UseOnContext placementContext(Minecraft minecraft) {
+    private static @Nullable UseOnContext placementContext(Minecraft minecraft) {
         var player = minecraft.player;
         ClientLevel level = minecraft.level;
         if (player == null || level == null || player.isSpectator() || minecraft.options.hideGui || minecraft.screen != null
@@ -162,19 +165,22 @@ public final class PlasticraftPlacementPreviewRenderer {
         InteractionHand hand = player.getMainHandItem().getItem() instanceof BlockItem
             ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
         ItemStack stack = player.getItemInHand(hand);
+        BlockHitResult hit;
+        if (minecraft.hitResult instanceof EntityHitResult entityHit) {
+            if (!(entityHit.getEntity() instanceof AbstractPlasticEntity plastic) || !(stack.getItem() instanceof BlockItem)) {
+                return null;
+            }
+            Vec3 location = entityHit.getLocation().subtract(plastic.position());
+            if (!plastic.allowsSurfaceUse(player, hand, location)) {
+                return null;
+            }
+            hit = PlasticSurfaceUse.hit(plastic, player, hand, location);
+            return hit == null ? null : new UseOnContext(level, player, hand, stack, hit);
+        }
         if (!supports(stack)) {
             return null;
         }
-        BlockHitResult hit;
-        if (minecraft.hitResult instanceof EntityHitResult entityHit) {
-            if (!player.isShiftKeyDown() || !(entityHit.getEntity() instanceof AbstractPlasticEntity plastic)) {
-                return null;
-            }
-            hit = plastic.placementHit(entityHit.getLocation().subtract(plastic.position()));
-            if (!level.getBlockState(hit.getBlockPos()).canBeReplaced()) {
-                return null;
-            }
-        } else if (minecraft.hitResult instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK) {
+        if (minecraft.hitResult instanceof BlockHitResult blockHit && blockHit.getType() == HitResult.Type.BLOCK) {
             hit = blockHit;
         } else if (stack.getItem() instanceof AbstractPlasticEntityItem<?>) {
             Vec3 eye = player.getEyePosition();
@@ -257,6 +263,11 @@ public final class PlasticraftPlacementPreviewRenderer {
                 && PlasticMoldingChamberStructure.canPlace(level, origin, facing);
             return new Preview(origin, List.of(new Cell(origin, state)), List.copyOf(outlines), null, workspace, valid);
         }
+        if (context.getItemInHand().getItem() instanceof SurfacePlacement placement) {
+            Cell cell = placement.plasticraft$previewOnSurface(context);
+            return cell == null ? null : new Preview(cell.pos(), List.of(cell), blockOutlines(level, cell.pos(), cell.state()),
+                null, null, true);
+        }
         var placed = BuildingRodService.singlePlacement(context);
         if (placed.isEmpty()) {
             return null;
@@ -282,8 +293,14 @@ public final class PlasticraftPlacementPreviewRenderer {
         CubeSelection.Target target = CubeSelection.outlineTarget(level, pos, state, 0);
         if (target != null) {
             Vec3 origin = Vec3.atLowerCornerOf(pos).add(target.offset());
-            for (SelectionPart part : target.parts()) {
-                parts.add(new Outline(origin, part));
+            MultipartPlacementOutline merged = target.parts().size() > 1
+                ? MultipartPlacementOutline.getIfSupported(target.parts()) : null;
+            if (merged != null) {
+                parts.add(new Outline(origin, merged.part(), merged.initial()));
+            } else {
+                for (SelectionPart part : target.parts()) {
+                    parts.add(new Outline(origin, part));
+                }
             }
         } else {
             // 关闭模型选择或模型不可用时，仍显示方块原有的放置范围。
@@ -337,8 +354,13 @@ public final class PlasticraftPlacementPreviewRenderer {
                 Vec3 position = outline.origin().subtract(camera);
                 pose.translate(position.x, position.y, position.z);
                 outline.part().apply(pose);
-                OutlineRenderer.render(pose, buffers.getBuffer(RenderTypes.lines()), CubeSelection.outlines().get(outline.part().geometry())
-                    .forView(outline.part().localPosition(camera.subtract(outline.origin()))),
+                var geometry = outline.part().geometry();
+                PackedOutline lines = CubeSelection.outlines().get(geometry);
+                if (lines == geometry.fallbackOutline() && outline.initial() != null) {
+                    lines = outline.initial();
+                }
+                OutlineRenderer.render(pose, buffers.getBuffer(RenderTypes.lines()),
+                    lines.forView(outline.part().localPosition(camera.subtract(outline.origin()))),
                     1, valid ? 1 : 0.2f, valid ? 1 : 0.2f, alpha);
             } finally {
                 pose.popPose();
@@ -350,6 +372,7 @@ public final class PlasticraftPlacementPreviewRenderer {
     public static void unload(LevelEvent.Unload event) {
         if (event.getLevel().isClientSide()) {
             clear();
+            MultipartPlacementOutline.clear();
         }
     }
 
@@ -357,6 +380,7 @@ public final class PlasticraftPlacementPreviewRenderer {
         Minecraft.getInstance().execute(() -> {
             clear();
             REGIONS.clear();
+            MultipartPlacementOutline.clear();
         });
     }
 
@@ -369,10 +393,19 @@ public final class PlasticraftPlacementPreviewRenderer {
         ghostDirty = true;
     }
 
-    private record Cell(BlockPos pos, BlockState state) {
+    /** 可改变放置变体的物品自行决定预览格及状态，避免投影使用默认的直立方块。 */
+    public interface SurfacePlacement {
+        @Nullable Cell plasticraft$previewOnSurface(UseOnContext context);
     }
 
-    private record Outline(Vec3 origin, SelectionPart part) {
+    /** 投影所需的世界位置和已经选定的方块状态。 */
+    public record Cell(BlockPos pos, BlockState state) {
+    }
+
+    private record Outline(Vec3 origin, SelectionPart part, @Nullable PackedOutline initial) {
+        private Outline(Vec3 origin, SelectionPart part) {
+            this(origin, part, null);
+        }
     }
 
     private record Preview(BlockPos origin, List<Cell> blocks, List<Outline> outlines,

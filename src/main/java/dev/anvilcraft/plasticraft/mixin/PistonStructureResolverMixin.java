@@ -23,7 +23,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.HashSet;
@@ -61,7 +60,7 @@ abstract class PistonStructureResolverMixin {
     @Shadow
     protected abstract boolean addBranchingBlocks(BlockPos fromPos);
 
-    @Redirect(
+    @WrapOperation(
         method = {"resolve", "addBlockLine", "addBranchingBlocks"},
         at = @At(
             value = "INVOKE",
@@ -70,9 +69,11 @@ abstract class PistonStructureResolverMixin {
                      + ")Lnet/minecraft/world/level/block/state/BlockState;"
         )
     )
-    private BlockState plasticraft$includePlasticEntityOccupancy(Level level, BlockPos pos) {
+    private BlockState plasticraft$includePlasticEntityOccupancy(
+        Level level, BlockPos pos, Operation<BlockState> original
+    ) {
         this.plasticraft$pushReactionPos = pos.immutable();
-        return PlasticPistonOccupancy.blockState(level, pos, level.getBlockState(pos));
+        return PlasticPistonOccupancy.blockState(level, pos, original.call(level, pos));
     }
 
     @WrapOperation(
@@ -94,7 +95,7 @@ abstract class PistonStructureResolverMixin {
             : BondedPistonReactions.pushReaction(this.level, pos, state, reaction, this.pushDirection);
     }
 
-    @Redirect(
+    @WrapOperation(
         method = "addBlockLine",
         at = @At(
             value = "INVOKE",
@@ -102,8 +103,8 @@ abstract class PistonStructureResolverMixin {
         ),
         require = 3
     )
-    private int plasticraft$useGroupedPhysicalLimit(List<BlockPos> blocks) {
-        return blocks.size()
+    private int plasticraft$useGroupedPhysicalLimit(List<BlockPos> blocks, Operation<Integer> original) {
+        return original.call(blocks)
             - (MAX_RESOLUTION_POSITION_COUNT - HighViscosityPistonBudget.VANILLA_PUSH_BUDGET);
     }
 

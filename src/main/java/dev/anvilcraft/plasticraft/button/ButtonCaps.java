@@ -128,6 +128,7 @@ public final class ButtonCaps {
         if (level.getBlockEntity(pos) instanceof BigRedButtonBlockEntity button) {
             var mounted = MountedButtonBlock.get(button.components());
             if (mounted != null) {
+                mounted = mounted.withGridPower(ButtonDisplayPower.get(button).isDisplayPowered());
                 // 嵌套按钮的临时几何视图只查询方块状态，避免递归展开安装物的物品组件。
                 return level instanceof LevelReader reader ? ButtonMount.forMounted(mounted, reader.registryAccess())
                     : ButtonMount.forBlock(mounted.state());

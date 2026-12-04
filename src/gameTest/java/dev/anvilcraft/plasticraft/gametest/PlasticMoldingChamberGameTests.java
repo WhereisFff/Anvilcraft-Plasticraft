@@ -9,6 +9,7 @@ import dev.anvilcraft.plasticraft.block.PlasticMoldingChamberStructure;
 import dev.anvilcraft.plasticraft.block.PlasticMoldingMachineState;
 import dev.anvilcraft.plasticraft.block.PlasticMoldingRegionBlock;
 import dev.anvilcraft.plasticraft.block.entity.Plastic3DPrintingComponentBlockEntity;
+import dev.anvilcraft.plasticraft.block.entity.PlasticImprintingComponentBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
@@ -59,6 +60,7 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingModelBounds;
 import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.session.MoldingSessionSnapshot;
+import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.dubhe.anvilcraft.api.power.PowerGrid;
 import dev.dubhe.anvilcraft.block.entity.CreativeGeneratorBlockEntity;
@@ -103,6 +105,7 @@ import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
 import net.neoforged.testframework.gametest.GameTest;
+import org.jspecify.annotations.NullMarked;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -338,7 +341,7 @@ public final class PlasticMoldingChamberGameTests {
         EditableMoldingModel model = cubeModel(20.0D);
         check(chamber.replaceEditableModel(model, chamber.revision()).accepted(), "production model was rejected");
         check(chamber.requiredClayBalls() == 0, "editable chamber retained a clay reservation");
-        check(chamber.clayLimit() == 256, "clay limit did not default to 256");
+        check(chamber.clayLimit() == 250, "粘土槽的默认上限应为 250 个");
         check(chamber.setClayLimit(64, chamber.revision()).accepted(), "clay refill limit was rejected");
         check(PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(MoldingPowerBridge.capacity(), false)
             == MoldingPowerBridge.capacity(), "energy buffer did not accept one super-capacitor charge");
@@ -391,14 +394,14 @@ public final class PlasticMoldingChamberGameTests {
         check(chamber.stagingFluidAmount() == 0, "未提交的熔体进入了成型舱暂存槽");
         IFluidHandler fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
         FluidStack melt = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 8000);
-        check(fluids.fill(melt, IFluidHandler.FluidAction.EXECUTE) == 8000,
-            "staging tank did not accept 8 B of plastic melt");
+        check(fluids.fill(melt, IFluidHandler.FluidAction.EXECUTE) == 7876,
+            "31 个剩余粘土球应占用 124 mB 暂存空间");
         tick(chamber, 1);
-        check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 7750,
+        check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 7626,
             "melt pump did not transfer exactly 250 mB in one tick");
         check(fluids.fill(melt.copyWithAmount(250), IFluidHandler.FluidAction.EXECUTE) == 250,
             "released staging capacity could not be refilled");
-        check(chamber.stagingFluidAmount() == 8000 && chamber.batchFluidAmount() == 250,
+        check(chamber.stagingFluidAmount() == 7876 && chamber.batchFluidAmount() == 250,
             "staging and batch tanks did not retain independent capacities");
 
         FluidStack redMelt = melt.copyWithAmount(1000);
@@ -488,23 +491,28 @@ public final class PlasticMoldingChamberGameTests {
 
         IFluidHandler fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
         FluidStack melt = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 8000);
-        check(fluids.fill(melt, IFluidHandler.FluidAction.EXECUTE) == 8000,
-            "batch return staging tank did not fill");
+        check(fluids.fill(melt.copyWithAmount(7400), IFluidHandler.FluidAction.EXECUTE) == 7400,
+            "暂存罐未接收第一批熔体");
         tick(chamber, 1);
-        check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 7750,
+        check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 7150,
             "batch return setup did not pump 250 mB");
         check(chamber.unlock().accepted(), "batch melt did not return to available staging space");
-        check(chamber.batchFluidAmount() == 0 && chamber.stagingFluidAmount() == 8000,
-            "successful unlock did not atomically restore the full 8 B staging amount");
+        check(chamber.batchFluidAmount() == 0 && chamber.stagingFluidAmount() == 7400
+            && chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getCount() == 150,
+            "解锁应先退回全部熔体，再将 49 个成模粘土球放入剩余空间");
+        var region = PlasticMoldingChamberStructure.regionBounds(chamber.getBlockPos(), Direction.NORTH);
+        var overflow = helper.getLevel().getEntitiesOfClass(ItemEntity.class, region, item -> item.getItem().is(Items.CLAY_BALL));
+        check(overflow.stream().mapToInt(item -> item.getItem().getCount()).sum() == 52, "解锁未将多余的 52 个粘土球掉落在成型区");
+        overflow.forEach(ItemEntity::discard);
 
         check(chamber.requestLock().accepted(), "second batch return cycle did not lock");
         tick(chamber, PlasticMoldingChamberBlockEntity.MOLD_FILL_TICKS + 1);
-        check(fluids.fill(melt.copyWithAmount(250), IFluidHandler.FluidAction.EXECUTE) == 250,
-            "batch return setup could not refill released staging space");
+        check(fluids.fill(melt.copyWithAmount(600), IFluidHandler.FluidAction.EXECUTE) == 600,
+            "第二次注模释放的暂存空间未接受补料");
         PlasticMoldingChamberBlockEntity.MachineOutcome rejected = chamber.unlock();
         check(!rejected.accepted() && rejected.reason().equals("drain_batch_first"),
             "unlock accepted a batch that could not fully return to staging");
-        check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 8000,
+        check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 7750,
             "rejected unlock partially moved or discarded batch melt");
         helper.succeed();
     }
@@ -588,29 +596,30 @@ public final class PlasticMoldingChamberGameTests {
     @TestHolder(description = "Clay limit persists and redstone mode responds only to new rising edges")
     static void clayLimitPersistenceAndRedstoneEdge(ExtendedGameTestHelper helper) {
         PlasticMoldingChamberBlockEntity chamber = placeChamber(helper, new BlockPos(4, 2, 2));
-        check(chamber.clayLimit() == 256, "clay limit did not default to 256");
-        ItemStack fullStack = new ItemStack(Items.CLAY_BALL, 256);
+        check(chamber.clayLimit() == 250, "粘土槽的默认上限应为 250 个");
+        ItemStack fullStack = new ItemStack(Items.CLAY_BALL, 250);
         check(PlasticraftTestData.items(chamber.clayItemHandler()).insertItem(0, fullStack, false).isEmpty(),
             "clay capability retained the item default stack limit");
-        check(PlasticraftTestData.items(chamber.clayItemHandler()).getStackInSlot(0).getCount() == 256,
-            "clay capability did not retain 256 balls");
-        ItemStack synchronizedStack = new ItemStack(Items.CLAY_BALL, 256);
+        check(PlasticraftTestData.items(chamber.clayItemHandler()).getStackInSlot(0).getCount() == 250,
+            "粘土端口未完整保存 250 个粘土球");
+        ItemStack synchronizedStack = new ItemStack(Items.CLAY_BALL, 250);
         var synchronizedInventory = PlasticMoldingChamberBlockEntity.createInventory();
         synchronizedInventory.setItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT, synchronizedStack);
-        check(synchronizedInventory.getItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getCount() == 256,
+        check(synchronizedInventory.getItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getCount() == 250,
             "client-side menu inventory truncated a synchronized clay stack to 64");
         check(PlasticraftTestData.items(chamber.clayItemHandler()).insertItem(0, new ItemStack(Items.CLAY_BALL), false).getCount() == 1,
-            "clay capability exceeded its default 256-ball limit");
+            "粘土端口超过 250 个默认上限仍可插入");
         PlasticMoldingChamberBlockEntity fullRestored = new PlasticMoldingChamberBlockEntity(
             PlasticraftBlockEntities.PLASTIC_MOLDING_CHAMBER.get(),
             chamber.getBlockPos(),
             chamber.getBlockState()
         );
         PlasticraftTestData.read(helper.getLevel().registryAccess(), chamber.saveWithoutMetadata(helper.getLevel().registryAccess()), fullRestored::loadWithComponents);
-        check(fullRestored.inventory().getItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getCount() == 256,
-            "save/load truncated the 256-ball clay stack");
+        check(fullRestored.inventory().getItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getCount() == 250,
+            "存档往返截断了 250 个粘土球");
+        checkClayMenuTransfers(helper, chamber);
         try (var tx = Transaction.openRoot()) {
-            check(chamber.clayItemHandler().extract(0, ItemResource.of(Items.CLAY_BALL), 256, tx) == 256,
+            check(chamber.clayItemHandler().extract(0, ItemResource.of(Items.CLAY_BALL), 250, tx) == 250,
                 "黏土端口未能取出完整的超大堆叠");
             tx.commit();
         }
@@ -657,6 +666,77 @@ public final class PlasticMoldingChamberGameTests {
         tick(chamber, 1);
         check(!chamber.isLocked(), "single mode responded to redstone");
         helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x7x9", floor = true)
+    @TestHolder(description = "先存粘土或先存熔体时，手动和物流投料均遵守 8000 mB 共享容量")
+    static void clayAndMeltShareStagingCapacity(ExtendedGameTestHelper helper) {
+        var chamber = placeChamber(helper, new BlockPos(4, 2, 2));
+        var clay = ItemResource.of(Items.CLAY_BALL);
+        var melt = FluidResource.of(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get());
+        var fluids = chamber.fluidHandler();
+        var items = chamber.clayItemHandler();
+        try (var tx = Transaction.openRoot()) {
+            check(items.insert(0, clay, 251, tx) == 250, "水平物流超出粘土数量上限");
+            check(fluids.getCapacityAsLong(0, melt) == 7000 && fluids.insert(0, melt, 8000, tx) == 7000,
+                "250 个粘土球未为熔体保留恰好 7000 mB 空间");
+        }
+        try (var tx = Transaction.openRoot()) {
+            check(fluids.insert(0, melt, 7600, tx) == 7600, "回滚后暂存罐未恢复完整容量");
+            try (var nested = Transaction.open(tx)) {
+                check(items.insert(0, clay, 101, nested) == 100, "7600 mB 熔体未将水平物流限制为 100 个粘土球");
+            }
+            tx.commit();
+        }
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(chamber.getBlockPos().getCenter());
+        chamber.openMenu(player);
+        var slot = player.containerMenu.getSlot(PlasticMoldingChamberBlockEntity.CLAY_SLOT);
+        check(slot.getMaxStackSize() == 100 && slot.safeInsert(new ItemStack(Items.CLAY_BALL, 101)).getCount() == 1
+            && slot.getItem().getCount() == 100, "菜单投料超过熔体留下的 400 mB 空间");
+        player.discard();
+        helper.succeed();
+    }
+
+    private static void checkClayMenuTransfers(ExtendedGameTestHelper helper, PlasticMoldingChamberBlockEntity chamber) {
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(chamber.getBlockPos().getCenter());
+        chamber.openMenu(player);
+        var menu = (PlasticMoldingChamberMenu) player.containerMenu;
+        int clay = PlasticMoldingChamberBlockEntity.CLAY_SLOT;
+        int total = menu.getSlot(clay).getItem().getCount();
+        int stackSize = Items.CLAY_BALL.getDefaultMaxStackSize();
+        menu.clicked(clay, 0, ContainerInput.PICKUP, player);
+        check(menu.getCarried().is(Items.CLAY_BALL) && menu.getCarried().getCount() == stackSize
+            && menu.getSlot(clay).getItem().getCount() == total - stackSize, "左键从熔体槽捞取粘土球时未按一组拆分");
+        menu.clicked(clay, 1, ContainerInput.PICKUP, player);
+        int stored = total - stackSize + 1;
+        check(menu.getCarried().getCount() == stackSize - 1 && menu.getSlot(clay).getItem().getCount() == stored,
+            "右键向熔体槽投入粘土球时未精确转移一颗");
+        int first = PlasticMoldingChamberMenu.PLAYER_SLOT_START;
+        menu.clicked(first, 0, ContainerInput.PICKUP, player);
+        menu.clicked(clay, 0, ContainerInput.SWAP, player);
+        check(menu.getCarried().isEmpty() && player.getInventory().getItem(0).getCount() == stackSize
+            && menu.getSlot(clay).getItem().getCount() == stored - stackSize
+            && player.getInventory().countItem(Items.CLAY_BALL) == 2 * stackSize - 1, "数字键取出粘土球时数量有误");
+        menu.clicked(clay, 0, ContainerInput.SWAP, player);
+        check(player.getInventory().getItem(0).getCount() == stackSize && menu.getSlot(clay).getItem().getCount() == stored - stackSize,
+            "已占用的快捷栏与槽内超大粘土球堆叠发生了交换");
+        menu.clicked(clay, 0, ContainerInput.QUICK_MOVE, player);
+        check(menu.getSlot(clay).getItem().isEmpty() && player.getInventory().countItem(Items.CLAY_BALL) == total
+            && menu.getCarried().isEmpty(), "快捷捞取粘土球未将余量全部移入背包");
+        for (int index = first; index < PlasticMoldingChamberMenu.PLAYER_SLOT_END; index++) {
+            var stack = menu.getSlot(index).getItem();
+            if (stack.is(Items.CLAY_BALL)) {
+                check(stack.getCount() <= stack.getMaxStackSize(), "快捷捞取粘土球产生了超出上限的背包堆叠");
+                menu.clicked(index, 0, ContainerInput.QUICK_MOVE, player);
+            }
+        }
+        check(menu.getSlot(clay).getItem().getCount() == total && player.getInventory().countItem(Items.CLAY_BALL) == 0
+            && menu.getCarried().isEmpty(), "从背包快捷投入的粘土球未完整回到熔体槽");
+        player.closeContainer();
+        player.discard();
     }
 
     @GameTest(timeoutTicks = 20)
@@ -773,40 +853,58 @@ public final class PlasticMoldingChamberGameTests {
     }
 
     @GameTest(timeoutTicks = 20)
-    @EmptyTemplate(value = "9x7x9", floor = true)
-    @TestHolder(description = "超算按层注泥并以四倍速泵料，每刻只扣一次工作电量")
+    @EmptyTemplate(value = "17x7x9", floor = true)
+    @TestHolder(description = "同格堆叠超算以四倍速注泥，双格超算合并三层注泥并以十六倍速泵至容量上限")
     static void acceleratedCasting(ExtendedGameTestHelper helper) {
-        var chamber = placeChamber(helper, new BlockPos(4, 2, 2));
-        check(chamber.replaceEditableModel(cubeModel(20), chamber.revision()).accepted(), "浇铸模型未载入");
-        chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT, ModBlocks.SPACETIME_SUPERCOMPUTER.asStack());
-        chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT, new ItemStack(Items.CLAY_BALL, 101));
-        fillStagingMelt(chamber, 2000);
         int cost = MoldingPowerBridge.energyPerWorkingTick();
-        PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(4 * cost, false);
-        check(chamber.requestLock().accepted(), "超算浇铸未锁定");
-        for (int layer = 1; layer <= 3; layer++) {
-            tick(chamber, 1);
-            check(chamber.moldFillProgress() == 4 * layer && chamber.energyStored() == (4 - layer) * cost,
-                "超算注泥未在一刻内完成一层或重复扣电");
-            check(chamber.moldedClayBalls() == Math.ceilDiv(101 * layer, 3)
-                && chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getCount() + chamber.moldedClayBalls() == 101,
-                "超算注泥未按层结算粘土");
+        for (int count : List.of(1, 2)) {
+            var chamber = placeChamber(helper, new BlockPos(count == 1 ? 4 : 12, 2, 2));
+            check(chamber.replaceEditableModel(cubeModel(28), chamber.revision()).accepted(), "浇铸模型未载入");
+            chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT, ModBlocks.SPACETIME_SUPERCOMPUTER.asStack(2));
+            if (count == 2) {
+                chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2, ModBlocks.SPACETIME_SUPERCOMPUTER.asStack());
+            }
+            check(chamber.requestLock().accepted(), "超算浇铸未锁定");
+            int clay = chamber.requiredClayBalls();
+            int claySlot = PlasticMoldingChamberBlockEntity.CLAY_SLOT;
+            chamber.inventory().setItem(claySlot, new ItemStack(Items.CLAY_BALL, clay));
+            int speed = count == 1 ? 4 : 16;
+            int fillTicks = Math.ceilDiv(12, speed);
+            int capacity = chamber.batchFluidCapacity();
+            int rate = 250 * speed;
+            int pumpTicks = Math.ceilDiv(capacity, rate);
+            int budget = (fillTicks + pumpTicks) * cost;
+            PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(budget, false);
+            for (int step = 1; step <= fillTicks; step++) {
+                tick(chamber, 1);
+                int progress = Math.min(12, step * speed);
+                int consumed = Math.ceilDiv(clay * (progress / 4), 3);
+                check(chamber.moldFillProgress() == progress && chamber.moldedClayBalls() == consumed
+                    && chamber.inventory().getItem(claySlot).getCount() == clay - consumed
+                    && chamber.energyStored() == budget - step * cost, count + " 格超算注泥进度、分层扣泥或单刻用电错误");
+            }
+            fillStagingMelt(chamber, capacity + 1);
+            for (int step = 1; step <= pumpTicks; step++) {
+                tick(chamber, 1);
+                int pumped = Math.min(capacity, step * rate);
+                check(chamber.batchFluidAmount() == pumped && chamber.stagingFluidAmount() == capacity + 1 - pumped
+                    && chamber.energyStored() == (pumpTicks - step) * cost, count + " 格超算泵速、批次容量或单刻用电错误");
+            }
         }
-        tick(chamber, 1);
-        check(chamber.batchFluidAmount() == 1000 && chamber.stagingFluidAmount() == 1000 && chamber.energyStored() == 0,
-            "超算浇铸泵未以一次工作电量转移 1000 mB 熔体");
         helper.succeed();
     }
 
     @GameTest(timeoutTicks = 20)
-    @EmptyTemplate(value = "17x7x9", floor = true)
-    @TestHolder(description = "同一模型由单路额定电网供电时，超算打印约四倍速完成且保留在槽内")
+    @EmptyTemplate(value = "25x7x9", floor = true)
+    @TestHolder(description = "同一模型由单路额定电网供电时，超算打印按资源槽数量加速完成且保留在槽内")
     static void acceleratedPrintingOnRatedGrid(ExtendedGameTestHelper helper) {
         var model = EditableMoldingModel.empty().withElements(List.of(MoldingElement.cube("打印样件",
             new MoldingVec3(16, 16, 16), new MoldingVec3(22, 22, 22))));
         int normalTicks = 0;
-        for (int speed : List.of(1, 4)) {
-            var chamber = placeChamber(helper, new BlockPos(speed == 1 ? 4 : 12, 2, 3));
+        int x = 4;
+        for (int speed : List.of(1, 4, 16)) {
+            var chamber = placeChamber(helper, new BlockPos(x, 2, 3));
+            x += 8;
             var pos = chamber.getBlockPos();
             helper.getLevel().setBlockAndUpdate(pos.above(), PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.getDefaultState());
             var generatorPos = pos.north();
@@ -817,8 +915,11 @@ public final class PlasticMoldingChamberGameTests {
             generator.setPower(MoldingPowerBridge.RATED_POWER_KW);
             new PowerGrid(helper.getLevel()).add(generator, chamber);
             check(chamber.isGridWorking() && chamber.energyStored() == 0, "打印测试未从空缓冲的单路额定电网启动");
-            if (speed == 4) {
+            if (speed >= 4) {
                 chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT, ModBlocks.SPACETIME_SUPERCOMPUTER.asStack());
+            }
+            if (speed == 16) {
+                chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2, ModBlocks.SPACETIME_SUPERCOMPUTER.asStack());
             }
             check(chamber.replaceEditableModel(model, chamber.revision()).accepted(), "打印模型未载入");
             fillStagingMelt(chamber, chamber.batchFluidCapacity());
@@ -837,11 +938,11 @@ public final class PlasticMoldingChamberGameTests {
             if (speed == 1) {
                 normalTicks = ticks;
             } else {
-                check(Math.abs(ticks - Math.ceilDiv(normalTicks, 4)) <= 4,
-                    "打印耗时偏离四倍速，普通 " + normalTicks + " 刻，超算 " + ticks + " 刻");
+                check(Math.abs(ticks - Math.ceilDiv(normalTicks, speed)) <= 4,
+                    speed + " 倍打印耗时偏离预期，普通 " + normalTicks + " 刻，超算 " + ticks + " 刻");
                 check(ItemStack.matches(chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT),
                     ModBlocks.SPACETIME_SUPERCOMPUTER.asStack()), "打印消耗了时空超算");
-                int animation = Math.max(1, PlasticMoldingChamberBlockEntity.PRINTING_DOOR_ANIMATION_TICKS / 4);
+                int animation = Math.max(1, PlasticMoldingChamberBlockEntity.PRINTING_DOOR_ANIMATION_TICKS / speed);
                 tick(chamber, animation - 1);
                 check(chamber.printingDoorState() == MoldingPrintingDoorState.OPENING, "加速出料舱门提前结束开门");
                 tick(chamber, 1);
@@ -1502,9 +1603,11 @@ public final class PlasticMoldingChamberGameTests {
         int index = PlasticMoldingChamberBlockEntity.RESOURCE_SLOT;
         var slot = menu.getSlot(index);
         var port = Objects.requireNonNull(helper.getLevel().getCapability(Capabilities.Item.BLOCK, chamber.getBlockPos(), Direction.EAST));
+        check(!MoldingResourceFilter.CREATIVE_GENERATOR.selectable() && MoldingResourceFilter.NONE.selectable(),
+            "资源槽菜单应隐藏创造发电机，并保留清除过滤选项");
         for (var filter : MoldingResourceFilter.values()) {
             check(chamber.applyMachineAction(player, menu.sessionId(), chamber.revision(), MoldingMachineAction.SET_RESOURCE_FILTER,
-                filter.protocolId()).accepted() && menu.resourceFilter() == filter, "菜单未同步资源过滤项 " + filter);
+                filter.protocolId()).accepted() && menu.resourceFilter(0) == filter, "菜单未同步资源过滤项 " + filter);
             for (var candidate : MoldingResourceFilter.values()) {
                 if (candidate == MoldingResourceFilter.NONE) {
                     continue;
@@ -1522,7 +1625,7 @@ public final class PlasticMoldingChamberGameTests {
         }
         var computer = ModBlocks.SPACETIME_SUPERCOMPUTER.asStack();
         slot.safeInsert(computer.copy());
-        check(chamber.setResourceFilter(MoldingResourceFilter.PLASTIC_MELT, chamber.revision()).accepted()
+        check(chamber.setResourceFilter(0, MoldingResourceFilter.PLASTIC_MELT, chamber.revision()).accepted()
             && ItemStack.matches(slot.getItem(), computer), "切换过滤时丢失原有超算");
         try (var tx = Transaction.openRoot()) {
             check(port.insert(1, ItemResource.of(computer), 1, tx) == 0
@@ -1539,9 +1642,13 @@ public final class PlasticMoldingChamberGameTests {
             check(port.extract(1, ItemResource.of(bucket), 2, tx) == 2, "水平物流未取出完整的同色熔体桶堆叠");
             tx.commit();
         }
-        check(chamber.setResourceFilter(MoldingResourceFilter.NONE, chamber.revision()).accepted()
-            && slot.safeInsert(computer.copy()).isEmpty() && ItemStack.matches(slot.getItem(), computer),
-            "清除过滤后未恢复手动投入超算");
+        check(chamber.setResourceFilter(0, MoldingResourceFilter.NONE, chamber.revision()).accepted(), "左格未清除熔体过滤");
+        var second = menu.getSlot(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2);
+        check(second.safeInsert(bucket.copy()).isEmpty(), "右格未接收同色熔体桶");
+        menu.getSlot(PlasticMoldingChamberMenu.PLAYER_SLOT_START).set(bucket.copy());
+        menu.quickMoveStack(player, PlasticMoldingChamberMenu.PLAYER_SLOT_START);
+        check(!slot.hasItem() && ItemStack.matches(second.getItem(), bucket.copyWithCount(2)), "左格空闲时快捷投料未优先与右格合堆");
+        check(slot.safeInsert(computer.copy()).isEmpty() && ItemStack.matches(slot.getItem(), computer), "清除过滤后未恢复手动投入超算");
         player.discard();
         helper.succeed();
     }
@@ -1555,16 +1662,31 @@ public final class PlasticMoldingChamberGameTests {
         player.setPos(chamber.getBlockPos().getCenter());
         chamber.openMenu(player);
         var menu = (PlasticMoldingChamberMenu) player.containerMenu;
+        var port = Objects.requireNonNull(helper.getLevel().getCapability(Capabilities.Item.BLOCK, chamber.getBlockPos(), Direction.SOUTH));
+        var item = ModBlocks.SPACETIME_SUPERCOMPUTER.asStack();
+        check(menu.resourceLimit(0) == 64 && menu.resourceLimit(1) == 64
+            && chamber.setResourceFilter(0, MoldingResourceFilter.SPACETIME_SUPERCOMPUTER, chamber.revision()).accepted(),
+            "新资源槽未使用默认上限或无法设置超算过滤");
+        check(chamber.applyMachineAction(player, menu.sessionId(), chamber.revision(), MoldingMachineAction.SET_RESOURCE_FILTER_2,
+            MoldingResourceFilter.CREATIVE_GENERATOR.protocolId()).accepted()
+            && chamber.applyMachineAction(player, menu.sessionId(), chamber.revision(),
+                MoldingMachineAction.SET_RESOURCE_LIMIT_2, 2).accepted(),
+            "菜单未独立设置右格的过滤或上限");
+        var generator = ModBlocks.CREATIVE_GENERATOR.asStack();
+        var second = menu.getSlot(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2);
+        try (var tx = Transaction.openRoot()) {
+            check(port.insert(2, ItemResource.of(item), 1, tx) == 0 && port.insert(2, ItemResource.of(generator), 3, tx) == 2,
+                "物流端口 2 未遵守右格过滤或容量");
+            tx.commit();
+        }
         int index = PlasticMoldingChamberBlockEntity.RESOURCE_SLOT;
         var slot = menu.getSlot(index);
         int playerSlot = PlasticMoldingChamberMenu.PLAYER_SLOT_START;
-        var port = Objects.requireNonNull(helper.getLevel().getCapability(Capabilities.Item.BLOCK, chamber.getBlockPos(), Direction.SOUTH));
-        var item = ModBlocks.SPACETIME_SUPERCOMPUTER.asStack();
-        check(menu.resourceLimit() == 64 && chamber.setResourceFilter(MoldingResourceFilter.SPACETIME_SUPERCOMPUTER,
-            chamber.revision()).accepted(), "新资源槽未使用默认上限或无法设置超算过滤");
         for (int limit : List.of(1, 3, 128, 256)) {
             check(chamber.applyMachineAction(player, menu.sessionId(), chamber.revision(), MoldingMachineAction.SET_RESOURCE_LIMIT,
-                limit).accepted() && menu.resourceLimit() == limit, "菜单未同步资源上限 " + limit);
+                limit).accepted() && menu.resourceLimit(0) == limit && menu.resourceLimit(1) == 2
+                && menu.resourceFilter(1) == MoldingResourceFilter.CREATIVE_GENERATOR && !second.mayPlace(item),
+                "菜单资源槽的上限和过滤未独立同步 " + limit);
             slot.set(ItemStack.EMPTY);
             try (var tx = Transaction.openRoot()) {
                 check(port.insert(1, ItemResource.of(item), limit + 1, tx) == limit, "自动投料未遵守上限 " + limit);
@@ -1589,7 +1711,7 @@ public final class PlasticMoldingChamberGameTests {
             check(port.insert(1, ItemResource.of(item), 60, tx) == 60, "水平投料未补足 128 个超算");
             tx.commit();
         }
-        check(chamber.setResourceLimit(128, chamber.revision()).accepted(), "资源上限无法调整至 128");
+        check(chamber.setResourceLimit(0, 128, chamber.revision()).accepted(), "资源上限无法调整至 128");
         menu.clicked(index, 0, ContainerInput.SWAP, player);
         int moved = player.getInventory().getItem(0).getCount();
         check(moved == item.getMaxStackSize() && slot.getItem().getCount() == 128 - moved,
@@ -1598,8 +1720,11 @@ public final class PlasticMoldingChamberGameTests {
         var registries = helper.getLevel().registryAccess();
         var restored = new PlasticMoldingChamberBlockEntity(chamber.getBlockPos(), chamber.getBlockState());
         PlasticraftTestData.read(registries, chamber.saveWithoutMetadata(registries), restored::loadWithComponents);
-        check(restored.resourceFilter() == MoldingResourceFilter.SPACETIME_SUPERCOMPUTER && restored.resourceLimit() == 128
-            && ItemStack.matches(restored.inventory().getItem(index), item.copyWithCount(128)), "重载丢失资源槽过滤、上限或超大堆叠");
+        check(restored.resourceFilter(0) == MoldingResourceFilter.SPACETIME_SUPERCOMPUTER && restored.resourceLimit(0) == 128
+            && ItemStack.matches(restored.inventory().getItem(index), item.copyWithCount(128)), "重载丢失左格过滤、上限或超大堆叠");
+        check(restored.resourceFilter(1) == MoldingResourceFilter.CREATIVE_GENERATOR && restored.resourceLimit(1) == 2
+            && ItemStack.matches(restored.inventory().getItem(second.getContainerSlot()), generator.copyWithCount(2)),
+            "重载丢失右格的发电机、过滤或上限");
         var synced = PlasticMoldingChamberBlockEntity.createInventory();
         synced.setItem(index, restored.inventory().getItem(index).copy());
         check(synced.getItem(index).getCount() == 128, "客户端菜单容器截断超大资源堆叠");
@@ -1635,23 +1760,19 @@ public final class PlasticMoldingChamberGameTests {
 
         ItemStack meltBucket = PlasticraftItems.UNIVERSAL_PLASTIC_MELT_BUCKET.asStack();
         PlasticMeltColor.set(meltBucket, DyeColor.RED);
-        chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT, meltBucket);
+        chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2, meltBucket);
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(chamber.getBlockPos().getCenter());
+        chamber.openMenu(player);
+        chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT, ModItems.CAPACITOR.asStack(2));
         tick(chamber, 1);
         check(chamber.stagingFluidAmount() == FluidType.BUCKET_VOLUME,
             "resource-slot melt bucket did not fill staging");
-        check(chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT).is(Items.BUCKET),
+        check(chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2).is(Items.BUCKET),
             "resource-slot melt bucket did not leave an empty bucket");
         check(PlasticMeltColor.get(chamber.stagingFluid()) == DyeColor.RED,
             "resource-slot melt bucket lost its colour");
 
-        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        player.setPos(chamber.getBlockPos().getCenter());
-        chamber.openMenu(player);
-        chamber.inventory().setItem(
-            PlasticMoldingChamberBlockEntity.RESOURCE_SLOT,
-            ModItems.CAPACITOR.asStack(2)
-        );
-        tick(chamber, 1);
         check(chamber.energyStored() == 8_000_000,
             "resource slot did not apply one normal-capacitor charge");
         check(chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT).is(ModItems.CAPACITOR)
@@ -1754,18 +1875,18 @@ public final class PlasticMoldingChamberGameTests {
         check(!missingOverride.accepted() && missingOverride.reason().equals("type_cavity_too_small"),
             "invalid chest locked without a type override");
 
-        chamber.inventory().setItem(
-            PlasticMoldingChamberBlockEntity.RESOURCE_SLOT,
-            ModItems.MULTIPHASE_TRANSCENDIUM.asStack(2)
-        );
+        int first = PlasticMoldingChamberBlockEntity.RESOURCE_SLOT;
+        int second = PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2;
+        chamber.inventory().setItem(first, ModItems.MULTIPHASE_TRANSCENDIUM.asStack());
+        chamber.inventory().setItem(second, ModItems.MULTIPHASE_TRANSCENDIUM.asStack());
         check(chamber.requestLock().accepted(), "Multiphase Transcendium did not bypass type validation");
         check(chamber.typeOverrideCommitted() && !chamber.creativeOverrideLocked(),
             "Multiphase Transcendium committed the wrong override mode");
-        check(chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT).getCount() == 1,
-            "confirmed type override did not consume exactly one Multiphase Transcendium");
+        check(chamber.inventory().getItem(first).getCount() + chamber.inventory().getItem(second).getCount() == 1,
+            "两格多相超越金属应仅消耗一枚用于本轮类型覆写");
         check(chamber.unlock().accepted(), "type-overridden model could not be unlocked");
-        check(chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT).getCount() == 1,
-            "unlock refunded the committed Multiphase Transcendium");
+        check(chamber.inventory().getItem(first).getCount() + chamber.inventory().getItem(second).getCount() == 1,
+            "解锁返还了已消耗的多相超越金属");
 
         EditableMoldingModel oversizedChest = cubeModel(49.0D).withRequestedType(MoldingProductTypes.CRATE_ID);
         check(chamber.replaceEditableModel(oversizedChest, chamber.revision()).accepted(),
@@ -1773,8 +1894,11 @@ public final class PlasticMoldingChamberGameTests {
         PlasticMoldingChamberBlockEntity.MachineOutcome oversized = chamber.requestLock();
         check(!oversized.accepted() && oversized.reason().equals("model_too_large"),
             "Multiphase Transcendium bypassed the chamber size limit");
-        check(chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT).getCount() == 1,
-            "rejected oversized lock consumed Multiphase Transcendium");
+        check(chamber.inventory().getItem(first).getCount() + chamber.inventory().getItem(second).getCount() == 1,
+            "尺寸超限的模型消耗了多相超越金属");
+        check(chamber.replaceEditableModel(invalidChest, chamber.revision()).accepted() && chamber.requestLock().accepted()
+            && chamber.inventory().getItem(first).isEmpty() && chamber.inventory().getItem(second).isEmpty(),
+            "第二轮类型覆写未取用另一格的多相超越金属");
         helper.succeed();
     }
 
@@ -1790,20 +1914,21 @@ public final class PlasticMoldingChamberGameTests {
         check(!ordinaryLock.accepted() && ordinaryLock.reason().equals("model_too_large"),
             "oversized model locked without a Creative Generator");
 
-        chamber.inventory().setItem(
-            PlasticMoldingChamberBlockEntity.RESOURCE_SLOT,
-            ModBlocks.CREATIVE_GENERATOR.asStack(2)
-        );
+        int first = PlasticMoldingChamberBlockEntity.RESOURCE_SLOT;
+        int second = PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2;
+        chamber.inventory().setItem(first, ModItems.MULTIPHASE_TRANSCENDIUM.asStack());
+        chamber.inventory().setItem(second, ModBlocks.CREATIVE_GENERATOR.asStack(2));
         check(chamber.requestLock().accepted(), "Creative Generator did not bypass size and type validation");
         check(chamber.creativeOverrideLocked() && chamber.typeOverrideCommitted(),
             "Creative Generator did not commit both overrides");
         var port = Objects.requireNonNull(helper.getLevel().getCapability(Capabilities.Item.BLOCK, chamber.getBlockPos(), Direction.WEST));
         try (var tx = Transaction.openRoot()) {
-            check(port.extract(1, ItemResource.of(ModBlocks.CREATIVE_GENERATOR.asItem()), 1, tx) == 0,
-                "水平物流取出了加工已锁定的创造发电机");
+            check(port.extract(2, ItemResource.of(ModBlocks.CREATIVE_GENERATOR.asItem()), 1, tx) == 0,
+                "水平物流从右格取出了加工已锁定的创造发电机");
         }
-        check(chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT).getCount() == 2,
-            "Creative Generator was consumed before processing began");
+        check(chamber.inventory().getItem(second).getCount() == 2
+            && ItemStack.matches(chamber.inventory().getItem(first), ModItems.MULTIPHASE_TRANSCENDIUM.asStack()),
+            "创造覆写在开始加工之前消耗了发电机或合金");
         check(PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(MoldingPowerBridge.capacity(), false)
                 == MoldingPowerBridge.capacity(),
             "creative processing test could not charge the chamber");
@@ -1817,12 +1942,18 @@ public final class PlasticMoldingChamberGameTests {
         );
         check(snapshot.creativeOverride() && snapshot.typeOverride(),
             "creative processing snapshot lost its overrides");
-        check(chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT).getCount() == 1,
+        check(chamber.inventory().getItem(second).getCount() == 1,
             "processing start did not consume exactly one Creative Generator");
         check(chamber.abortProcessing(snapshot), "creative processing snapshot could not be aborted");
         check(chamber.unlock().accepted(), "aborted creative process could not be unlocked");
-        check(chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT).getCount() == 1,
+        check(chamber.inventory().getItem(second).getCount() == 1,
             "abort or unlock refunded the consumed Creative Generator");
+        chamber.inventory().setItem(first, ModBlocks.CREATIVE_GENERATOR.asStack());
+        check(chamber.requestLock().accepted(), "双格创造发电机未能锁定超大模型");
+        tick(chamber, PlasticMoldingChamberBlockEntity.MOLD_FILL_TICKS + 1);
+        check(chamber.beginProcessing().filter(MoldingProcessSnapshot::creativeOverride).isPresent()
+            && chamber.inventory().getItem(first).getCount() + chamber.inventory().getItem(second).getCount() == 1,
+            "双格创造发电机未按一次加工消耗一台");
         helper.succeed();
     }
 
@@ -2207,7 +2338,8 @@ public final class PlasticMoldingChamberGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "9x7x9", floor = true)
-    @TestHolder(description = "背包和光标中的染料各消耗一份解锁对应色域，集齐十六色后可以保存半透明图片")
+    @NullMarked
+    @TestHolder(description = "熔体与压印组件的颜料共同解锁色域，替换组件后保留草图并重新解锁颜色")
     static void imprintPigmentsUnlockTheDrawing(ExtendedGameTestHelper helper) throws BlueprintException {
         var chamber = placeChamber(helper, new BlockPos(4, 2, 2));
         helper.getLevel().setBlockAndUpdate(chamber.getBlockPos().above(),
@@ -2218,13 +2350,23 @@ public final class PlasticMoldingChamberGameTests {
         var menu = (PlasticMoldingChamberMenu) player.containerMenu;
         var id = menu.sessionId();
         var pattern = new ImprintPattern(1, 1, new int[]{ImprintPalette.shade(PlasticMaterial.UNIVERSAL, DyeColor.RED, 8)});
+        var white = new ImprintPattern(1, 1, new int[]{ImprintPalette.representativeColor(DyeColor.WHITE)});
+        check(menu.imprintBaseColor() == null && !chamber.editImprint(player, id, chamber.revision(), white, false).accepted(),
+            "空舱无颜料时解锁了白色");
         check(!chamber.editImprint(player, id, chamber.revision(), pattern, false).accepted(), "空颜料罐接受了红色笔画");
+        var fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
+        var redMelt = new FluidStack(PlasticMaterial.UNIVERSAL.melt(), 1);
+        PlasticMeltColor.set(redMelt, DyeColor.RED);
+        check(fluids.fill(redMelt, IFluidHandler.FluidAction.EXECUTE) == 1 && menu.imprintBaseColor() == DyeColor.RED
+            && menu.pigmentMask() == 0 && chamber.editImprint(player, id, chamber.revision(), pattern, false).accepted(),
+            "暂存槽中的红色熔体未独立解锁红色笔画");
         menu.setCarried(new ItemStack(Items.RED_DYE, 2));
         check(chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.ADD_PIGMENT, 0).accepted(),
             "颜料罐未接受红色染料");
         check(!chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.ADD_PIGMENT, 0).accepted()
             && menu.getCarried().getCount() == 1, "重复加入的染料被消耗");
-        check(chamber.editImprint(player, id, chamber.revision(), pattern, false).accepted(), "已解锁的红色笔画被拒绝");
+        check(fluids.drain(1, IFluidHandler.FluidAction.EXECUTE).getAmount() == 1
+            && menu.imprintBaseColor() == null, "排空红色熔体后菜单仍提供底色");
         var smoothRed = new ImprintPattern(1, 1, new int[]{0xFFE02A22});
         var smoothBlue = new ImprintPattern(1, 1, new int[]{0xFF314AE4});
         check(chamber.editImprint(player, id, chamber.revision(), smoothRed, false).accepted(), "已加入红色染料仍无法使用连续红色色域");
@@ -2239,18 +2381,29 @@ public final class PlasticMoldingChamberGameTests {
             "再次快捷投入已解锁的蓝色染料消耗了剩余物品");
         var imported = new ImprintPattern(1, 1, new int[]{0x80345678});
         check(!chamber.editImprint(player, id, chamber.revision(), imported, false).accepted(), "颜料不全时接受了自定义颜色");
-        for (var dye : List.of(Items.BLACK_DYE, Items.GRAY_DYE, Items.LIGHT_GRAY_DYE,
+        var intermediateDyes = List.of(Items.BLACK_DYE, Items.GRAY_DYE, Items.LIGHT_GRAY_DYE,
             Items.BROWN_DYE, Items.ORANGE_DYE, Items.YELLOW_DYE, Items.LIME_DYE, Items.GREEN_DYE, Items.CYAN_DYE,
-            Items.LIGHT_BLUE_DYE, Items.PURPLE_DYE, Items.MAGENTA_DYE, Items.PINK_DYE)) {
+            Items.LIGHT_BLUE_DYE, Items.PURPLE_DYE, Items.MAGENTA_DYE, Items.PINK_DYE);
+        for (var dye : intermediateDyes) {
             menu.setCarried(new ItemStack(dye));
             check(chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.ADD_PIGMENT, 0).accepted(),
                 "颜料罐拒绝了尚未加入的原版染料");
         }
-        check(!chamber.editImprint(player, id, chamber.revision(), imported, false).accepted(), "默认白色替代了第十六份染料并提前解锁半透明颜色");
+        check(!chamber.editImprint(player, id, chamber.revision(), imported, false).accepted(), "空舱仅有十五色染料时接受了半透明像素");
+        fillStagingMelt(chamber, 1);
+        check(menu.effectivePigmentMask() == ImprintPalette.ALL_PIGMENTS
+            && chamber.editImprint(player, id, chamber.revision(), imported, false).accepted(), "白色熔体未补齐第十六种颜色");
+        check(chamber.editImprint(player, id, chamber.revision(), ImprintPattern.EMPTY, false).accepted()
+            && fluids.drain(1, IFluidHandler.FluidAction.EXECUTE).getAmount() == 1
+            && !chamber.editImprint(player, id, chamber.revision(), imported, false).accepted(),
+            "排空白色熔体后仍可新增半透明像素");
+        fillStagingMelt(chamber, 1);
         menu.setCarried(new ItemStack(Items.WHITE_DYE));
         check(chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.ADD_PIGMENT, 0).accepted(),
             "颜料罐未接受最后一份白色染料");
-        check(chamber.editImprint(player, id, chamber.revision(), imported, false).accepted(), "颜料齐全时无法载入半透明像素");
+        check(fluids.drain(1, IFluidHandler.FluidAction.EXECUTE).getAmount() == 1
+            && menu.pigmentMask() == ImprintPalette.ALL_PIGMENTS, "排空熔体后第十六份永久颜料丢失");
+        check(chamber.editImprint(player, id, chamber.revision(), imported, true).accepted(), "颜料齐全时无法载入半透明像素");
         var diskSlot = menu.getSlot(PlasticMoldingChamberBlockEntity.DISK_SLOT);
         var disk = ModItems.STRUCTURE_DISK.asStack();
         check(diskSlot.isActive() && diskSlot.mayPlace(disk), "压印模式的磁盘槽不能接收结构磁盘");
@@ -2258,22 +2411,63 @@ public final class PlasticMoldingChamberGameTests {
         MoldingBlueprintService.transferImprint(player, chamber, id, chamber.revision(), "", false,
             MoldingBlueprintDiskAction.STORE_IMPRINT);
         check(diskSlot.mayPickup(player) && MoldingBlueprintDisk.readImprint(diskSlot.getItem())
-            .filter(image -> imported.equals(image.pattern()) && !image.wallpaper()).isPresent(), "磁盘导出丢失半透明像素或制品类型");
+            .filter(image -> imported.equals(image.pattern()) && image.wallpaper()).isPresent(), "磁盘导出丢失半透明像素或制品类型");
         String diskToken = MoldingBlueprintDisk.stateToken(diskSlot.getItem());
         check(expectBlueprintFailure(() -> MoldingBlueprintService.storeModel(player, chamber, id, chamber.revision(), diskToken, true))
             .reason().equals("not_editable"), "切换压印组件后仍可用旧模型操作覆盖图案磁盘");
         check(expectBlueprintFailure(() -> MoldingBlueprintService.writeSharedModelToDisk(player, chamber, id, chamber.revision(),
             "model.json", 1, diskToken, true)).reason().equals("not_editable")
             && diskToken.equals(MoldingBlueprintDisk.stateToken(diskSlot.getItem())), "切换组件后共享模型写盘仍可执行");
-        check(chamber.editImprint(player, id, chamber.revision(), ImprintPattern.EMPTY, true).accepted(), "无法清空回读前的画布");
+        check(chamber.editImprint(player, id, chamber.revision(), ImprintPattern.EMPTY, false).accepted(), "无法清空回读前的画布");
         MoldingBlueprintService.transferImprint(player, chamber, id, chamber.revision(), diskToken, false,
             MoldingBlueprintDiskAction.LOAD_IMPRINT);
+        var loaded = chamber.sessionSnapshot(player, id);
+        check(loaded.imprintPattern().equals(imported) && loaded.imprintWallpaper(), "磁盘回读未恢复墙纸草图");
+        check(chamber.editImprint(player, id, chamber.revision(), imported, false).accepted(), "存档前未能切换为贴纸");
         var restored = new PlasticMoldingChamberBlockEntity(chamber.getBlockPos(), chamber.getBlockState());
-        PlasticraftTestData.read(helper.getLevel().registryAccess(), chamber.saveWithoutMetadata(helper.getLevel().registryAccess()),
-            restored::loadWithComponents);
+        var level = helper.getLevel();
+        var registries = level.registryAccess();
+        PlasticraftTestData.read(registries, chamber.saveWithoutMetadata(registries), restored::loadWithComponents);
         var snapshot = restored.openSession(player, false);
-        check(snapshot.imprintPattern().equals(imported) && !snapshot.imprintWallpaper()
-            && restored.menuData().get(22) == ImprintPalette.ALL_PIGMENTS, "重载后草图、制品类型或颜料缺失");
+        check(snapshot.imprintPattern().equals(imported) && !snapshot.imprintWallpaper() && restored.pigmentMask() == 0,
+            "单独重载成型舱后，草图、贴纸类型或空颜料状态有误");
+        var controllerPos = chamber.getBlockPos();
+        var componentPos = controllerPos.above();
+        var componentState = level.getBlockState(componentPos);
+        var component = Objects.requireNonNull(level.getBlockEntity(componentPos));
+        var restoredComponent = new PlasticImprintingComponentBlockEntity(component.getType(), componentPos, componentState);
+        PlasticraftTestData.read(registries, component.saveWithoutMetadata(registries), restoredComponent::loadWithComponents);
+        check(restoredComponent.pigmentMask() == ImprintPalette.ALL_PIGMENTS, "单独重载压印组件后未保留十六色颜料");
+
+        player.setPos(controllerPos.getCenter().relative(Direction.NORTH, 2));
+        check(level.destroyBlock(componentPos, true) && menu.pigmentMask() == 0, "拆除压印组件后菜单仍提供颜料");
+        var componentItem = PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.asStack();
+        var drops = level.getEntitiesOfClass(ItemEntity.class, new AABB(componentPos).inflate(1),
+            entity -> entity.getItem().is(componentItem.getItem()));
+        check(drops.size() == 1 && ItemStack.matches(drops.getFirst().getItem(), componentItem), "压印组件未掉落一个全新组件物品");
+        var recovered = drops.getFirst().getItem().copy();
+        drops.getFirst().discard();
+        player.setItemInHand(InteractionHand.MAIN_HAND, recovered);
+        var hit = new BlockHitResult(controllerPos.getCenter().relative(Direction.NORTH, 0.5), Direction.NORTH, controllerPos, false);
+        check(player.gameMode.useItemOn(player, level, recovered, InteractionHand.MAIN_HAND, hit).consumesAction()
+            && level.getBlockState(componentPos).is(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get())
+            && menu.pigmentMask() == 0, "重新安装掉落的压印组件后颜料未清空");
+        check(imported.equals(chamber.imprintPattern())
+            && chamber.editImprint(player, id, chamber.revision(), ImprintPattern.EMPTY, true).accepted(), "更换组件后草图丢失或无法清空");
+        check(!chamber.editImprint(player, id, chamber.revision(), imported, true).accepted()
+            && !chamber.editImprint(player, id, chamber.revision(), smoothRed, true).accepted(), "空组件接受了半透明自定义颜色或红色笔画");
+        menu.setCarried(new ItemStack(Items.RED_DYE));
+        check(chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.ADD_PIGMENT, 0).accepted()
+            && chamber.editImprint(player, id, chamber.revision(), smoothRed, true).accepted()
+            && !chamber.editImprint(player, id, chamber.revision(), imported, true).accepted(), "重新加入红色染料后解锁的色域有误");
+        var remainingDyes = new ArrayList<>(intermediateDyes);
+        remainingDyes.addAll(List.of(Items.BLUE_DYE, Items.WHITE_DYE));
+        for (var dye : remainingDyes) {
+            menu.setCarried(new ItemStack(dye));
+            check(chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.ADD_PIGMENT, 0).accepted(),
+                "重装的压印组件拒绝了未添加的染料");
+        }
+        check(chamber.editImprint(player, id, chamber.revision(), imported, true).accepted(), "重新集齐十六色后未解锁半透明自定义颜色");
         player.discard();
         helper.succeed();
     }
@@ -2375,8 +2569,23 @@ public final class PlasticMoldingChamberGameTests {
             check(ItemStack.matches(chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT),
                 ModBlocks.SPACETIME_SUPERCOMPUTER.asStack()), "压印消耗了时空超算");
             var clear = new ImprintPattern(1, 1, new int[]{ImprintPalette.shade(PlasticMaterial.CLEAR, DyeColor.WHITE, 7)});
+            chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2, ModBlocks.SPACETIME_SUPERCOMPUTER.asStack());
             check(chamber.editImprint(player, id, chamber.revision(), clear, true).accepted()
                 && chamber.toggleLock(chamber.revision()).accepted(), "补入新熔体后无法开始下一张墙纸");
+            var accelerated = chamber.imprintCycle();
+            check(accelerated != null && accelerated.totalTicks() == 4, "双格超算未将墙纸加工周期缩短至四刻");
+        });
+        helper.runAfterDelay(ImprintCycle.DURATION + 1 + 15 + 3, () -> {
+            check(chamber.isLocked(), "双格超算在第三刻提前完成墙纸");
+        });
+        helper.runAfterDelay(ImprintCycle.DURATION + 1 + 15 + 4, () -> {
+            tick(chamber, 1);
+            var clear = chamber.imprintPattern();
+            var wallpapers = helper.getLevel().getEntitiesOfClass(ItemEntity.class, bounds,
+                entity -> entity.getItem().is(PlasticraftItems.PLASTIC_WALLPAPER.get())
+                    && clear.equals(entity.getItem().get(PlasticraftDataComponents.IMPRINT_PATTERN.get())));
+            check(!chamber.isLocked() && wallpapers.size() == 1, "双格超算未在第四刻产出透明材质的墙纸");
+            check(chamber.toggleLock(chamber.revision()).accepted(), "剩余熔体未能启动下一轮压印");
             helper.getLevel().removeBlock(pos.above(), false);
             check(chamber.machineState() == PlasticMoldingMachineState.EDITABLE && chamber.imprintCycle() == null
                 && chamber.imprintPattern().equals(clear), "拆除压印组件后未取消加工或丢失草图");
@@ -2552,6 +2761,62 @@ public final class PlasticMoldingChamberGameTests {
         ItemEntity entity = new ItemEntity(helper.getLevel(), center.x, center.y, center.z, stack);
         helper.getLevel().addFreshEntity(entity);
         return entity;
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x7x9", floor = true)
+    @TestHolder(description = "瓶盖必须安装打印组件才能锁定并打印，创造发电机无法绕过组件要求")
+    static void bottleCapRequiresPrinter(ExtendedGameTestHelper helper) {
+        var chamber = placeChamber(helper, new BlockPos(4, 2, 2));
+        check(chamber.replaceEditableModel(MoldingBottleCap.defaultModel(), chamber.revision()).accepted(), "瓶盖模型未载入");
+        check(!chamber.requestLock().accepted() && !chamber.isLocked(), "未安装打印组件的瓶盖开始浇铸");
+        int slot = PlasticMoldingChamberBlockEntity.RESOURCE_SLOT;
+        chamber.inventory().setItem(slot, ModBlocks.CREATIVE_GENERATOR.asStack());
+        check(!chamber.requestLock().accepted() && !chamber.isLocked()
+            && chamber.inventory().getItem(slot).is(ModBlocks.CREATIVE_GENERATOR.asItem()), "创造发电机绕过了瓶盖组件校验或被消耗");
+        chamber.inventory().setItem(slot, ItemStack.EMPTY);
+        var printer = PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.getDefaultState();
+        helper.getLevel().setBlockAndUpdate(chamber.getBlockPos().above(), printer);
+        fillStagingMelt(chamber, chamber.batchFluidCapacity());
+        PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(MoldingPowerBridge.capacity(), false);
+        check(chamber.requestLock().accepted() && chamber.cycleFormingMode() == MoldingFormingMode.PRINTING, "安装组件后瓶盖未进入打印");
+        for (int i = 0; i < 600 && !chamber.printingDischargeOpen(); i++) {
+            tick(chamber, 1);
+        }
+        var bounds = PlasticMoldingChamberStructure.regionBounds(chamber.getBlockPos(), Direction.NORTH);
+        var caps = helper.getLevel().getEntitiesOfClass(UniversalPlasticEntity.class, bounds,
+            product -> product.getMoldedData().filter(data -> MoldingProductTypes.BOTTLE_CAP_ID.equals(data.finalType())).isPresent());
+        check(chamber.printingDischargeOpen() && caps.size() == 1, "瓶盖打印未产出唯一的瓶盖实体");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "17x7x9", floor = true)
+    @TestHolder(description = "同种资源投入两格时分别结算，剩余储能不足时保留整枚电容")
+    static void pairedConsumables(ExtendedGameTestHelper helper) {
+        var chamber = placeChamber(helper, new BlockPos(4, 2, 2));
+        int first = PlasticMoldingChamberBlockEntity.RESOURCE_SLOT;
+        int second = PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2;
+        var bucket = PlasticraftItems.UNIVERSAL_PLASTIC_MELT_BUCKET.asStack();
+        PlasticMeltColor.set(bucket, DyeColor.RED);
+        chamber.inventory().setItem(first, bucket.copy());
+        chamber.inventory().setItem(second, bucket.copy());
+        tick(chamber, 1);
+        check(chamber.stagingFluidAmount() == 2 * FluidType.BUCKET_VOLUME && PlasticMeltColor.get(chamber.stagingFluid()) == DyeColor.RED
+            && chamber.inventory().getItem(first).is(Items.BUCKET) && chamber.inventory().getItem(second).is(Items.BUCKET),
+            "双格同色熔体桶未在同刻注入两桶并分别返还空桶");
+        chamber.inventory().setItem(first, ModItems.CAPACITOR.asStack());
+        chamber.inventory().setItem(second, ModItems.CAPACITOR.asStack());
+        tick(chamber, 1);
+        check(chamber.energyStored() == 16_000_000 && chamber.inventory().getItem(first).is(ModItems.CAPACITOR_EMPTY)
+            && chamber.inventory().getItem(second).is(ModItems.CAPACITOR_EMPTY), "两个普通电容未在一刻内充电并各归还空电容");
+        var empty = placeChamber(helper, new BlockPos(12, 2, 2));
+        empty.inventory().setItem(first, ModItems.SUPER_CAPACITOR.asStack());
+        empty.inventory().setItem(second, ModItems.SUPER_CAPACITOR.asStack());
+        tick(empty, 1);
+        check(empty.energyStored() == MoldingPowerBridge.capacity() && empty.inventory().getItem(first).is(ModItems.SUPER_CAPACITOR_EMPTY)
+            && empty.inventory().getItem(second).is(ModItems.SUPER_CAPACITOR), "双超级电容充满储能后未保留第二枚满电电容");
+        helper.succeed();
     }
 
     private static EditableMoldingModel cubeModel(double size) {

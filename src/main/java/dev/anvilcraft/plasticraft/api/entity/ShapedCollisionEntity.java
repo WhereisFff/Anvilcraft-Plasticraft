@@ -1,8 +1,8 @@
 package dev.anvilcraft.plasticraft.api.entity;
 
-import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityCollisionBox;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticConvexCollisionResolver;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticConvexShape;
+import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityCollisionBox;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -13,6 +13,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /** 为塑料实体提供独立于原版单 AABB 的组合碰撞体。 */
 public interface ShapedCollisionEntity {
@@ -91,6 +92,22 @@ public interface ShapedCollisionEntity {
         List<VoxelShape> entityCollisions,
         Predicate<Entity> exactObstacleFilter
     ) {
+        return collideBoundingBox(
+            entity, movement, fallbackBox, level, entityCollisions, exactObstacleFilter,
+            () -> Entity.collideBoundingBox(entity, movement, fallbackBox, level, entityCollisions)
+        );
+    }
+
+    /** 普通碰撞沿用调用点原有的裁剪方式，步进候选可以复用原版收集好的碰撞体。 */
+    static Vec3 collideBoundingBox(
+        Entity entity,
+        Vec3 movement,
+        AABB fallbackBox,
+        Level level,
+        List<VoxelShape> entityCollisions,
+        Predicate<Entity> exactObstacleFilter,
+        Supplier<Vec3> fallback
+    ) {
         Objects.requireNonNull(exactObstacleFilter, "exactObstacleFilter");
         if (entity instanceof ShapedCollisionEntity shaped) {
             Vec3 offset = fallbackBox.getCenter().subtract(entity.getBoundingBox().getCenter());
@@ -110,7 +127,7 @@ public interface ShapedCollisionEntity {
             level,
             exactObstacleFilter
         )) {
-            return Entity.collideBoundingBox(entity, movement, fallbackBox, level, entityCollisions);
+            return fallback.get();
         }
         return PlasticConvexCollisionResolver.collide(
             entity,

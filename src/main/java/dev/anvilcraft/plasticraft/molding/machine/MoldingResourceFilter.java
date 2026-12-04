@@ -27,6 +27,10 @@ public enum MoldingResourceFilter implements StringRepresentable {
         this.protocolId = protocolId;
     }
 
+    public boolean selectable() {
+        return this != CREATIVE_GENERATOR;
+    }
+
     public boolean matches(ItemStack stack) {
         return switch (this) {
             case NONE -> PlasticMoldingChamberBlockEntity.isResourceInput(stack);

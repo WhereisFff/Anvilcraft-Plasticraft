@@ -83,6 +83,11 @@ public class HardenedResinAnvilEntity extends AbstractPlasticEntity implements I
     }
 
     @Override
+    public boolean allowsSurfaceUse(Player player, InteractionHand hand, Vec3 location) {
+        return player.isShiftKeyDown() && super.allowsSurfaceUse(player, hand, location);
+    }
+
+    @Override
     protected InteractionResult interactNormally(Player player, InteractionHand hand) {
         if (this.level().isClientSide()) return InteractionResult.SUCCESS;
         if (!(player instanceof ServerPlayer serverPlayer)) return InteractionResult.PASS;

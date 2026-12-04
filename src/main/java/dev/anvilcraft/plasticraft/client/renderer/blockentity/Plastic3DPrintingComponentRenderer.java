@@ -101,7 +101,9 @@ public final class Plastic3DPrintingComponentRenderer
         MultiBufferSource bufferSource,
         int packedLight
     ) {
-        if (fluid.isEmpty()) return;
+        if (fluid.isEmpty()) {
+            return;
+        }
         float fill = Mth.clamp(
             (float) fluid.getAmount() / Plastic3DPrintingComponentBlockEntity.CAPACITY,
             0.0F,
@@ -109,16 +111,16 @@ public final class Plastic3DPrintingComponentRenderer
         );
         float fluidTop = Mth.lerp(fill, TANK_MIN_Y, TANK_MAX_Y);
         FluidRenderHelper.INSTANCE.renderFluidBox(
-                FluidRenderOpacity.model(fluid).stillMaterial().sprite(), FluidResource.of(fluid),
-                TANK_MIN_X,
+            FluidRenderOpacity.model(fluid).stillMaterial().sprite(), FluidResource.of(fluid),
+            TANK_MIN_X,
             TANK_MIN_Y,
             TANK_MIN_Z,
             TANK_MAX_X,
             fluidTop,
             TANK_MAX_Z,
-                FluidRenderOpacity.tint(fluid), bufferSource.getBuffer(FluidRenderOpacity.renderType(fluid)),
-                poseStack.last(), packedLight, true, false
-            );
+            FluidRenderOpacity.tint(fluid), FluidRenderOpacity.vertices(bufferSource, FluidRenderOpacity.renderType(fluid)),
+            poseStack.last(), packedLight, true, false
+        );
     }
 
     private static void renderStandaloneModel(

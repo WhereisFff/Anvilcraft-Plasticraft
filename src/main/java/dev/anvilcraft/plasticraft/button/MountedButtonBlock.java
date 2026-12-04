@@ -3,7 +3,9 @@ package dev.anvilcraft.plasticraft.button;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
+import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.dubhe.anvilcraft.api.hammer.IHammerChangeable;
+import dev.dubhe.anvilcraft.api.power.IPowerComponent;
 import dev.dubhe.anvilcraft.init.block.ModBlockTags;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.init.item.ModItemTags;
@@ -16,6 +18,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.jspecify.annotations.Nullable;
 
 import java.util.EnumMap;
@@ -72,6 +75,23 @@ public record MountedButtonBlock(BlockState state, ItemStackTemplate material, C
 
     public MountedButtonBlock withState(BlockState state) {
         return new MountedButtonBlock(state, this.material, this.mode());
+    }
+
+    public boolean usesGridPower() {
+        return this.state.hasProperty(IPowerComponent.OVERLOAD) || this.isMoldingMachine();
+    }
+
+    public MountedButtonBlock withGridPower(boolean powered) {
+        BlockState display = this.isMoldingMachine()
+            ? this.state.setValue(BlockStateProperties.POWERED, powered)
+            : this.state.trySetValue(IPowerComponent.OVERLOAD, !powered);
+        return display == this.state ? this : this.withState(display);
+    }
+
+    private boolean isMoldingMachine() {
+        return this.state.is(PlasticraftBlocks.PLASTIC_MOLDING_CHAMBER.get())
+            || this.state.is(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get())
+            || this.state.is(PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.get());
     }
 
     private static final class Presets {

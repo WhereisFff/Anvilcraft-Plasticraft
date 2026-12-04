@@ -22,6 +22,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 /** 用连续分离轴检测裁剪凸体与方块、普通实体及其他凸体之间的轴向位移。 */
@@ -239,10 +240,17 @@ public final class PlasticConvexCollisionResolver {
         Predicate<Entity> exactObstacleFilter
     ) {
         Objects.requireNonNull(exactObstacleFilter, "exactObstacleFilter");
-        if (!bondedObstacles(level, sweptBounds).isEmpty()) return true;
+        AABB queryBounds = sweptBounds.inflate(CONTACT_EPSILON);
+        // 溢出锚点的体素也需要经过 BlockCollisions，即使它没有单独的凸体。
+        for (BondedPlasticShapeIndex.Entry entry : BondedPlasticShapeIndex.collisionEntries(level, queryBounds)) {
+            if ((entry.collisionExtendsAnchor() || !entry.convexShapes().isEmpty())
+                && BondedPlasticShapeIndex.isCurrent(level, entry.anchor())) {
+                return true;
+            }
+        }
         return !level.getEntities(
             mover,
-            sweptBounds.inflate(CONTACT_EPSILON),
+            queryBounds,
             candidate -> exactObstacleFilter.test(candidate)
                 && usesExactCollision(mover, candidate, requestedMovement)
                 && keepsCollisionDuringCarrierMove(mover, candidate)
@@ -258,11 +266,20 @@ public final class PlasticConvexCollisionResolver {
         AABB collisionBox,
         Level level
     ) {
+        return noCollisionWithExactPlastic(entity, collisionBox, level, () -> level.noCollision(entity, collisionBox));
+    }
+
+    public static boolean noCollisionWithExactPlastic(
+        Entity entity,
+        AABB collisionBox,
+        Level level,
+        BooleanSupplier fallback
+    ) {
         Objects.requireNonNull(entity, "entity");
         Objects.requireNonNull(collisionBox, "collisionBox");
         Objects.requireNonNull(level, "level");
         if (!hasExactEntityObstacle(entity, Vec3.ZERO, collisionBox, level)) {
-            return level.noCollision(entity, collisionBox);
+            return fallback.getAsBoolean();
         }
         return !hasCollisionAt(entity, collisionBox, level, Vec3.ZERO);
     }

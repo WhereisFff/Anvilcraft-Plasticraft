@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.client.renderer.molding;
 
 import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.BlendFunction;
 import com.mojang.blaze3d.pipeline.ColorTargetState;
 import com.mojang.blaze3d.pipeline.DepthStencilState;
@@ -46,6 +47,7 @@ import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -62,7 +64,7 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
 
     static {
         for (EditorDrawState state : EditorDrawState.values()) {
-            boolean solid = state == EditorDrawState.OPAQUE || state == EditorDrawState.DOUBLE_SIDED;
+            boolean solid = isSolid(state);
             var builder = RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
                 .withLocation(AnvilcraftPlasticraft.of("pipeline/editor_" + state.name().toLowerCase(Locale.ROOT)))
                 .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS)
@@ -81,7 +83,14 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         PIPELINES.values().forEach(event::registerPipeline);
     }
     private final ByteBufferBuilder blockBuffer = new ByteBufferBuilder(BLOCK_BUFFER_CAPACITY);
-    private final MultiBufferSource.BufferSource blockBuffers = MultiBufferSource.immediate(this.blockBuffer);
+    private final ByteBufferBuilder translucentBuffer = new ByteBufferBuilder(Sheets.translucentBlockSheet().bufferSize());
+    private final MultiBufferSource.BufferSource blockBuffers = MultiBufferSource.immediateWithBuffers(
+        new LinkedHashMap<>(Map.of(Sheets.translucentBlockSheet(), this.translucentBuffer)), this.blockBuffer
+    );
+    // 模型的透明方块面与熔体共用批次，让上传时的面排序也能比较玻璃和液面。
+    private final MultiBufferSource modelBuffers = type -> this.blockBuffers.getBuffer(
+        type == Sheets.translucentBlockItemSheet() ? Sheets.translucentBlockSheet() : type
+    );
     private final MoldingViewportTargetLifecycle<TextureTarget> targetLifecycle =
         new MoldingViewportTargetLifecycle<>(new MoldingViewportTargetLifecycle.Adapter<>() {
             @Override
@@ -168,6 +177,9 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
                 frame.transform().perspective() ? ProjectionType.PERSPECTIVE : ProjectionType.ORTHOGRAPHIC);
             PoseStack pose = new PoseStack();
             pose.mulPose(frame.transform().viewMatrix());
+            var transform = RenderSystem.getDynamicUniforms().writeTransform(frame.transform().viewMatrix(),
+                new Vector4f(1), new Vector3f(), new Matrix4f());
+            drawScene(target, transform, true);
             if (frame.controllerState() != null) {
                 renderController(frame, pose);
             }
@@ -175,33 +187,43 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
                 renderPrinterOpaque(frame, pose);
             }
             this.blockBuffers.endBatch();
-            var transform = RenderSystem.getDynamicUniforms().writeTransform(frame.transform().viewMatrix(),
-                new Vector4f(1), new Vector3f(), new Matrix4f());
-            var indices = RenderSystem.getSequentialBuffer(VertexFormat.Mode.QUADS);
-            int maxIndexCount = this.buffers.values().stream().mapToInt(buffer -> buffer.indexCount).max().orElse(0);
-            if (maxIndexCount > 0) {
-                var indexBuffer = indices.getBuffer(maxIndexCount);
-                try (var pass = encoder.createRenderPass(() -> "Plastic molding mesh", target.getColorTextureView(),
-                        OptionalInt.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
-                    for (EditorDrawPhase phase : EditorDrawPhase.values()) {
-                        var batch = this.buffers.get(phase);
-                        if (batch == null) {
-                            continue;
-                        }
-                        pass.setPipeline(PIPELINES.get(phase.drawState()));
-                        RenderSystem.bindDefaultUniforms(pass);
-                        pass.setUniform("DynamicTransforms", transform);
-                        pass.setVertexBuffer(0, batch.buffer);
-                        pass.setIndexBuffer(indexBuffer, indices.type());
-                        pass.drawIndexed(0, 0, batch.indexCount, 1);
-                    }
-                }
-            }
+            drawScene(target, transform, false);
         } finally {
             modelView.popMatrix();
             RenderSystem.restoreProjectionMatrix();
             RenderSystem.outputColorTextureOverride = previousColor;
             RenderSystem.outputDepthTextureOverride = previousDepth;
+        }
+    }
+
+    private static boolean isSolid(EditorDrawState state) {
+        return state == EditorDrawState.OPAQUE || state == EditorDrawState.DOUBLE_SIDED;
+    }
+
+    private void drawScene(TextureTarget target, GpuBufferSlice transform, boolean solid) {
+        int maxIndexCount = this.buffers.entrySet().stream()
+            .filter(entry -> isSolid(entry.getKey().drawState()) == solid)
+            .mapToInt(entry -> entry.getValue().indexCount).max().orElse(0);
+        if (maxIndexCount == 0) {
+            return;
+        }
+        var indices = RenderSystem.getSequentialBuffer(VertexFormat.Mode.QUADS);
+        var indexBuffer = indices.getBuffer(maxIndexCount);
+        var encoder = RenderSystem.getDevice().createCommandEncoder();
+        try (var pass = encoder.createRenderPass(() -> "Plastic molding mesh", target.getColorTextureView(),
+                OptionalInt.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
+            for (EditorDrawPhase phase : EditorDrawPhase.values()) {
+                var batch = this.buffers.get(phase);
+                if (batch == null || isSolid(phase.drawState()) != solid) {
+                    continue;
+                }
+                pass.setPipeline(PIPELINES.get(phase.drawState()));
+                RenderSystem.bindDefaultUniforms(pass);
+                pass.setUniform("DynamicTransforms", transform);
+                pass.setVertexBuffer(0, batch.buffer);
+                pass.setIndexBuffer(indexBuffer, indices.type());
+                pass.drawIndexed(0, 0, batch.indexCount, 1);
+            }
         }
     }
 
@@ -230,6 +252,7 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         releaseBuffers();
         this.targetLifecycle.close();
         this.blockBuffer.close();
+        this.translucentBuffer.close();
         this.projection.close();
         MoldingViewportResources.INSTANCE.unregister(this);
     }
@@ -257,7 +280,7 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         PlasticBlockModel.render(
             frame.controllerState(),
             pose,
-            this.blockBuffers,
+            this.modelBuffers,
             frame.controllerLight(),
             OverlayTexture.NO_OVERLAY
         );
@@ -272,7 +295,7 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         PlasticBlockModel.render(
             scene.componentState(),
             componentPose,
-            this.blockBuffers,
+            this.modelBuffers,
             scene.packedLight(),
             OverlayTexture.NO_OVERLAY
         );

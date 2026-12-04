@@ -1,9 +1,9 @@
 package dev.anvilcraft.plasticraft.client.renderer.entity;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.plasticraft.client.event.PlasticHammerInteractionHandler;
 import dev.anvilcraft.plasticraft.client.renderer.ClearPlasticRenderTypes;
+import dev.anvilcraft.plasticraft.client.renderer.EntityStickerRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.FluidRenderOpacity;
 import dev.anvilcraft.plasticraft.client.renderer.IgnitedFluidFlameRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.MoldedPlasticMeshRenderer.FluidLayerRenderPass;
@@ -159,10 +159,18 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
         int packedLight
     ) {
         OptionalRenderData renderData = OptionalRenderData.of(entity.getMoldedData().orElse(null));
-        if (renderData.data() == null) return;
+        if (entity.stickers().isEmpty() && !renderData.cauldron()
+            && (renderData.data() == null || !MoldingProductTypes.isTank(renderData.data().finalType()))) {
+            return;
+        }
         pose.pushPose();
         try {
             PlasticEntityRenderTransforms.apply(pose, entity, partialTick);
+            EntityStickerRenderer.render(entity.stickers(), pose, buffers, packedLight, OverlayTexture.NO_OVERLAY,
+                EntityStickerRenderer.Pass.OPAQUE_DEPTH);
+            if (renderData.data() == null) {
+                return;
+            }
             if (renderData.cauldron()) {
                 List<FluidStack> fluids = entity.getSyncedFluids();
                 this.renderCauldronFluids(
@@ -304,46 +312,13 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
             );
             if (layerTop <= layerBottom) continue;
             if (renderPass.includes(FluidRenderOpacity.isOpaque(fluid))) {
-                if (deferredTransparent) {
-                    VertexConsumer consumer = buffers.getBuffer(ClearPlasticRenderTypes.fluid());
-                    FluidRenderHelper.INSTANCE.renderFluidBox(
-                FluidRenderOpacity.model(fluid).stillMaterial().sprite(), FluidResource.of(fluid),
-                metrics.minX(),
-                        layerBottom,
-                        metrics.minZ(),
-                        metrics.maxX(),
-                        layerTop,
-                        metrics.maxZ(),
-                FluidRenderOpacity.tint(fluid), consumer,
-                pose.last(), packedLight, true, false
-            );
-                } else if (renderPass == FluidLayerRenderPass.OPAQUE_ONLY) {
-                    // 预绘必须写入主目标深度；FluidRenderHelper 的 buffers 重载会自行选择 translucent。
-                    VertexConsumer consumer = buffers.getBuffer(FluidRenderOpacity.renderType(fluid));
-                    FluidRenderHelper.INSTANCE.renderFluidBox(
-                FluidRenderOpacity.model(fluid).stillMaterial().sprite(), FluidResource.of(fluid),
-                metrics.minX(),
-                        layerBottom,
-                        metrics.minZ(),
-                        metrics.maxX(),
-                        layerTop,
-                        metrics.maxZ(),
-                FluidRenderOpacity.tint(fluid), consumer,
-                pose.last(), packedLight, true, false
-            );
-                } else {
-                    FluidRenderHelper.INSTANCE.renderFluidBox(
-                FluidRenderOpacity.model(fluid).stillMaterial().sprite(), FluidResource.of(fluid),
-                metrics.minX(),
-                        layerBottom,
-                        metrics.minZ(),
-                        metrics.maxX(),
-                        layerTop,
-                        metrics.maxZ(),
-                FluidRenderOpacity.tint(fluid), buffers.getBuffer(FluidRenderOpacity.renderType(fluid)),
-                pose.last(), packedLight, true, false
-            );
-                }
+                var layer = deferredTransparent ? ClearPlasticRenderTypes.fluid() : FluidRenderOpacity.renderType(fluid);
+                FluidRenderHelper.INSTANCE.renderFluidBox(
+                    FluidRenderOpacity.model(fluid).stillMaterial().sprite(), FluidResource.of(fluid),
+                    metrics.minX(), layerBottom, metrics.minZ(), metrics.maxX(), layerTop, metrics.maxZ(),
+                    FluidRenderOpacity.tint(fluid), FluidRenderOpacity.vertices(buffers, layer),
+                    pose.last(), packedLight, true, false
+                );
             }
             if (renderOverlays) {
                 PlasticOilCatalysisRenderer.renderContainerOverlay(

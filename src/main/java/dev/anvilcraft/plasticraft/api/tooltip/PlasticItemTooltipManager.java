@@ -353,6 +353,9 @@ public final class PlasticItemTooltipManager {
                 tooltip.add(Component.translatable(
                     "tooltip.anvilcraftplasticraft.molded_tray"
                 ).withStyle(ChatFormatting.GRAY));
+                tooltip.add(Component.translatable(
+                    "tooltip.anvilcraftplasticraft.molded_tray_output"
+                ).withStyle(ChatFormatting.GRAY));
             }
         });
     }

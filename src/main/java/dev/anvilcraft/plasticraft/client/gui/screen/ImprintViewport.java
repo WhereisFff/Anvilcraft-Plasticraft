@@ -79,11 +79,11 @@ final class ImprintViewport {
 
     record Frame(int x, int y, int width, int height) {
         int columnAt(double pointerX, int columns) {
-            return Math.clamp((int) Math.floor((pointerX - this.x) * columns / this.width), 0, columns - 1);
+            return (int) Math.floor((pointerX - this.x) * columns / this.width);
         }
 
         int rowAt(double pointerY, int rows) {
-            return Math.clamp((int) Math.floor((pointerY - this.y) * rows / this.height), 0, rows - 1);
+            return (int) Math.floor((pointerY - this.y) * rows / this.height);
         }
     }
 }

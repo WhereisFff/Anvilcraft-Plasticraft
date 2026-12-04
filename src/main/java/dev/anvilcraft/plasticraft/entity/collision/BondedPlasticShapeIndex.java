@@ -34,11 +34,15 @@ public final class BondedPlasticShapeIndex {
     private BondedPlasticShapeIndex() {
     }
 
-    public static void refresh(BondedEntityBlockEntity bonded) {
+    public static boolean refresh(BondedEntityBlockEntity bonded) {
         Level level = bonded.getLevel();
-        if (level == null) return;
+        if (level == null) {
+            return false;
+        }
         BlockPos anchor = bonded.getBlockPos().immutable();
-        replace(level, anchor, createEntry(bonded, anchor));
+        Entry entry = createEntry(bonded, anchor);
+        replace(level, anchor, entry);
+        return entry != null;
     }
 
     public static void replace(Level level, BlockPos anchor, @Nullable Entry replacement) {
@@ -72,6 +76,10 @@ public final class BondedPlasticShapeIndex {
 
     public static List<Entry> extendedCollisionEntries(BlockGetter getter, AABB bounds) {
         return entries(getter, bounds, QueryKind.EXTENDED_COLLISION);
+    }
+
+    public static List<Entry> interactionEntries(BlockGetter getter, AABB bounds) {
+        return entries(getter, bounds, QueryKind.INTERACTION);
     }
 
     public static List<Entry> rayEntries(BlockGetter getter, AABB bounds) {
@@ -199,6 +207,7 @@ public final class BondedPlasticShapeIndex {
     private enum QueryKind {
         COLLISION,
         EXTENDED_COLLISION,
+        INTERACTION,
         EXTENDED_INTERACTION
     }
 
@@ -268,7 +277,7 @@ public final class BondedPlasticShapeIndex {
                     for (Entry entry : entries.values()) {
                         AABB entryBounds = switch (kind) {
                             case COLLISION, EXTENDED_COLLISION -> entry.collisionBounds;
-                            case EXTENDED_INTERACTION -> entry.interactionBounds;
+                            case INTERACTION, EXTENDED_INTERACTION -> entry.interactionBounds;
                         };
                         if (kind == QueryKind.EXTENDED_COLLISION && !entry.collisionExtendsAnchor
                             || kind == QueryKind.EXTENDED_INTERACTION && !entry.interactionExtendsAnchor && entry.travel == null) {

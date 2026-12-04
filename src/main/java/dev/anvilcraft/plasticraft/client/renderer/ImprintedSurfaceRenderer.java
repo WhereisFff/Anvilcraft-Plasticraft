@@ -14,6 +14,8 @@ import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.client.renderer.block.BlockStateModelSet;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -30,7 +32,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -45,21 +48,38 @@ import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+
+import static dev.anvilcraft.plasticraft.client.renderer.ImprintCorners.coordinate;
 
 /** 将已贴图案烘焙进区块网格，手持物品的预览使用同一组像素坐标。 */
 @EventBusSubscriber(modid = AnvilcraftPlasticraft.MOD_ID, value = Dist.CLIENT)
 public final class ImprintedSurfaceRenderer {
     // 简易溜槽等模型略大于原版选框。绘制正面时越过这层微小偏差，命中和碰撞仍使用原平面。
     private static final double SURFACE_BIAS = 1d / 512;
-    private static final Identifier PIXEL = AnvilcraftPlasticraft.of("block/imprint_pixel");
-    private static final ContextKey<PlasticRenderGeometry> PREVIEW = new ContextKey<>(AnvilcraftPlasticraft.of("imprint_preview"));
+    private static final Direction[] DIRECTIONS = Direction.values();
+    private static final double WALLPAPER_COVER_BIAS = 1d / 8192;
+    private static final Identifier PIXEL = Identifier.fromNamespaceAndPath(AnvilcraftPlasticraft.MOD_ID, "block/imprint_pixel");
+    private static final ContextKey<PlasticRenderGeometry> PREVIEW = new ContextKey<>(
+        Identifier.fromNamespaceAndPath(AnvilcraftPlasticraft.MOD_ID, "imprint_preview"));
     private static @Nullable Preview cached;
     private static final ImprintAim AIM = new ImprintAim();
+    private static final EntityStickerAim ENTITY_AIM = new EntityStickerAim();
 
     private ImprintedSurfaceRenderer() {
+    }
+
+    public static void clearEntityAim() {
+        ENTITY_AIM.clear();
+        AIM.clear();
+        cached = null;
     }
 
     @SubscribeEvent
@@ -69,81 +89,154 @@ public final class ImprintedSurfaceRenderer {
         if (data == null) {
             return;
         }
-        var tiles = data.section(origin.getY()).stream().filter(tile -> !tile.areas().isEmpty()).toList();
+        var tiles = data.section(origin.getY());
         if (tiles.isEmpty()) {
             return;
         }
-        var atlas = Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
+        var minecraft = Minecraft.getInstance();
+        var atlas = minecraft.getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
+        var models = minecraft.getModelManager().getBlockStateModelSet();
         var ink = atlas.getSprite(PIXEL);
-        var nearby = neighboringTiles(event.getLevel(), tiles);
-        var sheets = tiles.stream().map(tile -> new Sheet(tile, atlas.getSprite(tile.material().sprite(tile.color())))).toList();
-        event.addRenderer(context -> {
-            var section = new ImprintCorners.Section(nearby);
-            for (Sheet sheet : sheets) {
-                var offset = Vec3.atLowerCornerOf(sheet.tile.pos().subtract(origin));
-                renderTile(context, sheet.tile, offset, ink, sheet.material, section);
-            }
-        });
+        var level = event.getLevel();
+        var nearby = neighboringTiles(origin, tiles, edge -> ImprintedSurfaces.get(level, edge));
+        event.addRenderer(context -> renderSection(origin, tiles, nearby, ink, atlas::getSprite, models,
+            context.getRegion(), context::getOrCreateChunkBuffer));
     }
 
-    private static Map<BlockPos, List<ImprintTile>> neighboringTiles(Level level, List<ImprintTile> tiles) {
+    static void renderSection(BlockPos origin, List<ImprintTile> tiles, Map<BlockPos, List<ImprintTile>> nearby, TextureAtlasSprite ink,
+                              Function<Identifier, TextureAtlasSprite> materialSprites, BlockStateModelSet models,
+                              BlockAndTintGetter region, Function<ChunkSectionLayer, VertexConsumer> getBuffer) {
+        var section = new ImprintCorners.Section(nearby);
+        var occlusion = new ImprintOcclusion();
+        Map<BlockPos, Host> hosts = new HashMap<>();
+        Map<ChunkSectionLayer, VertexConsumer> layers = new EnumMap<>(ChunkSectionLayer.class);
+        Function<ChunkSectionLayer, VertexConsumer> buffers = layer -> layers.computeIfAbsent(layer, getBuffer);
+        Map<Identifier, TextureAtlasSprite> materials = new HashMap<>();
+        float[] shades = new float[DIRECTIONS.length];
+        int[] tints = new int[DIRECTIONS.length];
+        for (var side : DIRECTIONS) {
+            shades[side.ordinal()] = region.cardinalLighting().byFace(side);
+            tints[side.ordinal()] = ARGB.scaleRGB(-1, shades[side.ordinal()]);
+        }
+        for (var tile : tiles) {
+            var host = hosts.computeIfAbsent(tile.pos(), pos -> {
+                var state = region.getBlockState(pos);
+                boolean opaque = opaqueState(state) && occlusion.opaque(models, region, pos, state);
+                return new Host(Vec3.atLowerCornerOf(pos.subtract(origin)), lights(region, pos), opaque);
+            });
+            var material = materials.computeIfAbsent(tile.material().sprite(tile.color()), materialSprites);
+            boolean hideBack = hidesBack(tile, host.opaque);
+            renderTile(tile, host.offset, ink, material, section, buffers, host.lights, tints, shades[tile.face().ordinal()], hideBack);
+        }
+    }
+
+    static Map<BlockPos, List<ImprintTile>> neighboringTiles(BlockPos origin, List<ImprintTile> tiles,
+                                                            Function<BlockPos, @Nullable ImprintedSurfaces> lookup) {
         Map<BlockPos, List<ImprintTile>> neighbors = new HashMap<>();
-        for (BlockPos center : tiles.stream().map(ImprintTile::pos).distinct().toList()) {
-            for (BlockPos pos : BlockPos.betweenClosed(center.offset(-1, -1, -1), center.offset(1, 1, 1))) {
-                neighbors.computeIfAbsent(pos.immutable(), p -> {
-                    ImprintedSurfaces data = ImprintedSurfaces.get(level, p);
-                    return data == null ? List.of() : data.tilesAt(p).stream().filter(t -> t.depth() <= 1 && !t.areas().isEmpty()).toList();
-                });
+        for (var tile : tiles) {
+            neighbors.computeIfAbsent(tile.pos(), ignored -> new ArrayList<>()).add(tile);
+        }
+        Set<BlockPos> sections = new HashSet<>();
+        for (var pos : neighbors.keySet()) {
+            int x = pos.getX() - origin.getX();
+            int y = pos.getY() - origin.getY();
+            int z = pos.getZ() - origin.getZ();
+            for (int dx = x == 0 ? -1 : 0; dx <= (x == 15 ? 1 : 0); dx++) {
+                for (int dy = y == 0 ? -1 : 0; dy <= (y == 15 ? 1 : 0); dy++) {
+                    for (int dz = z == 0 ? -1 : 0; dz <= (z == 15 ? 1 : 0); dz++) {
+                        if (dx != 0 || dy != 0 || dz != 0) {
+                            sections.add(origin.offset(dx * 16, dy * 16, dz * 16));
+                        }
+                    }
+                }
+            }
+        }
+        for (var edge : sections) {
+            var neighbor = lookup.apply(edge);
+            if (neighbor == null) {
+                continue;
+            }
+            for (var tile : neighbor.section(edge.getY())) {
+                var pos = tile.pos();
+                if (inBorder(pos.getX() - origin.getX()) && inBorder(pos.getY() - origin.getY()) && inBorder(pos.getZ() - origin.getZ())) {
+                    neighbors.computeIfAbsent(pos, ignored -> new ArrayList<>()).add(tile);
+                }
             }
         }
         return neighbors;
     }
 
-    private record Sheet(ImprintTile tile, TextureAtlasSprite material) {
+    private static boolean inBorder(int coordinate) {
+        return coordinate >= -1 && coordinate <= 16;
     }
 
-    static void renderTile(AddSectionGeometryEvent.SectionRenderingContext context, ImprintTile tile, Vec3 offset,
-                           TextureAtlasSprite ink, TextureAtlasSprite material, ImprintCorners.Section section) {
-        var region = context.getRegion();
-        int centerLight = LevelRenderer.getLightCoords(region, tile.pos());
-        int[] lights = new int[6];
-        int[] tints = new int[6];
-        for (Direction direction : Direction.values()) {
-            lights[direction.ordinal()] = LightCoordsUtil.max(centerLight,
-                LevelRenderer.getLightCoords(region, tile.pos().relative(direction)));
-            tints[direction.ordinal()] = ARGB.scaleRGB(-1, region.cardinalLighting().byFace(direction));
+    static boolean opaqueState(BlockState state) {
+        return state.isSolidRender() && state.getRenderShape() == RenderShape.MODEL && !state.hasOffsetFunction();
+    }
+
+    static boolean hidesBack(ImprintTile tile, boolean opaqueHost) {
+        return opaqueHost && !tile.wallpaper() && tile.depth() == 1;
+    }
+
+    private record Host(Vec3 offset, int[] lights, boolean opaque) {
+    }
+
+    private static int[] lights(BlockAndTintGetter region, BlockPos pos) {
+        int center = LevelRenderer.getLightCoords(region, pos);
+        int[] result = new int[DIRECTIONS.length];
+        for (Direction side : DIRECTIONS) {
+            result[side.ordinal()] = LightCoordsUtil.max(center, LevelRenderer.getLightCoords(region, pos.relative(side)));
         }
+        return result;
+    }
+
+    static void renderTile(ImprintTile tile, Vec3 offset, TextureAtlasSprite ink, TextureAtlasSprite material,
+                           ImprintCorners.Section section, Function<ChunkSectionLayer, VertexConsumer> buffers,
+                           int[] lights, int[] tints, float frontShade, boolean hideBack) {
         Direction front = tile.face();
-        Direction back = front.getOpposite();
-        double frontDepth = tile.depth() + SURFACE_BIAS;
-        double backDepth = tile.wallpaper() ? tile.backDepth() : tile.depth();
-        var materialLayer = tile.material().isTransparent() ? ChunkSectionLayer.TRANSLUCENT : ChunkSectionLayer.SOLID;
-        var plastic = context.getOrCreateChunkBuffer(materialLayer);
-        float frontShade = region.cardinalLighting().byFace(front);
         float u = ink.getU(0.5f);
         float v = ink.getV(0.5f);
-        var edges = section.rim(tile);
+        int light = lights[front.ordinal()];
         var corners = section.at(tile.pos());
-        for (var area : tile.areas()) {
-            var layer = (area.color() >>> 24) == 255 ? ChunkSectionLayer.SOLID : ChunkSectionLayer.TRANSLUCENT;
-            var paint = context.getOrCreateChunkBuffer(layer);
-            Vec3[] face = corners(tile, area, frontDepth);
-            int tint = ARGB.scaleRGB(area.color(), frontShade);
-            corners.front(tile, face, SURFACE_BIAS, patch -> inkFace(paint, patch, offset, tint, u, v, lights[front.ordinal()]));
-            materialFace(plastic, material, back, corners(tile, area, backDepth),
-                true, offset, tints[back.ordinal()], lights[back.ordinal()]);
-        }
-        for (var edge : edges) {
-            var layer = (edge.color() >>> 24) == 255 ? ChunkSectionLayer.SOLID : ChunkSectionLayer.TRANSLUCENT;
-            var buffer = context.getOrCreateChunkBuffer(layer);
+        drawInk(tile, section.visibleWallpaper(tile), corners, offset, buffers, SURFACE_BIAS, frontShade, light, u, v);
+        drawInk(tile, section.coveredWallpaper(tile), corners, offset, buffers,
+            SURFACE_BIAS - WALLPAPER_COVER_BIAS, frontShade, light, u, v);
+        for (var edge : section.rim(tile)) {
+            var buffer = buffers.apply(inkLayer(edge.color()));
             int tint = ARGB.scaleRGB(edge.color(), frontShade);
-            corners.emit(tile, edge, SURFACE_BIAS, face -> inkFace(buffer, face, offset, tint, u, v, lights[front.ordinal()]));
-            if (tile.wallpaper()) {
-                Direction normal = edge.side().direction(front);
-                materialFace(plastic, material, normal, edge.wall(tile, tile.depth(), backDepth), false,
-                    offset, tints[normal.ordinal()], lights[normal.ordinal()]);
+            corners.emit(tile, edge, SURFACE_BIAS, face -> inkFace(buffer, face, offset, tint, u, v, light));
+        }
+        if (hideBack) {
+            return;
+        }
+        var plastic = buffers.apply(tile.material().isTransparent() ? ChunkSectionLayer.TRANSLUCENT : ChunkSectionLayer.SOLID);
+        Direction back = front.getOpposite();
+        double backDepth = tile.wallpaper() ? tile.backDepth() : tile.depth();
+        for (var area : tile.coverageAreas()) {
+            materialFace(plastic, material, back, corners(tile, area, backDepth), true, offset,
+                tints[back.ordinal()], lights[back.ordinal()]);
+        }
+        if (tile.wallpaper()) {
+            for (var edge : section.materialRim(tile)) {
+                Direction side = edge.side().direction(front);
+                materialFace(plastic, material, side, edge.wall(tile, tile.depth(), backDepth), false,
+                    offset, tints[side.ordinal()], lights[side.ordinal()]);
             }
         }
+    }
+
+    private static void drawInk(ImprintTile tile, List<ImprintTile.Area> areas, ImprintCorners corners, Vec3 offset,
+                                Function<ChunkSectionLayer, VertexConsumer> buffers, double bias, float shade,
+                                int light, float u, float v) {
+        for (var area : areas) {
+            var buffer = buffers.apply(inkLayer(area.color()));
+            int tint = ARGB.scaleRGB(area.color(), shade);
+            corners.front(tile, corners(tile, area, tile.depth() + bias), bias, patch -> inkFace(buffer, patch, offset, tint, u, v, light));
+        }
+    }
+
+    private static ChunkSectionLayer inkLayer(int color) {
+        return color >>> 24 == 255 ? ChunkSectionLayer.SOLID : ChunkSectionLayer.TRANSLUCENT;
     }
 
     private static void inkFace(VertexConsumer buffer, Vec3[] corners, Vec3 offset, int tint, float u, float v, int light) {
@@ -181,14 +274,14 @@ public final class ImprintedSurfaceRenderer {
     }
 
     private static void vertex(VertexConsumer buffer, Vec3 p, Vec3 offset, int tint, float u, float v, int light) {
-        buffer.addVertex((float) (p.x + offset.x), (float) (p.y + offset.y), (float) (p.z + offset.z))
+        buffer.addVertex(coordinate(p.x, offset.x), coordinate(p.y, offset.y), coordinate(p.z, offset.z))
             .setColor(tint).setUv(u, v).setLight(light);
     }
 
     private static @Nullable UseOnContext aim(Minecraft minecraft) {
         var player = minecraft.player;
         if (player == null || player.isSpectator() || minecraft.screen != null || !minecraft.isWindowActive()) {
-            AIM.clear();
+            clearEntityAim();
             return null;
         }
         InteractionHand hand = player.getMainHandItem().getItem() instanceof ImprintedSheetItem
@@ -196,8 +289,17 @@ public final class ImprintedSurfaceRenderer {
         var stack = player.getItemInHand(hand);
         var pattern = stack.get(PlasticraftDataComponents.IMPRINT_PATTERN.get());
         if (!(stack.getItem() instanceof ImprintedSheetItem) || pattern == null) {
-            AIM.clear();
+            clearEntityAim();
             return null;
+        }
+        if (stack.getItem() instanceof ImprintedSheetItem sheet && !sheet.wallpaper()) {
+            var contact = ENTITY_AIM.resolve(minecraft, hand);
+            if (contact != null || EntityStickerAim.plasticHit(minecraft)) {
+                AIM.clear();
+                return null;
+            }
+        } else {
+            ENTITY_AIM.clear();
         }
         BlockHitResult pointed = minecraft.hitResult instanceof BlockHitResult block
             && block.getType() == HitResult.Type.BLOCK && !block.isWorldBorderHit()
@@ -227,12 +329,15 @@ public final class ImprintedSurfaceRenderer {
             return;
         }
         var minecraft = Minecraft.getInstance();
+        if (ENTITY_AIM.use(minecraft, event)) {
+            return;
+        }
         var context = aim(minecraft);
         var player = minecraft.player;
         if (context == null || context.getHand() != event.getHand() || player == null || minecraft.gameMode == null) {
             return;
         }
-        boolean swing = event.shouldSwingHand();
+        final boolean swing = event.shouldSwingHand();
         event.setCanceled(true);
         event.setSwingHand(false);
         if (!canReachTarget(player, context)) {
@@ -292,6 +397,14 @@ public final class ImprintedSurfaceRenderer {
     @SubscribeEvent
     public static void extract(ExtractLevelRenderStateEvent event) {
         var minecraft = Minecraft.getInstance();
+        if (!minecraft.options.hideGui && EntityStickerAim.plasticHit(minecraft)) {
+            var preview = ENTITY_AIM.preview(minecraft, event.getCamera().position());
+            if (preview != null) {
+                event.getRenderState().setRenderData(PREVIEW, preview);
+                cached = null;
+                return;
+            }
+        }
         var context = aim(minecraft);
         if (context == null || minecraft.options.hideGui || minecraft.player == null) {
             cached = null;

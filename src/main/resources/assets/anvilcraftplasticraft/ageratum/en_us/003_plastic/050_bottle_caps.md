@@ -6,7 +6,7 @@ navigation:
 
 # Plastic Bottle Caps and Big Buttons
 
-Select the red bottle cap icon in the Plastic Molding Chamber, then model the cap. To match the original Big Red Button cap, add a cube with an 8 × 8 pixel base and a height of 4 pixels. Both dimensions of the cap’s bottom face must be less than 12 pixels. The rest of the model may extend beyond the base, including to one side.
+Bottle caps require 3D printing and cannot be cast. Install a 3D Printing Component on the Plastic Molding Chamber, then select the red bottle cap icon and model the cap. To match the original Big Red Button cap, add a cube with an 8 × 8 pixel base and a height of 4 pixels. Both dimensions of the cap’s bottom face must be less than 12 pixels. The rest of the model may extend beyond the base, including to one side.
 
 Use the Alt menu while holding a Big Red Button or aiming at a placed button to remove its cap. This works with any dye color, hammer-stamped caps, mounted blocks, and molded caps. Removing a mounted block or molded cap returns the item.
 

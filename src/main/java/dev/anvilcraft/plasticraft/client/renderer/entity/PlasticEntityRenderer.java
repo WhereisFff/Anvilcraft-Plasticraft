@@ -4,11 +4,11 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
+import dev.anvilcraft.plasticraft.entity.PlasticModelPose;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
-import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
 /** 各种材料在提取阶段解算外形和内容物，黏合方块也可以按自身光照提取相同网格。 */
@@ -46,11 +46,7 @@ public abstract class PlasticEntityRenderer<T extends AbstractPlasticEntity> ext
     }
 
     static float hitWobbleAngle(AbstractPlasticEntity entity, float partialTick) {
-        float elapsed = (float) (entity.level().getGameTime() - entity.lastHit()) + partialTick;
-        if (elapsed >= 0 && elapsed < AbstractPlasticEntity.WOBBLE_DURATION_TICKS) {
-            return Mth.sin(elapsed / 1.5f * Mth.PI) * 3f;
-        }
-        return 0;
+        return PlasticModelPose.hitWobbleAngle(entity, partialTick);
     }
 
     @Override

@@ -1,9 +1,14 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormatElement;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.block.FluidModel;
 import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.neoforged.neoforge.client.model.pipeline.VertexConsumerWrapper;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 /** 统一判定容器内流体是否应作为不透明内容写入深度。 */
@@ -16,12 +21,23 @@ public final class FluidRenderOpacity {
         return !model(fluid).layer().translucent();
     }
 
-    /** 流体顶点只提供位置、颜色、纹理与光照，使用对应移动方块渲染层以匹配 BLOCK 顶点格式。 */
+    /** 液体与容器玻璃共用透明批次，以便按面排序，并保留实体着色器的方向光。 */
     public static RenderType renderType(FluidStack fluid) {
-        return switch (model(fluid).layer()) {
-            case SOLID -> RenderTypes.solidMovingBlock();
-            case CUTOUT -> RenderTypes.cutoutMovingBlock();
-            case TRANSLUCENT -> RenderTypes.translucentMovingBlock();
+        return isOpaque(fluid) ? Sheets.cutoutBlockSheet() : Sheets.translucentBlockSheet();
+    }
+
+    /** 离屏视口直接写实体顶点，须补齐流体绘制器省略的覆层坐标。世界几何缓存已提供相同默认值。 */
+    public static VertexConsumer vertices(MultiBufferSource buffers, RenderType type) {
+        VertexConsumer vertices = buffers.getBuffer(type);
+        if (buffers instanceof PlasticRenderGeometry || !type.format().contains(VertexFormatElement.UV1)) {
+            return vertices;
+        }
+        return new VertexConsumerWrapper(vertices) {
+            @Override
+            public VertexConsumer addVertex(float x, float y, float z) {
+                this.parent.addVertex(x, y, z).setOverlay(OverlayTexture.NO_OVERLAY);
+                return this;
+            }
         };
     }
 

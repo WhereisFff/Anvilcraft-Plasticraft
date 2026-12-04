@@ -6,6 +6,7 @@ import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.HardenedResinAnvilBlock;
 import dev.anvilcraft.plasticraft.block.HardenedResinCauldronBlock;
 import dev.anvilcraft.plasticraft.block.HighViscosityResinFluidBlock;
+import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.block.piston.HighViscosityPistonBudget;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.ElasticPlasticEntity;
@@ -2981,6 +2982,68 @@ public final class PlasticAnvilGameTests {
             pot.discard();
         }
         helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 50)
+    @EmptyTemplate(value = "17x9x12", floor = true)
+    @TestHolder(description = "原版和塑料铁砧跨格自由下落时，底面的方块锅、实体锅和方块化锅各加工一次")
+    static void fallingAnvilsProcessFourCauldrons(ExtendedGameTestHelper helper) {
+        List<Runnable> assertions = new ArrayList<>();
+        for (boolean vanilla : List.of(false, true)) {
+            for (int blockCount : List.of(0, 2, 4)) {
+                BlockPos corner = new BlockPos(3 + blockCount * 2, 2, vanilla ? 8 : 3);
+                for (int i = 0; i < 4; i++) {
+                    BlockPos pos = corner.offset(i % 2 - 1, 0, i / 2 - 1);
+                    String name = (vanilla ? "原版铁砧" : "硬化树脂铁砧") + "，锅位 " + pos;
+                    if (i < blockCount) {
+                        helper.setBlock(pos, Blocks.CAULDRON);
+                        Vec3 center = helper.absolutePos(pos).getCenter();
+                        ItemEntity input = new ItemEntity(helper.getLevel(), center.x, center.y + 0.125, center.z,
+                            new ItemStack(Items.STICK, 2), 0, 0, 0);
+                        input.setNoGravity(true);
+                        helper.getLevel().addFreshEntity(input);
+                        AABB cell = new AABB(helper.absolutePos(pos));
+                        assertions.add(() -> {
+                            List<ItemEntity> items = helper.getLevel().getEntitiesOfClass(ItemEntity.class, cell);
+                            check(items.stream().filter(item -> item.getItem().is(Items.STICK))
+                                .mapToInt(item -> item.getItem().getCount()).sum() == 1, name + " 应剩余一根木棍");
+                            check(items.stream().filter(item -> item.getItem().is(Items.DIAMOND))
+                                .mapToInt(item -> item.getItem().getCount()).sum() == 1, name + " 应产出一颗钻石");
+                        });
+                    } else {
+                        HardenedResinCauldronEntity pot = createPot(helper, pos.getBottomCenter(), PlasticEntityOrientation.DEFAULT);
+                        pot.setNoGravity(true);
+                        if (blockCount == 2 && i == 2) {
+                            helper.setBlock(pos, pot.getDisplayState().setValue(AbstractPlasticEntityBlock.BONDED, true));
+                            var bonded = (BondedEntityBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(pos));
+                            check(bonded != null && bonded.initialize(pot, pot.getDisplayState(), Direction.UP,
+                                PlasticEntityOrientation.DEFAULT, true), name + " 方块化失败");
+                            pot.discard();
+                            pot = (HardenedResinCauldronEntity) bonded.getOrCreateRenderEntity();
+                        }
+                        HardenedResinCauldronEntity target = pot;
+                        check(PlasticraftTestData.items(target.getInput()).insertItem(0, new ItemStack(Items.STICK, 2), false).isEmpty(),
+                            name + " 无法装入木棍");
+                        assertions.add(() -> {
+                            check(countItem(PlasticraftTestData.items(target.getInput()), Items.STICK) == 1, name + " 应剩余一根木棍");
+                            check(countItem(PlasticraftTestData.items(target.getOutput()), Items.DIAMOND) == 1, name + " 应产出一颗钻石");
+                        });
+                    }
+                }
+                BlockPos start = corner.above(4);
+                if (vanilla) {
+                    helper.setBlock(start, Blocks.ANVIL);
+                    FallingBlockEntity anvil = FallingBlockEntity.fall(helper.getLevel(), helper.absolutePos(start), Blocks.ANVIL.defaultBlockState());
+                    anvil.setPos(helper.absoluteVec(Vec3.atLowerCornerOf(start)));
+                } else {
+                    createAnvil(helper, Vec3.atLowerCornerOf(start));
+                }
+            }
+        }
+        helper.runAfterDelay(35, () -> {
+            assertions.forEach(Runnable::run);
+            helper.succeed();
+        });
     }
 
     @GameTest(timeoutTicks = 20)

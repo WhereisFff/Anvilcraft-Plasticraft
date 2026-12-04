@@ -51,6 +51,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.stats.Stats;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
@@ -58,6 +59,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BasePressurePlateBlock;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gameevent.GameEvent;
@@ -68,10 +71,12 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.FluidUtil;
 import net.neoforged.neoforge.items.ItemStackHandler;
 import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.access.ItemAccess;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
 import net.neoforged.neoforge.transfer.item.ItemResource;
 import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler;
@@ -531,6 +536,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         ItemStack synchronizedStack = moldedData
             .map(data -> {
                 ItemStack copy = stack.copyWithCount(1);
+                copy.remove(PlasticraftDataComponents.ENTITY_STICKERS.get());
                 MoldedPlasticData setView = data.withContents(data.contents().renderView());
                 MoldedPlasticData.set(copy, setView.withOrientation(PlasticEntityOrientation.DEFAULT));
                 return copy;
@@ -695,19 +701,66 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     }
 
     @Override
-    public InteractionResult interactAt(Player player, Vec3 location, InteractionHand hand) {
+    protected InteractionResult interactBeforeSurfaceUse(Player player, InteractionHand hand) {
+        if (!player.isShiftKeyDown() && (this.isMoldedTray() || MoldedLargeCauldronInteraction.applies(this))) {
+            return InteractionResult.PASS;
+        }
+        return super.interactBeforeSurfaceUse(player, hand);
+    }
+
+    @Override
+    public boolean allowsSurfaceUse(Player player, InteractionHand hand, Vec3 location) {
+        if (!super.allowsSurfaceUse(player, hand, location)) {
+            return false;
+        }
+        if (player.isShiftKeyDown()) {
+            return true;
+        }
+        Optional<MoldedPlasticData> data = this.getMoldedData();
+        if (data.isEmpty()) {
+            return true;
+        }
+        MoldedPlasticData molded = data.orElseThrow();
+        if (MoldingProductTypes.isCrate(molded.finalType()) || this.isMoldedAnvil()) {
+            return false;
+        }
+        ItemStack held = player.getItemInHand(hand);
+        if (this.isMoldedTray()) {
+            Optional<MoldedTrayCell> cell = this.trayCellAt(location);
+            if (cell.isEmpty()) {
+                return true;
+            }
+            Optional<MoldedTrayComponent> existing = molded.contents().trayComponent(cell.orElseThrow());
+            if (existing.isEmpty()) {
+                return !supportsTrayCell(molded, cell.orElseThrow()) || !MoldedTrayComponentSupport.isSupportedItem(held);
+            }
+            BlockState state = existing.orElseThrow().state();
+            return state.is(Blocks.REDSTONE_TORCH) || state.getBlock() instanceof BasePressurePlateBlock
+                || state.is(BlockTags.PRESSURE_PLATES);
+        }
+        return !MoldingProductTypes.holdsFluids(molded.finalType())
+            || held.getCapability(Capabilities.Fluid.ITEM, ItemAccess.forPlayerInteraction(player, hand)) == null;
+    }
+
+    @Override
+    public InteractionResult interactAtHit(Player player, Vec3 location, InteractionHand hand) {
         if (MoldedLargeCauldronInteraction.applies(this) && !player.isShiftKeyDown()
             && !player.getItemInHand(hand).is(ModItemTags.ANVIL_HAMMER)) {
             this.plasticraft$wakeFromRest();
-            return this.interactCauldron(player, hand, location);
+            InteractionResult result = this.interactCauldron(player, hand, location);
+            return result == InteractionResult.PASS && !player.getItemInHand(hand).isEmpty()
+                ? InteractionResult.CONSUME.withoutItem() : result;
         }
-        if (this.isMoldedTray()) {
+        if (this.isMoldedTray() && !player.getItemInHand(hand).is(ModItemTags.ANVIL_HAMMER)) {
+            this.plasticraft$wakeFromRest();
             Optional<MoldedTrayCell> target = this.trayCellAt(location);
             if (target.isPresent()) {
                 MoldedTrayCell cell = target.orElseThrow();
                 if (!player.isShiftKeyDown()) {
                     InteractionResult result = this.interactTrayCell(player, hand, cell);
-                    if (result != InteractionResult.PASS) return result;
+                    if (result != InteractionResult.PASS) {
+                        return result;
+                    }
                 } else if (player.getItemInHand(hand).isEmpty()) {
                     BlockPos position = MoldedTrayRedstoneNetwork.componentPosition(this, cell);
                     if (!player.getAbilities().mayBuild || !this.level().mayInteract(player, position)) {
@@ -716,7 +769,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
                     if (this.getMoldedData().flatMap(data -> data.contents().trayComponent(cell)).isEmpty()) {
                         return InteractionResult.PASS;
                     }
-                    if (this.level().isClientSide()) return InteractionResult.SUCCESS;
+                    if (this.level().isClientSide()) {
+                        return InteractionResult.SUCCESS;
+                    }
                     if (this.getMoldedTrayRuntime(cell).extract(player)) {
                         this.level().playSound(
                             null,
@@ -732,7 +787,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
                 }
             }
         }
-        return super.interactAt(player, location, hand);
+        return super.interactAtHit(player, location, hand);
     }
 
     private Optional<MoldedTrayCell> trayCellAt(Vec3 relativeLocation) {
@@ -792,13 +847,23 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
 
     @Override
     public ItemStack getCompletePickResult() {
-        return this.withCauldronPickState(super.getCompletePickResult());
+        ItemStack stack = this.withCauldronPickState(super.getCompletePickResult());
+        MoldedPlasticData.get(stack).filter(data -> MoldingProductTypes.isTank(data.finalType())).ifPresent(data -> {
+            List<FluidStack> fluids = this.moldedFluidHandler.copyFluids();
+            // 中键可放置多个储罐，每个储罐首次修改时创建自己的仓储记录。
+            MoldedPlasticData.set(stack, data.withStorageId(Optional.empty())
+                .withContents(new MoldedPlasticContents(List.of(), fluids))
+                .withSummary(MoldedPlasticContentSummary.create(data.finalType(), data.capacity(), List.of(), fluids)));
+        });
+        return stack;
     }
 
     @Override
     protected ItemStack prepareInitialPickResult(ItemStack stack) {
         MoldedPlasticCauldronState.clear(stack);
-        MoldedPlasticData.get(stack).ifPresent(data -> MoldedPlasticData.set(stack, data.withoutContents()));
+        MoldedPlasticData.get(stack)
+            .filter(data -> !MoldingProductTypes.isTank(data.finalType()))
+            .ifPresent(data -> MoldedPlasticData.set(stack, data.withoutContents()));
         return stack;
     }
 

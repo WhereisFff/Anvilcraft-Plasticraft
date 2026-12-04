@@ -12,6 +12,7 @@ import dev.anvilcraft.plasticraft.entity.PlasticCauldrons;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.collision.BondedPlasticShapeIndex;
+import dev.anvilcraft.plasticraft.entity.physics.PlasticFaceSupport;
 import dev.anvilcraft.plasticraft.entity.redstone.MoldedTrayLightSource;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.inventory.HardenedResinAnvilMenu;
@@ -107,6 +108,9 @@ public class BondedEntityBlockEntity extends BlockEntity
     private byte hammerReturnFrom = PlasticEntityOrientation.DEFAULT.pack();
     private long hammerReturnStarted = -1L;
     private @Nullable Entity renderEntity;
+    private PlasticFaceSupport.@Nullable Registration faceSupport;
+    private boolean releasing;
+    private boolean unloading;
     private @Nullable VoxelShape bondedInteractionShape;
     private @Nullable VoxelShape bondedCollisionShape;
     private static final ResourceHandler<ItemResource> EMPTY_ITEM_HANDLER = EmptyResourceHandler.instance();
@@ -124,15 +128,54 @@ public class BondedEntityBlockEntity extends BlockEntity
     @Override
     public void onLoad() {
         super.onLoad();
-        BondedPlasticShapeIndex.refresh(this);
+        this.unloading = false;
+        this.refreshShapes();
+    }
+
+    private void refreshShapes() {
+        if (BondedPlasticShapeIndex.refresh(this) && this.renderEntity instanceof AbstractPlasticEntity plastic) {
+            if (this.faceSupport == null) {
+                this.faceSupport = new PlasticFaceSupport.Registration();
+            }
+            this.faceSupport.update(plastic, true);
+        } else {
+            this.clearFaceSupport(true);
+        }
+    }
+
+    public boolean hasFullPatch(Vec3 center, Direction side) {
+        return this.faceSupport != null && this.faceSupport.hasFullPatch(center, side);
+    }
+
+    private void clearFaceSupport(boolean notify) {
+        PlasticFaceSupport.Registration registration = this.faceSupport;
+        this.faceSupport = null;
+        if (registration != null && this.level != null) {
+            registration.clear(this.level, notify);
+        }
+    }
+
+    @Override
+    public void onChunkUnloaded() {
+        this.unloading = true;
+        // 区块会先通知全部方块实体卸载，再统一移除。撤销红石输出时保留同区块所有顶面支撑。
+        if (this.renderEntity instanceof UniversalPlasticEntity universal) {
+            universal.plasticraft$removeVirtualRedstone();
+        }
+        super.onChunkUnloaded();
     }
 
     @Override
     public void setRemoved() {
-        if (this.renderEntity instanceof UniversalPlasticEntity universal) {
+        if (!this.unloading && this.renderEntity instanceof UniversalPlasticEntity universal) {
             universal.plasticraft$removeVirtualRedstone();
         }
-        if (this.level != null) BondedPlasticShapeIndex.remove(this.level, this.worldPosition);
+        if (this.level != null) {
+            BondedPlasticShapeIndex.remove(this.level, this.worldPosition);
+        }
+        if (!this.releasing) {
+            this.clearFaceSupport(!this.unloading);
+        }
         super.setRemoved();
     }
 
@@ -349,7 +392,7 @@ public class BondedEntityBlockEntity extends BlockEntity
             return InteractionResult.SUCCESS;
         }
         Vec3 relativeHit = hit.getLocation().subtract(plasticEntity.position());
-        InteractionResult result = plasticEntity.interactAt(player, relativeHit, hand);
+        InteractionResult result = plasticEntity.interactAtHit(player, relativeHit, hand);
         if (result == InteractionResult.PASS) {
             // 粘合态只在非潜行的普通铁砧交互中补充菜单，否则潜行空手会意外打开界面。
             if (!player.isShiftKeyDown()
@@ -555,18 +598,28 @@ public class BondedEntityBlockEntity extends BlockEntity
 
         BlockState fixedState = this.getBlockState();
         CompoundTag savedData = this.saveWithoutMetadata(serverLevel.registryAccess());
-        if (!serverLevel.setBlock(this.worldPosition, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL)) return null;
-        if (serverLevel.addFreshEntity(restored)) {
-            BondedFallingBlocks.removeAll(serverLevel, this.worldPosition);
-            return restored;
+        // 解胶时两种载体共用支撑计数，直到恢复的实体或回滚的方块完成登记。
+        this.releasing = true;
+        try {
+            if (!serverLevel.setBlock(this.worldPosition, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL)) {
+                return null;
+            }
+            if (serverLevel.addFreshEntity(restored)) {
+                BondedFallingBlocks.removeAll(serverLevel, this.worldPosition);
+                return restored;
+            }
+            serverLevel.setBlock(this.worldPosition, fixedState, Block.UPDATE_ALL);
+            if (serverLevel.getBlockEntity(this.worldPosition) instanceof BondedEntityBlockEntity replacement) {
+                replacement.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, serverLevel.registryAccess(), savedData));
+                replacement.setChangedAndSync();
+            }
+            return null;
+        } finally {
+            this.releasing = false;
+            if (this.isRemoved()) {
+                this.clearFaceSupport(true);
+            }
         }
-
-        serverLevel.setBlock(this.worldPosition, fixedState, Block.UPDATE_ALL);
-        if (serverLevel.getBlockEntity(this.worldPosition) instanceof BondedEntityBlockEntity replacement) {
-            replacement.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, serverLevel.registryAccess(), savedData));
-            replacement.setChangedAndSync();
-        }
-        return null;
     }
 
     public void moved() {
@@ -630,7 +683,7 @@ public class BondedEntityBlockEntity extends BlockEntity
             : -1L;
         this.renderEntity = null;
         this.clearBondedShapeCache();
-        BondedPlasticShapeIndex.refresh(this);
+        this.refreshShapes();
     }
 
     @Override
@@ -697,7 +750,7 @@ public class BondedEntityBlockEntity extends BlockEntity
 
     private void setChangedAndSync() {
         this.setChanged();
-        BondedPlasticShapeIndex.refresh(this);
+        this.refreshShapes();
         Level currentLevel = this.level;
         if (currentLevel == null) return;
         currentLevel.invalidateCapabilities(this.worldPosition);
@@ -724,7 +777,7 @@ public class BondedEntityBlockEntity extends BlockEntity
         this.bondedCollisionShape = null;
     }
 
-    private void captureCachedEntity(boolean sync) {
+    public void captureCachedEntity(boolean sync) {
         if (!this.initialized || this.renderEntity == null || this.level == null || this.level.isClientSide()) return;
         var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, this.renderEntity.registryAccess());
         if (!this.renderEntity.save(output)) return;

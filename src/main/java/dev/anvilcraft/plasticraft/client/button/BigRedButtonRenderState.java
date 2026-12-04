@@ -1,6 +1,7 @@
 package dev.anvilcraft.plasticraft.client.button;
 
 import dev.anvilcraft.plasticraft.button.MountedButtonBlock;
+import dev.anvilcraft.plasticraft.client.renderer.UniversalPlasticItemRenderer;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import net.minecraft.client.renderer.block.BlockModelRenderState;
@@ -15,6 +16,7 @@ public class BigRedButtonRenderState extends BlockEntityRenderState {
     public @Nullable BlockModelRenderState model;
     public MountedBlockProjection.@Nullable Frame projection;
     public @Nullable MountedButtonBlock mounted;
+    public UniversalPlasticItemRenderer.@Nullable Appearance appearance;
     public @Nullable MoldedPlasticData plastic;
     public Vec3 origin = Vec3.ZERO;
     public float progress;

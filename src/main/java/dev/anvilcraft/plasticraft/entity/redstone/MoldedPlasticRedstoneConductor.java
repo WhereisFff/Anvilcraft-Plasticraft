@@ -1,6 +1,8 @@
 package dev.anvilcraft.plasticraft.entity.redstone;
 
+import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.entity.physics.PlasticFaceSupport;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
@@ -10,6 +12,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.SignalGetter;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -29,6 +32,7 @@ import java.util.function.IntSupplier;
 public final class MoldedPlasticRedstoneConductor {
     private static final double SIZE_EPSILON = 1.0E-7D;
     private static final double FACE_EPSILON = 1.0E-5D;
+    private static final Direction[] FACES = Direction.values();
     private static final Map<Level, Network> NETWORKS = new WeakHashMap<>();
     /** 输入查询屏蔽同类导体输出，避免相邻导体用上一刻信号形成无源锁存。 */
     private static final ThreadLocal<Boolean> IGNORE_CONDUCTOR_OUTPUTS = new ThreadLocal<>();
@@ -42,16 +46,19 @@ public final class MoldedPlasticRedstoneConductor {
             && Math.abs(bounds.getZsize() - 1.0D) <= SIZE_EPSILON;
     }
 
+    public static boolean canSupplyWire(AbstractPlasticEntity host) {
+        if (!(host instanceof UniversalPlasticEntity plastic) || !conductsRedstone(plastic)) {
+            return false;
+        }
+        AABB localBounds = plastic.getMoldedData()
+            .map(MoldedPlasticData::surfaceBounds)
+            .orElseGet(() -> plastic.plasticraft$getGeometry().localBounds());
+        return isFullBlockSized(localBounds);
+    }
+
     public static void update(UniversalPlasticEntity host) {
         if (!(host.level() instanceof ServerLevel level)) return;
-        if (host.isRemoved() || !conductsRedstone(host)) {
-            remove(host);
-            return;
-        }
-        AABB localBounds = host.getMoldedData()
-            .map(MoldedPlasticData::surfaceBounds)
-            .orElseGet(() -> host.plasticraft$getGeometry().localBounds());
-        if (!isFullBlockSized(localBounds)) {
+        if (host.isRemoved() || !canSupplyWire(host)) {
             remove(host);
             return;
         }
@@ -112,6 +119,29 @@ public final class MoldedPlasticRedstoneConductor {
             .flatMap(data -> PlasticMaterial.fromMelt(data.material()))
             .map(material -> !material.isTransparent())
             .orElse(true);
+    }
+
+    /** 低四位是附着导线收到的信号，高四位排除粉线输入，供网络向粉线输出时使用。 */
+    public static int wireInput(ServerLevel level, BlockPos support) {
+        if (!PlasticFaceSupport.conducts(level, support)) {
+            return 0;
+        }
+        int total = 0;
+        int nonDust = 0;
+        BlockPos.MutableBlockPos source = new BlockPos.MutableBlockPos();
+        for (Direction face : FACES) {
+            source.setWithOffset(support, face);
+            BlockState state = level.getBlockState(source);
+            int signal = state.getDirectSignal(level, source, face);
+            total = Math.max(total, signal);
+            if (!state.is(Blocks.REDSTONE_WIRE)) {
+                nonDust = Math.max(nonDust, signal);
+                if (nonDust == 15) {
+                    break;
+                }
+            }
+        }
+        return total | nonDust << 4;
     }
 
     private static int receivedDirectSignal(UniversalPlasticEntity host, AABB bounds) {

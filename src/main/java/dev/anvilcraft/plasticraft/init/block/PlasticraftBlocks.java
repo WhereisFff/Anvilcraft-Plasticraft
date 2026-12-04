@@ -27,7 +27,9 @@ import dev.anvilcraft.plasticraft.block.UniversalPlasticBlock;
 import dev.anvilcraft.plasticraft.block.UniversalPlasticMeltCauldronBlock;
 import dev.anvilcraft.plasticraft.block.UniversalPlasticMeltFluidBlock;
 import dev.anvilcraft.plasticraft.block.UniversalPlasticShape;
+import dev.anvilcraft.plasticraft.client.renderer.StickerItemRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.UniversalPlasticItemRenderer;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItemTags;
 import dev.anvilcraft.plasticraft.item.ClearPlasticBlockItem;
@@ -58,9 +60,11 @@ import net.minecraft.client.data.models.model.ItemModelUtils;
 import net.minecraft.client.data.models.model.ModelTemplate;
 import net.minecraft.client.data.models.model.ModelLocationUtils;
 import net.minecraft.client.data.models.model.TextureMapping;
-import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.client.data.models.model.TextureSlot;
+import net.minecraft.client.renderer.item.ItemModel;
+import net.minecraft.client.renderer.item.properties.conditional.HasComponent;
 import net.minecraft.client.renderer.item.properties.numeric.CustomModelDataProperty;
+import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.BlockTags;
@@ -707,9 +711,20 @@ public final class PlasticraftBlocks {
         var base = generator.modLoc("item/" + name);
         generator.itemModelOutput.accept(item, ItemModelUtils.rangeSelect(
             new CustomModelDataProperty(0),
-            ItemModelUtils.plainModel(base),
-            ItemModelUtils.override(ItemModelUtils.plainModel(base.withSuffix("_magnetic")), 1)
+            stickerModel(base, item == RESIN_ANVIL.asItem()),
+            ItemModelUtils.override(stickerModel(base.withSuffix("_magnetic"), item == RESIN_ANVIL.asItem()), 1)
         ));
+    }
+
+    private static ItemModel.Unbaked stickerModel(Identifier base, boolean translucent) {
+        ItemModel.Unbaked model = ItemModelUtils.plainModel(base);
+        var painted = translucent ? ItemModelUtils.specialModel(base, new StickerItemRenderer.Unbaked(Optional.of(base)))
+            : ItemModelUtils.composite(model, ItemModelUtils.specialModel(base, StickerItemRenderer.Unbaked.INSTANCE));
+        return ItemModelUtils.conditional(
+            new HasComponent(PlasticraftDataComponents.ENTITY_STICKERS.get(), false),
+            painted,
+            model
+        );
     }
 
     private static void poweredMachineModels(RegistrumBlockModelGenerator provider, Block block, String on, String off) {

@@ -304,21 +304,40 @@ public final class MoldedPlasticMeshRenderer {
         int packedLight,
         FluidLayerRenderPass renderPass
     ) {
-        if (prepared.layers.isEmpty()) return;
+        renderFluidLayers(prepared, pose, buffers, packedLight, renderPass, false);
+    }
+
+    static void renderItemTankFluids(PreparedTankFluids prepared, PoseStack pose, MultiBufferSource buffers, int packedLight) {
+        renderFluidLayers(prepared, pose, buffers, packedLight, FluidLayerRenderPass.ALL, true);
+    }
+
+    private static void renderFluidLayers(
+        PreparedTankFluids prepared,
+        PoseStack pose,
+        MultiBufferSource buffers,
+        int packedLight,
+        FluidLayerRenderPass renderPass,
+        boolean item
+    ) {
+        if (prepared.layers.isEmpty()) {
+            return;
+        }
         PoseStack.Pose lastPose = pose.last();
-        boolean deferredPass = ClearPlasticRenderTypes.isDeferredPassActive();
+        boolean deferredPass = !item && ClearPlasticRenderTypes.isDeferredPassActive();
         for (PreparedFluidLayer layer : prepared.layers) {
             FluidStack fluid = layer.fluid;
             IClientFluidTypeExtensions properties = IClientFluidTypeExtensions.of(fluid.getFluid());
             boolean opaque = FluidRenderOpacity.isOpaque(fluid);
-            if (!renderPass.includes(opaque)) continue;
-            VertexConsumer consumer = buffers.getBuffer(
-                deferredPass
-                    ? ClearPlasticRenderTypes.moldedFluid()
-                    : opaque
-                        ? RenderTypes.entityCutout(TextureAtlas.LOCATION_BLOCKS)
-                        : Sheets.translucentBlockSheet()
-            );
+            if (!renderPass.includes(opaque)) {
+                continue;
+            }
+            RenderType type;
+            if (deferredPass || item && !opaque) {
+                type = ClearPlasticRenderTypes.moldedFluid();
+            } else {
+                type = opaque ? RenderTypes.entityCutout(TextureAtlas.LOCATION_BLOCKS) : Sheets.translucentBlockSheet();
+            }
+            VertexConsumer consumer = buffers.getBuffer(type);
             TextureAtlasSprite sprite = FluidRenderOpacity.model(fluid).stillMaterial().sprite();
             int light = withFluidLight(packedLight, fluid);
             if (properties instanceof LiquidEnchantmentClientFluidTypeExtension extension) {
@@ -468,7 +487,7 @@ public final class MoldedPlasticMeshRenderer {
      * {@code Vector3f}，几百个制品实体同屏时这是渲染线程最大的分配来源；因此这里复用暂存向量，
      * 并改用一次写满整个顶点的重载，让 {@code BufferBuilder} 走直接写内存的快路径。</p>
      */
-    private static void renderMesh(
+    static void renderMesh(
         float[] vertices,
         PoseStack pose,
         VertexConsumer consumer,
@@ -782,7 +801,7 @@ public final class MoldedPlasticMeshRenderer {
         }
     }
 
-    private static final class PreparedMesh {
+    static final class PreparedMesh {
         private final float[] volumeVertices;
         private final float[] zeroThicknessVertices;
         private float[] coreVertices;
@@ -888,7 +907,7 @@ public final class MoldedPlasticMeshRenderer {
             return offset + VERTEX_STRIDE;
         }
 
-        private static float[] createVertices(
+        static float[] createVertices(
             List<MoldingQuad> quads,
             PlasticTextureLayout layout,
             boolean includeVolume,

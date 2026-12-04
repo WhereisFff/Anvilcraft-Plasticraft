@@ -38,7 +38,7 @@ public record PlasticBlockModel(Identifier id, StandaloneModelKey<BlockStateMode
         return Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state);
     }
 
-    private static List<BakedQuad> quads(BlockStateModel model) {
+    public static List<BakedQuad> quads(BlockStateModel model) {
         List<BlockStateModelPart> parts = new ArrayList<>();
         model.collectParts(RandomSource.create(42), parts);
         List<BakedQuad> quads = new ArrayList<>();

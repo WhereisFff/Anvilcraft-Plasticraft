@@ -39,6 +39,11 @@ public final class MoldingBottleCap implements MoldingProductType {
     }
 
     @Override
+    public boolean requiresPrinting() {
+        return true;
+    }
+
+    @Override
     public String translationKey() {
         return "screen.anvilcraftplasticraft.molding.type.bottle_cap";
     }

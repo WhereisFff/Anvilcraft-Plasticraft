@@ -3,14 +3,12 @@ package dev.anvilcraft.plasticraft.client.renderer.entity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
-import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveTransit;
+import dev.anvilcraft.plasticraft.entity.PlasticModelPose;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
-import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
-import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -18,8 +16,6 @@ import java.util.Objects;
 
 /** 仅客户端使用的变换，用于按 24 种朝向渲染标准塑料模型。 */
 public final class PlasticEntityRenderTransforms {
-    private static final int TURNS_PER_FACE = 4;
-    private static final Quaternionf[] ROTATIONS = createRotations();
     private static final ThreadLocal<RenderOverride> RENDER_OVERRIDE = new ThreadLocal<>();
 
     private PlasticEntityRenderTransforms() {
@@ -44,30 +40,11 @@ public final class PlasticEntityRenderTransforms {
             applyInterpolated(pose, entity, override.from(), override.to(), override.progress());
             return;
         }
-        AbstractPlasticEntity.HammerRotationAnimation hammerAnimation =
-            entity.getHammerRotationAnimation(partialTick);
-        if (hammerAnimation != null) {
-            applyInterpolated(
-                pose,
-                entity,
-                hammerAnimation.from(),
-                hammerAnimation.to(),
-                hammerAnimation.progress()
-            );
-            return;
-        }
-        AdhesiveTransit transit = entity.getExistingDataOrNull(PlasticraftAttachments.ADHESIVE_TRANSIT.get());
-        if (transit == null || !transit.plastic()) {
-            apply(pose, entity, entity.getOrientation());
-            return;
-        }
-        applyInterpolated(
-            pose,
-            entity,
-            PlasticEntityOrientation.unpack(transit.startOrientation()),
-            PlasticEntityOrientation.unpack(transit.targetOrientation()),
-            (float) transit.rotationProgress(entity.level().getGameTime(), partialTick)
-        );
+        Vec3 pivot = entity.plasticraft$getGeometry().rotationPivot();
+        Vec3 origin = entity.plasticraft$getGeometry().entityOrigin();
+        pose.translate(pivot.x - origin.x, pivot.y - origin.y, pivot.z - origin.z);
+        pose.mulPose(PlasticModelPose.rotation(entity, partialTick));
+        pose.translate(-pivot.x, -pivot.y, -pivot.z);
     }
 
     public static void apply(
@@ -82,7 +59,7 @@ public final class PlasticEntityRenderTransforms {
         Vec3 pivot = entity.plasticraft$getGeometry().rotationPivot();
         Vec3 origin = entity.plasticraft$getGeometry().entityOrigin();
         pose.translate(pivot.x - origin.x, pivot.y - origin.y, pivot.z - origin.z);
-        pose.mulPose(ROTATIONS[rotationIndex(orientation)]);
+        pose.mulPose(PlasticModelPose.rotation(orientation));
         pose.translate(-pivot.x, -pivot.y, -pivot.z);
     }
 
@@ -113,7 +90,7 @@ public final class PlasticEntityRenderTransforms {
     public static void rotate(PoseStack pose, PlasticEntityOrientation orientation) {
         Objects.requireNonNull(pose, "pose");
         Objects.requireNonNull(orientation, "orientation");
-        pose.mulPose(ROTATIONS[rotationIndex(orientation)]);
+        pose.mulPose(PlasticModelPose.rotation(orientation));
     }
 
     public static RenderOverrideScope overrideRotation(
@@ -185,8 +162,7 @@ public final class PlasticEntityRenderTransforms {
         float clamped = Math.clamp(progress, 0.0F, 1.0F);
         Vec3 pivot = entity.plasticraft$getGeometry().rotationPivot();
         Vec3 origin = entity.plasticraft$getGeometry().entityOrigin();
-        Quaternionf rotation = new Quaternionf(ROTATIONS[rotationIndex(start)])
-            .slerp(ROTATIONS[rotationIndex(target)], clamped);
+        Quaternionf rotation = PlasticModelPose.interpolate(start, target, clamped);
         Vector3f rotatedOffset = new Vector3f(
             (float) (localFaceCenter.x - pivot.x),
             (float) (localFaceCenter.y - pivot.y),
@@ -209,36 +185,9 @@ public final class PlasticEntityRenderTransforms {
         Vec3 pivot = entity.plasticraft$getGeometry().rotationPivot();
         Vec3 origin = entity.plasticraft$getGeometry().entityOrigin();
         pose.translate(pivot.x - origin.x, pivot.y - origin.y, pivot.z - origin.z);
-        Quaternionf rotation = new Quaternionf(ROTATIONS[rotationIndex(start)])
-            .slerp(ROTATIONS[rotationIndex(target)], progress);
+        Quaternionf rotation = PlasticModelPose.interpolate(start, target, progress);
         pose.mulPose(rotation);
         pose.translate(-pivot.x, -pivot.y, -pivot.z);
-    }
-
-    private static Quaternionf[] createRotations() {
-        Quaternionf[] rotations = new Quaternionf[Direction.values().length * TURNS_PER_FACE];
-        for (Direction face : Direction.values()) {
-            for (int turn = 0; turn < TURNS_PER_FACE; turn++) {
-                PlasticEntityOrientation orientation = new PlasticEntityOrientation(face, turn);
-                rotations[rotationIndex(orientation)] = createRotation(orientation);
-            }
-        }
-        return rotations;
-    }
-
-    private static Quaternionf createRotation(PlasticEntityOrientation orientation) {
-        Direction xAxis = orientation.orthogonalAxis();
-        Direction yAxis = orientation.attachmentFace();
-        Direction zAxis = orientation.longAxis();
-        Matrix3f basis = new Matrix3f()
-            .setColumn(0, xAxis.getStepX(), xAxis.getStepY(), xAxis.getStepZ())
-            .setColumn(1, yAxis.getStepX(), yAxis.getStepY(), yAxis.getStepZ())
-            .setColumn(2, zAxis.getStepX(), zAxis.getStepY(), zAxis.getStepZ());
-        return new Quaternionf().setFromNormalized(basis);
-    }
-
-    private static int rotationIndex(PlasticEntityOrientation orientation) {
-        return orientation.attachmentFace().get3DDataValue() * TURNS_PER_FACE + orientation.quarterTurn();
     }
 
     private record RenderOverride(

@@ -35,6 +35,9 @@ final class ImprintSelection {
     private final List<BitSet> edgeLevels = new ArrayList<>();
     private final Rectangle bounds = new Rectangle();
     private boolean rectangular;
+    private @Nullable ImprintRectangleDrag rectangleDrag;
+    private boolean proportional;
+    private boolean centered;
     private @Nullable SelectionMode gesture;
     private @Nullable Path2D lasso;
     private boolean lassoDirty;
@@ -58,11 +61,12 @@ final class ImprintSelection {
     }
 
     boolean drawing() {
-        return this.gesture != null;
+        return this.gesture != null || this.rectangleDrag != null;
     }
 
     void clear() {
         this.gesture = null;
+        this.rectangleDrag = null;
         this.lasso = null;
         this.lassoDirty = false;
         this.rectangular = false;
@@ -102,7 +106,11 @@ final class ImprintSelection {
         this.anchorX = this.lastX = x;
         this.anchorY = this.lastY = y;
         switch (mode) {
-            case RECTANGLE -> this.rectangular = true;
+            case RECTANGLE -> {
+                this.rectangular = true;
+                this.bounds.setBounds(x, y, 1, 1);
+                this.rectangleDrag = new ImprintRectangleDrag(new Rectangle(this.bounds), x, y, null);
+            }
             case LASSO -> {
                 this.lasso = new Path2D.Double(Path2D.WIND_EVEN_ODD);
                 this.lasso.moveTo(x + 0.5, y + 0.5);
@@ -135,14 +143,39 @@ final class ImprintSelection {
         }
     }
 
-    void drag(int x, int y) {
-        if (this.gesture == null || (x == this.lastX && y == this.lastY)) {
+    ImprintRectangleDrag.@Nullable Handle hit(double x, double y, int displayWidth, int displayHeight) {
+        if (!active() || !this.rectangular) {
+            return null;
+        }
+        double sx = (double) displayWidth / this.width;
+        double sy = (double) displayHeight / this.height;
+        return ImprintRectangleDrag.hit(x, y, this.bounds.x * sx, this.bounds.y * sy,
+            (this.bounds.x + this.bounds.width) * sx, (this.bounds.y + this.bounds.height) * sy);
+    }
+
+    void beginAdjustment(ImprintRectangleDrag.Handle handle, int x, int y) {
+        this.rectangleDrag = new ImprintRectangleDrag(new Rectangle(this.bounds), x, y, handle);
+        this.lastX = x;
+        this.lastY = y;
+    }
+
+    ImprintRectangleDrag.@Nullable Handle activeHandle() {
+        return this.rectangleDrag == null ? null : this.rectangleDrag.handle();
+    }
+
+    void updateModifiers(boolean proportional, boolean centered) {
+        if (this.rectangleDrag != null && (this.proportional != proportional || this.centered != centered)) {
+            drag(this.lastX, this.lastY, proportional, centered);
+        }
+    }
+
+    void drag(int x, int y, boolean proportional, boolean centered) {
+        if (x == this.lastX && y == this.lastY && this.proportional == proportional && this.centered == centered) {
             return;
         }
-        if (this.gesture == SelectionMode.RECTANGLE) {
-            this.bounds.setBounds(Math.min(x, this.anchorX), Math.min(y, this.anchorY),
-                Math.abs(x - this.anchorX) + 1, Math.abs(y - this.anchorY) + 1);
-        } else if (this.lasso != null) {
+        if (this.rectangleDrag != null) {
+            this.bounds.setBounds(this.rectangleDrag.boundsAt(x, y, this.width, this.height, proportional, centered));
+        } else if (this.lasso != null && (x != this.lastX || y != this.lastY)) {
             this.lasso.lineTo(x + 0.5, y + 0.5);
             if (!active()) {
                 this.bounds.setBounds(this.anchorX, this.anchorY, 1, 1);
@@ -155,6 +188,8 @@ final class ImprintSelection {
         }
         this.lastX = x;
         this.lastY = y;
+        this.proportional = proportional;
+        this.centered = centered;
         this.cachedView = null;
     }
 
@@ -165,6 +200,7 @@ final class ImprintSelection {
             this.cachedView = null;
         }
         this.gesture = null;
+        this.rectangleDrag = null;
     }
 
     private void materializeLasso() {

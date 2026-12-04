@@ -148,7 +148,9 @@ final class ImprintColorPanel {
                 graphics.outline(hx, top + 17, 5, 6, WHITE);
             }
         }
-        drawCursors(graphics);
+        if (menu.effectivePigmentMask() != 0) {
+            drawCursors(graphics);
+        }
         drawPigments(graphics, x, y);
         for (EditBox box : boxes) {
             graphics.enableScissor(box.getX(), box.getY() - 1, box.getRight(), box.getBottom());
@@ -213,7 +215,7 @@ final class ImprintColorPanel {
     }
 
     private void drawPigments(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-        int mask = menu.pigmentMask();
+        int mask = menu.effectivePigmentMask();
         long now = Util.getMillis();
         int hovered = -1;
         for (int i = 0; i < DYES.size(); i++) {
@@ -226,8 +228,6 @@ final class ImprintColorPanel {
                 if (menu.modelEditable() && inside(mouseX, mouseY, 8 + 4 * i, 89, 4, 7)) {
                     hovered = i;
                 }
-            } else if (dye == menu.imprintBaseColor()) {
-                graphics.fill(x, top + 95, x + 4, top + 96, color);
             }
         }
         if (hovered != hoveredPigment) {
@@ -258,7 +258,7 @@ final class ImprintColorPanel {
 
     private void updateTextures() {
         DyeColor base = menu.imprintBaseColor();
-        int mask = menu.pigmentMask();
+        int mask = menu.effectivePigmentMask();
         boolean pigmentsChanged = base != cachedBase || mask != cachedMask;
         if (pigmentsChanged) {
             DynamicTexture texture = spectrum.texture();
@@ -266,7 +266,9 @@ final class ImprintColorPanel {
             for (int row = 0; row < SIZE; row++) {
                 float hue = rowHue(row);
                 int color = ImprintPalette.hsvToRgb(hue, 1f, 1f);
-                if (mask != ImprintPalette.ALL_PIGMENTS && !ImprintPalette.hueHasUnlocked(hue, base, mask)) {
+                if (mask == 0) {
+                    color = 0xFF242424;
+                } else if (mask != ImprintPalette.ALL_PIGMENTS && !ImprintPalette.hueHasUnlocked(hue, base, mask)) {
                     color = mix(color, 0xFF1E2024, 78);
                 }
                 for (int col = 0; col < spectrum.width; col++) {
@@ -276,7 +278,7 @@ final class ImprintColorPanel {
             texture.upload();
         }
         float hue = canvas.hue();
-        if (pigmentsChanged || hue != cachedHue) {
+        if (pigmentsChanged || hue != cachedHue || menu.imprintMaterial() != gridMaterial) {
             updateGrid(hue);
             drawSquare();
         }
@@ -287,7 +289,7 @@ final class ImprintColorPanel {
 
     private void updateGrid(float hue) {
         DyeColor base = menu.imprintBaseColor();
-        int mask = menu.pigmentMask();
+        int mask = menu.effectivePigmentMask();
         PlasticMaterial material = menu.imprintMaterial();
         if (hue == gridHue && base == gridBase && mask == gridMask && material == gridMaterial) {
             return;
@@ -319,7 +321,9 @@ final class ImprintColorPanel {
             for (int col = 0; col < SIZE; col++) {
                 int index = row * SIZE + col;
                 int color = squareColors[index];
-                if (!unlocked[index]) {
+                if (gridMask == 0) {
+                    color = (col + row) % 4 < 2 ? 0xFF282828 : 0xFF202020;
+                } else if (!unlocked[index]) {
                     int charcoal = ((col + row) % 4 < 2) ? 0xFF27292D : 0xFF1E2024;
                     color = mix(color, charcoal, 78);
                     boolean border = col > 0 && unlocked[index - 1] || col < LAST && unlocked[index + 1]
@@ -373,7 +377,8 @@ final class ImprintColorPanel {
         if (inside(x, y, 8, 89, 64, 7)) {
             DyeColor dye = dyeAt(x);
             Component name = Component.translatable("item.minecraft." + dye.getName() + "_dye");
-            if (!menu.modelEditable() || (menu.pigmentMask() & (1 << dye.getId())) != 0) {
+            if (!menu.modelEditable() || (menu.pigmentMask() & (1 << dye.getId())) != 0
+                || (dye == menu.imprintBaseColor() && carriedDye() != dye)) {
                 return List.of(name);
             }
             return List.of(Component.translatable(PREFIX + "insert_dye", name));
@@ -446,6 +451,9 @@ final class ImprintColorPanel {
                 return;
             }
         } else if (inside(x, y, 4, 26, 60, 60) || inside(x, y, 66, 26, 10, 60)) {
+            if (menu.effectivePigmentMask() == 0) {
+                return;
+            }
             drag = x < 64 ? Drag.SQUARE : Drag.HUE;
             dragColor(x, y);
             lastDragSound = Util.getMillis();
@@ -529,7 +537,7 @@ final class ImprintColorPanel {
     }
 
     private float nearestHue(int row) {
-        int mask = menu.pigmentMask();
+        int mask = menu.effectivePigmentMask();
         DyeColor base = menu.imprintBaseColor();
         if (mask == ImprintPalette.ALL_PIGMENTS || ImprintPalette.hueHasUnlocked(rowHue(row), base, mask)) {
             return rowHue(row);

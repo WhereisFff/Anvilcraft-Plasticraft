@@ -1,11 +1,12 @@
 package dev.anvilcraft.plasticraft.integration.jei;
 
+import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.CondenserTowerBlock;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.recipe.CondenserRecipe;
 import dev.dubhe.anvilcraft.block.state.Cube3x3PartHalf;
 import dev.dubhe.anvilcraft.client.support.RenderSupport;
-import dev.dubhe.anvilcraft.integration.jei.util.JeiRenderHelper;
+import mezz.jei.api.gui.ITickTimer;
 import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
 import mezz.jei.api.gui.builder.ITooltipBuilder;
 import mezz.jei.api.gui.drawable.IDrawable;
@@ -17,9 +18,11 @@ import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.block.state.BlockState;
@@ -27,26 +30,58 @@ import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 import org.jspecify.annotations.Nullable;
 
-/** 冷凝收集的 JEI 页面：虚拟气体从左侧进入，冷凝塔从顶部收集并输出液体。 */
+/** 冷凝收集的 JEI 页面：左侧动态气体经导管进入分层冷凝塔并输出目标液体。 */
 public final class CondenserCategory implements IRecipeCategory<RecipeHolder<CondenserRecipe>> {
-    public static final int WIDTH = 162;
-    public static final int HEIGHT = 64;
+    public static final int WIDTH = 168;
+    public static final int HEIGHT = 84;
+    private static final int WIDGETS_WIDTH = 96;
+    private static final int WIDGETS_HEIGHT = 64;
+    private static final int FLOW_FRAME_COUNT = 4;
+    private static final int GAS_FRAME_X = 12;
+    private static final int GAS_FRAME_Y = 19;
+    private static final int GAS_ICON_X = 16;
+    private static final int GAS_ICON_Y = 23;
+    private static final int OUTPUT_SLOT_X = 136;
+    private static final int OUTPUT_SLOT_Y = 23;
+    private static final int AMOUNT_TEXT_Y = 50;
+    private static final int LAYER_TEXT_Y = 71;
+    private static final int LAYER_PIP_X = 59;
+    private static final int LAYER_PIP_BASE_Y = 45;
+    private static final int LAYER_PIP_STEP_Y = 13;
+    private static final int TOWER_CENTER_X = 87;
+    private static final int COLOR_INPUT_TEXT = 0xFFE8F1FA;
+    private static final int COLOR_OUTPUT_TEXT = 0xFFD8F4FF;
+    private static final int COLOR_LAYER_ONE = 0xFF9BE7FF;
+    private static final int COLOR_LAYER_TWO = 0xFFFFD166;
+    private static final int COLOR_LAYER_THREE = 0xFFFF9E64;
+    private static final int ACCENT_LAYER_ONE = 0xFF42B8EB;
+    private static final int ACCENT_LAYER_TWO = 0xFFE6A52E;
+    private static final int ACCENT_LAYER_THREE = 0xFFE36B2C;
 
     private final IDrawable icon;
-    private final IDrawable slot;
+    private final IDrawable background;
+    private final IDrawable[] flowChevrons;
+    private final IDrawable[] layerPips;
+    private final ITickTimer flowTimer;
     private final VaporDrawableSet vaporDrawables;
-    private final IDrawable arrowIn;
-    private final IDrawable arrowOut;
     private final BlockState tower;
 
     public CondenserCategory(IGuiHelper helper) {
         this.icon = helper.createDrawableItemStack(
             new ItemStack(PlasticraftBlocks.CONDENSER_TOWER)
         );
-        this.slot = JeiRenderHelper.getSlotDefault(helper);
+        this.background = helper.drawableBuilder(
+            AnvilcraftPlasticraft.of("textures/gui/jei/condenser_bg.png"),
+            0,
+            0,
+            WIDTH,
+            HEIGHT
+        ).setTextureSize(WIDTH, HEIGHT).build();
+        Identifier widgets = AnvilcraftPlasticraft.of("textures/gui/jei/jei_widgets.png");
+        this.flowChevrons = createFlowFrames(helper, widgets);
+        this.layerPips = createLayerPips(helper, widgets);
+        this.flowTimer = helper.createTickTimer(20, FLOW_FRAME_COUNT - 1, false);
         this.vaporDrawables = new VaporDrawableSet(helper);
-        this.arrowIn = JeiRenderHelper.getArrowInput(helper);
-        this.arrowOut = JeiRenderHelper.getArrowOutput(helper);
         this.tower = PlasticraftBlocks.CONDENSER_TOWER.getDefaultState()
             .setValue(CondenserTowerBlock.HALF, Cube3x3PartHalf.MID_CENTER);
     }
@@ -84,8 +119,10 @@ public final class CondenserCategory implements IRecipeCategory<RecipeHolder<Con
     ) {
         CondenserRecipe recipe = holder.value();
         Fluid fluid = BuiltInRegistries.FLUID.getValue(recipe.fluid());
-        if (fluid == null || fluid == Fluids.EMPTY) return;
-        builder.addSlot(RecipeIngredientRole.OUTPUT, 120, 24)
+        if (fluid == null || fluid == Fluids.EMPTY) {
+            return;
+        }
+        builder.addSlot(RecipeIngredientRole.OUTPUT, OUTPUT_SLOT_X, OUTPUT_SLOT_Y)
             .addFluidStack(fluid, recipe.produce());
         // JEI 分别索引流体与物品，补充桶的检索入口，同时保留实际流体产量的显示。
         ItemStack bucket = new ItemStack(fluid.getBucket());
@@ -111,14 +148,25 @@ public final class CondenserCategory implements IRecipeCategory<RecipeHolder<Con
         double mouseY
     ) {
         CondenserRecipe recipe = holder.value();
-        this.slot.draw(graphics, 119, 23);
-        this.vaporDrawables.draw(graphics, recipe.gas(), 16, 24);
-        this.arrowIn.draw(graphics, 48, 30);
-        this.arrowOut.draw(graphics, 96, 29);
-        RenderSupport.renderBlockAt(graphics, this.tower, 81, 33, 7f);
+        int towerLevel = recipe.towerLevel();
+        int tierIndex = Math.clamp(towerLevel - 1, 0, this.layerPips.length - 1);
 
-        Component output = Component.literal(recipe.produce() + " mB");
-        graphics.centeredText(Minecraft.getInstance().font, output, 128, 45, 0xFFFFFFFF);
+        this.background.draw(graphics, 0, 0);
+        IDrawable chevron = this.flowChevrons[this.flowTimer.getValue()];
+        chevron.draw(graphics, 40, 29);
+        chevron.draw(graphics, 116, 29);
+        this.layerPips[tierIndex].draw(graphics, LAYER_PIP_X, LAYER_PIP_BASE_Y - tierIndex * LAYER_PIP_STEP_Y);
+        graphics.fill(53, 69, 115, 70, layerAccentColor(towerLevel));
+        this.vaporDrawables.draw(graphics, recipe.gas(), GAS_ICON_X, GAS_ICON_Y);
+
+        graphics.nextStratum();
+        this.drawTowerStack(graphics, towerLevel);
+
+        Font font = Minecraft.getInstance().font;
+        graphics.centeredText(font, Component.literal(recipe.consume() + " mB"), 24, AMOUNT_TEXT_Y, COLOR_INPUT_TEXT);
+        graphics.centeredText(font, Component.literal(recipe.produce() + " mB"), 144, AMOUNT_TEXT_Y, COLOR_OUTPUT_TEXT);
+        Component layerLabel = Component.translatable("jei.anvilcraftplasticraft.condenser.layer", towerLevel);
+        graphics.centeredText(font, layerLabel, 84, LAYER_TEXT_Y, layerTextColor(towerLevel));
     }
 
     @Override
@@ -129,9 +177,84 @@ public final class CondenserCategory implements IRecipeCategory<RecipeHolder<Con
         double mouseX,
         double mouseY
     ) {
-        if (mouseX >= 15 && mouseX < 33 && mouseY >= 23 && mouseY < 41) {
-            tooltip.add(Component.translatable("jei.anvilcraftplasticraft.gas." + holder.value().gas().getPath()));
-            tooltip.add(Component.literal(holder.value().consume() + " mB"));
+        CondenserRecipe recipe = holder.value();
+        if (mouseX >= GAS_FRAME_X && mouseX < GAS_FRAME_X + 24
+            && mouseY >= GAS_FRAME_Y && mouseY < GAS_FRAME_Y + 24) {
+            tooltip.add(Component.translatable("jei.anvilcraftplasticraft.gas." + recipe.gas().getPath()));
+            tooltip.add(Component.literal(recipe.consume() + " mB"));
+            return;
         }
+        boolean insideChamber = mouseX >= 56 && mouseX < 112 && mouseY >= 4 && mouseY < 66;
+        boolean insideBadge = mouseX >= 51 && mouseX < 117 && mouseY >= 68 && mouseY < 81;
+        if (insideChamber || insideBadge) {
+            tooltip.add(Component.translatable(
+                "jei.anvilcraftplasticraft.condenser.layer_tooltip",
+                recipe.towerLevel()
+            ));
+        }
+    }
+
+    private void drawTowerStack(GuiGraphicsExtractor graphics, int towerLevel) {
+        int visibleLayers = Math.clamp(towerLevel, 1, 3);
+        if (visibleLayers == 1) {
+            RenderSupport.renderBlockAt(graphics, this.tower, TOWER_CENTER_X, 36, 7f);
+            return;
+        }
+        if (visibleLayers == 2) {
+            RenderSupport.renderBlockAt(graphics, this.tower, TOWER_CENTER_X, 45f, 5.4f);
+            RenderSupport.renderBlockAt(graphics, this.tower, TOWER_CENTER_X, 31f, 5.4f);
+            return;
+        }
+        RenderSupport.renderBlockAt(graphics, this.tower, TOWER_CENTER_X, 49f, 4.5f);
+        RenderSupport.renderBlockAt(graphics, this.tower, TOWER_CENTER_X, 37.3f, 4.5f);
+        RenderSupport.renderBlockAt(graphics, this.tower, TOWER_CENTER_X, 25.6f, 4.5f);
+    }
+
+    private static int layerTextColor(int towerLevel) {
+        if (towerLevel <= 1) {
+            return COLOR_LAYER_ONE;
+        }
+        if (towerLevel == 2) {
+            return COLOR_LAYER_TWO;
+        }
+        return COLOR_LAYER_THREE;
+    }
+
+    private static int layerAccentColor(int towerLevel) {
+        if (towerLevel <= 1) {
+            return ACCENT_LAYER_ONE;
+        }
+        if (towerLevel == 2) {
+            return ACCENT_LAYER_TWO;
+        }
+        return ACCENT_LAYER_THREE;
+    }
+
+    private static IDrawable[] createFlowFrames(IGuiHelper helper, Identifier widgets) {
+        IDrawable[] frames = new IDrawable[FLOW_FRAME_COUNT];
+        for (int index = 0; index < FLOW_FRAME_COUNT; index++) {
+            frames[index] = helper.drawableBuilder(
+                widgets,
+                0,
+                36 + index * 4,
+                12,
+                4
+            ).setTextureSize(WIDGETS_WIDTH, WIDGETS_HEIGHT).build();
+        }
+        return frames;
+    }
+
+    private static IDrawable[] createLayerPips(IGuiHelper helper, Identifier widgets) {
+        IDrawable[] pips = new IDrawable[3];
+        for (int index = 0; index < pips.length; index++) {
+            pips[index] = helper.drawableBuilder(
+                widgets,
+                index * 6,
+                24,
+                6,
+                7
+            ).setTextureSize(WIDGETS_WIDTH, WIDGETS_HEIGHT).build();
+        }
+        return pips;
     }
 }

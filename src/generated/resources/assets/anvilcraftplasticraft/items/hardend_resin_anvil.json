@@ -4,15 +4,57 @@
     "entries": [
       {
         "model": {
-          "type": "minecraft:model",
-          "model": "anvilcraftplasticraft:item/hardend_resin_anvil_magnetic"
+          "type": "minecraft:condition",
+          "component": "anvilcraftplasticraft:entity_stickers",
+          "on_false": {
+            "type": "minecraft:model",
+            "model": "anvilcraftplasticraft:item/hardend_resin_anvil_magnetic"
+          },
+          "on_true": {
+            "type": "minecraft:composite",
+            "models": [
+              {
+                "type": "minecraft:model",
+                "model": "anvilcraftplasticraft:item/hardend_resin_anvil_magnetic"
+              },
+              {
+                "type": "minecraft:special",
+                "base": "anvilcraftplasticraft:item/hardend_resin_anvil_magnetic",
+                "model": {
+                  "type": "anvilcraftplasticraft:entity_stickers"
+                }
+              }
+            ]
+          },
+          "property": "minecraft:has_component"
         },
         "threshold": 1.0
       }
     ],
     "fallback": {
-      "type": "minecraft:model",
-      "model": "anvilcraftplasticraft:item/hardend_resin_anvil"
+      "type": "minecraft:condition",
+      "component": "anvilcraftplasticraft:entity_stickers",
+      "on_false": {
+        "type": "minecraft:model",
+        "model": "anvilcraftplasticraft:item/hardend_resin_anvil"
+      },
+      "on_true": {
+        "type": "minecraft:composite",
+        "models": [
+          {
+            "type": "minecraft:model",
+            "model": "anvilcraftplasticraft:item/hardend_resin_anvil"
+          },
+          {
+            "type": "minecraft:special",
+            "base": "anvilcraftplasticraft:item/hardend_resin_anvil",
+            "model": {
+              "type": "anvilcraftplasticraft:entity_stickers"
+            }
+          }
+        ]
+      },
+      "property": "minecraft:has_component"
     },
     "property": "minecraft:custom_model_data"
   }

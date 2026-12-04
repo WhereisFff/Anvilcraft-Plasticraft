@@ -65,7 +65,9 @@ import net.neoforged.neoforge.transfer.item.ItemResource;
 import net.neoforged.neoforge.transfer.item.ItemUtil;
 import org.jspecify.annotations.Nullable;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 
 /**
@@ -93,7 +95,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
 
     private BlockPos fluidNetworkPos;
     private AbstractPlasticEntity activeRecipeContact;
-    private Entity lastRecipeImpactSource;
+    private final Set<@Nullable Entity> recipeImpactSources = new HashSet<>();
     private boolean activeRecipeContactFromSweep;
     protected boolean processingOutput;
     protected boolean autoOutputting;
@@ -687,13 +689,13 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         if (!(this.level() instanceof ServerLevel level)) return;
         if (!(support instanceof AbstractPlasticEntity anvil)) return;
         if (!this.tryBeginAnvilImpact(anvil, impactDirection)) return;
-        CauldronImpactRecipeProcessor.processEntityLandingImpact(level, anvil, this, this.position());
+        CauldronImpactRecipeProcessor.processAtPotPosition(level, anvil, this, this.position());
     }
 
     public void processAnvilImpact(AbstractPlasticEntity anvil, Direction impactDirection) {
         if (!(this.level() instanceof ServerLevel level)) return;
         if (!this.tryBeginAnvilImpact(anvil, impactDirection)) return;
-        CauldronImpactRecipeProcessor.processEntityLandingImpact(level, anvil, this, this.position());
+        CauldronImpactRecipeProcessor.processAtPotPosition(level, anvil, this, this.position());
     }
 
     /** 检测真实凹形碰撞不会裁剪的砧底穿越锅口事件。 */
@@ -723,15 +725,19 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
             anvilBottom
         );
         double closingDistance = startGap - endGap;
-        if (closingDistance <= 0.04D
+        if (closingDistance <= PlasticEntityPhysics.FACE_EPSILON
             || startGap < -PlasticEntityPhysics.FACE_EPSILON
             || endGap > PlasticEntityPhysics.FACE_EPSILON) {
             return;
         }
 
-        AABB anvilSweep = sweptEntityBox(anvil, anvilStartPosition, anvilEndPosition);
-        AABB potSweep = sweptEntityBox(this, potStartPosition, potEndPosition);
-        if (tangentialOverlap(anvilSweep, potSweep, anvilBottom) <= PlasticEntityPhysics.FACE_EPSILON) return;
+        double contactFraction = Mth.clamp(startGap / closingDistance, 0, 1);
+        Vec3 contactPotPosition = potStartPosition.lerp(potEndPosition, contactFraction);
+        Vec3 contactAnvilPosition = anvilStartPosition.lerp(anvilEndPosition, contactFraction);
+        Vec3 relativeOffset = contactPotPosition.subtract(this.position()).subtract(contactAnvilPosition.subtract(anvil.position()));
+        if (!PlasticEntityPhysics.overlapsImpactFace(anvil, anvilBottom, this.plasticraft$getCollisionBox().bounds().move(relativeOffset))) {
+            return;
+        }
 
         Vec3 anvilMovement = anvilEndPosition.subtract(anvilStartPosition);
         Vec3 potMovement = potEndPosition.subtract(potStartPosition);
@@ -743,9 +749,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         if (!(this.level() instanceof ServerLevel level) || !began) {
             return;
         }
-        double contactFraction = Mth.clamp(startGap / closingDistance, 0.0D, 1.0D);
-        Vec3 contactPotPosition = potStartPosition.lerp(potEndPosition, contactFraction);
-        CauldronImpactRecipeProcessor.processEntityLandingImpact(level, anvil, this, contactPotPosition);
+        CauldronImpactRecipeProcessor.processAtPotPosition(level, anvil, this, contactPotPosition);
     }
 
     private static double recipeSurfaceGap(
@@ -755,30 +759,12 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         Vec3 potPosition,
         Direction anvilBottom
     ) {
-        Vec3 normal = Vec3.atLowerCornerOf(anvilBottom.getUnitVec3i());
-        Vec3 anvilCenter = anvilPosition.add(0.0D, anvil.getBbHeight() * 0.5D, 0.0D);
-        Vec3 potCenter = potPosition.add(0.0D, pot.getBbHeight() * 0.5D, 0.0D);
-        Vec3 anvilSurface = anvilCenter.add(normal.scale(0.5D));
-        Vec3 potSurface = potCenter.subtract(normal.scale(0.5D));
-        return potSurface.subtract(anvilSurface).dot(normal);
-    }
-
-    private static AABB sweptEntityBox(Entity entity, Vec3 startPosition, Vec3 endPosition) {
-        Vec3 currentPosition = entity.position();
-        AABB start = entity.getBoundingBox().move(startPosition.subtract(currentPosition));
-        AABB end = entity.getBoundingBox().move(endPosition.subtract(currentPosition));
-        return start.minmax(end);
-    }
-
-    private static double tangentialOverlap(AABB first, AABB second, Direction direction) {
-        double x = Math.max(0.0D, Math.min(first.maxX, second.maxX) - Math.max(first.minX, second.minX));
-        double y = Math.max(0.0D, Math.min(first.maxY, second.maxY) - Math.max(first.minY, second.minY));
-        double z = Math.max(0.0D, Math.min(first.maxZ, second.maxZ) - Math.max(first.minZ, second.minZ));
-        return switch (direction.getAxis()) {
-            case X -> y * z;
-            case Y -> x * z;
-            case Z -> x * y;
-        };
+        Direction.Axis axis = anvilBottom.getAxis();
+        double bottom = faceCoordinate(anvil.plasticraft$getCollisionBox().bounds(), anvilBottom)
+            + anvilPosition.get(axis) - anvil.position().get(axis);
+        double opening = faceCoordinate(pot.plasticraft$getCollisionBox().bounds(), anvilBottom.getOpposite())
+            + potPosition.get(axis) - pot.position().get(axis);
+        return (opening - bottom) * anvilBottom.getAxisDirection().getStep();
     }
 
     private boolean tryBeginAnvilImpact(AbstractPlasticEntity anvil, Direction impactDirection) {
@@ -791,7 +777,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         boolean sweptImpact
     ) {
         if (!canProcessAnvilImpact(anvil, this, impactDirection)) return false;
-        if (!sweptImpact && !this.hasRecipeSurfaceContact(anvil)) return true;
+        if (!sweptImpact && !this.hasRecipeSurfaceContact(anvil)) {
+            return false;
+        }
         if (this.activeRecipeContact == anvil) return false;
         this.activeRecipeContact = anvil;
         this.activeRecipeContactFromSweep = sweptImpact;
@@ -811,11 +799,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     private boolean hasRecipeSurfaceContact(AbstractPlasticEntity anvil) {
         Direction potTop = this.getOrientation().attachmentFace();
         Direction anvilBottom = anvil.getOrientation().attachmentFace().getOpposite();
-        return anvilBottom == potTop.getOpposite()
-            && (PlasticEntityPhysics.isSupportCandidate(this, anvil, potTop)
-                || this.getBoundingBox()
-                    .inflate(PlasticEntityPhysics.SUPPORT_PROBE_DEPTH)
-                    .intersects(anvil.getBoundingBox()));
+        return anvil.isAlive() && anvilBottom == potTop.getOpposite()
+            && Math.abs(recipeSurfaceGap(anvil, anvil.position(), this, this.position(), anvilBottom)) <= PlasticEntityPhysics.FACE_EPSILON
+            && PlasticEntityPhysics.overlapsImpactFace(anvil, anvilBottom, this.plasticraft$getCollisionBox().bounds());
     }
 
     /** 扫掠穿越后保留一格迟滞，避免磁力振荡在同一次相遇中重复加工输出。 */
@@ -948,6 +934,11 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         return this.interactCauldron(player, hand, null);
     }
 
+    @Override
+    public boolean allowsSurfaceUse(Player player, InteractionHand hand, Vec3 location) {
+        return (player.isShiftKeyDown() || !this.plasticraft$isCauldron()) && super.allowsSurfaceUse(player, hand, location);
+    }
+
     protected InteractionResult interactCauldron(Player player, InteractionHand hand, @Nullable Vec3 relativeHit) {
         if (!this.plasticraft$isCauldron()) return super.interactNormally(player, hand);
         ItemStack inHand = player.getItemInHand(hand);
@@ -993,7 +984,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         if (this.level().isClientSide()) return InteractionResult.SUCCESS;
         ItemStack remaining = ItemHandlerUtil.insertItem(this.cauldronInputHandler(), inHand.copy(), false);
         int inserted = inHand.getCount() - remaining.getCount();
-        if (inserted <= 0) return InteractionResult.PASS;
+        if (inserted <= 0) {
+            return InteractionResult.SUCCESS;
+        }
         player.setItemInHand(hand, remaining);
         return InteractionResult.CONSUME;
     }
@@ -1228,12 +1221,13 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     }
 
     /** 保证巨型铁砧同一刻发布的多个落点不会重复加工同一个锅。 */
-    public boolean tryClaimRecipeImpact(Entity source) {
+    public boolean tryClaimRecipeImpact(@Nullable Entity source) {
         long gameTime = this.level().getGameTime();
-        if (this.lastRecipeImpactSource == source && this.lastRecipeImpactGameTime == gameTime) return false;
-        this.lastRecipeImpactSource = source;
-        this.lastRecipeImpactGameTime = gameTime;
-        return true;
+        if (this.lastRecipeImpactGameTime != gameTime) {
+            this.recipeImpactSources.clear();
+            this.lastRecipeImpactGameTime = gameTime;
+        }
+        return this.recipeImpactSources.add(source);
     }
 
     public void finishRecipeProcessing() {

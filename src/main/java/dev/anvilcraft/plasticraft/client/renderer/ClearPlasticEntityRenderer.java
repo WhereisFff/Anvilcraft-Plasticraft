@@ -6,9 +6,13 @@ import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.client.event.PlasticHammerInteractionHandler;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderHelper;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderer;
+import dev.anvilcraft.plasticraft.client.renderer.entity.ResinAnvilRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.entity.UniversalPlasticEntityRenderer;
+import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
+import dev.anvilcraft.plasticraft.entity.ResinAnvilEntity;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -44,15 +48,17 @@ public final class ClearPlasticEntityRenderer {
     }
 
     public static boolean enqueue(BondedEntityBlockEntity blockEntity) {
-        if (!PlasticEntityRenderHelper.isTransparent(blockEntity.getBlockState())) {
+        var state = blockEntity.getBlockState();
+        if (!PlasticEntityRenderHelper.isTransparent(state)
+            && !(blockEntity.isInitialized() && state.is(PlasticraftBlocks.RESIN_ANVIL.get()))) {
             return false;
         }
         if (blockEntity.isInitialized() && blockEntity.isHammerDeflected()) {
             return false;
         }
         if (blockEntity.isInitialized()
-            && (!(blockEntity.getOrCreateRenderEntity() instanceof UniversalPlasticEntity plastic)
-                || !PlasticEntityRenderHelper.isTransparent(plastic) || PlasticHammerInteractionHandler.getPreview(plastic) != null)) {
+            && (!(blockEntity.getOrCreateRenderEntity() instanceof AbstractPlasticEntity plastic)
+                || !deferred(plastic) || PlasticHammerInteractionHandler.getPreview(plastic) != null)) {
             return false;
         }
         DEFERRED_BLOCK_ENTITIES.add(blockEntity);
@@ -60,14 +66,13 @@ public final class ClearPlasticEntityRenderer {
     }
 
     private static final ContextKey<PlasticRenderGeometry> CONTENTS = new ContextKey<>(AnvilcraftPlasticraft.of("clear_contents"));
-    private static final ContextKey<List<PlasticRenderGeometry>> SHELLS = new ContextKey<>(AnvilcraftPlasticraft.of("clear_shells"));
+    private static final ContextKey<PlasticRenderGeometry> SHELLS = new ContextKey<>(AnvilcraftPlasticraft.of("clear_shells"));
 
     @SubscribeEvent
     public static void extract(ExtractLevelRenderStateEvent event) {
         ClientLevel level = event.getLevel();
         Vec3 camera = event.getCamera().position();
         float partialTick = event.getDeltaTracker().getGameTimeDeltaPartialTick(Minecraft.getInstance().isPaused());
-        var dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
         List<DeferredPlastic> plastics = collectPlastics(level, partialTick, camera);
         DEFERRED_BLOCK_ENTITIES.clear();
         if (plastics.isEmpty()) {
@@ -75,14 +80,15 @@ public final class ClearPlasticEntityRenderer {
         }
         plastics.sort(Comparator.comparingDouble(DeferredPlastic::cameraDistance).reversed());
         PlasticRenderGeometry contents = new PlasticRenderGeometry();
-        List<PlasticRenderGeometry> shells = new ArrayList<>();
+        PlasticRenderGeometry shells = new PlasticRenderGeometry();
+        if (plastics.stream().anyMatch(entry -> !entry.entity.stickers().isEmpty())) {
+            shells.trackCubes();
+        }
+        var dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
         for (DeferredPlastic entry : plastics) {
-            UniversalPlasticEntity plastic = entry.entity;
+            AbstractPlasticEntity plastic = entry.entity;
             Vec3 position = plastic.getPosition(entry.partialTick);
             if (!event.getFrustum().isVisible(plastic.getBoundingBox().move(position.subtract(plastic.position())))) {
-                continue;
-            }
-            if (!(dispatcher.getRenderer(plastic) instanceof UniversalPlasticEntityRenderer renderer)) {
                 continue;
             }
             PoseStack pose = new PoseStack();
@@ -90,17 +96,28 @@ public final class ClearPlasticEntityRenderer {
             if (entry.worldEntity) {
                 PlasticEntityRenderer.applyHitWobble(plastic, entry.partialTick, pose);
             }
-            int light = UniversalPlasticEntityRenderer.packedLight(plastic);
-            renderer.renderOpaqueFluidContents(plastic, entry.partialTick, pose, contents, light);
-            PlasticRenderGeometry shell = new PlasticRenderGeometry();
+            Runnable shell;
+            if (plastic instanceof UniversalPlasticEntity universal
+                && dispatcher.getRenderer(universal) instanceof UniversalPlasticEntityRenderer renderer) {
+                int light = UniversalPlasticEntityRenderer.packedLight(universal);
+                renderer.renderOpaqueFluidContents(universal, entry.partialTick, pose, contents, light);
+                shell = () -> renderer.extractGeometry(universal, entry.partialTick, pose, shells, light);
+            } else if (plastic instanceof ResinAnvilEntity resin && dispatcher.getRenderer(resin) instanceof ResinAnvilRenderer renderer) {
+                int light = renderer.getPackedLightCoords(resin, entry.partialTick);
+                renderer.extractStickerDepth(resin, entry.partialTick, pose, contents, light);
+                shell = () -> renderer.extractGeometry(resin, entry.partialTick, pose, shells, light);
+            } else {
+                continue;
+            }
             ClearPlasticRenderTypes.beginDeferredPass(camera, partialTick);
             try {
-                renderer.extractGeometry(plastic, entry.partialTick, pose, shell, light);
+                shell.run();
             } finally {
                 ClearPlasticRenderTypes.endDeferredPass();
             }
-            shells.add(shell);
         }
+        contents.groupOpaqueMaterials();
+        shells.sortWorldStickers(event.getRenderState().cameraRenderState.viewRotationMatrix);
         event.getRenderState().setRenderData(CONTENTS, contents);
         event.getRenderState().setRenderData(SHELLS, shells);
     }
@@ -110,14 +127,10 @@ public final class ClearPlasticEntityRenderer {
         var state = event.getLevelRenderState();
         var contents = state.getRenderData(CONTENTS);
         if (contents != null) {
-            var minecraft = Minecraft.getInstance();
-            var buffers = minecraft.renderBuffers().bufferSource();
+            var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
             contents.draw(event.getPoseStack(), buffers, state.cameraRenderState);
+            // 原版在此事件结束后复制主深度，预绘必须在回调内完成刷批。
             buffers.endBatch();
-            var itemTarget = minecraft.levelRenderer.getItemEntityTarget();
-            if (itemTarget != null) {
-                itemTarget.copyDepthFrom(minecraft.getMainRenderTarget());
-            }
         }
     }
 
@@ -127,9 +140,7 @@ public final class ClearPlasticEntityRenderer {
         var shells = state.getRenderData(SHELLS);
         if (shells != null) {
             var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
-            for (var shell : shells) {
-                shell.draw(event.getPoseStack(), buffers, state.cameraRenderState);
-            }
+            shells.draw(event.getPoseStack(), buffers, state.cameraRenderState);
             buffers.endBatch();
         }
     }
@@ -137,39 +148,45 @@ public final class ClearPlasticEntityRenderer {
     private static List<DeferredPlastic> collectPlastics(ClientLevel level, float partialTick, Vec3 camera) {
         List<DeferredPlastic> plastics = new ArrayList<>();
         for (Entity entity : level.entitiesForRendering()) {
-            if (!(entity instanceof UniversalPlasticEntity plastic)
+            if (!(entity instanceof AbstractPlasticEntity plastic)
                 || !plastic.isAlive()
-                || !PlasticEntityRenderHelper.isTransparent(plastic)
+                || !deferred(plastic)
                 || PlasticHammerInteractionHandler.getPreview(plastic) != null) {
                 continue;
             }
             plastics.add(new DeferredPlastic(plastic, partialTick, cameraDistance(plastic, partialTick, camera), true));
         }
         for (BondedEntityBlockEntity blockEntity : DEFERRED_BLOCK_ENTITIES) {
-            UniversalPlasticEntity plastic = queuedPlastic(blockEntity, level);
+            AbstractPlasticEntity plastic = queuedPlastic(blockEntity, level);
             if (plastic == null || !plastic.isAlive()) continue;
             plastics.add(new DeferredPlastic(plastic, 1.0F, cameraDistance(plastic, 1.0F, camera), false));
         }
         return plastics;
     }
 
-    private static double cameraDistance(UniversalPlasticEntity entity, float partialTick, Vec3 camera) {
+    private static boolean deferred(AbstractPlasticEntity entity) {
+        return entity instanceof UniversalPlasticEntity plastic && PlasticEntityRenderHelper.isTransparent(plastic)
+            || entity instanceof ResinAnvilEntity && !entity.stickers().isEmpty();
+    }
+
+    private static double cameraDistance(AbstractPlasticEntity entity, float partialTick, Vec3 camera) {
         Vec3 position = entity.getPosition(partialTick);
         AABB bounds = entity.getBoundingBox().move(position.subtract(entity.position()));
         return bounds.getCenter().distanceToSqr(camera);
     }
 
-    private static UniversalPlasticEntity queuedPlastic(BondedEntityBlockEntity blockEntity, ClientLevel level) {
+    private static AbstractPlasticEntity queuedPlastic(BondedEntityBlockEntity blockEntity, ClientLevel level) {
         if (blockEntity.isRemoved()
-            || blockEntity.getLevel() != level
-            || !PlasticEntityRenderHelper.isTransparent(blockEntity.getBlockState())) {
+            || blockEntity.getLevel() != level) {
             return null;
         }
         if (blockEntity.isInitialized()) {
-            return blockEntity.getOrCreateRenderEntity() instanceof UniversalPlasticEntity plastic
-                && PlasticEntityRenderHelper.isTransparent(plastic)
+            return blockEntity.getOrCreateRenderEntity() instanceof AbstractPlasticEntity plastic && deferred(plastic)
                 ? plastic
                 : null;
+        }
+        if (!PlasticEntityRenderHelper.isTransparent(blockEntity.getBlockState())) {
+            return null;
         }
         PlasticMaterial material = PlasticMaterial.fromProductBlock(blockEntity.getBlockState()).orElseThrow();
         UniversalPlasticEntity proxy = STATIC_BLOCK_PROXIES.get(blockEntity);
@@ -187,6 +204,6 @@ public final class ClearPlasticEntityRenderer {
         return proxy;
     }
 
-    private record DeferredPlastic(UniversalPlasticEntity entity, float partialTick, double cameraDistance, boolean worldEntity) {
+    private record DeferredPlastic(AbstractPlasticEntity entity, float partialTick, double cameraDistance, boolean worldEntity) {
     }
 }

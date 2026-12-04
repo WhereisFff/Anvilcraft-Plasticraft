@@ -98,7 +98,7 @@ public class HardenedResinCauldronRenderer extends PlasticEntityRenderer<Hardene
                 innerMax,
                 fluidTop,
                 innerMax,
-                FluidRenderOpacity.tint(fluid), buffers.getBuffer(FluidRenderOpacity.renderType(fluid)),
+                FluidRenderOpacity.tint(fluid), FluidRenderOpacity.vertices(buffers, FluidRenderOpacity.renderType(fluid)),
                 pose.last(), packedLight, true, false
             );
             PlasticOilCatalysisRenderer.renderContainerOverlay(

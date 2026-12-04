@@ -71,6 +71,11 @@ public final class PlasticMeltRecipeColor {
     private static void apply(InWorldRecipeContext context, State data) {
         if (!data.hasMelt || data.dyeColor == null || data.cauldronPos == null || data.material == null) return;
         BlockPos pos = data.cauldronPos;
+        PlasticCauldron target = targetAt(context, pos);
+        if (target != null) {
+            recolorFirstMelt(target.getFluidHandler(), data.material, data.dyeColor);
+            return;
+        }
         BlockState blockState = context.getLevel().getBlockState(pos);
         if (data.material.supportsDyeing()
             && PlasticMaterial.fromMeltCauldron(blockState).filter(data.material::equals).isPresent()
@@ -97,14 +102,24 @@ public final class PlasticMeltRecipeColor {
     }
 
     private static @Nullable ResourceHandler<FluidResource> fluidHandler(InWorldRecipeContext context, BlockPos pos) {
-        PlasticCauldron target = CauldronImpactRecipeProcessor.activeRecipeTarget();
-        if (target != null && target.level() == context.getLevel()
-            && pos.equals(CauldronImpactRecipeProcessor.activeRecipeTargetCell())) return target.getFluidHandler();
+        PlasticCauldron target = targetAt(context, pos);
+        if (target != null) {
+            return target.getFluidHandler();
+        }
         FluidContainerLookup.Result result = FluidContainerLookup.find(context.getLevel(), pos, null);
         return result == null ? null : result.handler();
     }
 
+    private static @Nullable PlasticCauldron targetAt(InWorldRecipeContext context, BlockPos pos) {
+        PlasticCauldron target = CauldronImpactRecipeProcessor.activeRecipeTarget();
+        return target != null && target.level() == context.getLevel()
+            && pos.equals(CauldronImpactRecipeProcessor.activeRecipeTargetCell()) ? target : null;
+    }
+
     private static DyeColor colorAt(InWorldRecipeContext context, BlockPos pos, FluidStack melt) {
+        if (targetAt(context, pos) != null) {
+            return PlasticMeltColor.get(melt);
+        }
         BlockState state = context.getLevel().getBlockState(pos);
         if (state.hasProperty(UniversalPlasticMeltCauldronBlock.COLOR)
             && PlasticMaterial.fromMeltCauldron(state).isPresent()) {

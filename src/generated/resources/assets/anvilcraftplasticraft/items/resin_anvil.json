@@ -4,15 +4,41 @@
     "entries": [
       {
         "model": {
-          "type": "minecraft:model",
-          "model": "anvilcraftplasticraft:item/resin_anvil_magnetic"
+          "type": "minecraft:condition",
+          "component": "anvilcraftplasticraft:entity_stickers",
+          "on_false": {
+            "type": "minecraft:model",
+            "model": "anvilcraftplasticraft:item/resin_anvil_magnetic"
+          },
+          "on_true": {
+            "type": "minecraft:special",
+            "base": "anvilcraftplasticraft:item/resin_anvil_magnetic",
+            "model": {
+              "type": "anvilcraftplasticraft:entity_stickers",
+              "shell": "anvilcraftplasticraft:item/resin_anvil_magnetic"
+            }
+          },
+          "property": "minecraft:has_component"
         },
         "threshold": 1.0
       }
     ],
     "fallback": {
-      "type": "minecraft:model",
-      "model": "anvilcraftplasticraft:item/resin_anvil"
+      "type": "minecraft:condition",
+      "component": "anvilcraftplasticraft:entity_stickers",
+      "on_false": {
+        "type": "minecraft:model",
+        "model": "anvilcraftplasticraft:item/resin_anvil"
+      },
+      "on_true": {
+        "type": "minecraft:special",
+        "base": "anvilcraftplasticraft:item/resin_anvil",
+        "model": {
+          "type": "anvilcraftplasticraft:entity_stickers",
+          "shell": "anvilcraftplasticraft:item/resin_anvil"
+        }
+      },
+      "property": "minecraft:has_component"
     },
     "property": "minecraft:custom_model_data"
   }

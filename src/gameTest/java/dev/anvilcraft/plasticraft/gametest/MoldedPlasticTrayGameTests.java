@@ -56,6 +56,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ComparatorBlock;
 import net.minecraft.world.level.block.ComposterBlock;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.AttachFace;
@@ -597,6 +598,41 @@ public final class MoldedPlasticTrayGameTests {
                     "adjacent repeater did not power its world receiver");
                 helper.succeed();
             });
+    }
+
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "9x7x9", floor = true)
+    @TestHolder(description = "两个水中支架能传递红石信号并激活下游中继器，周围的纯水保持无信号")
+    static void separateTraysConnectUnderwater(ExtendedGameTestHelper helper) {
+        BlockPos sourcePos = new BlockPos(4, 3, 3);
+        BlockPos receiverPos = sourcePos.south();
+        helper.setBlock(sourcePos, Blocks.WATER);
+        helper.setBlock(receiverPos, Blocks.WATER);
+        helper.setBlock(receiverPos.south(), Blocks.WATER);
+        UniversalPlasticEntity source = createTray(
+            helper, sourcePos, PlasticEntityOrientation.DEFAULT, pulseGenerator(0, 100, true), Vec3.ZERO
+        );
+        MoldedTrayComponent repeater = new MoldedTrayComponent(
+            new ItemStack(Blocks.REPEATER),
+            Blocks.REPEATER.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH),
+            new CompoundTag(),
+            0,
+            List.of()
+        );
+        UniversalPlasticEntity receiver = createTray(
+            helper, receiverPos, PlasticEntityOrientation.DEFAULT, repeater, Vec3.ZERO
+        );
+        source.getMoldedTrayRuntime().tick();
+        receiver.getMoldedTrayRuntime().tick();
+        helper.runAfterDelay(3, () -> {
+            check(trayComponent(receiver).state().getValue(BlockStateProperties.POWERED),
+                "水中的独立支架中继器没有被相邻支架激活");
+            ServerLevel level = helper.getLevel();
+            check(level.getDirectSignalTo(helper.absolutePos(receiverPos)) == 0
+                    && level.getDirectSignalTo(helper.absolutePos(receiverPos.south())) == 0,
+                "两个支架连通时，纯水接收了支架元件的直接信号");
+            helper.succeed();
+        });
     }
 
     @GameTest(timeoutTicks = 30)
@@ -1418,6 +1454,82 @@ public final class MoldedPlasticTrayGameTests {
         check(MoldedTrayRedstoneNetwork.outputSourceCells(moving, Direction.SOUTH)
                 .equals(List.of(movingAnchor.east())),
             "moving tray retained its previous output source cell");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x7x9", floor = true)
+    @TestHolder(description = "竖支架的中继器隔水按高度优先给岸块或红石粉供电，移开岸块后给最近的侧块供电")
+    static void repeaterAcrossWaterFollowsBankHeight(ExtendedGameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos occupied = new BlockPos(4, 3, 3);
+        BlockPos water = helper.absolutePos(occupied).south();
+        BlockPos bank = water.south();
+        BlockPos dust = bank.above();
+        BlockPos side = water.east();
+        level.setBlockAndUpdate(water.north(), Blocks.WATER.defaultBlockState());
+        level.setBlockAndUpdate(water, Blocks.WATER.defaultBlockState());
+        level.setBlockAndUpdate(bank, Blocks.SANDSTONE.defaultBlockState());
+        level.setBlockAndUpdate(dust, Blocks.REDSTONE_WIRE.defaultBlockState());
+        level.setBlockAndUpdate(side, Blocks.IRON_TRAPDOOR.defaultBlockState()
+            .setValue(BlockStateProperties.WATERLOGGED, true));
+
+        MoldedTrayComponent repeater = new MoldedTrayComponent(
+            new ItemStack(Blocks.REPEATER),
+            Blocks.REPEATER.defaultBlockState()
+                .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH)
+                .setValue(BlockStateProperties.POWERED, true),
+            new CompoundTag(),
+            0,
+            List.of()
+        );
+        UniversalPlasticEntity tray = createTray(
+            helper,
+            occupied,
+            PlasticEntityOrientation.fromLongAxis(Direction.EAST, Direction.SOUTH),
+            repeater,
+            new Vec3(0.5625, 0.25, 0.375)
+        );
+        tray.getMoldedTrayRuntime().tick();
+        check(level.getDirectSignal(water, Direction.NORTH) == 15
+                && level.getDirectSignal(water.above(), Direction.NORTH) == 0,
+            "低处的中继器没有跨过水直接给正前方的岸块供电");
+        check(!level.getBlockState(side).getValue(BlockStateProperties.OPEN),
+            "近处侧面的活板门抢先接收了应当送到岸块的信号");
+
+        Vec3 lowerPosition = tray.position();
+        tray.setPos(lowerPosition.add(0, 0.28125, 0));
+        tray.getMoldedTrayRuntime().tick();
+        check(level.getDirectSignal(water, Direction.NORTH) == 0
+                && level.getDirectSignal(water.above(), Direction.NORTH) == 15
+                && level.getBlockState(dust).getValue(BlockStateProperties.POWER) == 15,
+            "支架升到岸面后，中继器没有改为直接点亮岸上的红石粉");
+
+        level.setBlockAndUpdate(dust, Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(bank, Blocks.WATER.defaultBlockState());
+        BlockPos fartherSide = bank.east();
+        level.setBlockAndUpdate(fartherSide, Blocks.IRON_TRAPDOOR.defaultBlockState());
+        tray.getMoldedTrayRuntime().tick();
+        check(level.getBlockState(side).getValue(BlockStateProperties.OPEN)
+                && !level.getBlockState(fartherSide).getValue(BlockStateProperties.OPEN),
+            "正前方只剩水时，中继器没有单独给最近的含水活板门供电");
+
+        tray.setPos(lowerPosition);
+        level.setBlockAndUpdate(side, Blocks.WATER.defaultBlockState());
+        level.setBlockAndUpdate(fartherSide, Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(water.below(), Blocks.SOUL_SAND.defaultBlockState());
+        level.setBlockAndUpdate(bank, Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 2));
+        for (Block waterBlock : List.of(Blocks.WATER, Blocks.BUBBLE_COLUMN)) {
+            level.setBlockAndUpdate(water, waterBlock.defaultBlockState());
+            tray.getMoldedTrayRuntime().tick();
+            check(level.getDirectSignal(water.north(), Direction.NORTH) == 0
+                    && level.getDirectSignal(water, Direction.NORTH) == 0,
+                "前方只有流体时，中继器仍在给 " + waterBlock + " 或其后的流水供电");
+        }
+        level.setBlockAndUpdate(bank, Blocks.REDSTONE_LAMP.defaultBlockState());
+        tray.getMoldedTrayRuntime().tick();
+        check(level.getBlockState(bank).getValue(BlockStateProperties.LIT),
+            "支架静止时放回岸边的红石灯，中继器没有跨过气泡柱重新点亮它");
         helper.succeed();
     }
 

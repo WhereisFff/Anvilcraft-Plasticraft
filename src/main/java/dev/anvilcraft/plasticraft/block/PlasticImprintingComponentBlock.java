@@ -13,7 +13,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 import java.util.Map;
 
-/** 安装在成型舱顶部的压印台，草图与颜料由下方控制器保存。 */
+/** 顶装压印台自身保存颜料，下方成型舱保存草图。 */
 public class PlasticImprintingComponentBlock extends PlasticMoldingComponentBlock {
     private static final MapCodec<PlasticImprintingComponentBlock> CODEC = simpleCodec(PlasticImprintingComponentBlock::new);
     private static final VoxelShape BODY = bodyShape();

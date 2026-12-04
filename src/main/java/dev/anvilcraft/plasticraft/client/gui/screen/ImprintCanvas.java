@@ -129,7 +129,7 @@ final class ImprintCanvas {
     }
 
     boolean busy() {
-        return this.dirty || this.strokeStart != null || this.submitted != null;
+        return this.dirty || drawing() || this.submitted != null;
     }
 
     boolean wallpaper() {
@@ -175,12 +175,22 @@ final class ImprintCanvas {
             this.menu.imprintBaseColor(), this.menu.pigmentMask());
     }
 
+    private boolean canPaintColor(int argb) {
+        return argb != 0 && allowsColor(argb);
+    }
+
     private void validateColors() {
-        if (primaryColor() == 0 || !allowsColor(primaryColor())) {
-            MEMORY.primaryColor.setRgb(ImprintPalette.representativeColor(this.menu.imprintBaseColor()));
+        int mask = this.menu.effectivePigmentMask();
+        if (mask == 0) {
+            return;
+        }
+        if (!canPaintColor(primaryColor())) {
+            DyeColor base = this.menu.imprintBaseColor();
+            DyeColor first = base != null ? base : DyeColor.byId(Integer.numberOfTrailingZeros(mask));
+            MEMORY.primaryColor.setRgb(ImprintPalette.representativeColor(first));
             this.colorVersion++;
         }
-        if (secondaryColor() == 0 || !allowsColor(secondaryColor())) {
+        if (!canPaintColor(secondaryColor())) {
             resetSecondaryColor();
             this.colorVersion++;
         }
@@ -281,7 +291,7 @@ final class ImprintCanvas {
     }
 
     private void rememberColor(int color) {
-        if (!MEMORY.colorHistory.isEmpty() && MEMORY.colorHistory.getFirst() == color) {
+        if ((!MEMORY.colorHistory.isEmpty() && MEMORY.colorHistory.getFirst() == color) || !canPaintColor(color)) {
             return;
         }
         MEMORY.colorHistory.remove(Integer.valueOf(color));
@@ -395,11 +405,15 @@ final class ImprintCanvas {
                     fill(x, y);
                 }
             }
-            case BRUSH, ERASER -> paint(x, y);
+            case BRUSH, ERASER -> {
+                if (this.tool == Tool.ERASER || canPaintColor(color())) {
+                    paint(x, y);
+                }
+            }
         }
     }
 
-    void drag(int x, int y) {
+    void drag(int x, int y, boolean proportional, boolean centered) {
         if (this.movingSelection && this.floating != null) {
             if (x != this.lastX || y != this.lastY) {
                 this.floating.moveTo(this.floating.offsetX + x - this.lastX, this.floating.offsetY + y - this.lastY, this.selection);
@@ -408,16 +422,19 @@ final class ImprintCanvas {
             }
             return;
         }
+        if (this.selection.drawing()) {
+            this.selection.drag(x, y, proportional, centered);
+            return;
+        }
         if (this.strokeStart == null) {
             return;
         }
-        if (this.tool == Tool.SELECTION) {
-            this.selection.drag(x, y);
-        } else if (this.tool == Tool.FILL) {
+        if (this.tool == Tool.FILL) {
             if (MEMORY.gradient && (x != this.lastX || y != this.lastY)) {
                 paintGradient(x, y);
             }
-        } else {
+        } else if (this.tool == Tool.ERASER || this.tool == Tool.BRUSH && canPaintColor(color())) {
+            // 熔体可能在拖动中改变，只在每次输入时校验一次整段笔迹。
             int dx = x - this.lastX;
             int dy = y - this.lastY;
             int length = Math.max(Math.abs(dx), Math.abs(dy));
@@ -430,7 +447,7 @@ final class ImprintCanvas {
     }
 
     boolean drawing() {
-        return this.strokeStart != null;
+        return this.strokeStart != null || this.selection.drawing();
     }
 
     void finish() {
@@ -477,7 +494,7 @@ final class ImprintCanvas {
 
     private void fill(int x, int y) {
         int target = color();
-        if (target == this.pixels[y * SIZE + x]) {
+        if (!canPaintColor(target) || target == this.pixels[y * SIZE + x]) {
             return;
         }
         BitSet connected = this.selection.connected((px, py) -> this.pixels[py * SIZE + px], x, y);
@@ -493,13 +510,13 @@ final class ImprintCanvas {
         int dx = endX - this.anchorX;
         int dy = endY - this.anchorY;
         int steps = Math.max(Math.abs(dx), Math.abs(dy));
-        if (steps == 0) {
+        validateColors();
+        if (steps == 0 || !canPaintColor(primaryColor()) || !canPaintColor(secondaryColor())) {
             if (this.strokeStart != null) {
                 System.arraycopy(this.strokeStart, 0, this.pixels, 0, this.pixels.length);
             }
             return;
         }
-        validateColors();
         int[] colors = gradientColors(primaryColor(), secondaryColor(), steps);
         int denominator = dx * dx + dy * dy;
         boolean painted = false;
@@ -524,7 +541,7 @@ final class ImprintCanvas {
         int[] colors = new int[steps + 1];
         colors[0] = start;
         // 采样间隔至多为一个 RGB 通道色阶，短笔画也能吸附到两个像素之间的合法边界色。
-        int stride = this.menu.pigmentMask() == ImprintPalette.ALL_PIGMENTS ? 1 : Math.ceilDiv(255, steps);
+        int stride = this.menu.effectivePigmentMask() == ImprintPalette.ALL_PIGMENTS ? 1 : Math.ceilDiv(255, steps);
         int samples = steps * stride;
         int lastIndex = 0;
         int lastColor = start;

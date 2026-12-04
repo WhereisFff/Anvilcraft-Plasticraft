@@ -16,7 +16,11 @@ Each plastic material gets its own labeled section in the Plasticraft creative t
 
 ## Placement and recovery
 
-The client Placement Preview Mode setting selects Outline, Ghost or Off, with separate opacity controls. Previews cover the molding chamber and its workspace, condenser towers, 3D printing components and all plastic entities. Entity previews use the actual shape, color and orientation, with red outlines when blocked. Sneaking while targeting a plastic entity also previews placement against its surface.
+The client Placement Preview Mode setting selects Outline, Ghost or Off, with separate opacity controls. Previews cover the molding chamber and its workspace, condenser towers, 3D printing components and all plastic entities. Entity previews use the actual shape, color and orientation, with red outlines when blocked. Aim at ordinary plastic to preview placement and right-click to place an item. Crates, anvils with menus, and cauldrons respond to their own interactions first. Sneak and right-click to place against their surface.
+
+All six faces of a plastic product can support attachments, including parts that extend beyond a bonded product’s anchor cell. Lay dust or rails on top, mount a lever, ladder, or wall torch on a side, or hang a lantern underneath. The collision faces must cover a full cell in one plane. Steps at different heights count separately. An offset of up to 1/16 of a block along each axis is allowed. Attachments drop when moving, rotating, or retrieving the product leaves them without support.
+
+AnvilCraft redstone wire can attach to any full face, wrap around an edge, and climb a full side to reach the top. Use a wire item on the support face again to edit an existing wire. A button or lever mounted on a conductive full block of plastic can power wire attached to another face.
 
 - Products are entities, so gravity, buoyancy, pushing and sliding rails all apply, and they can be magnetized
 - Click any of the six block faces to place one, with four in-face turns per face for 24 orientations; hold an Anvil Hammer use to adjust the orientation wheel

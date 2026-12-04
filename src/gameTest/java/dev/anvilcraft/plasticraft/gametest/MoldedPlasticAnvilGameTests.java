@@ -5,6 +5,7 @@ import dev.anvilcraft.lib.v2.util.predicate.BlockStatePredicate;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.entity.EngineeringPlasticEntity;
+import dev.anvilcraft.plasticraft.entity.HeatResistantPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.MoldedLargeCauldronInteraction;
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticAnvilAbilities;
 import dev.anvilcraft.plasticraft.entity.PlasticCauldronWorkBlockFinder;
@@ -40,6 +41,7 @@ import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.DyeColor;
@@ -1012,6 +1014,72 @@ public final class MoldedPlasticAnvilGameTests {
         helper.succeed();
     }
 
+    @GameTest(timeoutTicks = 45)
+    @EmptyTemplate(value = "8x9x8", floor = true)
+    @TestHolder(description = "原版铁砧落到同格四口矮锅时，各锅只用自己的原料在共用篝火上加工")
+    static void fallingAnvilProcessesFourShortCauldrons(ExtendedGameTestHelper helper) {
+        BlockPos cell = new BlockPos(4, 2, 4);
+        helper.setBlock(cell.below(), Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, true));
+        Vec3 center = helper.absolutePos(cell).getBottomCenter();
+        List<UniversalPlasticEntity> pots = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            UniversalPlasticEntity pot = createCauldronProduct(helper, cell, 20, 5, 6, MoldingProductTypes.CAULDRON_ID, true, true);
+            AABB box = pot.plasticraft$getCollisionBox().bounds();
+            Vec3 target = center.add(i % 2 == 0 ? -0.25 : 0.25, 0, i < 2 ? -0.25 : 0.25);
+            pot.setPos(pot.position().add(target.x - box.getCenter().x, target.y - box.minY, target.z - box.getCenter().z));
+            int slot = pot.plasticraft$cauldronLayout().outputSlots();
+            check(PlasticraftTestData.items(pot.getItemHandler()).insertItem(slot,
+                new ItemStack(ModItems.RESIN.get(), i + 1), false).isEmpty(), "矮锅无法装入树脂");
+            pots.add(pot);
+        }
+        BlockPos start = cell.above(4);
+        helper.setBlock(start, Blocks.ANVIL);
+        FallingBlockEntity.fall(helper.getLevel(), helper.absolutePos(start), Blocks.ANVIL.defaultBlockState());
+        helper.runAfterDelay(30, () -> {
+            for (int i = 0; i < pots.size(); i++) {
+                IItemHandler inventory = PlasticraftTestData.items(pots.get(i).getItemHandler());
+                int hardened = countItem(inventory, ModItems.HARDEND_RESIN.get());
+                int resin = countItem(inventory, ModItems.RESIN.get());
+                check(hardened == i + 1 && resin == 0,
+                    "同格矮锅 " + i + " 的硬化树脂数量错误: hardened=" + hardened + " resin=" + resin);
+            }
+            helper.succeed();
+        });
+    }
+
+    @GameTest(timeoutTicks = 45)
+    @EmptyTemplate(value = "11x9x11", floor = true)
+    @TestHolder(description = "成型巨砧跨四口成型大锅下落时，各锅独立提交物品和流体产出")
+    static void moldedGiantAnvilProcessesFourLargeCauldrons(ExtendedGameTestHelper helper) {
+        BlockPos corner = new BlockPos(5, 2, 5);
+        Vec3 center = helper.absolutePos(corner).getBottomCenter();
+        List<UniversalPlasticEntity> pots = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            UniversalPlasticEntity pot = createCauldronProduct(helper, corner, 2, 41, 8, MoldingProductTypes.LARGE_CAULDRON_ID);
+            AABB box = pot.plasticraft$getCollisionBox().bounds();
+            Vec3 target = center.add(i % 2 == 0 ? -1.5 : 1.5, 0, i < 2 ? -1.5 : 1.5);
+            pot.setPos(pot.position().add(target.x - box.getCenter().x, target.y - box.minY, target.z - box.getCenter().z));
+            pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE);
+            int slot = pot.plasticraft$cauldronLayout().outputSlots();
+            check(PlasticraftTestData.items(pot.getItemHandler()).insertItem(slot,
+                new ItemStack(Items.PRISMARINE_SHARD), false).isEmpty(), "大锅无法装入海晶碎片");
+            pots.add(pot);
+        }
+        UniversalPlasticEntity anvil = createGiantProduct(helper, corner.above(4));
+        AABB bounds = anvil.plasticraft$getCollisionBox().bounds();
+        anvil.setPos(anvil.position().add(center.x - bounds.getCenter().x, 0, center.z - bounds.getCenter().z));
+        helper.runAfterDelay(30, () -> {
+            for (UniversalPlasticEntity pot : pots) {
+                IItemHandler inventory = PlasticraftTestData.items(pot.getItemHandler());
+                check(countItem(inventory, Items.NETHER_STAR) == 1 && countItem(inventory, Items.PRISMARINE_SHARD) == 0,
+                    "大锅 " + pot.position() + " 的下界之星数量错误");
+                check(pot.getMoldedFluidHandler().drain(new FluidStack(ModFluids.OIL.get(), 2000),
+                    IFluidHandler.FluidAction.SIMULATE).getAmount() == 1000, "大锅 " + pot.position() + " 的油量错误");
+            }
+            helper.succeed();
+        });
+    }
+
     /** 完整底面加四壁、仅顶面开放；`interiorSize` 同时决定开口面积，因此也决定是否升级为大型锅。 */
     private static UniversalPlasticEntity createCauldronProduct(
         ExtendedGameTestHelper helper,
@@ -1020,6 +1088,13 @@ public final class MoldedPlasticAnvilGameTests {
         int interiorSize,
         int wallHeight,
         Identifier expectedType
+    ) {
+        return createCauldronProduct(helper, occupiedPos, min, interiorSize, wallHeight, expectedType, false, false);
+    }
+
+    private static UniversalPlasticEntity createCauldronProduct(
+        ExtendedGameTestHelper helper, BlockPos occupiedPos, int min, int interiorSize, int wallHeight,
+        Identifier expectedType, boolean typeOverride, boolean heatResistant
     ) {
         int outer = min + interiorSize + 2;
         int innerMin = min + 1;
@@ -1040,16 +1115,21 @@ public final class MoldedPlasticAnvilGameTests {
         );
         var baked = MoldingModelBaker.bake(model);
         int melt = baked.analysis().minimumMeltMillibuckets();
+        Fluid meltFluid = heatResistant
+            ? PlasticraftFluids.HEAT_RESISTANT_PLASTIC_MELT.get()
+            : PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get();
         MoldedPlasticData data = MoldedPlasticData.manufacture(
             model,
             baked,
-            new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), melt),
-            melt
+            new FluidStack(meltFluid, melt),
+            melt, typeOverride, false
         );
         // 开口够大的模型出锅即为大型锅，因此这里断言最终类型而不是请求类型。
         check(expectedType.equals(data.finalType()),
             "molded cauldron became " + data.finalType() + " instead of " + expectedType);
-        UniversalPlasticEntity pot = createProduct(helper, occupiedPos, PlasticEntityOrientation.DEFAULT, data);
+        UniversalPlasticEntity pot = heatResistant
+            ? createHeatResistantProduct(helper, occupiedPos, PlasticEntityOrientation.DEFAULT, data)
+            : createProduct(helper, occupiedPos, PlasticEntityOrientation.DEFAULT, data);
         pot.setNoGravity(true);
         check(pot.isMoldedCauldron(), "manufactured cauldron entity lost its cauldron behavior");
         return pot;
@@ -1162,6 +1242,29 @@ public final class MoldedPlasticAnvilGameTests {
         entity.setPos(position);
         entity.setStartPos(entity.blockPosition());
         check(helper.getLevel().addFreshEntity(entity), "failed to add engineering molded product");
+        return entity;
+    }
+
+    private static HeatResistantPlasticEntity createHeatResistantProduct(
+        ExtendedGameTestHelper helper,
+        BlockPos occupiedPos,
+        PlasticEntityOrientation orientation,
+        MoldedPlasticData data
+    ) {
+        ItemStack stack = PlasticraftBlocks.HEAT_RESISTANT_PLASTIC.asStack();
+        MoldedPlasticData.set(stack, data);
+        HeatResistantPlasticEntity entity = new HeatResistantPlasticEntity(
+            PlasticraftEntities.HEAT_RESISTANT_PLASTIC.get(),
+            helper.getLevel(),
+            Vec3.ZERO,
+            PlasticraftBlocks.HEAT_RESISTANT_PLASTIC.get().defaultBlockState(),
+            stack,
+            orientation
+        );
+        Vec3 position = entity.plasticraft$placementPosition(helper.absolutePos(occupiedPos), orientation);
+        entity.setPos(position);
+        entity.setStartPos(entity.blockPosition());
+        check(helper.getLevel().addFreshEntity(entity), "failed to add heat resistant molded plastic product");
         return entity;
     }
 

@@ -13,6 +13,7 @@ import dev.anvilcraft.plasticraft.entity.MoldedLargeCauldronInteraction;
 import dev.anvilcraft.plasticraft.entity.PlasticCauldron;
 import dev.anvilcraft.plasticraft.entity.PlasticCauldronWorkBlockFinder;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.entity.physics.PlasticEntityPhysics;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
 import dev.dubhe.anvilcraft.block.workstation.GiantAnvilBlock;
 import dev.dubhe.anvilcraft.init.recipe.ModRecipeTriggers;
@@ -20,11 +21,13 @@ import dev.dubhe.anvilcraft.recipe.anvil.outcome.DamageAnvil;
 import dev.dubhe.anvilcraft.recipe.anvil.predicate.block.HasCauldron;
 import dev.dubhe.anvilcraft.recipe.anvil.predicate.block.HasCauldronProcessor;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.fluids.FluidStack;
@@ -65,36 +68,25 @@ public final class CauldronImpactRecipeProcessor {
         if (!pot.tryClaimRecipeImpact(anvil)) return;
         boolean damageAnvil = runRecipeAtPotPosition(level, anvil, pot, potPosition);
         if (damageAnvil) {
-            anvil.applyAnvilCraftRecipeDamage(BlockPos.containing(anvil.getBoundingBox().getCenter()));
+            anvil.requestRecipeDamage(BlockPos.containing(anvil.getBoundingBox().getCenter()));
         }
     }
 
-    /**
-     * 实体落砧以铁砧自身的精确落点格为边界，而不是按碰撞外包围盒扩散。
-     * 接触锅只负责确定本次配方所在高度；同一格内的其他锅仍须各自独立执行配方。
-     */
-    public static void processEntityLandingImpact(
-        ServerLevel level,
-        AbstractPlasticEntity anvil,
-        PlasticCauldron contactedPot,
-        Vec3 contactedPotPosition
-    ) {
-        BlockPos contactedPotCell = recipePotCell(contactedPot, contactedPotPosition);
-        Vec3 impactCenter = anvil.plasticraft$getRotationCenter();
-        BlockPos impactCell = BlockPos.containing(
-            impactCenter.x,
-            contactedPotCell.getY(),
-            impactCenter.z
-        );
-        boolean damageAnvil = false;
-        for (PlasticCauldron pot : HardenedResinCauldronSupport.findRecipeTargets(level, impactCell)) {
-            if (!pot.tryClaimRecipeImpact(anvil)) continue;
-            Vec3 potPosition = pot == contactedPot ? contactedPotPosition : pot.position();
-            damageAnvil |= runRecipeAtPotPosition(level, anvil, pot, potPosition);
+    /** 碎裂或落在实体上的铁砧可能跳过方块放置，仍须结算已经发生的锅口撞击。 */
+    public static boolean processFallingImpact(ServerLevel level, FallingBlockEntity anvil) {
+        boolean damage = false;
+        for (PlasticCauldron pot : HardenedResinCauldronSupport.findImpactTargets(anvil, Direction.DOWN)) {
+            if (pot.tryClaimRecipeImpact(anvil)) {
+                damage |= runRecipeAtPotPosition(level, anvil, pot, pot.position());
+            }
         }
-        if (damageAnvil) {
-            anvil.applyAnvilCraftRecipeDamage(BlockPos.containing(anvil.getBoundingBox().getCenter()));
-        }
+        return damage;
+    }
+
+    public static boolean hasPhysicalEventPosition(AnvilEvent.OnLand event) {
+        FallingBlockEntity source = event.getEntity();
+        return (source.isAddedToLevel() || source.isRemoved())
+            && source.getBoundingBox().inflate(PlasticEntityPhysics.FACE_EPSILON).intersects(new AABB(event.getPos()));
     }
 
     /** 在本体落砧配方执行前，将落点内的所有实体锅逐个隔离加工。 */
@@ -102,7 +94,8 @@ public final class CauldronImpactRecipeProcessor {
         PlasticCauldron hammerTarget = activeHammerTarget();
         if (hammerTarget != null && hammerTarget.level() == level && !hammerTarget.isRemoved()) {
             processEventTarget(level, event, hammerTarget);
-        } else {
+        } else if (!(event.getEntity() instanceof AbstractPlasticEntity plastic && plastic.isProcessingImpact())
+            && !hasPhysicalEventPosition(event)) {
             for (PlasticCauldron pot : HardenedResinCauldronSupport.findRecipeTargets(
                 level,
                 event.getPos().below()
@@ -147,7 +140,7 @@ public final class CauldronImpactRecipeProcessor {
         if (targets.isEmpty()) ACTIVE_HAMMER_TARGETS.remove();
     }
 
-    private static @Nullable PlasticCauldron activeHammerTarget() {
+    public static @Nullable PlasticCauldron activeHammerTarget() {
         Deque<PlasticCauldron> targets = ACTIVE_HAMMER_TARGETS.get();
         return targets == null || targets.isEmpty() ? null : targets.peek();
     }

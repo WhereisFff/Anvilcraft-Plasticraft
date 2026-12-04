@@ -109,12 +109,17 @@ public final class ImprintPalette {
         return angle < 325f ? DyeColor.MAGENTA : DyeColor.PINK;
     }
 
-    public static boolean isDyeUnlocked(DyeColor dye, DyeColor base, int pigmentMask) {
+    /** 熔体只在暂存槽内提供颜色，永久颜料记录用于判定是否还可投入染料。 */
+    public static int effectivePigmentMask(@Nullable DyeColor base, int pigmentMask) {
+        return base == null ? pigmentMask : pigmentMask | (1 << base.getId());
+    }
+
+    public static boolean isDyeUnlocked(DyeColor dye, @Nullable DyeColor base, int pigmentMask) {
         return dye == base || (pigmentMask & (1 << dye.getId())) != 0;
     }
 
     /** 色相条显示该色相上任一饱和度和明度可用的有彩色染料。 */
-    public static boolean hueHasUnlocked(float hue, DyeColor base, int pigmentMask) {
+    public static boolean hueHasUnlocked(float hue, @Nullable DyeColor base, int pigmentMask) {
         DyeColor bright = ownerDye(hue, 1f, 1f);
         if (isDyeUnlocked(bright, base, pigmentMask)) {
             return true;
@@ -127,21 +132,21 @@ public final class ImprintPalette {
         };
     }
 
-    public static boolean allowsColor(int argb, PlasticMaterial material, DyeColor base, int pigmentMask) {
-        if (argb == 0 || pigmentMask == ALL_PIGMENTS) {
+    public static boolean allowsColor(int argb, PlasticMaterial material, @Nullable DyeColor base, int pigmentMask) {
+        int unlocked = effectivePigmentMask(base, pigmentMask);
+        if (argb == 0 || unlocked == ALL_PIGMENTS) {
             return true;
         }
         if (ARGB.alpha(argb) != 255) {
             return false;
         }
-        int unlocked = pigmentMask | (1 << base.getId());
         return isDyeUnlocked(ownerDye(argb), base, pigmentMask)
             || (SHADE_PIGMENTS.get(material).get(argb) & unlocked) != 0;
     }
 
     public static boolean allows(ImprintPattern pattern, @Nullable ImprintPattern previous, PlasticMaterial material,
-                                 DyeColor base, int pigmentMask) {
-        if (pigmentMask == ALL_PIGMENTS) {
+                                 @Nullable DyeColor base, int pigmentMask) {
+        if (effectivePigmentMask(base, pigmentMask) == ALL_PIGMENTS) {
             return true;
         }
         for (int y = 0; y < pattern.height(); y++) {

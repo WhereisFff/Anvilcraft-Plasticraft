@@ -49,6 +49,7 @@ import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintDiskAction;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintLibraryAction;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintSummary;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintCycle;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPalette;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingFormingMode;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingMachineAction;
@@ -91,9 +92,11 @@ import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.Direction;
+import net.minecraft.data.AtlasIds;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.ARGB;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Util;
@@ -170,6 +173,18 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private static final int BLUEPRINT_SCROLL_HANDLE_WIDTH = 4;
     private static final int BLUEPRINT_SCROLL_HANDLE_HEIGHT = 12;
     private static final int BLUEPRINT_SCROLL_HANDLE_TEXTURE_WIDTH = 8;
+    private static final GuiRect OPERATE_RECT = new GuiRect(6, 142, 75, 18);
+    private static final GuiRect FLUID_FRAME = new GuiRect(5, 163, 32, 35);
+    private static final GuiRect FLUID_CONTENTS = new GuiRect(8, 166, 26, 29);
+    private static final GuiRect[] RESOURCE_FRAMES = {
+        new GuiRect(40, 178, 20, 20), new GuiRect(62, 178, 20, 20)
+    };
+    private static final Identifier CLAY_TEXTURE = Identifier.withDefaultNamespace("block/clay");
+    private static final GuiRect ENERGY_BAR_RECT = new GuiRect(8, 1, 18, 11);
+    private static final int[] EMPTY_FE_STRIPE = {0xFF3D0000, 0xFF480000, 0xFF520000, 0xFF490000, 0xFF400000};
+    private static final int[] FILLED_FE_STRIPE = {0xFF7D0000, 0xFF930000, 0xFFA90000, 0xFF960000, 0xFF830000};
+    private static final int[] EMPTY_CREATIVE_STRIPE = {0xFF310044, 0xFF410059, 0xFF50006D, 0xFF450061, 0xFF3A0054};
+    private static final int[] FILLED_CREATIVE_STRIPE = {0xFF7800A5, 0xFF9716D2, 0xFFB52CFF, 0xFF9E21DF, 0xFF8615BE};
     private static final GuiRect CATEGORY_LIST_RECT = new GuiRect(-68, 90, 52, 105);
     private static final int CATEGORY_ENTRY_HEIGHT = 15;
     private static final int CATEGORY_VISIBLE_ROWS = 7;
@@ -223,7 +238,6 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private static final Identifier CUT_BUTTON = widget("cut.png");
     private static final Identifier PASTE_BUTTON = widget("paste.png");
     private static final Identifier BLUEPRINT_SCROLL_HANDLE = widget("slider.png");
-    private static final Identifier OPERATE_BUTTON = widget("operate.png");
     private static final Identifier LOAD_BUTTON = widget("load.png");
     private static final Identifier SAVE_BUTTON = widget("save.png");
     private static final Identifier CATEGORY_BUTTON = widget("category.png");
@@ -252,6 +266,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private final MoldingEditorController editor;
     private final ImprintCanvas canvas;
     private final MoldingModeRoller modeRoller;
+    private final MoldingOperateButton operateButton = new MoldingOperateButton();
+    private final MoldingResourceEffects[] resourceEffects = {new MoldingResourceEffects(), new MoldingResourceEffects()};
+    private final int[] seenResourceEffectPulse = {-1, -1};
     private final ImprintColorPanel colorPanel;
     private final ImprintToolButtons imprintTools;
     private final ImprintViewport imprintViewport = new ImprintViewport();
@@ -353,10 +370,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private long renamingBlueprintRevision;
     private boolean contextMenuOpen;
     private @Nullable MoldingResourceFilterMenu resourceFilterMenu;
-    private int resourceMenuButton = -1;
-    private int requestedResourceLimit;
-    private int sentResourceLimit;
-    private long resourceLimitRevision;
+    private int handledResourceButton = -1;
+    private int filterMenuSlot;
+    private final int[] requestedResourceLimit = new int[2];
+    private final int[] sentResourceLimit = new int[2];
+    private final long[] resourceLimitRevision = new long[2];
     private int contextMenuX;
     private int contextMenuY;
     private int cameraDragButton = -1;
@@ -530,7 +548,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 this.hoveredSlot = null;
                 this.hoveredControlTooltip = null;
                 this.resourceFilterMenu.render(graphics, this.font, this.leftPos, this.topPos,
-                    toLogicalX(mouseX), toLogicalY(mouseY), this.menu.resourceFilter());
+                    toLogicalX(mouseX), toLogicalY(mouseY), this.menu.resourceFilter(this.filterMenuSlot));
             }
         } finally {
             graphics.pose().popMatrix();
@@ -577,8 +595,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         if (!this.expandedEditor) {
             super.extractTooltip(graphics, mouseX, mouseY);
         }
-        boolean emptyResourceSlotHovered = this.hoveredSlot
-            == this.menu.getSlot(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT)
+        boolean emptyResourceSlotHovered = this.hoveredSlot instanceof PlasticMoldingChamberMenu.ResourceSlot
             && !this.hoveredSlot.hasItem();
         List<Component> tooltip = this.hoveredControlTooltip;
         if (tooltip != null && (this.hoveredSlot == null || emptyResourceSlotHovered)) {
@@ -641,7 +658,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             renderToolButtons(graphics, mouseX, mouseY);
             renderElementList(graphics, mouseX, mouseY);
         }
-        renderMainControls(graphics, mouseX, mouseY, partialTick);
+        renderMainControls(graphics, mouseX, mouseY);
         renderOverlays(graphics, mouseX, mouseY);
     }
 
@@ -662,7 +679,14 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                     .withStyle(ChatFormatting.BOLD)
                 : this.title;
         drawTitleLabel(graphics, label, showingMessage || invalidType || oversized ? 0xFFE34B4B : 0xFF404040);
-        if (new GuiRect(0, 0, LOGICAL_WIDTH, TITLE_BAR_HEIGHT).contains(this.leftPos, this.topPos, mouseX, mouseY)) {
+        if (ENERGY_BAR_RECT.contains(this.leftPos, this.topPos, mouseX, mouseY)) {
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.energy",
+                this.menu.energyStored(), MoldingPowerBridge.capacity()));
+            lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.rated_power", MoldingPowerBridge.RATED_POWER_KW));
+            appendResourceWaitReason(lines);
+            this.hoveredControlTooltip = List.copyOf(lines);
+        } else if (new GuiRect(0, 0, LOGICAL_WIDTH, TITLE_BAR_HEIGHT).contains(this.leftPos, this.topPos, mouseX, mouseY)) {
             this.hoveredControlTooltip = showingMessage
                 ? List.of(label)
                 : titleStatusTooltip(typeValidation);
@@ -680,7 +704,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
 
     @Override
     protected void extractSlot(GuiGraphicsExtractor graphics, Slot slot, int mouseX, int mouseY) {
-        if (this.expandedEditor) {
+        if (this.expandedEditor || slot == this.menu.getSlot(PlasticMoldingChamberBlockEntity.CLAY_SLOT)) {
             return;
         }
         if (imprinting() && !imprintReadOnly() && this.textures.hasPreview()
@@ -691,17 +715,17 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         if (imprintReadOnly() && slot == this.menu.getSlot(PlasticMoldingChamberBlockEntity.DISK_SLOT)) {
             graphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, 0x88404040);
         }
-        boolean clay = slot == this.menu.getSlot(PlasticMoldingChamberBlockEntity.CLAY_SLOT);
-        if (!clay && slot != this.menu.getSlot(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT)) {
+        if (!(slot instanceof PlasticMoldingChamberMenu.ResourceSlot)) {
             return;
         }
-        if (!slot.hasItem() && (clay || this.menu.resourceFilter() != MoldingResourceFilter.NONE)) {
-            ItemStack icon = clay ? new ItemStack(Items.CLAY_BALL) : this.menu.resourceFilter().displayStack();
+        int index = slot.index - PlasticMoldingChamberBlockEntity.RESOURCE_SLOT;
+        MoldingResourceFilter filter = this.menu.resourceFilter(index);
+        if (!slot.hasItem() && filter != MoldingResourceFilter.NONE) {
+            ItemStack icon = filter.displayStack();
             RenderSupport.renderItemWithTransparency(icon, graphics, slot.x, slot.y, 0.52F);
             graphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, 0x60FFAAAA);
         }
-        renderSlotLimit(graphics, slot, clay ? this.menu.clayLimit() : displayedResourceLimit(),
-            clay ? Items.CLAY_BALL.getDefaultMaxStackSize() : PlasticMoldingChamberBlockEntity.DEFAULT_RESOURCE_LIMIT);
+        renderSlotLimit(graphics, slot, displayedResourceLimit(index), PlasticMoldingChamberBlockEntity.DEFAULT_RESOURCE_LIMIT);
     }
 
     @Override
@@ -725,7 +749,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
 
     private void drawTitleLabel(GuiGraphicsExtractor graphics, Component label, int color) {
         int textWidth = Math.max(1, this.font.width(label));
-        float scale = Math.min(1.0F, (LOGICAL_WIDTH - 8.0F) / textWidth);
+        float scale = Math.min(1.0F, (LOGICAL_WIDTH - 60f) / textWidth);
         float x = (LOGICAL_WIDTH - textWidth * scale) * 0.5F;
         float y = (TITLE_BAR_HEIGHT - this.font.lineHeight * scale) * 0.5F;
         drawScaledTitleLabel(graphics, label, color, scale, x, y);
@@ -765,11 +789,13 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     @Override
     protected void containerTick() {
         super.containerTick();
+        observeResourcePulse();
         if (this.resourceFilterMenu != null && !this.resourceFilterMenu.available(this.menu)) {
             this.resourceFilterMenu = null;
         }
         if (!this.minecraft.isWindowActive()) {
             this.modeRoller.cancelDrag();
+            cancelLockConfirmation();
         }
         if (this.seenImprinting != imprinting()) {
             this.seenImprinting = imprinting();
@@ -823,7 +849,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         }
         this.modeRoller.synchronize();
         synchronizeResourceLimit();
-        if (this.closeAfterSync && this.requestedResourceLimit == 0 && !this.modeRoller.hasUnsentMode()
+        if (this.closeAfterSync && !hasRequestedResourceLimit() && !this.modeRoller.hasUnsentMode()
             && (!imprinting() || !this.canvas.busy() && !this.textures.loading())) {
             super.onClose();
             return;
@@ -852,7 +878,10 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         int button = event.button();
         double logicalX = toLogicalX(mouseX);
         double logicalY = toLogicalY(mouseY);
-        this.resourceMenuButton = -1;
+        this.handledResourceButton = -1;
+        if (button == 1 || button == 0 && !OPERATE_RECT.contains(this.leftPos, this.topPos, logicalX, logicalY)) {
+            cancelLockConfirmation();
+        }
         if (this.resourceFilterMenu != null) {
             double x = logicalX - this.leftPos;
             double y = logicalY - this.topPos;
@@ -860,12 +889,13 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             if (!this.resourceFilterMenu.contains(x, y) || !this.resourceFilterMenu.available(this.menu)) {
                 this.resourceFilterMenu = null;
             } else if (button == 0 && filter != null) {
-                MoldingResourceFilter next = filter == this.menu.resourceFilter() ? MoldingResourceFilter.NONE : filter;
-                sendMachineAction(MoldingMachineAction.SET_RESOURCE_FILTER, next.protocolId());
+                MoldingResourceFilter next = filter == this.menu.resourceFilter(this.filterMenuSlot) ? MoldingResourceFilter.NONE : filter;
+                sendMachineAction(this.filterMenuSlot == 0 ? MoldingMachineAction.SET_RESOURCE_FILTER
+                    : MoldingMachineAction.SET_RESOURCE_FILTER_2, next.protocolId());
                 PlasticraftGuiSounds.click();
                 this.resourceFilterMenu = null;
             }
-            this.resourceMenuButton = button;
+            this.handledResourceButton = button;
             return true;
         }
         if (imprinting() && !imprintReadOnly() && (imprintGestureActive() || imprintInputPending())) {
@@ -877,18 +907,15 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             return true;
         }
         if (this.contextMenuOpen && handleContextClick(logicalX, logicalY, button)) return true;
+        int resource = resourceIndexAt(logicalX, logicalY);
         if (button == 1 && !this.expandedEditor && this.menu.writable() && this.menu.getCarried().isEmpty()
-            && isInsideMain(62, 177, 18, 18, logicalX, logicalY)) {
-            Slot slot = this.menu.getSlot(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT);
+            && resource >= 0 && resourceStack(resource).isEmpty()) {
+            this.filterMenuSlot = resource;
+            Slot slot = this.menu.getSlot(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT + resource);
             this.resourceFilterMenu = new MoldingResourceFilterMenu(this.menu, this.font, slot.x, slot.y);
-            this.resourceMenuButton = button;
+            this.handledResourceButton = button;
             PlasticraftGuiSounds.click();
             return true;
-        }
-        if (button == 0
-            && !new GuiRect(47, 143, 34, 16).contains(this.leftPos, this.topPos, logicalX, logicalY)) {
-            this.lockConfirmation = false;
-            this.lockClayRequirement = 0;
         }
         if (button == 0 && !isDiskConfirmationControl(logicalX, logicalY)) this.diskConfirmation = null;
         if (imprintReadOnly()) {
@@ -945,7 +972,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     public boolean mouseDragged(
         MouseButtonEvent event, double dragX, double dragY
     ) {
-        if (this.resourceFilterMenu != null || this.resourceMenuButton == event.button()) {
+        if (this.resourceFilterMenu != null || this.handledResourceButton == event.button()) {
             return true;
         }
         double mouseX = event.x();
@@ -953,6 +980,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         int button = event.button();
         double logicalX = toLogicalX(mouseX);
         double logicalY = toLogicalY(mouseY);
+        if (button == 0 && this.pressedChamberControl == ChamberControl.OPERATE
+            && !OPERATE_RECT.contains(this.leftPos, this.topPos, logicalX, logicalY)) {
+            cancelLockConfirmation();
+            return true;
+        }
         if (button == 0 && this.modeRoller.drag(logicalX - this.leftPos)) {
             return true;
         }
@@ -1041,8 +1073,8 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         double mouseY = event.y();
         int button = event.button();
         this.setDragging(false);
-        if (this.resourceMenuButton == button || this.resourceFilterMenu != null) {
-            this.resourceMenuButton = -1;
+        if (this.handledResourceButton == button || this.resourceFilterMenu != null) {
+            this.handledResourceButton = -1;
             return true;
         }
         double logicalX = toLogicalX(mouseX);
@@ -1214,12 +1246,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         }
         if (isInsideMain(viewportX(), viewportY(), viewportWidth(), viewportHeight(), logicalX, logicalY)) {
             if (imprinting()) {
-                if (this.minecraft.hasControlDown() && !imprintGestureActive() && !this.eraserSliderDragging
-                    && imprintView().zoomAt(logicalX - this.leftPos - viewportX(), logicalY - this.topPos - viewportY(), scrollY)) {
-                    playScrollTick();
+                if (this.minecraft.hasControlDown() && !imprintGestureActive() && !this.eraserSliderDragging) {
+                    imprintView().zoomAt(logicalX - this.leftPos - viewportX(), logicalY - this.topPos - viewportY(), scrollY);
                 }
-            } else if (this.camera.zoom(-scrollY)) {
-                playScrollTick();
+            } else {
+                this.camera.zoom(-scrollY);
             }
             return true;
         }
@@ -1246,19 +1277,21 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             this.typeScrollRow = scrollToRow(this.typeScrollRow, this.typeScrollRow - rowStep, typeMaxScroll(types.size()));
             return true;
         }
-        if (isInsideMain(62, 177, 18, 18, logicalX, logicalY) && scrollY != 0 && this.menu.writable()) {
-            int limit = displayedResourceLimit();
+        int index = resourceIndexAt(logicalX, logicalY);
+        if (index >= 0 && scrollY != 0 && this.menu.writable()) {
+            int limit = displayedResourceLimit(index);
             int step = this.minecraft.hasShiftDown() ? 5 : 1;
             int next = Math.clamp(limit + (int) Math.signum(scrollY) * step,
                 PlasticMoldingChamberBlockEntity.RESOURCE_LIMIT_MIN, PlasticMoldingChamberBlockEntity.RESOURCE_LIMIT_MAX);
             if (next != limit) {
-                this.requestedResourceLimit = next;
+                this.requestedResourceLimit[index] = next;
                 synchronizeResourceLimit();
                 playScrollTick();
             }
             return true;
         }
-        if (isInsideMain(8, 142, 18, 18, logicalX, logicalY)
+        if (FLUID_FRAME.contains(this.leftPos, this.topPos, logicalX, logicalY)
+            && !imprintReadOnly()
             && scrollY != 0.0D
             && this.menu.writable()) {
             int step = Minecraft.getInstance().hasShiftDown() ? 5 : 1;
@@ -1280,33 +1313,57 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         return super.mouseScrolled(logicalX, logicalY, scrollX, scrollY);
     }
 
-    private int displayedResourceLimit() {
-        return this.requestedResourceLimit == 0 ? this.menu.resourceLimit() : this.requestedResourceLimit;
+    private int resourceIndexAt(double x, double y) {
+        for (int index = 0; index < RESOURCE_FRAMES.length; index++) {
+            if (RESOURCE_FRAMES[index].contains(this.leftPos, this.topPos, x, y)) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    private boolean hasRequestedResourceLimit() {
+        return this.requestedResourceLimit[0] != 0 || this.requestedResourceLimit[1] != 0;
+    }
+
+    private int displayedResourceLimit(int index) {
+        return this.requestedResourceLimit[index] == 0 ? this.menu.resourceLimit(index) : this.requestedResourceLimit[index];
     }
 
     private void synchronizeResourceLimit() {
-        if (this.requestedResourceLimit == 0) {
+        for (int index = 0; index < RESOURCE_FRAMES.length; index++) {
+            synchronizeResourceLimit(index);
+            if (this.sentResourceLimit[index] != 0) {
+                break;
+            }
+        }
+    }
+
+    private void synchronizeResourceLimit(int index) {
+        if (this.requestedResourceLimit[index] == 0) {
             return;
         }
         if (!this.menu.writable()) {
-            this.requestedResourceLimit = 0;
-            this.sentResourceLimit = 0;
+            this.requestedResourceLimit[index] = 0;
+            this.sentResourceLimit[index] = 0;
             return;
         }
-        int actual = this.menu.resourceLimit();
+        int actual = this.menu.resourceLimit(index);
         if (!this.canvas.readyForMachineAction()
-            || this.sentResourceLimit != 0 && actual != this.sentResourceLimit && this.resourceLimitRevision == this.menu.revision()) {
+            || this.sentResourceLimit[index] != 0 && actual != this.sentResourceLimit[index]
+            && this.resourceLimitRevision[index] == this.menu.revision()) {
             return;
         }
-        this.sentResourceLimit = 0;
-        if (actual == this.requestedResourceLimit) {
-            this.requestedResourceLimit = 0;
+        this.sentResourceLimit[index] = 0;
+        if (actual == this.requestedResourceLimit[index]) {
+            this.requestedResourceLimit[index] = 0;
             return;
         }
         // 等上一档得到确认，再发送滚轮累积的目标值，避免连续滚动丢失步数。
-        this.sentResourceLimit = this.requestedResourceLimit;
-        this.resourceLimitRevision = this.menu.revision();
-        sendMachineAction(MoldingMachineAction.SET_RESOURCE_LIMIT, this.sentResourceLimit);
+        this.sentResourceLimit[index] = this.requestedResourceLimit[index];
+        this.resourceLimitRevision[index] = this.menu.revision();
+        MoldingMachineAction action = index == 0 ? MoldingMachineAction.SET_RESOURCE_LIMIT : MoldingMachineAction.SET_RESOURCE_LIMIT_2;
+        sendMachineAction(action, this.sentResourceLimit[index]);
     }
 
     @Override
@@ -1592,7 +1649,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             }
         }
         this.modeRoller.synchronize();
-        if (this.modeRoller.hasUnsentMode() || this.requestedResourceLimit != 0) {
+        if (this.modeRoller.hasUnsentMode() || hasRequestedResourceLimit()) {
             this.closeAfterSync = true;
             return;
         }
@@ -1601,7 +1658,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
 
     @Override
     public void removed() {
-        if (this.removed) return;
+        if (this.removed) {
+            return;
+        }
         this.removed = true;
         if (this.minecraft != null && this.minecraft.getConnection() != null) {
             ClientPacketDistributor.sendToServer(new MoldingReleasePacket(
@@ -1854,6 +1913,10 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.partial_downgrade")
                 .withStyle(ChatFormatting.RED));
         }
+        if (missingPrintingComponent()) {
+            lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.high_precision_requires_component")
+                .withStyle(ChatFormatting.RED));
+        }
         if (!modelFitsCurrentWorkspace() && !creativeOverrideActive()) {
             lines.add(Component.translatable(workspaceLimitMessageKey())
                 .withStyle(ChatFormatting.RED));
@@ -1883,7 +1946,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     }
 
     boolean allImprintPigments() {
-        return (this.menu.pigmentMask() & 0xFFFF) == 0xFFFF;
+        return this.menu.effectivePigmentMask() == ImprintPalette.ALL_PIGMENTS;
     }
 
     boolean oversizedImprintPreview() {
@@ -2084,12 +2147,14 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         Rect2i clip = new Rect2i(x, y, viewportWidth(), viewportHeight());
         int imageX = this.leftPos + page.x;
         int imageY = this.topPos + page.y;
+        ImprintSelection crop = this.textures.cropSelection();
+        ImprintSelection selection = crop == null ? this.canvas.selection() : crop;
+        selection.updateModifiers(this.minecraft.hasShiftDown(), this.minecraft.hasControlDown());
         if (!imprintReadOnly() && this.textures.oversized()) {
             this.textures.drawSource(graphics, imageX, imageY, page.width, page.height);
-            ImprintSelection selection = this.textures.cropSelection();
-            if (selection != null && selection.active()) {
-                selection.render(graphics, imageX, imageY, page.width, page.height, clip);
-                renderCropDimensions(graphics, imageX, imageY, page, selection.bounds(), clip);
+            if (crop != null && crop.active()) {
+                crop.render(graphics, imageX, imageY, page.width, page.height, clip);
+                renderCropDimensions(graphics, imageX, imageY, page, crop.bounds(), clip);
             }
         } else {
             int scale = page.width / ImprintCanvas.SIZE;
@@ -2099,17 +2164,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             } else {
                 this.canvas.selection().render(graphics, imageX, imageY, page.width, page.height, clip);
             }
-            boolean overCanvas = isInsideMain(viewportX(), viewportY(), viewportWidth(), viewportHeight(), mouseX, mouseY)
-                && page.contains(this.leftPos, this.topPos, mouseX, mouseY)
-                && (previewAction() == null || !previewActionRect().contains(this.leftPos, this.topPos, mouseX, mouseY));
-            boolean canDrag = overCanvas && this.canvas.canDragSelectionAt((mouseX - imageX) / scale, (mouseY - imageY) / scale);
-            if ((canDrag || this.canvas.movingSelection()) && this.menu.modelEditable() && this.menu.getCarried().isEmpty()
-                && !this.canvas.drawing() && !this.imprintPanning && !imprintInputPending()
-                && !this.textures.loading() && !this.textures.pickerOpen() && !this.contextMenuOpen) {
-                graphics.requestCursor(CursorTypes.RESIZE_ALL);
-            }
         }
         graphics.disableScissor();
+        renderSelectionCursor(graphics, selection, page);
         renderPreviewAction(graphics, mouseX, mouseY);
         this.colorPanel.render(graphics, mouseX, mouseY, partialTick);
         List<Component> paletteTooltip = this.colorPanel.tooltip(mouseX, mouseY);
@@ -2148,6 +2205,55 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             renderEraserSlider(graphics, mouseX, mouseY);
             if (imprintReadOnly()) {
                 drawDisabledOverlay(graphics, eraserSliderRect());
+            }
+        }
+    }
+
+    private ImprintRectangleDrag.@Nullable Handle selectionHandle(ImprintSelection selection, GuiRect page, double mouseX, double mouseY) {
+        var tool = this.canvas.tool();
+        if ((!this.textures.oversized() && this.canvas.hasFloating())
+            || (tool == ImprintCanvas.Tool.SELECTION && this.canvas.selectionMode() != ImprintCanvas.SelectionMode.RECTANGLE)) {
+            return null;
+        }
+        var handle = selection.hit(mouseX - this.leftPos - page.x, mouseY - this.topPos - page.y, page.width, page.height);
+        if (handle != null && handle.moves() && tool != null && tool != ImprintCanvas.Tool.SELECTION) {
+            return null;
+        }
+        return handle;
+    }
+
+    private void renderSelectionCursor(GuiGraphicsExtractor graphics, ImprintSelection selection, GuiRect page) {
+        if (!this.menu.modelEditable() || !this.menu.getCarried().isEmpty() || this.imprintPanning || imprintInputPending()
+            || this.textures.loading() || this.textures.pickerOpen() || this.contextMenuOpen || this.resourceFilterMenu != null) {
+            return;
+        }
+        // 命中检测和按键事件共用亚像素坐标，最小倍率下单像素选框内部仍能显示移动指针。
+        var window = this.minecraft.getWindow();
+        double mouseX = toLogicalX(this.minecraft.mouseHandler.getScaledXPos(window));
+        double mouseY = toLogicalY(this.minecraft.mouseHandler.getScaledYPos(window));
+        var handle = selection.activeHandle();
+        if (handle == null && this.canvas.movingSelection()) {
+            graphics.requestCursor(CursorTypes.RESIZE_ALL);
+            return;
+        }
+        if (handle == null && !selection.drawing() && !this.canvas.drawing()
+            && isInsideMain(viewportX(), viewportY(), viewportWidth(), viewportHeight(), mouseX, mouseY)
+            && (previewAction() == null || !previewActionRect().contains(this.leftPos, this.topPos, mouseX, mouseY))) {
+            handle = selectionHandle(selection, page, mouseX, mouseY);
+            if (handle == null && !this.textures.oversized() && page.contains(this.leftPos, this.topPos, mouseX, mouseY)) {
+                int scale = page.width / ImprintCanvas.SIZE;
+                int column = (int) ((mouseX - this.leftPos - page.x) / scale);
+                int row = (int) ((mouseY - this.topPos - page.y) / scale);
+                if (this.canvas.canDragSelectionAt(column, row)) {
+                    graphics.requestCursor(CursorTypes.RESIZE_ALL);
+                }
+            }
+        }
+        if (handle != null) {
+            if (handle.moves() || handle.sideX() != 0 && handle.sideY() != 0) {
+                graphics.requestCursor(CursorTypes.RESIZE_ALL);
+            } else {
+                graphics.requestCursor(handle.sideX() != 0 ? CursorTypes.RESIZE_EW : CursorTypes.RESIZE_NS);
             }
         }
     }
@@ -2334,7 +2440,6 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             }
             return true;
         }
-        GuiRect page = canvasRect();
         if (overViewport) {
             if (button == 1 && !imprintGestureActive()) {
                 this.imprintPanning = true;
@@ -2347,11 +2452,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 return true;
             }
             if (button == 0 && editable && this.menu.getCarried().isEmpty()) {
-                if (page.contains(this.leftPos, this.topPos, mouseX, mouseY)) {
-                    updateImprintStroke(mouseX, mouseY, true);
-                } else {
-                    this.canvas.commitFloating();
-                }
+                updateImprintStroke(mouseX, mouseY, true);
             }
             return true;
         }
@@ -2417,28 +2518,47 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         ImprintViewport.Frame frame = imprintView().frame();
         double localX = mouseX - this.leftPos - viewportX();
         double localY = mouseY - this.topPos - viewportY();
-        if (this.canvas.movingSelection()) {
-            int scale = frame.width() / ImprintCanvas.SIZE;
-            this.canvas.drag((int) Math.floor((localX - frame.x()) / scale), (int) Math.floor((localY - frame.y()) / scale));
+        int columns = preview ? this.textures.width() : ImprintCanvas.SIZE;
+        int rows = preview ? this.textures.height() : ImprintCanvas.SIZE;
+        int x = frame.columnAt(localX, columns);
+        int y = frame.rowAt(localY, rows);
+        ImprintSelection selection = crop == null ? this.canvas.selection() : crop;
+        boolean shift = this.minecraft.hasShiftDown();
+        boolean control = this.minecraft.hasControlDown();
+        if (start) {
+            var handle = selectionHandle(selection, canvasRect(), mouseX, mouseY);
+            if (handle != null && (!handle.moves() || crop != null)) {
+                selection.beginAdjustment(handle, x, y);
+                return;
+            }
+            if (x < 0 || y < 0 || x >= columns || y >= rows) {
+                this.canvas.commitFloating();
+                return;
+            }
+        } else if (selection.activeHandle() != null) {
+            selection.drag(x, y, shift, control);
+            return;
+        } else if (this.canvas.movingSelection()) {
+            this.canvas.drag(x, y, shift, control);
             return;
         }
         localX = Math.clamp(localX, 0, Math.nextDown((double) viewportWidth()));
         localY = Math.clamp(localY, 0, Math.nextDown((double) viewportHeight()));
-        int x = frame.columnAt(localX, preview ? this.textures.width() : ImprintCanvas.SIZE);
-        int y = frame.rowAt(localY, preview ? this.textures.height() : ImprintCanvas.SIZE);
+        x = Math.clamp(frame.columnAt(localX, columns), 0, columns - 1);
+        y = Math.clamp(frame.rowAt(localY, rows), 0, rows - 1);
         if (preview) {
             if (crop != null && this.canvas.tool() == ImprintCanvas.Tool.SELECTION) {
                 if (start) {
                     crop.begin(this.canvas.selectionMode(), this.textures::pixel, x, y);
                 } else {
-                    crop.drag(x, y);
+                    crop.drag(x, y, shift, control);
                 }
             }
         } else if (start) {
             this.canvas.begin(x, y);
             clearPreviewForFloatingSelection();
         } else {
-            this.canvas.drag(x, y);
+            this.canvas.drag(x, y, shift, control);
         }
     }
 
@@ -2642,7 +2762,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         drawThreeFrameAtlas(graphics, rect, texture, pressed, enabled, mouseX, mouseY);
     }
 
-    private void renderMainControls(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    private void renderMainControls(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         GuiRect type = new GuiRect(9, 114, 16, 16);
         renderCategoryControl(graphics, type, mouseX, mouseY);
         if (type.contains(this.leftPos, this.topPos, mouseX, mouseY)) {
@@ -2650,6 +2770,10 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.type"));
             MoldingProductTypes.get(selectedProductType())
                 .ifPresent(productType -> lines.add(Component.translatable(productType.translationKey())));
+            if (missingPrintingComponent()) {
+                lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.high_precision_requires_component")
+                    .withStyle(ChatFormatting.RED));
+            }
             currentTypeValidation().filter(validation -> !validation.valid() && !typeOverrideActive())
                 .ifPresent(validation -> lines.addAll(typeValidationTooltip(validation)));
             this.hoveredControlTooltip = List.copyOf(lines);
@@ -2668,7 +2792,18 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         tooltip(cut, mouseX, mouseY, "screen.anvilcraftplasticraft.molding.cut");
         tooltip(paste, mouseX, mouseY, "screen.anvilcraftplasticraft.molding.paste");
 
-        renderLockControl(graphics, mouseX, mouseY, partialTick);
+        PlasticMoldingChamberBlockEntity chamber = clientChamber();
+        FluidStack staging = chamber == null ? FluidStack.EMPTY : chamber.stagingFluid();
+        observeResourcePulse();
+        boolean creative = creativeOverrideActive();
+        for (int index = 0; index < RESOURCE_FRAMES.length; index++) {
+            MoldingResourceEffects effects = this.resourceEffects[index];
+            effects.update(resourceStack(index), staging);
+            GuiRect frame = RESOURCE_FRAMES[index];
+            effects.drawChannel(graphics, this.leftPos + frame.x, this.topPos + frame.y, this.leftPos + FLUID_FRAME.x + FLUID_FRAME.width);
+        }
+        drawBattery(graphics, creative);
+        renderLockControl(graphics, mouseX, mouseY);
         this.modeRoller.render(graphics, this.leftPos, this.topPos);
         if (MoldingModeRoller.contains(mouseX - this.leftPos, mouseY - this.topPos)) {
             this.hoveredControlTooltip = List.of(
@@ -2676,9 +2811,10 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 Component.translatable("screen.anvilcraftplasticraft.molding.mode_roller_hint")
             );
         }
-        renderResourceBars(graphics, mouseX, mouseY);
-        if (this.resourceFilterMenu == null && !this.menu.getSlot(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT).hasItem()) {
-            tooltip(new GuiRect(63, 178, 16, 16), mouseX, mouseY, "screen.anvilcraftplasticraft.molding.resource_slot.menu_hint");
+        renderStagingTank(graphics, staging, mouseX, mouseY);
+        int resource = resourceIndexAt(mouseX, mouseY);
+        if (resource >= 0 && this.resourceFilterMenu == null && resourceStack(resource).isEmpty()) {
+            tooltip(RESOURCE_FRAMES[resource], mouseX, mouseY, "screen.anvilcraftplasticraft.molding.resource_slot.menu_hint");
         }
         renderDiskControls(graphics, mouseX, mouseY);
 
@@ -2686,8 +2822,8 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         renderModelControl(graphics, model, mouseX, mouseY);
     }
 
-    private void renderLockControl(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        GuiRect rect = new GuiRect(47, 143, 34, 16);
+    private void renderLockControl(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        GuiRect rect = OPERATE_RECT;
         boolean hovered = rect.contains(this.leftPos, this.topPos, mouseX, mouseY);
         boolean enabled = chamberControlEnabled(ChamberControl.OPERATE, null);
         boolean pressed = enabled && isChamberControlPressed(ChamberControl.OPERATE, rect, mouseX, mouseY);
@@ -2695,12 +2831,19 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         boolean oversized = editable && !modelFitsCurrentWorkspace() && !creativeOverrideActive();
         int stateFrame = !editable ? 2 : oversized ? 0 : this.lockConfirmation ? 1 : 0;
         int interactionFrame = pressed ? 2 : hovered && enabled ? 1 : 0;
-        drawAtlas(graphics, rect, OPERATE_BUTTON, 9, stateFrame * 3 + interactionFrame);
-        if (overrideVisualActive()) {
-            renderOverrideParticles(graphics, rect, partialTick);
-            renderOverrideBorder(graphics, rect, enabled && hovered, pressed);
+        this.operateButton.render(graphics, this.leftPos + rect.x, this.topPos + rect.y, stateFrame * 3 + interactionFrame);
+        if (!enabled) {
+            drawDisabledOverlay(graphics, rect);
         }
-        if (!enabled) drawDisabledOverlay(graphics, rect);
+        boolean alloy = (this.menu.typeOverrideCommitted() && !this.menu.creativeOverrideLocked())
+            || PlasticMoldingChamberBlockEntity.isMultiphaseTranscendium(resourceStack(0))
+            || PlasticMoldingChamberBlockEntity.isMultiphaseTranscendium(resourceStack(1));
+        MoldingResourceEffects.drawOperate(graphics, this.leftPos + rect.x, this.topPos + rect.y,
+            creativeOverrideActive(), alloy, processingSpeedMultiplier());
+        for (int index = 0; index < this.resourceEffects.length; index++) {
+            this.resourceEffects[index].drawButtonPulse(graphics, this.leftPos + rect.x + (index == 0 ? 10 : 59),
+                this.topPos + rect.y + rect.height - 1);
+        }
         if (hovered) {
             List<Component> lines = new ArrayList<>();
             Optional<MoldingTypeValidation> typeValidation = currentTypeValidation()
@@ -2739,52 +2882,89 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         }
     }
 
-    private void renderResourceBars(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-        GuiRect fluidFrame = new GuiRect(5, 161, 24, 37);
-        GuiRect fluidContents = new GuiRect(8, 163, 18, 32);
-        int fluidAmount = Math.clamp(
-            this.menu.stagingFluidAmount(),
-            0,
-            PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY
-        );
-        int fluidHeight = fluidAmount == 0 ? 0 : Math.max(
-            1,
-            (int) Math.ceil((double) fluidAmount * fluidContents.height
-                / PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY)
-        );
-        FluidStack staging = clientChamber() == null ? FluidStack.EMPTY : clientChamber().stagingFluid();
-        if (!staging.isEmpty() && fluidHeight > 0) {
-            renderFluidTexture(graphics, fluidContents, fluidHeight, staging);
+    private void observeResourcePulse() {
+        for (int index = 0; index < this.resourceEffects.length; index++) {
+            if (this.seenResourceEffectPulse[index] < 0) {
+                this.seenResourceEffectPulse[index] = this.menu.initialResourceEffectPulse(index);
+            }
+            int pulse = this.menu.resourceEffectPulse(index);
+            if (this.seenResourceEffectPulse[index] >= 0 && pulse >= 0 && pulse != this.seenResourceEffectPulse[index]) {
+                this.resourceEffects[index].startPulse(MoldingResourceFilter.fromProtocolId(this.menu.resourceEffectKind(index)));
+                this.seenResourceEffectPulse[index] = pulse;
+            }
+        }
+    }
+
+    private void drawBattery(GuiGraphicsExtractor graphics, boolean creative) {
+        int x = this.leftPos + 9;
+        int y = this.topPos + 3;
+        graphics.fill(x, y, x + 14, y + 7, 0xFF000000);
+        graphics.fill(x + 14, y + 2, x + 16, y + 5, 0xFF000000);
+
+        int width = 12;
+        int energy = this.menu.energyStored();
+        int filledWidth = creative ? width : energy <= 0 ? 0
+            : Math.clamp(Math.round((float) energy / MoldingPowerBridge.capacity() * width), 1, width);
+        int left = x + 1;
+        int top = y + 1;
+        graphics.fill(left, top, left + width, top + 5, creative ? 0xFF20002E : 0xFF300000);
+        if (filledWidth > 0) {
+            graphics.fill(left, top, left + filledWidth, top + 5, creative ? 0xFF5B007D : 0xFF660000);
+        }
+        int[] empty = creative ? EMPTY_CREATIVE_STRIPE : EMPTY_FE_STRIPE;
+        int[] filled = creative ? FILLED_CREATIVE_STRIPE : FILLED_FE_STRIPE;
+        for (int column = 1; column < width; column += 2) {
+            int[] stripe = column < filledWidth ? filled : empty;
+            for (int row = 0; row < stripe.length; row++) {
+                graphics.fill(left + column, top + row, left + column + 1, top + row + 1, stripe[row]);
+            }
         }
 
-        GuiRect energyFrame = new GuiRect(31, 161, 13, 37);
-        int energyX = 34;
-        int energyY = 164;
-        int energyWidth = 7;
-        int energyHeightLimit = 30;
-        int energyHeight = this.menu.energyStored() == 0 ? 0 : Math.max(
-            1,
-            (int) ((long) Math.clamp(this.menu.energyStored(), 0, MoldingPowerBridge.capacity()) * energyHeightLimit
-                / MoldingPowerBridge.capacity())
-        );
-        renderVerticalSegmentedEnergy(
-            graphics,
-            this.leftPos + energyX,
-            this.topPos + energyY,
-            energyWidth,
-            energyHeightLimit,
-            energyHeight,
-            creativeOverrideActive()
-        );
+        MoldingResourceFilter first = this.resourceEffects[0].activePulse();
+        MoldingResourceFilter second = this.resourceEffects[1].activePulse();
+        boolean high = first == MoldingResourceFilter.SUPER_CAPACITOR || second == MoldingResourceFilter.SUPER_CAPACITOR;
+        if (high || first == MoldingResourceFilter.CAPACITOR || second == MoldingResourceFilter.CAPACITOR || this.menu.gridCharging()) {
+            long now = Util.getMillis();
+            int color = high ? 0x5CEEFF : 0xFFD84D;
+            int glint = ARGB.color(120 + (int) (60 * (1 + Math.sin(now / 110d))), color);
+            int sweep = left + (int) (now / (high ? 30 : 45) % width);
+            graphics.fill(sweep, y - 1, sweep + 1, y, glint);
+            graphics.fill(sweep, top + 1, sweep + 1, top + 4, ARGB.color(195, color));
+        }
+    }
 
-        if (fluidFrame.contains(this.leftPos, this.topPos, mouseX, mouseY)) {
+    private void renderStagingTank(GuiGraphicsExtractor graphics, FluidStack staging, int mouseX, int mouseY) {
+        int capacity = PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY;
+        int clayCount = this.menu.getSlot(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getItem().getCount();
+        int clayVolume = clayCount * PlasticMoldingChamberBlockEntity.CLAY_BALL_VOLUME;
+        int clayHeight = Math.ceilDiv(clayVolume * FLUID_CONTENTS.height, capacity);
+        int fluidAmount = this.menu.stagingFluidAmount();
+        int fluidHeight = Math.min(FLUID_CONTENTS.height - clayHeight, Math.ceilDiv(fluidAmount * FLUID_CONTENTS.height, capacity));
+        int bottom = this.topPos + FLUID_CONTENTS.y + FLUID_CONTENTS.height;
+        if (clayHeight > 0) {
+            TextureAtlasSprite clay = this.minecraft.getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getSprite(CLAY_TEXTURE);
+            renderTankLayer(graphics, bottom, clayHeight, clay, -1);
+        }
+        if (!staging.isEmpty() && fluidHeight > 0) {
+            TextureAtlasSprite melt = FluidRenderOpacity.model(staging).stillMaterial().sprite();
+            int tint = FluidRenderOpacity.tint(staging);
+            renderTankLayer(graphics, bottom - clayHeight, fluidHeight, melt, (tint >>> 24) == 0 ? tint | 0xFF000000 : tint);
+        }
+        boolean hovered = FLUID_FRAME.contains(this.leftPos, this.topPos, mouseX, mouseY);
+        if (hovered) {
             List<Component> lines = new ArrayList<>();
             lines.add(Component.translatable(
                 "screen.anvilcraftplasticraft.molding.fluid_staging",
                 fluidAmount,
-                PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY
+                capacity - clayVolume
             ));
+            lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.clay_balls",
+                clayCount, this.menu.clayLimit(), clayVolume));
             boolean printing = displayedFormingMode() == MoldingFormingMode.PRINTING;
+            if (!printing && this.menu.requiredClayBalls() > 0) {
+                lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.molded_clay",
+                    this.menu.moldedClayBalls(), this.menu.requiredClayBalls()));
+            }
             lines.add(Component.translatable(
                 printing
                     ? "screen.anvilcraftplasticraft.molding.fluid_printing_component"
@@ -2806,19 +2986,6 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.partial_downgrade")
                     .withStyle(ChatFormatting.RED));
             }
-            appendResourceWaitReason(lines);
-            this.hoveredControlTooltip = List.copyOf(lines);
-        } else if (energyFrame.contains(this.leftPos, this.topPos, mouseX, mouseY)) {
-            List<Component> lines = new ArrayList<>();
-            lines.add(Component.translatable(
-                "screen.anvilcraftplasticraft.molding.energy",
-                this.menu.energyStored(),
-                MoldingPowerBridge.capacity()
-            ));
-            lines.add(Component.translatable(
-                "screen.anvilcraftplasticraft.molding.rated_power",
-                MoldingPowerBridge.RATED_POWER_KW
-            ));
             appendResourceWaitReason(lines);
             this.hoveredControlTooltip = List.copyOf(lines);
         }
@@ -2866,21 +3033,10 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         return downgraded;
     }
 
-    private void renderFluidTexture(
-        GuiGraphicsExtractor graphics,
-        GuiRect contents,
-        int fluidHeight,
-        FluidStack fluid
-    ) {
-        TextureAtlasSprite sprite = FluidRenderOpacity.model(fluid).stillMaterial().sprite();
-        int tint = FluidRenderOpacity.tint(fluid);
-        if ((tint >>> 24) == 0) {
-            tint |= 0xFF000000;
-        }
-        int left = this.leftPos + contents.x;
-        int right = left + contents.width;
-        int bottom = this.topPos + contents.y + contents.height;
-        int top = bottom - fluidHeight;
+    private void renderTankLayer(GuiGraphicsExtractor graphics, int bottom, int height, TextureAtlasSprite sprite, int tint) {
+        int left = this.leftPos + FLUID_CONTENTS.x;
+        int right = left + FLUID_CONTENTS.width;
+        int top = bottom - height;
         int spriteWidth = sprite.contents().width();
         int spriteHeight = sprite.contents().height();
         int atlasWidth = Math.max(1, Math.round(spriteWidth / (sprite.getU1() - sprite.getU0())));
@@ -2893,11 +3049,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         for (int tileY = bottom - 16; tileY > top - 16; tileY -= 16) {
             int drawTop = Math.max(tileY, top);
             int drawBottom = Math.min(tileY + 16, bottom);
-            int sourceTop = Math.round((drawTop - tileY) * spriteHeight / 16.0F);
-            int sourceBottom = Math.round((drawBottom - tileY) * spriteHeight / 16.0F);
+            int sourceTop = Math.round((drawTop - tileY) * spriteHeight / 16f);
+            int sourceBottom = Math.round((drawBottom - tileY) * spriteHeight / 16f);
             for (int tileX = left; tileX < right; tileX += 16) {
                 int drawRight = Math.min(tileX + 16, right);
-                int sourceRight = Math.round((drawRight - tileX) * spriteWidth / 16.0F);
+                int sourceRight = Math.round((drawRight - tileX) * spriteWidth / 16f);
                 graphics.blit(RenderPipelines.GUI_TEXTURED,
                     sprite.atlasLocation(),
                     tileX,
@@ -2915,87 +3071,6 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         }
     }
 
-    private void renderVerticalSegmentedEnergy(
-        GuiGraphicsExtractor graphics,
-        int x,
-        int y,
-        int width,
-        int height,
-        int filledHeight,
-        boolean creativeOverride
-    ) {
-        int right = x + width;
-        int bottom = y + height;
-        renderEnergySegments(
-            graphics,
-            x,
-            y,
-            right,
-            bottom,
-            creativeOverride ? 0xFF20002E : 0xFF300000,
-            creativeOverride ? 0xFF310044 : 0xFF3D0000,
-            creativeOverride ? 0xFF50006D : 0xFF520000,
-            creativeOverride ? 0xFF3A0054 : 0xFF400000
-        );
-        int clampedHeight = Math.clamp(filledHeight, 0, height);
-        if (clampedHeight == 0) return;
-        renderEnergySegments(
-            graphics,
-            x,
-            bottom - clampedHeight,
-            right,
-            bottom,
-            creativeOverride ? 0xFF5B007D : 0xFF660000,
-            creativeOverride ? 0xFF7800A5 : 0xFF7D0000,
-            creativeOverride ? 0xFFB52CFF : 0xFFA90000,
-            creativeOverride ? 0xFF8615BE : 0xFF830000
-        );
-    }
-
-    private static void renderEnergySegments(
-        GuiGraphicsExtractor graphics,
-        int left,
-        int top,
-        int right,
-        int bottom,
-        int darkColor,
-        int topColor,
-        int centerColor,
-        int bottomColor
-    ) {
-        int center = left + (right - left) / 2;
-        for (int stripeY = bottom - 1; stripeY >= top; stripeY--) {
-            if (((bottom - stripeY - 1) & 1) == 0) {
-                graphics.fill(left, stripeY, right, stripeY + 1, darkColor);
-                continue;
-            }
-            for (int pixelX = left; pixelX < right; pixelX++) {
-                int color = pixelX <= center
-                    ? interpolateColor(topColor, centerColor, pixelX - left, Math.max(1, center - left))
-                    : interpolateColor(
-                        centerColor,
-                        bottomColor,
-                        pixelX - center,
-                        Math.max(1, right - center - 1)
-                    );
-                graphics.fill(pixelX, stripeY, pixelX + 1, stripeY + 1, color);
-            }
-        }
-    }
-
-    private static int interpolateColor(int from, int to, int numerator, int denominator) {
-        int clampedNumerator = Math.clamp(numerator, 0, denominator);
-        int alpha = interpolateChannel(from >>> 24, to >>> 24, clampedNumerator, denominator);
-        int red = interpolateChannel(from >> 16 & 0xFF, to >> 16 & 0xFF, clampedNumerator, denominator);
-        int green = interpolateChannel(from >> 8 & 0xFF, to >> 8 & 0xFF, clampedNumerator, denominator);
-        int blue = interpolateChannel(from & 0xFF, to & 0xFF, clampedNumerator, denominator);
-        return alpha << 24 | red << 16 | green << 8 | blue;
-    }
-
-    private static int interpolateChannel(int from, int to, int numerator, int denominator) {
-        return (from * (denominator - numerator) + to * numerator + denominator / 2) / denominator;
-    }
-
     private @Nullable PlasticMoldingChamberBlockEntity clientChamber() {
         if (this.minecraft.level == null) return null;
         return this.minecraft.level.getBlockEntity(this.menu.chamberPos())
@@ -3003,8 +3078,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     }
 
     private int processingSpeedMultiplier() {
-        return PlasticMoldingChamberBlockEntity.processingSpeedMultiplier(
-            this.menu.getSlot(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT).getItem());
+        return PlasticMoldingChamberBlockEntity.processingSpeedMultiplier(resourceStack(0), resourceStack(1));
     }
 
     private int pumpRate(boolean printing) {
@@ -3744,9 +3818,18 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         if (!imprinting() && (handleReleaseControlClick(mouseX, mouseY, button) || handleChamberControlClick(mouseX, mouseY, button))) {
             return true;
         }
-        GuiRect fluidBar = new GuiRect(5, 161, 24, 37);
-        if (button == 1 && fluidBar.contains(this.leftPos, this.topPos, mouseX, mouseY)) {
-            if (this.menu.writable()) sendMachineAction(MoldingMachineAction.INTERACT_STAGING_FLUID, 0);
+        if ((button == 0 || button == 1) && FLUID_FRAME.contains(this.leftPos, this.topPos, mouseX, mouseY)) {
+            this.handledResourceButton = button;
+            if (this.menu.writable() && !imprintReadOnly()) {
+                ItemStack carried = this.menu.getCarried();
+                if (PlasticMoldingChamberBlockEntity.isFluidContainer(carried)) {
+                    sendMachineAction(MoldingMachineAction.INTERACT_STAGING_FLUID, 0);
+                } else if (carried.isEmpty() || carried.is(Items.CLAY_BALL)) {
+                    Slot claySlot = this.menu.getSlot(PlasticMoldingChamberBlockEntity.CLAY_SLOT);
+                    this.slotClicked(claySlot, claySlot.index, button,
+                        this.minecraft.hasShiftDown() ? ContainerInput.QUICK_MOVE : ContainerInput.PICKUP);
+                }
+            }
             return true;
         }
         if (button != 0) return false;
@@ -4078,7 +4161,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
 
     private static GuiRect chamberControlRect(ChamberControl control) {
         return switch (control) {
-            case OPERATE -> new GuiRect(47, 143, 34, 16);
+            case OPERATE -> OPERATE_RECT;
             case CATEGORY -> new GuiRect(9, 114, 16, 16);
             case MODEL -> new GuiRect(324, 171, 16, 16);
             case DISK_LOAD -> new GuiRect(265, 162, 16, 16);
@@ -4088,6 +4171,14 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             case BLUEPRINT_FILE -> new GuiRect(388, 184, 13, 13);
             case BLUEPRINT_DELETE -> new GuiRect(403, 184, 13, 13);
         };
+    }
+
+    private void cancelLockConfirmation() {
+        this.lockConfirmation = false;
+        this.lockClayRequirement = 0;
+        if (this.pressedChamberControl == ChamberControl.OPERATE) {
+            this.pressedChamberControl = null;
+        }
     }
 
     private void executeChamberControl(ChamberControl control, @Nullable MoldingBlueprintSummary summary) {
@@ -4101,8 +4192,6 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                     this.lockConfirmation = true;
                     this.lockClayRequirement = currentClayRequirement();
                 } else {
-                    this.lockConfirmation = false;
-                    this.lockClayRequirement = 0;
                     sendMachineAction(MoldingMachineAction.TOGGLE_LOCK, 0);
                 }
             }
@@ -5280,23 +5369,21 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             : "message.anvilcraftplasticraft.molding.model_too_large";
     }
 
-    private ItemStack resourceStack() {
-        return this.menu.getSlot(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT).getItem();
+    private ItemStack resourceStack(int index) {
+        return this.menu.getSlot(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT + index).getItem();
     }
 
     private boolean creativeOverrideActive() {
         return this.menu.creativeOverrideLocked()
-            || PlasticMoldingChamberBlockEntity.isCreativeGenerator(this.resourceStack());
+            || PlasticMoldingChamberBlockEntity.isCreativeGenerator(resourceStack(0))
+            || PlasticMoldingChamberBlockEntity.isCreativeGenerator(resourceStack(1));
     }
 
     private boolean typeOverrideActive() {
         return this.menu.typeOverrideCommitted()
-            || PlasticMoldingChamberBlockEntity.isCreativeGenerator(this.resourceStack())
-            || PlasticMoldingChamberBlockEntity.isMultiphaseTranscendium(this.resourceStack());
-    }
-
-    private boolean overrideVisualActive() {
-        return creativeOverrideActive() || typeOverrideActive();
+            || creativeOverrideActive()
+            || PlasticMoldingChamberBlockEntity.isMultiphaseTranscendium(resourceStack(0))
+            || PlasticMoldingChamberBlockEntity.isMultiphaseTranscendium(resourceStack(1));
     }
 
     private boolean lockConstraintsSatisfied() {
@@ -5316,39 +5403,6 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         return this.menu.machineState() == PlasticMoldingMachineState.EDITABLE
             ? this.menu.formingMode()
             : this.menu.cycleFormingMode();
-    }
-
-    private void renderOverrideBorder(GuiGraphicsExtractor graphics, GuiRect rect, boolean hovered, boolean pressed) {
-        int color = hovered ? 0xFFFFB0FF : 0xFFE94CFF;
-        int left = this.leftPos + rect.x + 1;
-        int right = this.leftPos + rect.x + rect.width - 1;
-        int top = this.topPos + rect.y + 1 + (pressed ? 1 : 0);
-        int bottom = this.topPos + rect.y + rect.height - 1;
-        graphics.fill(left, top, right, top + 1, color);
-        graphics.fill(left, top, left + 1, bottom, color);
-        graphics.fill(right - 1, top, right, bottom, color);
-        graphics.fill(left, bottom - 1, right, bottom, color);
-    }
-
-    private void renderOverrideParticles(GuiGraphicsExtractor graphics, GuiRect rect, float partialTick) {
-        double clock = (this.minecraft.level == null
-            ? Util.getMillis() / 50.0D
-            : this.minecraft.level.getGameTime() + partialTick);
-        int left = this.leftPos + rect.x + 3;
-        int right = this.leftPos + rect.x + rect.width - 3;
-        int bottom = this.topPos + rect.y + rect.height - 3;
-        for (int index = 0; index < 5; index++) {
-            double phase = (clock * 0.045D + index * 0.197D) % 1.0D;
-            if (phase < 0.0D) phase += 1.0D;
-            int x = left + Math.floorMod(index * 11 + (int) Math.floor(clock * 0.25D), Math.max(1, right - left));
-            x += (int) Math.round(Math.sin(clock * 0.08D + index) * 1.2D);
-            x = Math.clamp(x, left, right - 1);
-            int y = bottom - 1 - (int) Math.round(phase * Math.max(1, rect.height - 6));
-            int alpha = 90 + (int) Math.round(90.0D * (1.0D - Math.abs(phase - 0.5D) * 2.0D));
-            int color = alpha << 24 | 0xD85AFF;
-            graphics.fill(x, y, x + 1, y + 1, color);
-            if ((index & 1) == 0) graphics.fill(x + 1, y, x + 2, y + 1, color);
-        }
     }
 
     private static List<Component> typeValidationTooltip(MoldingTypeValidation validation) {

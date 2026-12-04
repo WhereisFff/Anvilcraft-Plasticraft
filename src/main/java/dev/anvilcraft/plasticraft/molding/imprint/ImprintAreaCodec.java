@@ -2,12 +2,11 @@ package dev.anvilcraft.plasticraft.molding.imprint;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
+import it.unimi.dsi.fastutil.doubles.Double2IntLinkedOpenHashMap;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /** 同一片上的矩形共用双精度边界，常见的 16 像素图块只需为每个矩形存四个单字节索引和一个 ARGB。 */
 final class ImprintAreaCodec {
@@ -21,15 +20,15 @@ final class ImprintAreaCodec {
         if (areas.size() > LIMIT) {
             return DataResult.error(() -> "Too many imprint rectangles");
         }
-        Map<Double, Integer> indices = new LinkedHashMap<>();
+        var indices = new Double2IntLinkedOpenHashMap();
         for (var area : areas) {
             if (!valid(area)) {
                 return DataResult.error(() -> "Invalid imprint rectangle");
             }
-            indices.computeIfAbsent(area.x(), ignored -> indices.size());
-            indices.computeIfAbsent(area.y(), ignored -> indices.size());
-            indices.computeIfAbsent(area.endX(), ignored -> indices.size());
-            indices.computeIfAbsent(area.endY(), ignored -> indices.size());
+            indices.putIfAbsent(area.x(), indices.size());
+            indices.putIfAbsent(area.y(), indices.size());
+            indices.putIfAbsent(area.endX(), indices.size());
+            indices.putIfAbsent(area.endY(), indices.size());
         }
         if (indices.size() > LIMIT) {
             return DataResult.error(() -> "Too many imprint coordinates");
@@ -37,7 +36,10 @@ final class ImprintAreaCodec {
         int bits = indices.size() <= 256 ? 8 : 16;
         var data = ByteBuffer.allocate(4 + indices.size() * Double.BYTES + areas.size() * (4 + bits / 2));
         data.putInt(indices.size());
-        indices.keySet().forEach(data::putDouble);
+        var coordinates = indices.keySet().iterator();
+        while (coordinates.hasNext()) {
+            data.putDouble(coordinates.nextDouble());
+        }
         for (var area : areas) {
             long bounds = indices.get(area.x());
             bounds = (bounds << bits) | indices.get(area.y());

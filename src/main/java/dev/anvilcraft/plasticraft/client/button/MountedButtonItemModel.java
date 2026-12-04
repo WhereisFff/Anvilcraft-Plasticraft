@@ -3,8 +3,10 @@ package dev.anvilcraft.plasticraft.client.button;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.serialization.MapCodec;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.button.ButtonCaps;
 import dev.anvilcraft.plasticraft.button.MountedBottleCap;
 import dev.anvilcraft.plasticraft.button.MountedButtonBlock;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -19,6 +21,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.ItemOwner;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -46,31 +49,39 @@ public record MountedButtonItemModel(ModelRenderProperties properties, Matrix4fc
         @Nullable ClientLevel level, @Nullable ItemOwner owner, int seed
     ) {
         MountedButtonBlock block = MountedButtonBlock.get(stack);
-        var plastic = BottleCapModel.data(stack);
+        var material = ButtonCaps.plastic(stack);
         var frame = this.extractArgument(stack);
         if (frame == null) {
             return;
         }
         output.appendModelIdentityElement(this);
-        output.appendModelIdentityElement(plastic == null ? block : plastic);
+        output.appendModelIdentityElement(identity(material, block));
         output.setAnimated();
         var layer = output.newLayer();
         layer.setupSpecialModel(this, frame);
         layer.setLocalTransform(this.transform);
-        layer.setExtents(() -> corners(plastic == null ? MountedBlockProjection.fit(block).bounds()
-            : plastic.surfaceBounds().move(MountedBottleCap.mountPoint(Direction.UP, 0).subtract(MountedBottleCap.modelOrigin(plastic)))));
+        var plastic = material == null ? null : material.get(PlasticraftDataComponents.MOLDED_PLASTIC.get());
+        layer.setExtents(() -> corners(material == null || plastic == null ? MountedBlockProjection.fit(block).bounds()
+            : BottleCapModel.bounds(BottleCapModel.appearance(material)).move(
+                MountedBottleCap.mountPoint(Direction.UP, 0).subtract(MountedBottleCap.modelOrigin(plastic)))));
         this.properties.applyToLayer(layer, context);
+    }
+
+    static @Nullable Object identity(@Nullable ItemStackTemplate cap, @Nullable MountedButtonBlock block) {
+        return cap == null ? block : cap;
     }
 
     @Override
     public MountedBlockProjection.@Nullable Frame extractArgument(ItemStack stack) {
-        var plastic = BottleCapModel.data(stack);
-        if (plastic != null) {
-            Vec3 offset = MountedBottleCap.mountPoint(Direction.UP, 0).subtract(MountedBottleCap.modelOrigin(plastic));
+        var material = ButtonCaps.plastic(stack);
+        var plastic = material == null ? null : material.get(PlasticraftDataComponents.MOLDED_PLASTIC.get());
+        if (material != null && plastic != null) {
+            var model = BottleCapModel.geometry(BottleCapModel.appearance(material), null, Direction.UP, false);
+            Vec3 origin = MountedBottleCap.modelOrigin(plastic);
             return (pose, collector, camera, light, overlay, outline) -> {
                 pose.pushPose();
-                pose.translate(offset);
-                BottleCapModel.geometry(plastic, light).submit(pose, collector, camera, light, overlay, outline);
+                BottleCapModel.applyBottlePose(pose, Direction.UP, 0, origin);
+                model.submit(pose, collector, camera, light, overlay, outline);
                 pose.popPose();
             };
         }

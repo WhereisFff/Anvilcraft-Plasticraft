@@ -6,7 +6,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import dev.anvilcraft.lib.v2.rendering.preview.level.SandboxRenderLevel;
 import dev.anvilcraft.plasticraft.button.ButtonMount;
 import dev.anvilcraft.plasticraft.button.MountedButtonBlock;
-import dev.dubhe.anvilcraft.api.power.IPowerComponent;
 import dev.dubhe.anvilcraft.block.entity.BigRedButtonBlockEntity;
 import dev.dubhe.anvilcraft.block.utility.redstone.BigRedButtonBlock;
 import dev.dubhe.anvilcraft.client.renderer.blockentity.state.SmartBlockPlacerRenderState;
@@ -132,22 +131,22 @@ public final class MountedBlockProjection {
         }
     }
 
-    static MountedButtonBlock displayBlock(MountedButtonBlock mounted, boolean powered) {
-        BlockState state = mounted.state();
-        BlockState display = state.trySetValue(IPowerComponent.OVERLOAD, !powered);
-        return display == state ? mounted : mounted.withState(display);
-    }
-
     public static Fit fit(MountedButtonBlock block) {
         return fit(block, null);
     }
 
     static Fit fit(MountedButtonBlock block, @Nullable BigRedButtonBlockEntity host) {
+        if (BottleCapModel.supports(block)) {
+            return BottleCapModel.fit(block);
+        }
         var projection = inspect(block, host);
         return projection == null ? Fit.fromMount(ButtonMount.forBlock(block.state())) : projection.fit;
     }
 
     static boolean entityOnly(MountedButtonBlock block, BigRedButtonBlockEntity host) {
+        if (BottleCapModel.supports(block)) {
+            return true;
+        }
         var projection = inspect(block, host);
         return projection != null && projection.entityOnly;
     }
@@ -198,6 +197,9 @@ public final class MountedBlockProjection {
 
     static @Nullable Frame extract(MountedButtonBlock block, float partialTick, Vec3 camera, @Nullable Double danceTime,
                                    @Nullable BigRedButtonBlockEntity host, Direction facing, int packedLight, Matrix4fc capPose) {
+        if (BottleCapModel.supports(block)) {
+            return BottleCapModel.geometry(BottleCapModel.appearance(block.material()), block, facing, host != null);
+        }
         Minecraft client = Minecraft.getInstance();
         if (!ACTIVE.get().add(block)) {
             return null;

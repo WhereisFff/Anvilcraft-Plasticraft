@@ -45,6 +45,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import org.slf4j.Logger;
@@ -87,6 +88,7 @@ public final class AnvilcraftPlasticraft {
         NeoForge.EVENT_BUS.addListener(CondenserTowerProcess::onLargeCauldronProcess);
         NeoForge.EVENT_BUS.addListener(EscapingVaporEffects::rightClickBlock);
         NeoForge.EVENT_BUS.addListener(PlasticOilCatalysis::onChunkSent);
+        NeoForge.EVENT_BUS.addListener(AnvilcraftPlasticraft::syncCustomRecipes);
         modEventBus.addListener(HighViscosityResinEvents::registerCauldronFluidContent);
         modEventBus.addListener(PlasticraftBlocks::registerDispenserBehavior);
         modEventBus.addListener(AnvilcraftPlasticraft::registerCapabilities);
@@ -100,6 +102,13 @@ public final class AnvilcraftPlasticraft {
 
     private static void addItemTooltips(ItemTooltipEvent event) {
         PlasticItemTooltipManager.addTooltip(event.getItemStack(), event.getContext(), event.getToolTip());
+    }
+
+    private static void syncCustomRecipes(OnDatapackSyncEvent event) {
+        event.sendRecipes(
+            PlasticraftRecipeTypes.PLASMA_JET_BLASTING_TYPE.get(),
+            PlasticraftRecipeTypes.CONDENSER_TYPE.get()
+        );
     }
 
     private static void registerCapabilities(RegisterCapabilitiesEvent event) {

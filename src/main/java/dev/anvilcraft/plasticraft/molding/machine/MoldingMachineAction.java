@@ -10,7 +10,9 @@ public enum MoldingMachineAction {
     SET_FORMING_MODE(4),
     ADD_PIGMENT(5),
     SET_RESOURCE_FILTER(6),
-    SET_RESOURCE_LIMIT(7);
+    SET_RESOURCE_LIMIT(7),
+    SET_RESOURCE_FILTER_2(8),
+    SET_RESOURCE_LIMIT_2(9);
 
     private final int protocolId;
 

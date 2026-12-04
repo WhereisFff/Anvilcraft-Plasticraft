@@ -104,7 +104,7 @@ public final class PlasticraftLanguageData {
             "tooltip.anvilcraftplasticraft.plastic_molding_chamber",
             "Models and produces all kinds of plastic products"
         );
-        provider.add("tooltip.anvilcraftplasticraft.plastic_sticker", "Soft and flexible, sticks to any surface; remove with an axe");
+        provider.add("tooltip.anvilcraftplasticraft.plastic_sticker", "Sticks to blocks and plastic entities. Remove with an axe.");
         provider.add("tooltip.anvilcraftplasticraft.plastic_wallpaper", "Rigid sheet, attaches wherever it fits; remove with an axe");
         provider.add(
             "container.anvilcraftplasticraft.plastic_molding_chamber",
@@ -302,6 +302,8 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.molding.state.processing", "Processing");
         provider.add("screen.anvilcraftplasticraft.molding.state.waiting_next_cycle", "Waiting for next cycle");
         provider.add("screen.anvilcraftplasticraft.molding.clay_status", "Clay: %1$s / %2$s / %3$s");
+        provider.add("screen.anvilcraftplasticraft.molding.clay_balls", "Clay balls: %1$s / %2$s (%3$s mB)");
+        provider.add("screen.anvilcraftplasticraft.molding.molded_clay", "Molded: %1$s / %2$s required");
         provider.add("screen.anvilcraftplasticraft.molding.clay_lock_status", "Clay: %1$s / %2$s");
         provider.add("screen.anvilcraftplasticraft.molding.lock", "Lock and start");
         provider.add("screen.anvilcraftplasticraft.molding.lock_confirm", "Confirm and start processing");
@@ -339,7 +341,7 @@ public final class PlasticraftLanguageData {
         provider.add("message.anvilcraftplasticraft.molding.type_requires_imprinting", "This type requires an imprinting component");
         provider.add("message.anvilcraftplasticraft.molding.imprint_palette_locked", "This melt and its dyes cannot produce that color yet");
         provider.add("message.anvilcraftplasticraft.molding.imprint_missing_dye", "Click the pigment bar with a vanilla dye");
-        provider.add("message.anvilcraftplasticraft.molding.imprint_duplicate_dye", "This pigment is already in the tank");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_duplicate_dye", "The imprinting component already has this dye");
         provider.add("message.anvilcraftplasticraft.molding.imprint_incomplete", "Complete the molding chamber before imprinting");
         provider.add("message.anvilcraftplasticraft.molding.imprint_empty", "Draw at least one pixel before imprinting");
         provider.add("message.anvilcraftplasticraft.molding.imprint_missing_melt", "There is not enough plastic melt for this drawing");
@@ -347,7 +349,7 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.molding.printing_progress", "Printing: %1$s / %2$s voxels");
         provider.add(
             "screen.anvilcraftplasticraft.molding.high_precision_requires_component",
-            "High-precision types require a 3D Printing Component"
+            "This type requires a 3D Printing Component"
         );
         provider.add("screen.anvilcraftplasticraft.molding.fluid_staging", "Staging: %1$s / %2$s mB");
         provider.add("screen.anvilcraftplasticraft.molding.fluid_batch", "Batch: %1$s / %2$s mB");
@@ -375,7 +377,10 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.molding.resource_filter.plastic_melt", "Supplies plastic melt");
         provider.add("screen.anvilcraftplasticraft.molding.resource_filter.multiphase_transcendium", "Bypasses product type restrictions");
         provider.add("screen.anvilcraftplasticraft.molding.resource_filter.creative_generator", "Waives material costs and model limits");
-        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.spacetime_supercomputer", "Runs modules at 4× speed");
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.resource_filter.spacetime_supercomputer",
+            "4× speed in one slot, 16× in both slots"
+        );
         provider.add("screen.anvilcraftplasticraft.molding.wait.none", "Standing by");
         provider.add("screen.anvilcraftplasticraft.molding.wait.invalid_model", "Invalid or empty model");
         provider.add("screen.anvilcraftplasticraft.molding.wait.structure_incomplete", "Chamber structure incomplete");
@@ -443,6 +448,8 @@ public final class PlasticraftLanguageData {
             "tooltip.anvilcraftplasticraft.molded_tray",
             "A plastic tray that carries up to nine compatible redstone components with their native behavior and lighting"
         );
+        provider.add("tooltip.anvilcraftplasticraft.molded_tray_output",
+            "Output skips fluid and prefers blocks straight ahead within one block");
         provider.add("tooltip.anvilcraftplasticraft.molded_crate_contents", "Used capacity: %1$s/%2$s");
         provider.add("tooltip.anvilcraftplasticraft.molded_tank_contents", "Stored fluid: %1$s mB/%2$s B");
         provider.add("tooltip.anvilcraftplasticraft.molded_more_contents", "%s more content types");
@@ -495,7 +502,7 @@ public final class PlasticraftLanguageData {
         provider.add("message.anvilcraftplasticraft.molding.not_locked", "Model is not locked");
         provider.add("message.anvilcraftplasticraft.molding.processing", "Processing transaction is active");
         provider.add("message.anvilcraftplasticraft.molding.drain_batch_first", "Drain the forming batch first");
-        provider.add("message.anvilcraftplasticraft.molding.invalid_clay_limit", "Clay limit must be 1 to 256");
+        provider.add("message.anvilcraftplasticraft.molding.invalid_clay_limit", "Clay limit must be 1 to 250");
         provider.add("message.anvilcraftplasticraft.molding.fluid_interaction_failed", "Fluid container interaction failed");
         provider.add("message.anvilcraftplasticraft.molding.invalid_machine_action", "Invalid machine action");
         provider.add("message.anvilcraftplasticraft.molding.reserved_clay", "Return reserved clay first");
@@ -671,6 +678,13 @@ public final class PlasticraftLanguageData {
         provider.add("jei.anvilcraftplasticraft.gas.gaseous_water", "Gaseous water");
         provider.add("jei.anvilcraftplasticraft.gas.gaseous_experience", "Gaseous experience");
         provider.add("jei.anvilcraftplasticraft.vaporization_rate", "Vaporization rate: %s mB/gt");
+        provider.add("jei.anvilcraftplasticraft.condenser.layer", "Layer %s");
+        provider.add(
+            "jei.anvilcraftplasticraft.condenser.layer_tooltip",
+            "Condenses in condenser tower layer %s from bottom"
+        );
+        provider.add("jei.anvilcraftplasticraft.plasma_jet.normal", "Plasma Jet");
+        provider.add("jei.anvilcraftplasticraft.plasma_jet.enhanced", "Enhanced Plasma Jet");
 
         // 树脂砧锤方向选择界面的六个方向名称。
         provider.add("screen.anvilcraftplasticraft.hammer_direction.up", "Up");

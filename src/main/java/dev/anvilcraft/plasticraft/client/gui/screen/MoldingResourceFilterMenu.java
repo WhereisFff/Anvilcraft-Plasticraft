@@ -29,7 +29,7 @@ final class MoldingResourceFilterMenu {
         this.formingMode = menu.formingMode();
         this.productionMode = menu.productionMode();
         for (MoldingResourceFilter filter : MoldingResourceFilter.values()) {
-            if (filter != MoldingResourceFilter.NONE) {
+            if (filter.selectable() && filter != MoldingResourceFilter.NONE) {
                 this.rows.add(new Row(filter));
             }
         }

@@ -14,6 +14,7 @@ import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondManager;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityCollisionBox;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
+import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
@@ -21,8 +22,16 @@ import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import dev.anvilcraft.plasticraft.molding.bake.BakedMoldingModel;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
+import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
+import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
+import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
+import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
+import dev.dubhe.anvilcraft.block.RedstoneWireBlock;
+import dev.dubhe.anvilcraft.block.RedstoneWireNetworkManager;
 import dev.dubhe.anvilcraft.block.entity.CreativeLaserBlockEntity;
 import dev.dubhe.anvilcraft.block.laser.CreativeLaserBlock;
 import dev.dubhe.anvilcraft.block.logistics.sliding.SlidingRailBlock;
@@ -39,6 +48,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -50,12 +60,15 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.ObserverBlock;
 import net.minecraft.world.level.block.entity.BeaconBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.RedstoneSide;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
@@ -72,6 +85,7 @@ import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
 import net.neoforged.testframework.gametest.GameTest;
 import net.neoforged.testframework.gametest.GameTestPlayer;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /** TODO-00 通用塑料块、物品、实体、固化和公共物理的回归测试。 */
@@ -1524,7 +1538,7 @@ public final class UniversalPlasticGameTests {
 
     @GameTest(timeoutTicks = 40)
     @EmptyTemplate(value = "7x7x7", floor = true)
-    @TestHolder(description = "A piston still pushes a resting plastic entity")
+    @TestHolder(description = "活塞推走休眠塑料后，原位失去支撑的红石粉脱落")
     static void restingPlasticIsStillMovedByAPiston(ExtendedGameTestHelper helper) {
         BlockPos pistonPos = new BlockPos(1, 2, 2);
         BlockPos occupied = new BlockPos(2, 2, 2);
@@ -1539,6 +1553,10 @@ public final class UniversalPlasticGameTests {
             PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack()
         );
 
+        BlockPos dust = occupied.above();
+        useOnTop(helper.makeMockPlayer(GameType.SURVIVAL), plastic, new ItemStack(Items.REDSTONE));
+        check(helper.getBlockState(dust).is(Blocks.REDSTONE_WIRE), "活塞启动前红石粉未放在塑料上");
+
         helper.startSequence()
             .thenIdle(8)
             .thenExecute(() -> {
@@ -1550,10 +1568,13 @@ public final class UniversalPlasticGameTests {
                 );
             })
             .thenIdle(8)
-            .thenExecute(() -> check(
-                plastic.plasticraft$getAnchorBlockPos().equals(helper.absolutePos(occupied.east())),
-                "a resting plastic entity was not pushed by the piston"
-            ))
+            .thenExecute(() -> {
+                check(plastic.plasticraft$getAnchorBlockPos().equals(helper.absolutePos(occupied.east())),
+                    "a resting plastic entity was not pushed by the piston");
+                check(helper.getBlockState(dust).isAir(), "活塞推走塑料后红石粉仍悬空");
+                AABB dropArea = new AABB(helper.absolutePos(dust)).inflate(1.5);
+                check(redstoneDrops(helper, dropArea) == 1, "活塞推走塑料后红石粉未恰好掉落一份");
+            })
             .thenSucceed();
     }
 
@@ -1685,7 +1706,6 @@ public final class UniversalPlasticGameTests {
             })
             .thenIdle(12)
             .thenExecute(() -> {
-                // 休眠期间跳过 updateSupportChecks，登记必须在唤醒的那一刻完成并在再次休眠后保留。
                 check(plastic.plasticraft$isResting(), "plastic never returned to rest under the sand");
                 check(helper.getBlockState(sandPos).is(Blocks.SAND), "sand fell through a resting plastic entity");
                 check(
@@ -1698,6 +1718,564 @@ public final class UniversalPlasticGameTests {
                 );
             })
             .thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "11x7x11", floor = true)
+    @TestHolder(description = "玩家在完整塑料顶面放置依附方块，移走支撑后各方块脱落")
+    static void attachmentsSurviveOnPlastic(ExtendedGameTestHelper helper) {
+        List<Block> blocks = List.of(Blocks.REDSTONE_WIRE, Blocks.REPEATER, Blocks.COMPARATOR, Blocks.RAIL,
+            Blocks.TORCH, Blocks.WHITE_CARPET, Blocks.SNOW);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        List<UniversalPlasticEntity> supports = new ArrayList<>();
+        for (int index = 0; index < blocks.size(); index++) {
+            BlockPos pos = new BlockPos(2 + (index % 3) * 3, 3, 2 + (index / 3) * 3);
+            UniversalPlasticEntity support = fullSupport(helper, pos);
+            supports.add(support);
+            Block block = blocks.get(index);
+            ItemStack stack = new ItemStack(block.asItem());
+            check(useOnTop(player, support, stack).consumesAction() && stack.isEmpty()
+                && helper.getBlockState(pos).is(block), "顶面放置失败：" + block);
+        }
+        helper.startSequence().thenIdle(4).thenExecute(() -> {
+            for (int index = 0; index < supports.size(); index++) {
+                UniversalPlasticEntity support = supports.get(index);
+                check(helper.getLevel().getBlockState(support.blockPosition().above()).is(blocks.get(index)),
+                    "静止塑料上的方块脱落：" + blocks.get(index));
+                support.discard();
+            }
+        }).thenIdle(4).thenExecute(() -> {
+            for (UniversalPlasticEntity support : supports) {
+                check(helper.getLevel().isEmptyBlock(support.blockPosition().above()), "失去塑料支撑后方块仍在原处");
+            }
+        }).thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "11x7x11", floor = true)
+    @TestHolder(description = "塑料支撑按水平和垂直对齐范围更新，同格的其他支撑可接替")
+    static void movingPlasticUpdatesAttachments(ExtendedGameTestHelper helper) {
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        List<UniversalPlasticEntity> supports = new ArrayList<>();
+        List<BlockPos> positions = new ArrayList<>();
+        Direction[] directions = Direction.values();
+        for (int index = 0; index < directions.length + 2; index++) {
+            BlockPos pos = new BlockPos(2 + (index % 3) * 3, 4, 2 + (index / 3) * 3);
+            positions.add(pos);
+            UniversalPlasticEntity support = fullSupport(helper, pos);
+            supports.add(support);
+            useOnTop(player, support, new ItemStack(Items.REDSTONE));
+            check(helper.getBlockState(pos).is(Blocks.REDSTONE_WIRE), "移动前红石粉放置失败：" + index);
+            if (index < directions.length) {
+                if (directions[index] != Direction.UP) {
+                    useOnFace(player, support, new ItemStack(Items.STONE_BUTTON), directions[index]);
+                }
+                support.setPos(support.position().add(directions[index].getUnitVec3().scale(0.0625)));
+            }
+        }
+        fullSupport(helper, positions.get(6));
+        helper.setBlock(positions.get(7).below(), Blocks.STONE);
+        helper.startSequence().thenIdle(3).thenExecute(() -> {
+            for (int index = 0; index < supports.size(); index++) {
+                UniversalPlasticEntity support = supports.get(index);
+                BlockPos pos = positions.get(index);
+                check(helper.getBlockState(pos).is(Blocks.REDSTONE_WIRE) && redstoneDrops(helper, pos) == 0,
+                    "容差范围内红石粉脱落：" + index);
+                if (index == 2) {
+                    support.setOrientation(new PlasticEntityOrientation(Direction.WEST, 0));
+                    check(helper.getBlockState(pos).is(Blocks.REDSTONE_WIRE), "整格立方体旋转后丢失顶面支撑");
+                }
+                Vec3 delta = index < directions.length
+                    ? directions[index].getUnitVec3().scale(0.0005) : new Vec3(2, 0, 0);
+                if (index < directions.length && directions[index] != Direction.UP) {
+                    BlockPos button = pos.below().relative(directions[index]);
+                    check(helper.getBlockState(button).is(Blocks.STONE_BUTTON), "容差边界上的按钮未保持附着：" + directions[index]);
+                    support.setPos(support.position().add(delta));
+                    check(helper.getBlockState(button).isAir(), "超出容差的按钮仍然附着：" + directions[index]);
+                } else {
+                    support.setPos(support.position().add(delta));
+                }
+                check(redstoneDrops(helper, pos) == (index < directions.length ? 1 : 0),
+                    "越过容差或替换支撑后掉落数量错误：" + index);
+            }
+        }).thenIdle(3).thenExecute(() -> {
+            for (int index = 0; index < positions.size(); index++) {
+                check(helper.getBlockState(positions.get(index)).is(Blocks.REDSTONE_WIRE) == (index >= directions.length),
+                    "移动后支撑结果错误：" + index);
+            }
+            ItemStack dust = new ItemStack(Items.REDSTONE);
+            useOnTop(player, supports.get(3), dust);
+            check(dust.getCount() == 1 && helper.getBlockState(positions.get(3)).isAir(), "未对齐的塑料允许再次放置红石粉");
+        }).thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x7x11", floor = true)
+    @TestHolder(description = "成型件的完整水平顶面承托红石粉，缺边、中空和斜顶无法放置")
+    static void moldedTopFaceChangesWithRotation(ExtendedGameTestHelper helper) {
+        BlockPos above = new BlockPos(3, 4, 3);
+        EditableMoldingModel model = EditableMoldingModel.empty().withElements(List.of(
+            MoldingElement.cube("左底板", MoldingVec3.ZERO, new MoldingVec3(8, 8, 16)),
+            MoldingElement.cube("右底板", new MoldingVec3(8, 0, 0), new MoldingVec3(16, 4, 16)),
+            MoldingElement.cube("窄顶", new MoldingVec3(1, 8, 0), new MoldingVec3(16, 16, 16))
+        ));
+        UniversalPlasticEntity support = moldedSupport(helper, above, model, new PlasticEntityOrientation(Direction.DOWN, 0));
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        useOnTop(player, support, new ItemStack(Items.REDSTONE));
+        check(helper.getBlockState(above).is(Blocks.REDSTONE_WIRE), "同高度拼接的完整底面不能承托红石粉");
+        BlockPos ringPos = above.east(2);
+        EditableMoldingModel ring = EditableMoldingModel.empty().withElements(List.of(
+            MoldingElement.cube("左边", MoldingVec3.ZERO, new MoldingVec3(4, 16, 16)),
+            MoldingElement.cube("右边", new MoldingVec3(12, 0, 0), new MoldingVec3(16, 16, 16)),
+            MoldingElement.cube("前边", new MoldingVec3(4, 0, 0), new MoldingVec3(12, 16, 4)),
+            MoldingElement.cube("后边", new MoldingVec3(4, 0, 12), new MoldingVec3(12, 16, 16))
+        ));
+        UniversalPlasticEntity ringSupport = moldedSupport(helper, ringPos, ring, PlasticEntityOrientation.DEFAULT);
+        ItemStack ringDust = new ItemStack(Items.REDSTONE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, ringDust);
+        ringSupport.interact(player, InteractionHand.MAIN_HAND, topFace(ringSupport).add(0.375, 0, 0));
+        check(ringDust.getCount() == 1 && helper.getBlockState(ringPos).isAir(), "中心开孔的顶面允许放置红石粉");
+
+        for (int step : List.of(1, 2)) {
+            BlockPos stepPos = new BlockPos(7 + step, 4, 2);
+            EditableMoldingModel stepped = EditableMoldingModel.empty().withElements(List.of(
+                MoldingElement.cube("高台", MoldingVec3.ZERO, new MoldingVec3(8, 16, 16)),
+                MoldingElement.cube("低台", new MoldingVec3(step == 1 ? 0 : 8, 0, 0), new MoldingVec3(16, 16 - step, 16))
+            ));
+            UniversalPlasticEntity steps = moldedSupport(helper, stepPos, stepped, PlasticEntityOrientation.DEFAULT);
+            ItemStack dust = new ItemStack(Items.REDSTONE);
+            useOnTop(player, steps, dust);
+            check(dust.getCount() == 1 && helper.getBlockState(stepPos).isAir(), "不同高度的台阶被拼为完整顶面：" + step);
+        }
+        BlockPos cooledPos = new BlockPos(8, 4, 5);
+        BlockPos absolute = helper.absolutePos(cooledPos);
+        placeMeltAt(helper, absolute, DyeColor.WHITE);
+        check(UniversalPlasticSolidification.solidify(helper.getLevel(), absolute), "未能生成冷却塑料");
+        UniversalPlasticEntity cooled = assertCooledProduct(helper, absolute, PlasticMaterial.UNIVERSAL, DyeColor.WHITE);
+        cooled.setNoGravity(true);
+        AABB bounds = cooled.plasticraft$getCollisionBox().bounds();
+        cooled.setPos(cooled.position().add(Vec3.atBottomCenterOf(absolute)
+            .subtract(new Vec3(bounds.getCenter().x, bounds.minY, bounds.getCenter().z))));
+        for (Direction face : List.of(Direction.EAST, Direction.UP, Direction.DOWN)) {
+            ItemStack button = new ItemStack(Items.STONE_BUTTON);
+            useOnFace(player, cooled, button, face);
+            boolean expected = face == Direction.DOWN;
+            check(button.isEmpty() == expected && helper.getBlockState(cooledPos.relative(face)).is(Blocks.STONE_BUTTON) == expected,
+                "底面对齐的 14px 冷却塑料支撑结果错误：" + face);
+        }
+        BlockPos ridgePos = new BlockPos(3, 4, 7);
+        double halfWidth = 4 * Math.sqrt(2);
+        MoldingElement ridge = rotatedCube("斜顶", new MoldingVec3(24 - halfWidth, 24 - halfWidth, 16),
+            new MoldingVec3(24 + halfWidth, 24 + halfWidth, 32), new MoldingVec3(0, 0, 45));
+        UniversalPlasticEntity slope = moldedSupport(helper, ridgePos, EditableMoldingModel.empty().withElements(List.of(ridge)),
+            PlasticEntityOrientation.DEFAULT);
+        AABB ridgeBounds = slope.plasticraft$getCollisionBox().bounds();
+        check(close(ridgeBounds.getXsize(), 1) && close(ridgeBounds.getZsize(), 1)
+            && close(ridgeBounds.maxY, helper.absolutePos(ridgePos).getY()), "斜顶包围盒未覆盖完整方格");
+        ItemStack ridgeDust = new ItemStack(Items.REDSTONE);
+        useOnTop(player, slope, ridgeDust);
+        check(ridgeDust.getCount() == 1 && helper.getBlockState(ridgePos).isAir(), "斜顶的包围盒误充当水平顶面");
+
+        BlockPos joinedPos = new BlockPos(7, 4, 7);
+        List<MoldingElement> tiles = new ArrayList<>();
+        // 两个菱形在目标单元内沿对角线相接，各自覆盖半格。
+        double tileHalfWidth = 8 * Math.sqrt(2);
+        for (int center : List.of(16, 32)) {
+            tiles.add(rotatedCube("菱形", new MoldingVec3(center - tileHalfWidth, 0, center - tileHalfWidth),
+                new MoldingVec3(center + tileHalfWidth, 16, center + tileHalfWidth), new MoldingVec3(0, 45, 0)));
+        }
+        UniversalPlasticEntity joined = moldedSupport(helper, joinedPos, EditableMoldingModel.empty().withElements(tiles),
+            PlasticEntityOrientation.DEFAULT);
+        ItemStack joinedDust = new ItemStack(Items.REDSTONE);
+        useOnTop(player, joined, joinedDust);
+        check(joinedDust.isEmpty() && helper.getBlockState(joinedPos).is(Blocks.REDSTONE_WIRE),
+            "共面三角区域沿对角线拼满一格后无法承托红石粉");
+        support.setOrientation(PlasticEntityOrientation.DEFAULT);
+        helper.runAfterDelay(3, () -> {
+            check(helper.getBlockState(above).isAir(), "翻回缺边顶面后红石粉仍在原处");
+            ItemStack dust = new ItemStack(Items.REDSTONE);
+            useOnTop(player, support, dust);
+            check(dust.getCount() == 1 && helper.getBlockState(above).isAir(), "缺边顶面允许再次放置红石粉");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "11x7x11", floor = true)
+    @TestHolder(description = "导线在六面放置，按钮等方块在侧面和底面放置，卸载和重载后保持附着")
+    static void reloadedPlasticSupportsAttachments(ExtendedGameTestHelper helper) {
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        List<BlockPos> centers = List.of(new BlockPos(2, 4, 2), new BlockPos(7, 4, 2), new BlockPos(2, 4, 7));
+        List<UniversalPlasticEntity> supports = new ArrayList<>();
+        List<BlockPos> positions = new ArrayList<>();
+        List<Block> blocks = new ArrayList<>();
+        for (int index = 0; index < centers.size(); index++) {
+            BlockPos center = centers.get(index);
+            UniversalPlasticEntity support = fullSupport(helper, center.above());
+            supports.add(support);
+            for (Direction face : Direction.values()) {
+                Block block = switch (index) {
+                    case 0 -> ModBlocks.REDSTONE_WIRE.get();
+                    case 1 -> switch (face) {
+                        case UP, DOWN, NORTH -> Blocks.STONE_BUTTON;
+                        case SOUTH -> Blocks.WALL_TORCH;
+                        case WEST -> Blocks.LADDER;
+                        case EAST -> Blocks.OAK_WALL_SIGN;
+                    };
+                    default -> switch (face) {
+                        case DOWN -> Blocks.LANTERN;
+                        case UP -> Blocks.REDSTONE_WIRE;
+                        case EAST -> Blocks.LEVER;
+                        default -> null;
+                    };
+                };
+                if (block == null) {
+                    continue;
+                }
+                BlockPos target = center.relative(face);
+                ItemStack stack = new ItemStack(block.asItem());
+                check(useOnFace(player, support, stack, face).consumesAction() && stack.isEmpty(),
+                    "玩家未能在塑料表面放置：" + block + face);
+                BlockState state = helper.getBlockState(target);
+                check(state.is(block) && (index != 0 || state.getValue(RedstoneWireBlock.ATTACHMENT) == face.getOpposite()),
+                    "放置方块或导线附着方向错误：" + face);
+                positions.add(target);
+                blocks.add(block);
+            }
+        }
+        BlockPos offsetCenter = new BlockPos(7, 4, 7);
+        UniversalPlasticEntity offset = fullSupport(helper, offsetCenter.above());
+        offset.setPos(offset.position().add(0.0625, -0.0625, 0));
+        ItemStack ladder = new ItemStack(Items.LADDER);
+        UniversalPlasticEntity obstruction = fullSupport(helper, offsetCenter.east().above());
+        useOnFace(player, offset, ladder, Direction.EAST);
+        check(ladder.getCount() == 1 && helper.getBlockState(offsetCenter.east()).isAir(), "支撑面容差绕过了目标格内的其他实体");
+        obstruction.discard();
+        useOnFace(player, offset, ladder, Direction.EAST);
+        ItemStack lantern = new ItemStack(Items.LANTERN);
+        useOnFace(player, offset, lantern, Direction.DOWN);
+        check(ladder.isEmpty() && helper.getBlockState(offsetCenter.east()).is(Blocks.LADDER), "容差边界上梯子未贴到正确的侧面格");
+        check(lantern.isEmpty() && helper.getBlockState(offsetCenter.below()).is(Blocks.LANTERN), "容差边界上悬灯未挂到正确的底面格");
+        List<CompoundTag> saved = new ArrayList<>();
+        helper.startSequence().thenIdle(3).thenExecute(() -> {
+            for (UniversalPlasticEntity support : supports) {
+                saved.add(PlasticraftTestData.save(support));
+                support.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+            }
+            supports.clear();
+        }).thenIdle(3).thenExecute(() -> {
+            for (int index = 0; index < positions.size(); index++) {
+                check(helper.getBlockState(positions.get(index)).is(blocks.get(index)), "卸载导致附着方块脱落：" + positions.get(index));
+            }
+            check(redstoneDrops(helper, centers.get(2).above()) == 0, "卸载支撑时产生了额外的红石粉掉落物");
+            for (CompoundTag tag : saved) {
+                UniversalPlasticEntity loaded = new UniversalPlasticEntity(PlasticraftEntities.UNIVERSAL_PLASTIC.get(), helper.getLevel());
+                PlasticraftTestData.read(loaded.registryAccess(), tag, loaded::load);
+                check(helper.getLevel().addFreshEntity(loaded), "恢复支撑实体失败");
+                supports.add(loaded);
+            }
+        }).thenIdle(3).thenExecute(() -> {
+            for (int index = 0; index < positions.size(); index++) {
+                check(helper.getBlockState(positions.get(index)).is(blocks.get(index)), "重载导致附着方块脱落：" + positions.get(index));
+            }
+            check(redstoneDrops(helper, centers.get(2).above()) == 0, "重载支撑时产生了额外的红石粉掉落物");
+            supports.forEach(Entity::discard);
+            check(redstoneDrops(helper, centers.get(2).above()) == 1, "恢复后破坏塑料没有恰好掉落一份红石粉");
+        }).thenIdle(3).thenExecute(() -> {
+            for (BlockPos pos : positions) {
+                check(helper.getBlockState(pos).isAir(), "恢复后破坏塑料未使附着方块脱落：" + pos);
+            }
+        }).thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 60)
+    @EmptyTemplate(value = "11x7x9", floor = true)
+    @TestHolder(description = "地线沿塑料侧面爬升，通过顶面绕角接通侧面导线，塑料移走和移回后电路刷新")
+    static void wiresClimbAndWrapPlastic(ExtendedGameTestHelper helper) {
+        final Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        BlockPos center = new BlockPos(5, 3, 4);
+        BlockPos lower = center.west();
+        BlockPos upper = center.above();
+        final BlockPos wall = center.east();
+        UniversalPlasticEntity support = fullSupport(helper, upper);
+        final Vec3 initial = support.position();
+        helper.setBlock(lower.below(), Blocks.STONE);
+        helper.setBlock(lower, ModBlocks.REDSTONE_WIRE.getDefaultState().setValue(RedstoneWireBlock.ATTACHMENT, Direction.DOWN));
+        helper.setBlock(lower.west(), Blocks.REDSTONE_BLOCK);
+        useOnFace(player, support, ModBlocks.REDSTONE_WIRE.asStack(), Direction.UP);
+        useOnFace(player, support, ModBlocks.REDSTONE_WIRE.asStack(), Direction.EAST);
+        helper.startSequence().thenIdle(6).thenExecute(() -> {
+            check(helper.getBlockState(lower).getValue(RedstoneWireBlock.EAST) == RedstoneWireBlock.ConnectionType.UP
+                && helper.getBlockState(upper).getValue(RedstoneWireBlock.EAST) == RedstoneWireBlock.ConnectionType.SIDE
+                && helper.getBlockState(wall).getValue(RedstoneWireBlock.NORTH) == RedstoneWireBlock.ConnectionType.CORNER
+                && RedstoneWireNetworkManager.getPower(helper.getLevel(), helper.absolutePos(wall)) > 0,
+                "地线经塑料顶面和侧面未能传导电源");
+            ItemStack tool = ModBlocks.REDSTONE_WIRE.asStack();
+            player.setItemInHand(InteractionHand.MAIN_HAND, tool);
+            check(helper.getBlockState(upper).getValue(RedstoneWireBlock.NORTH) == RedstoneWireBlock.ConnectionType.NONE,
+                "编辑前顶面导线的北端已有连接");
+            InteractionResult edited = player.interactOn(support, InteractionHand.MAIN_HAND, topFace(support).add(0, 0, -0.375));
+            check(edited.consumesAction() && tool.getCount() == 1
+                && helper.getBlockState(upper).getValue(RedstoneWireBlock.NORTH) != RedstoneWireBlock.ConnectionType.NONE,
+                "再次点击顶面导线未打开北端或错误消耗物品");
+            support.setPos(initial.add(0, 0, 2));
+        }).thenIdle(5).thenExecute(() -> {
+            check(helper.getBlockState(upper).isAir() && helper.getBlockState(wall).isAir(), "移出塑料后悬空导线仍存在");
+            check(helper.getBlockState(lower).is(ModBlocks.REDSTONE_WIRE.get())
+                && RedstoneWireNetworkManager.getPower(helper.getLevel(), helper.absolutePos(wall)) == 0,
+                "失去塑料后地线或侧面信号状态错误");
+            support.setPos(initial);
+            useOnFace(player, support, ModBlocks.REDSTONE_WIRE.asStack(), Direction.UP);
+            useOnFace(player, support, ModBlocks.REDSTONE_WIRE.asStack(), Direction.EAST);
+        }).thenIdle(5).thenExecute(() -> {
+            check(helper.getBlockState(lower).getValue(RedstoneWireBlock.EAST) == RedstoneWireBlock.ConnectionType.UP
+                && helper.getBlockState(upper).getValue(RedstoneWireBlock.EAST) == RedstoneWireBlock.ConnectionType.SIDE
+                && helper.getBlockState(wall).getValue(RedstoneWireBlock.NORTH) == RedstoneWireBlock.ConnectionType.CORNER
+                && RedstoneWireNetworkManager.getPower(helper.getLevel(), helper.absolutePos(wall)) > 0,
+                "移回塑料并补线后电路没有重新导通");
+            helper.setBlock(lower.west(), Blocks.AIR);
+        }).thenIdle(5).thenExecute(() -> {
+            check(RedstoneWireNetworkManager.getPower(helper.getLevel(), helper.absolutePos(wall)) == 0,
+                "切断地线电源后侧面导线仍带电");
+        }).thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 50)
+    @EmptyTemplate(value = "11x7x9", floor = true)
+    @TestHolder(description = "按钮和拉杆强充能塑料并给对面的导线供电，释放后电平归零")
+    static void attachedSourcesPowerWireAcrossPlastic(ExtendedGameTestHelper helper) {
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        List<BlockPos> centers = List.of(new BlockPos(3, 4, 3), new BlockPos(7, 4, 6));
+        for (int index = 0; index < centers.size(); index++) {
+            BlockPos center = centers.get(index);
+            UniversalPlasticEntity support = fullSupport(helper, center.above());
+            Item source = index == 0 ? Items.STONE_BUTTON : Items.LEVER;
+            useOnFace(player, support, new ItemStack(source), Direction.WEST);
+            useOnFace(player, support, ModBlocks.REDSTONE_WIRE.asStack(), Direction.EAST);
+            check(helper.getBlockState(center.west()).is(index == 0 ? Blocks.STONE_BUTTON : Blocks.LEVER)
+                && helper.getBlockState(center.east()).is(ModBlocks.REDSTONE_WIRE.get()), "供电测试元件放置失败：" + center);
+        }
+        helper.startSequence().thenIdle(2).thenExecute(() -> {
+            for (BlockPos center : centers) {
+                assertAttachedSourcePower(helper, center, 0);
+                clickAttachedSource(helper, player, center.west());
+            }
+        }).thenIdle(4).thenExecute(() -> {
+            for (BlockPos center : centers) {
+                assertAttachedSourcePower(helper, center, 15);
+            }
+            clickAttachedSource(helper, player, centers.get(1).west());
+        }).thenIdle(3).thenExecute(() -> {
+            assertAttachedSourcePower(helper, centers.get(0), 15);
+            assertAttachedSourcePower(helper, centers.get(1), 0);
+        }).thenIdle(17).thenExecute(() -> assertAttachedSourcePower(helper, centers.get(0), 0)).thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "11x7x11", floor = true)
+    @TestHolder(description = "导线和红石粉保留各自支撑时，移动塑料桥面仍会刷新爬升连接")
+    static void movingPlasticBridgeUpdatesWires(ExtendedGameTestHelper helper) {
+        BlockPos wire = new BlockPos(4, 3, 3);
+        BlockPos dust = new BlockPos(4, 3, 7);
+        List<UniversalPlasticEntity> bridges = new ArrayList<>();
+        for (BlockPos lower : List.of(wire, dust)) {
+            BlockPos bridge = lower.east();
+            helper.setBlock(lower.below(), Blocks.STONE);
+            helper.setBlock(bridge, Blocks.SMOOTH_STONE_SLAB.defaultBlockState().setValue(BlockStateProperties.SLAB_TYPE, SlabType.TOP));
+            Block block = lower.equals(wire) ? ModBlocks.REDSTONE_WIRE.get() : Blocks.REDSTONE_WIRE;
+            helper.setBlock(lower, block);
+            helper.setBlock(bridge.above(), block);
+            helper.setBlock(lower.west(), Blocks.REDSTONE_BLOCK);
+            bridges.add(fullSupport(helper, bridge.east(2).above()));
+        }
+        helper.startSequence().thenIdle(4).thenExecute(() -> {
+            check(helper.getBlockState(wire).getValue(RedstoneWireBlock.EAST) != RedstoneWireBlock.ConnectionType.UP,
+                "只有上半砖时导线穿过了不完整侧面");
+            for (UniversalPlasticEntity bridge : bridges) {
+                bridge.setPos(bridge.position().add(-2, 0, 0));
+            }
+        }).thenIdle(5).thenExecute(() -> {
+            check(helper.getBlockState(wire).getValue(RedstoneWireBlock.EAST) == RedstoneWireBlock.ConnectionType.UP
+                && RedstoneWireNetworkManager.getPower(helper.getLevel(), helper.absolutePos(wire.east().above())) > 0,
+                "移入完整侧面后已有导线未爬升通电");
+            check(helper.getBlockState(dust).getValue(BlockStateProperties.EAST_REDSTONE) == RedstoneSide.UP
+                && helper.getBlockState(dust.east().above()).getValue(BlockStateProperties.POWER) > 0,
+                "移入完整侧面后红石粉的爬升外观与通电状态不一致");
+            for (UniversalPlasticEntity bridge : bridges) {
+                bridge.setPos(bridge.position().add(2, 0, 0));
+            }
+        }).thenIdle(5).thenExecute(() -> {
+            check(helper.getBlockState(wire.east().above()).is(ModBlocks.REDSTONE_WIRE.get())
+                && helper.getBlockState(wire).getValue(RedstoneWireBlock.EAST) != RedstoneWireBlock.ConnectionType.UP
+                && RedstoneWireNetworkManager.getPower(helper.getLevel(), helper.absolutePos(wire.east().above())) == 0,
+                "移出完整侧面后仍有支撑的导线没有断开");
+            check(helper.getBlockState(dust).getValue(BlockStateProperties.EAST_REDSTONE) != RedstoneSide.UP,
+                "移出塑料后红石粉仍显示完整侧面的爬升外观");
+        }).thenSucceed();
+    }
+
+    private static void clickAttachedSource(ExtendedGameTestHelper helper, Player player, BlockPos relative) {
+        BlockPos pos = helper.absolutePos(relative);
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.WEST, pos, false);
+        check(helper.getBlockState(relative).useWithoutItem(helper.getLevel(), player, hit).consumesAction(),
+            "未能触发附着的信号源：" + relative);
+    }
+
+    private static void assertAttachedSourcePower(ExtendedGameTestHelper helper, BlockPos relative, int expected) {
+        BlockPos center = helper.absolutePos(relative);
+        int direct = helper.getLevel().getDirectSignal(center.west(), Direction.WEST);
+        int received = RedstoneWireNetworkManager.getPower(helper.getLevel(), center.east());
+        check(direct == expected && received == expected,
+            "塑料两侧电平错误：" + relative + "，预期 " + expected + "，信号源直供 " + direct + "，导线 " + received);
+    }
+
+    private static InteractionResult useOnFace(Player player, UniversalPlasticEntity support, ItemStack stack, Direction face) {
+        AABB bounds = support.plasticraft$getCollisionBox().bounds();
+        Vec3 normal = face.getUnitVec3();
+        final Vec3 hit = bounds.getCenter().add(normal.multiply(bounds.getXsize(), bounds.getYsize(), bounds.getZsize()).scale(0.5));
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        player.setXRot(face == Direction.UP ? 90 : face == Direction.DOWN ? -90 : 0);
+        if (face.getAxis().isHorizontal()) {
+            player.setYRot(face.getOpposite().toYRot());
+        }
+        return player.interactOn(support, InteractionHand.MAIN_HAND, hit.subtract(support.position()));
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x8x9", floor = true)
+    @TestHolder(description = "普通塑料支持放置盔甲架和刷怪蛋，板条箱优先交互并支持潜行放置")
+    static void plasticFaceItemInteractions(ExtendedGameTestHelper helper) {
+        GameTestPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(helper.absoluteVec(new Vec3(5.5, 2, 4.5)));
+        BlockPos standPos = new BlockPos(2, 3, 2);
+        BlockPos pigPos = new BlockPos(6, 3, 2);
+        for (BlockPos pos : List.of(standPos, pigPos)) {
+            boolean stand = pos.equals(standPos);
+            ItemStack stack = new ItemStack(stand ? Items.ARMOR_STAND : Items.PIG_SPAWN_EGG);
+            UniversalPlasticEntity support = fullSupport(helper, pos);
+            check(useOnTop(player, support, stack).consumesAction() && stack.isEmpty(), "塑料顶面未消耗物品：" + pos);
+            check(helper.getLevel().getEntities(support, new AABB(helper.absolutePos(pos)),
+                entity -> entity.getType() == (stand ? EntityType.ARMOR_STAND : EntityType.PIG)).size() == 1,
+                "塑料顶面未生成预期实体：" + pos);
+        }
+        BlockPos railPos = new BlockPos(8, 3, 5);
+        UniversalPlasticEntity railSupport = fullSupport(helper, railPos);
+        useOnTop(player, railSupport, new ItemStack(Items.RAIL));
+        ItemStack cart = new ItemStack(Items.MINECART);
+        check(useOnTop(player, railSupport, cart).consumesAction() && cart.isEmpty()
+            && helper.getLevel().getEntities(railSupport, new AABB(helper.absolutePos(railPos)),
+                entity -> entity.getType() == EntityType.MINECART).size() == 1, "矿车未放在塑料上方的铁轨上");
+
+        BlockPos firePos = new BlockPos(2, 3, 6);
+        UniversalPlasticEntity fireSupport = fullSupport(helper, firePos);
+        useOnTop(player, fireSupport, new ItemStack(Items.FLINT_AND_STEEL));
+        check(helper.getBlockState(firePos).is(Blocks.FIRE), "打火石未点燃塑料顶面的相邻格");
+
+        BlockPos framePos = railSupport.blockPosition().east();
+        ItemStack frame = new ItemStack(Items.ITEM_FRAME);
+        player.setItemInHand(InteractionHand.MAIN_HAND, frame);
+        player.interactOn(railSupport, InteractionHand.MAIN_HAND, new Vec3(0.5, 0.5, 0));
+        check(frame.isEmpty() && helper.getLevel().getEntities(railSupport, new AABB(framePos),
+            entity -> entity.getType() == EntityType.ITEM_FRAME).size() == 1, "展示框未附着在塑料侧面");
+
+        ItemFrame display = helper.getLevel().getEntitiesOfClass(ItemFrame.class, new AABB(framePos)).getFirst();
+        railSupport.setPos(railSupport.position().add(0, 0, 0.063));
+        check(!display.survives(), "整格塑料横移超限后仍按侧面中心承托展示框");
+
+        UniversalPlasticEntity crate = newMoldedProduct(helper, PlasticMaterial.UNIVERSAL, new BlockPos(4, 2, 6),
+            MoldingProductTypes.CRATE_ID, "板条箱");
+        check(helper.getLevel().addFreshEntity(crate), "板条箱实体创建失败");
+        ItemStack stone = new ItemStack(Items.STONE);
+        BlockPos target = crate.placementHit(topFace(crate)).getBlockPos();
+        check(useOnTop(player, crate, stone).consumesAction() && stone.getCount() == 1
+            && helper.getLevel().isEmptyBlock(target) && crate.getMoldedItemHandler().crateStorage(false).isPresent(),
+            "普通右击板条箱未优先打开仓储");
+        player.setShiftKeyDown(true);
+        check(useOnTop(player, crate, stone).consumesAction() && stone.isEmpty()
+            && helper.getLevel().getBlockState(target).is(Blocks.STONE), "潜行右击板条箱未放置方块");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x7x7", floor = true)
+    @TestHolder(description = "黏合后的跨格塑料继续支撑锚点外的红石粉，拆除锚点后只掉落一份")
+    static void bondedOverhangSupportsDust(ExtendedGameTestHelper helper) {
+        BlockPos anchor = new BlockPos(4, 2, 3);
+        BlockPos above = anchor.east().above();
+        EditableMoldingModel model = EditableMoldingModel.empty().withElements(List.of(
+            MoldingElement.cube("平台", MoldingVec3.ZERO, new MoldingVec3(48, 16, 16))
+        ));
+        UniversalPlasticEntity source = moldedSupport(helper, anchor.above(), model, PlasticEntityOrientation.DEFAULT);
+        BlockState display = source.getDisplayState();
+        helper.setBlock(anchor, display.setValue(AbstractPlasticEntityBlock.BONDED, true));
+        BlockPos absolute = helper.absolutePos(anchor);
+        check(helper.getLevel().getBlockEntity(absolute) instanceof BondedEntityBlockEntity, "黏合平台缺少方块实体");
+        BondedEntityBlockEntity bonded = (BondedEntityBlockEntity) helper.getLevel().getBlockEntity(absolute);
+        check(bonded.initialize(source, display, Direction.UP, PlasticEntityOrientation.DEFAULT, true), "黏合平台初始化失败");
+        source.discard();
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        ItemStack dust = new ItemStack(Items.REDSTONE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, dust);
+        BlockPos clicked = helper.absolutePos(above.north());
+        helper.setBlock(above.north(), Blocks.STONE);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(clicked).add(0, 0, 0.5), Direction.SOUTH, clicked, false);
+        dust.useOn(new UseOnContext(helper.getLevel(), player, InteractionHand.MAIN_HAND, dust, hit));
+        check(dust.isEmpty() && helper.getBlockState(above).is(Blocks.REDSTONE_WIRE), "黏合平台伸出锚点的部分未承托红石粉");
+        helper.setBlock(anchor, Blocks.AIR);
+        check(helper.getBlockState(above).isAir() && redstoneDrops(helper, above) == 1, "移除黏合平台后红石粉未恰好掉落一份");
+        helper.succeed();
+    }
+
+    private static MoldingElement rotatedCube(String name, MoldingVec3 from, MoldingVec3 to, MoldingVec3 rotation) {
+        MoldingElement cube = MoldingElement.cube(name, from, to);
+        MoldingTransform transform = new MoldingTransform(MoldingVec3.ZERO, rotation, MoldingVec3.ONE, cube.transform().pivot());
+        return new MoldingElement(cube.id(), name, cube.groupId(), from, to, transform, cube.visible(), cube.locked());
+    }
+
+    private static UniversalPlasticEntity moldedSupport(
+        ExtendedGameTestHelper helper, BlockPos above, EditableMoldingModel model, PlasticEntityOrientation orientation
+    ) {
+        BakedMoldingModel baked = MoldingModelBaker.bake(model);
+        int amount = (baked.analysis().volume() + 3) / 4;
+        FluidStack melt = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), amount);
+        MoldedPlasticData data = MoldedPlasticData.manufacture(model, baked, melt, amount);
+        ItemStack stack = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
+        MoldedPlasticData.set(stack, data);
+        Vec3 target = Vec3.atBottomCenterOf(helper.absolutePos(above));
+        UniversalPlasticEntity support = createUniversal(helper, target,
+            PlasticraftBlocks.UNIVERSAL_PLASTIC.getDefaultState(), stack, orientation);
+        support.setNoGravity(true);
+        AABB bounds = support.plasticraft$getCollisionBox().bounds();
+        Vec3 currentTop = new Vec3(bounds.getCenter().x, bounds.maxY, bounds.getCenter().z);
+        support.setPos(support.position().add(target.subtract(currentTop)));
+        return support;
+    }
+
+    private static int redstoneDrops(ExtendedGameTestHelper helper, BlockPos pos) {
+        return redstoneDrops(helper, new AABB(helper.absolutePos(pos)).inflate(0.25));
+    }
+
+    private static int redstoneDrops(ExtendedGameTestHelper helper, AABB area) {
+        return helper.getLevel().getEntitiesOfClass(ItemEntity.class, area, item -> item.getItem().is(Items.REDSTONE))
+            .stream().mapToInt(item -> item.getItem().getCount()).sum();
+    }
+
+    private static UniversalPlasticEntity fullSupport(ExtendedGameTestHelper helper, BlockPos above) {
+        UniversalPlasticEntity support = createUniversal(helper, Vec3.atBottomCenterOf(helper.absolutePos(above.below())),
+            PlasticraftBlocks.UNIVERSAL_PLASTIC.getDefaultState(), PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack());
+        support.setNoGravity(true);
+        return support;
+    }
+
+    private static InteractionResult useOnTop(Player player, UniversalPlasticEntity support, ItemStack stack) {
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        return player.interactOn(support, InteractionHand.MAIN_HAND, topFace(support));
+    }
+
+    private static Vec3 topFace(UniversalPlasticEntity support) {
+        AABB bounds = support.plasticraft$getCollisionBox().bounds();
+        return new Vec3(bounds.getCenter().x, bounds.maxY, bounds.getCenter().z).subtract(support.position());
     }
 
     private static void placeMelt(ExtendedGameTestHelper helper, BlockPos relativePos, DyeColor color) {

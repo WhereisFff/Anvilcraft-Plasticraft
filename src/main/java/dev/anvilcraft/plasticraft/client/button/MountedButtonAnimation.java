@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.client.button;
 
+import dev.anvilcraft.plasticraft.button.ButtonCaps;
 import dev.anvilcraft.plasticraft.button.ButtonDisplayPower;
 import dev.anvilcraft.plasticraft.button.ButtonMount;
 import dev.anvilcraft.plasticraft.button.MountedButtonBlock;
@@ -28,7 +29,7 @@ public final class MountedButtonAnimation {
     private @Nullable Direction indexedFacing;
     private @Nullable AABB indexedBounds;
     private long danceTicks;
-    private boolean playing;
+    private boolean powered;
     private float squashStart;
     private float squashTarget;
     private float squashTangent;
@@ -49,9 +50,13 @@ public final class MountedButtonAnimation {
             return;
         }
         var animation = get(button);
-        animation.updatePickBounds(button, level, state.getValue(BigRedButtonBlock.FACING));
-        animation.playing = ButtonDisplayPower.get(button).isDisplayPowered();
-        if (animation.playing) {
+        Direction facing = state.getValue(BigRedButtonBlock.FACING);
+        boolean powered = ButtonDisplayPower.get(button).isDisplayPowered();
+        if (animation.indexedComponents != button.components() || animation.indexedFacing != facing || animation.powered != powered) {
+            animation.updatePickBounds(button, level, facing);
+        }
+        animation.powered = powered;
+        if (powered) {
             animation.danceTicks++;
         }
         animation.advance(state.getValue(BigRedButtonBlock.PRESSED) ? 1 : 0);
@@ -65,7 +70,7 @@ public final class MountedButtonAnimation {
     }
 
     double danceTime(float partialTick) {
-        return this.danceTicks - (this.playing ? 1d - partialTick : 0);
+        return this.danceTicks - (this.powered ? 1d - partialTick : 0);
     }
 
     static ArmRenderState dancingPose(double tick) {
@@ -100,15 +105,11 @@ public final class MountedButtonAnimation {
     }
 
     private void updatePickBounds(BigRedButtonBlockEntity button, Level level, Direction facing) {
-        if (this.indexedComponents == button.components() && this.indexedFacing == facing) {
-            return;
-        }
         this.indexedComponents = button.components();
         this.indexedFacing = facing;
-        MountedButtonBlock mounted = MountedButtonBlock.get(button.components());
+        ButtonMount mount = ButtonCaps.mount(level, button.getBlockPos());
         AABB bounds = null;
-        if (mounted != null) {
-            ButtonMount mount = ButtonMount.forMounted(mounted, level.registryAccess());
+        if (mount != null) {
             AABB envelope = mount.outline(facing, false).bounds().minmax(mount.outline(facing, true).bounds());
             if (envelope.minX < 0 || envelope.minY < 0 || envelope.minZ < 0
                 || envelope.maxX > 1 || envelope.maxY > 1 || envelope.maxZ > 1) {

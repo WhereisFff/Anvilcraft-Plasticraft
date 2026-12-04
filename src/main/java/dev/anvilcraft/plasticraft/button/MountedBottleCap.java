@@ -75,6 +75,11 @@ public final class MountedBottleCap {
         return this.modelOrigin;
     }
 
+    public static PlasticEntityOrientation orientation(Direction direction) {
+        return direction == Direction.DOWN ? PlasticEntityOrientation.fromLongAxis(direction, Direction.NORTH)
+            : new PlasticEntityOrientation(direction, 0);
+    }
+
     public static Vec3 mountPoint(Direction facing, float progress) {
         return new Vec3(0.5, 0.5, 0.5).relative(facing, -0.25 - progress * TRAVEL);
     }
@@ -124,8 +129,7 @@ public final class MountedBottleCap {
         this.checkNewMount = true;
         this.normal = direction.getUnitVec3();
         this.modelOrigin = modelOrigin(next);
-        PlasticEntityOrientation orientation = direction == Direction.DOWN
-            ? PlasticEntityOrientation.fromLongAxis(direction, Direction.NORTH) : new PlasticEntityOrientation(direction, 0);
+        PlasticEntityOrientation orientation = orientation(direction);
         PlasticEntityGeometry geometry = next.geometry();
         Vec3 anchor = Vec3.atLowerCornerOf(this.button.getBlockPos());
         Vec3 translation = anchor.add(mountPoint(direction, 0)).subtract(this.modelOrigin);

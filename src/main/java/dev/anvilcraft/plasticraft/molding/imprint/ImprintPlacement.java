@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.molding.imprint;
 
+import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.ImprintedSheetItem;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
@@ -59,6 +60,25 @@ public final class ImprintPlacement {
         return layout(context) != null;
     }
 
+    static List<Area> supportedAreas(Level level, ImprintTile tile) {
+        Frame frame = new Frame(tile.pos, tile.face, 0, 0, tile.depth);
+        return Surface.read(level, tile.pos, frame, tile.depth, false, new HashMap<>()).stickerAreas(tile.coverageAreas());
+    }
+
+    static List<Area> wallpaperSupport(ImprintTile sticker, ImprintTile wallpaper) {
+        BlockPos offset = wallpaper.pos.subtract(sticker.pos);
+        Direction face = sticker.face;
+        var surface = new Surface(new ArrayList<>(), new ArrayList<>());
+        surface.collect(wallpaper.selectionShape().toAabbs(), face,
+            offsetAlong(offset, face), offsetAlong(offset, ImprintTile.right(face)), offsetAlong(offset, ImprintTile.down(face)),
+            sticker.depth, true);
+        return ImprintTile.coverageOf(surface.contact);
+    }
+
+    private static int offsetAlong(BlockPos offset, Direction direction) {
+        return offset.get(direction.getAxis()) * direction.getAxisDirection().getStep();
+    }
+
     private static @Nullable Layout layout(UseOnContext context) {
         var stack = context.getItemInHand();
         var pattern = stack.get(PlasticraftDataComponents.IMPRINT_PATTERN.get());
@@ -67,63 +87,43 @@ public final class ImprintPlacement {
         }
         Level level = context.getLevel();
         BlockPos anchor = context.getClickedPos();
-        if (!canUseAt(context, anchor)) {
+        if (!canUseAt(context, anchor) || level.getBlockEntity(anchor) instanceof BondedEntityBlockEntity bonded && bonded.isPlastic()) {
             return null;
         }
-        if (level.getBlockState(anchor).isAir()) {
-            var hit = new BlockHitResult(context.getClickLocation(), context.getClickedFace(), anchor, context.isInside());
-            var support = ImprintedSurfaces.tileAtHit(level, hit);
-            if (support == null || !support.wallpaper) {
-                return null;
-            }
+        var hit = new BlockHitResult(context.getClickLocation(), context.getClickedFace(), anchor, context.isInside());
+        if (level.getBlockState(anchor).isAir() && !ImprintedSurfaces.hitWallpaper(level, hit)) {
+            return null;
         }
         Frame frame = frame(context, pattern);
-        Direction right = ImprintTile.right(frame.face);
-        Direction down = ImprintTile.down(frame.face);
         List<Area> image = ImprintTile.rectangles(pattern);
         double contact = contactDepth(context, frame, item.wallpaper());
         Map<BlockPos, List<Area>> pieces = new LinkedHashMap<>();
         Map<BlockPos, HostShapes> hosts = new HashMap<>();
-        int endX = (int) Math.ceil((frame.x + pattern.width()) / ImprintTile.SIZE);
-        int endY = (int) Math.ceil((frame.y + pattern.height()) / ImprintTile.SIZE);
-        for (int row = (int) Math.floor(frame.y / ImprintTile.SIZE); row < endY; row++) {
-            for (int column = (int) Math.floor(frame.x / ImprintTile.SIZE); column < endX; column++) {
-                var footprint = new ArrayList<Area>();
-                double dx = frame.x - column * ImprintTile.SIZE;
-                double dy = frame.y - row * ImprintTile.SIZE;
-                for (Area area : image) {
-                    Area part = area.move(dx, dy).clip(CELL);
-                    if (part != null) {
-                        footprint.add(part);
-                    }
-                }
-                if (footprint.isEmpty()) {
-                    continue;
-                }
-                BlockPos pos = frame.pos.relative(right, column).relative(down, row);
-                if (!canUseAt(context, pos) || (item.wallpaper() && frame.depth < ImprintTile.THICKNESS
-                    && !canUseAt(context, pos.relative(frame.face.getOpposite())))) {
-                    return null;
-                }
-                Surface surface = Surface.read(level, pos, frame.face, contact, item.wallpaper(), hosts);
-                List<Area> placed;
-                if (item.wallpaper()) {
-                    if (footprint.stream().anyMatch(area -> surface.blocked.stream().anyMatch(box -> area.clip(box) != null))) {
-                        return null;
-                    }
-                    placed = footprint;
-                } else {
-                    placed = surface.stickerAreas(footprint);
-                }
-                if (placed.isEmpty()) {
-                    continue;
-                }
-                ImprintedSurfaces existing = ImprintedSurfaces.get(level, pos);
-                if (existing != null && existing.overlaps(pos, frame.face, frame.depth, placed)) {
-                    return null;
-                }
-                pieces.put(pos, placed);
+        for (var entry : split(frame, image).entrySet()) {
+            BlockPos pos = entry.getKey();
+            var footprint = entry.getValue();
+            if (!canUseAt(context, pos) || (item.wallpaper() && frame.depth < ImprintTile.THICKNESS
+                && !canUseAt(context, pos.relative(frame.face.getOpposite())))) {
+                return null;
             }
+            Surface surface = Surface.read(level, pos, frame, contact, item.wallpaper(), hosts);
+            List<Area> placed;
+            if (item.wallpaper()) {
+                if (Area.anyOverlap(footprint, surface.blocked)) {
+                    return null;
+                }
+                placed = footprint;
+            } else {
+                placed = surface.stickerAreas(footprint);
+            }
+            if (placed.isEmpty()) {
+                continue;
+            }
+            ImprintedSurfaces existing = ImprintedSurfaces.get(level, pos);
+            if (item.wallpaper() && existing != null && existing.overlaps(pos, frame.face, frame.depth, placed)) {
+                return null;
+            }
+            pieces.put(pos, placed);
         }
         if (pieces.isEmpty()) {
             return null;
@@ -131,6 +131,28 @@ public final class ImprintPlacement {
         // 图案中心可以透明。空锚片使宿主被拆除时仍能找到跨格部分。
         pieces.putIfAbsent(anchor, List.of());
         return new Layout(frame, item.wallpaper(), pieces);
+    }
+
+    static Map<BlockPos, List<Area>> split(Frame frame, List<Area> image) {
+        Map<BlockPos, List<Area>> pieces = new LinkedHashMap<>();
+        Direction right = ImprintTile.right(frame.face);
+        Direction down = ImprintTile.down(frame.face);
+        for (Area area : image) {
+            int minX = (int) Math.floor((frame.x + area.x()) / ImprintTile.SIZE);
+            int minY = (int) Math.floor((frame.y + area.y()) / ImprintTile.SIZE);
+            int endX = (int) Math.ceil((frame.x + area.endX()) / ImprintTile.SIZE);
+            int endY = (int) Math.ceil((frame.y + area.endY()) / ImprintTile.SIZE);
+            for (int row = minY; row < endY; row++) {
+                for (int column = minX; column < endX; column++) {
+                    var part = area.move(frame.x - column * ImprintTile.SIZE, frame.y - row * ImprintTile.SIZE).clip(CELL);
+                    if (part != null) {
+                        var pos = frame.pos.relative(right, column).relative(down, row);
+                        pieces.computeIfAbsent(pos, key -> new ArrayList<>()).add(part);
+                    }
+                }
+            }
+        }
+        return pieces;
     }
 
     private record Layout(Frame frame, boolean wallpaper, Map<BlockPos, List<Area>> pieces) {
@@ -193,9 +215,14 @@ public final class ImprintPlacement {
     }
 
     private record Surface(List<Area> contact, List<Area> blocked) {
-        private static Surface read(Level level, BlockPos pos, Direction face, double depth, boolean wallpaper,
+        private static Surface read(Level level, BlockPos pos, Frame frame, double depth, boolean wallpaper,
                                     Map<BlockPos, HostShapes> hosts) {
             Surface surface = new Surface(new ArrayList<>(), new ArrayList<>());
+            Direction face = frame.face;
+            var existing = wallpaper ? null : ImprintedSurfaces.get(level, pos);
+            if (existing != null) {
+                surface.collectWallpaper(existing.tilesAt(pos), face, frame.depth);
+            }
             // 栅栏等碰撞箱可以从切向邻格伸进纸面；同一次规划只读取每个宿主形状一次。
             for (int n = -1; n <= 1; n++) {
                 for (int v = -1; v <= 1; v++) {
@@ -203,7 +230,7 @@ public final class ImprintPlacement {
                         BlockPos owner = pos.relative(face, n).relative(ImprintTile.right(face), u).relative(ImprintTile.down(face), v);
                         var host = hosts.computeIfAbsent(owner, key -> HostShapes.read(level, key, wallpaper));
                         if (!wallpaper) {
-                            surface.collect(host.outline, face, n, u, v, depth, true);
+                            surface.collect(host.outline, face, n, u, v, depth, host.supportsSticker);
                         }
                         if (wallpaper || host.collision != host.outline) {
                             surface.collect(host.collision, face, n, u, v, depth, false);
@@ -212,6 +239,14 @@ public final class ImprintPlacement {
                 }
             }
             return surface;
+        }
+
+        private void collectWallpaper(List<ImprintTile> tiles, Direction face, double depth) {
+            for (var tile : tiles) {
+                if (tile.wallpaper && tile.matchesPlane(face, depth)) {
+                    contact.addAll(tile.coverageAreas());
+                }
+            }
         }
 
         private void collect(List<AABB> boxes, Direction face, int offset, int u, int v, double depth, boolean stickToFace) {
@@ -232,7 +267,7 @@ public final class ImprintPlacement {
                     }
                     if (flush) {
                         // 多个宿主的越界面可能重叠，半透明像素只能保留一层。
-                        contact.addAll(subtract(List.of(projection), contact));
+                        contact.add(projection);
                     } else {
                         blocked.add(projection);
                     }
@@ -241,43 +276,23 @@ public final class ImprintPlacement {
         }
 
         private List<Area> stickerAreas(List<Area> footprint) {
-            List<Area> placed = new ArrayList<>();
-            for (Area paint : footprint) {
-                for (Area face : contact) {
-                    Area part = paint.clip(face);
-                    if (part != null) {
-                        placed.add(part);
-                    }
-                }
-            }
-            return subtract(placed, blocked);
-        }
-
-        private static List<Area> subtract(List<Area> placed, List<Area> obstacles) {
-            for (Area obstacle : obstacles) {
-                List<Area> visible = new ArrayList<>();
-                for (Area part : placed) {
-                    part.subtract(obstacle, visible);
-                }
-                if (visible.isEmpty()) {
-                    return List.of();
-                }
-                placed = visible;
-            }
-            return placed;
+            var placed = Area.intersect(footprint, ImprintTile.coverageOf(contact));
+            return Area.subtract(placed, ImprintTile.coverageOf(blocked));
         }
     }
 
-    private record HostShapes(List<AABB> collision, List<AABB> outline) {
+    private record HostShapes(List<AABB> collision, List<AABB> outline, boolean supportsSticker) {
         private static HostShapes read(Level level, BlockPos pos, boolean wallpaper) {
             if (!level.hasChunkAt(pos)) {
-                return new HostShapes(List.of(), List.of());
+                return new HostShapes(List.of(), List.of(), false);
             }
             var state = level.getBlockState(pos);
             VoxelShape solid = state.getCollisionShape(level, pos);
             var boxes = solid.toAabbs();
             VoxelShape outline = wallpaper ? solid : state.getShape(level, pos);
-            return new HostShapes(boxes, outline == solid ? boxes : outline.toAabbs());
+            boolean bondedPlastic = !wallpaper && state.hasBlockEntity()
+                && level.getBlockEntity(pos) instanceof BondedEntityBlockEntity bonded && bonded.isPlastic();
+            return new HostShapes(boxes, outline == solid ? boxes : outline.toAabbs(), !bondedPlastic);
         }
     }
 }

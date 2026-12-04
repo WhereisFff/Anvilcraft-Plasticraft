@@ -138,15 +138,16 @@ public final class MoldedLargeCauldronInteraction {
         AABB bounds = pot.plasticraft$getGeometry().localBounds();
         boolean rim = part(point.y, bounds.minY, bounds.maxY) == 1 && face != Direction.DOWN;
         if (hand != InteractionHand.MAIN_HAND || held.isEmpty() || !rim) return InteractionResult.PASS;
-        return pot.level().isClientSide() || insert(pot, held, slot)
-            ? InteractionResult.SUCCESS : InteractionResult.PASS;
+        if (!pot.level().isClientSide()) {
+            insert(pot, held, slot);
+        }
+        return InteractionResult.SUCCESS;
     }
 
-    private static boolean insert(UniversalPlasticEntity pot, ItemStack held, int slot) {
+    private static void insert(UniversalPlasticEntity pot, ItemStack held, int slot) {
         ItemStack remainder = ItemHandlerUtil.insertItem(preferredInput(pot, slot, false), held.copy(), false);
         int inserted = held.getCount() - remainder.getCount();
         held.shrink(inserted);
-        return inserted > 0;
     }
 
     private static boolean isBottle(ItemStack stack) {

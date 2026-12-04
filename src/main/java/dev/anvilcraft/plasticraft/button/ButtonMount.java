@@ -3,6 +3,16 @@ package dev.anvilcraft.plasticraft.button;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.mojang.math.OctahedralGroup;
+import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
+import dev.anvilcraft.plasticraft.entity.collision.BuiltInPlasticEntityModels;
+import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityCollisionShapes;
+import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
+import dev.anvilcraft.plasticraft.item.AbstractPlasticEntityItem;
+import dev.anvilcraft.plasticraft.item.HardenedResinAnvilItem;
+import dev.anvilcraft.plasticraft.item.HardenedResinCauldronItem;
+import dev.anvilcraft.plasticraft.item.ResinAnvilItem;
+import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
 import dev.dubhe.anvilcraft.api.power.IPowerComponent;
 import dev.dubhe.anvilcraft.block.cake.LargeCakeBlock;
 import dev.dubhe.anvilcraft.block.multipart.AbstractMultiPartBlock;
@@ -57,6 +67,7 @@ public final class ButtonMount {
     private static final ButtonMount HAMMER = new ButtonMount(Map.of(), Shapes.or(
         Block.column(6, 0, 2), Block.column(3, 4, 2, 5), Block.column(5, 8, 5, 8)
     ), 6, false);
+    private static final Cache<MountedButtonBlock, ButtonMount> PLASTICS = CacheBuilder.newBuilder().maximumSize(128).build();
     private static final Cache<BlockState, ButtonMount> BLOCKS = CacheBuilder.newBuilder().maximumSize(256).build();
     private static final Cache<HolderLookup.Provider, Cache<MountedButtonBlock, ButtonMount>> MATERIALS =
         CacheBuilder.newBuilder().weakKeys().build();
@@ -68,11 +79,12 @@ public final class ButtonMount {
     private final Map<Direction, Outline> pressed;
 
     private ButtonMount(Map<BlockPos, BlockState> parts, VoxelShape source, int footWidth, boolean squash) {
+        this(parts, source, footWidth, squash, footprint(source));
+    }
+
+    private ButtonMount(Map<BlockPos, BlockState> parts, VoxelShape source, int footWidth, boolean squash, AABB foot) {
         this.parts = parts;
-        double floor = source.min(Direction.Axis.Y);
-        AABB foot = source.toAabbs().stream().filter(box -> box.minY <= floor + 1E-7)
-            .reduce(AABB::minmax).orElseThrow();
-        this.anchor = new Vec3((foot.minX + foot.maxX) / 2, floor, (foot.minZ + foot.maxZ) / 2);
+        this.anchor = new Vec3((foot.minX + foot.maxX) / 2, foot.minY, (foot.minZ + foot.maxZ) / 2);
         this.scale = (footWidth / 16d) / Math.max(foot.getXsize(), foot.getZsize());
         VoxelShape centered = source.move(this.anchor.scale(-1));
         VoxelShape up = place(centered, this.scale, this.scale);
@@ -83,16 +95,53 @@ public final class ButtonMount {
         this.pressed = outlines(down);
     }
 
+    private static AABB footprint(VoxelShape source) {
+        double floor = source.min(Direction.Axis.Y);
+        return source.toAabbs().stream().filter(box -> box.minY <= floor + 1E-7)
+            .reduce(AABB::minmax).orElseThrow();
+    }
+
     public static ButtonMount forBlock(BlockState state) {
         return BLOCKS.asMap().computeIfAbsent(state, key -> build(key, null, RegistryAccess.EMPTY));
     }
 
     public static ButtonMount forMounted(MountedButtonBlock mounted, HolderLookup.Provider registries) {
+        if (mounted.material().item().value() instanceof AbstractPlasticEntityItem<?>) {
+            return forPlastic(mounted);
+        }
         if (!mounted.state().hasBlockEntity() || mounted.material().components().isEmpty()) {
             return forBlock(mounted.state());
         }
         var cache = MATERIALS.asMap().computeIfAbsent(registries, key -> CacheBuilder.newBuilder().maximumSize(128).build());
         return cache.asMap().computeIfAbsent(mounted, key -> build(key.state(), key.material().create(), registries));
+    }
+
+    public static ButtonMount forPlastic(MountedButtonBlock mounted) {
+        return PLASTICS.asMap().computeIfAbsent(mounted, key -> {
+            var material = key.material();
+            var orientation = PlasticEntityOrientation.fromLegacyState(key.state());
+            var data = material.get(PlasticraftDataComponents.MOLDED_PLASTIC.get());
+            PlasticEntityGeometry geometry = data != null ? data.geometry() : switch (material.item().value()) {
+                case HardenedResinCauldronItem ignored -> BuiltInPlasticEntityModels.HARDENED_RESIN_CAULDRON.geometry();
+                case HardenedResinAnvilItem ignored -> BuiltInPlasticEntityModels.HARDENED_RESIN_ANVIL.geometry();
+                case ResinAnvilItem ignored -> BuiltInPlasticEntityModels.RESIN_ANVIL.geometry();
+                default -> BuiltInPlasticEntityModels.UNIVERSAL_PLASTIC.geometry();
+            };
+            var shape = PlasticEntityCollisionShapes.rotate(geometry.interactionShape(), orientation);
+            if (data == null) {
+                return new ButtonMount(Map.of(), shape, 8, true);
+            }
+            var bottom = MoldingBottleCap.bottomBounds(data.surfaceMesh());
+            var center = bottom.getCenter().scale(1d / 16).subtract(0.5, 0, 0.5);
+            var anchor = new Vec3(0.5, center.y, 0.5).relative(orientation.orthogonalAxis(), center.x)
+                .relative(orientation.longAxis(), center.z);
+            double width = Math.max(bottom.getXsize(), bottom.getZsize()) / 16;
+            if (width < 1e-6) {
+                width = Math.max(data.surfaceBounds().getXsize(), data.surfaceBounds().getZsize());
+            }
+            var foot = AABB.ofSize(anchor, width, 0, width);
+            return new ButtonMount(Map.of(), shape, 8, true, foot);
+        });
     }
 
     public static ButtonMount forHammer() {

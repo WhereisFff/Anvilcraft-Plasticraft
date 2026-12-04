@@ -1,21 +1,15 @@
 package dev.anvilcraft.plasticraft.entity.physics;
 
-import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.FallingBlock;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import org.jspecify.annotations.Nullable;
 
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 /** 让碰撞顶面与世界网格对齐的塑料实体支撑普通下落方块。 */
 public final class PlasticFallingBlockSupport {
@@ -28,10 +22,10 @@ public final class PlasticFallingBlockSupport {
     }
 
     public static boolean hasSupport(Level level, BlockPos fallingBlockPos, @Nullable Entity fallingEntity) {
-        return !findSupports(level, fallingBlockPos, fallingEntity).isEmpty();
+        return PlasticFaceSupport.hasBelow(level, fallingBlockPos) || !findSupports(level, fallingBlockPos, fallingEntity).isEmpty();
     }
 
-    public static List<AbstractPlasticEntity> findSupports(
+    private static List<AbstractPlasticEntity> findSupports(
         Level level,
         BlockPos fallingBlockPos,
         @Nullable Entity fallingEntity
@@ -139,55 +133,6 @@ public final class PlasticFallingBlockSupport {
             }
         }
         return supportTop;
-    }
-
-    public static Set<BlockPos> updateSupportChecks(
-        AbstractPlasticEntity support,
-        Set<BlockPos> previousPositions
-    ) {
-        if (!(support.level() instanceof ServerLevel level)) return Set.of();
-        Set<BlockPos> currentPositions = fallingBlockPositions(level, support);
-        // 绝大多数塑料实体头顶没有下落方块，此时两个集合都为空，直接省掉整个记账与集合分配。
-        if (currentPositions.isEmpty() && previousPositions.isEmpty()) return Set.of();
-        Set<BlockPos> trackedPositions = new HashSet<>(currentPositions);
-        for (BlockPos pos : previousPositions) {
-            if (currentPositions.contains(pos)) {
-                continue;
-            }
-            if (hasSupport(level, pos, null) || BondedFallingBlocks.isBonded(level, pos)) {
-                trackedPositions.add(pos);
-                continue;
-            }
-            BlockState state = level.getBlockState(pos);
-            if (state.getBlock() instanceof FallingBlock) {
-                FallingBlockEntity.fall(level, pos, state);
-            }
-        }
-        for (BlockPos pos : currentPositions) {
-            BlockState state = level.getBlockState(pos);
-            if (state.getBlock() instanceof FallingBlock fallingBlock) {
-                level.scheduleTick(pos, fallingBlock, 2);
-            }
-        }
-        return trackedPositions;
-    }
-
-    private static Set<BlockPos> fallingBlockPositions(ServerLevel level, AbstractPlasticEntity support) {
-        // 命中下落方块是少数情况，集合延迟到真正需要时才创建。
-        Set<BlockPos> positions = null;
-        for (AABB component : support.plasticraft$getCollisionBox().components()) {
-            int fallingY = Mth.floor(component.maxY - ALIGNMENT_EPSILON) + 1;
-            int minX = Mth.floor(component.minX + ALIGNMENT_EPSILON);
-            int maxX = Mth.floor(component.maxX - ALIGNMENT_EPSILON);
-            int minZ = Mth.floor(component.minZ + ALIGNMENT_EPSILON);
-            int maxZ = Mth.floor(component.maxZ - ALIGNMENT_EPSILON);
-            for (BlockPos pos : BlockPos.betweenClosed(minX, fallingY, minZ, maxX, fallingY, maxZ)) {
-                if (!(level.getBlockState(pos).getBlock() instanceof FallingBlock)) continue;
-                if (positions == null) positions = new HashSet<>();
-                positions.add(pos.immutable());
-            }
-        }
-        return positions == null ? Set.of() : positions;
     }
 
     private static boolean hasAlignedCollisionTop(

@@ -59,7 +59,10 @@ public final class PlasticraftEntityEvents {
     public static void captureCauldronRecipeOutput(ItemCacheEvent.SpawnItemEntity event) {
         ItemEntity item = event.getEntity();
         if (item.isRemoved()) return;
-        if (CauldronImpactRecipeProcessor.captureActiveRecipeOutput(item)) return;
+        if (CauldronImpactRecipeProcessor.hasTargetedRecipe()) {
+            CauldronImpactRecipeProcessor.captureActiveRecipeOutput(item);
+            return;
+        }
         BlockPos cell = item.blockPosition();
         PlasticCauldron selected = null;
         for (PlasticCauldron cauldron : PlasticCauldrons.findIn(

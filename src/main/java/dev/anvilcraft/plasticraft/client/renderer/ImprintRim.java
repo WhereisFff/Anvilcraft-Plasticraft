@@ -2,8 +2,10 @@ package dev.anvilcraft.plasticraft.client.renderer;
 
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile.Area;
+import it.unimi.dsi.fastutil.doubles.Double2ObjectAVLTreeMap;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -14,14 +16,38 @@ final class ImprintRim {
     private ImprintRim() {
     }
 
-    static List<Edge> boundaries(List<Area> areas, List<Neighbor> neighbors) {
-        Map<Double, TreeMap<Double, Transition>> vertical = new TreeMap<>();
-        Map<Double, TreeMap<Double, Transition>> horizontal = new TreeMap<>();
+    static List<Edge> boundaries(List<Area> areas, List<Neighbor> neighbors, @Nullable NodeConsumer nodes) {
+        if (areas.isEmpty()) {
+            return List.of();
+        }
+        if (areas.size() == 1 && neighbors.isEmpty()) {
+            var area = areas.getFirst();
+            var edges = List.of(new Edge(Side.LEFT, area.x(), area.y(), area.endY(), area.color()),
+                new Edge(Side.RIGHT, area.endX(), area.y(), area.endY(), area.color()),
+                new Edge(Side.TOP, area.y(), area.x(), area.endX(), area.color()),
+                new Edge(Side.BOTTOM, area.endY(), area.x(), area.endX(), area.color()));
+            if (nodes != null) {
+                for (var edge : edges) {
+                    var orientation = edge.side == Side.LEFT || edge.side == Side.RIGHT ? Side.LEFT : Side.TOP;
+                    nodes.accept(orientation, edge.line, edge.start);
+                    nodes.accept(orientation, edge.line, edge.end);
+                }
+            }
+            return edges;
+        }
+        if (neighbors.isEmpty() && areas.size() >= ImprintTile.SIZE && areas.size() <= ImprintTile.SIZE * ImprintTile.SIZE) {
+            var pixels = pixelBoundaries(areas, nodes);
+            if (pixels != null) {
+                return pixels;
+            }
+        }
+        Map<Double, Double2ObjectAVLTreeMap<Transition>> vertical = new TreeMap<>();
+        Map<Double, Double2ObjectAVLTreeMap<Transition>> horizontal = new TreeMap<>();
         for (Area area : areas) {
-            add(vertical, area.x(), area.y(), area.endY(), -1, area.color());
-            add(vertical, area.endX(), area.y(), area.endY(), 1, area.color());
-            add(horizontal, area.y(), area.x(), area.endX(), -1, area.color());
-            add(horizontal, area.endY(), area.x(), area.endX(), 1, area.color());
+            add(vertical, area.x(), area.y(), area.endY(), -1, area.color(), true);
+            add(vertical, area.endX(), area.y(), area.endY(), 1, area.color(), true);
+            add(horizontal, area.y(), area.x(), area.endX(), -1, area.color(), true);
+            add(horizontal, area.endY(), area.x(), area.endX(), 1, area.color(), true);
         }
         // 同张墙纸在格界两侧的边方向相反，相互抵消。孔洞和没有相邻裁片的部分留下侧面。
         for (Neighbor neighbor : neighbors) {
@@ -29,65 +55,153 @@ final class ImprintRim {
                 switch (neighbor.side) {
                     case LEFT -> {
                         if (area.endX() == ImprintTile.SIZE) {
-                            add(vertical, 0, area.y(), area.endY(), 1, area.color());
+                            add(vertical, 0, area.y(), area.endY(), 1, area.color(), false);
                         }
                     }
                     case RIGHT -> {
                         if (area.x() == 0) {
-                            add(vertical, ImprintTile.SIZE, area.y(), area.endY(), -1, area.color());
+                            add(vertical, ImprintTile.SIZE, area.y(), area.endY(), -1, area.color(), false);
                         }
                     }
                     case TOP -> {
                         if (area.endY() == ImprintTile.SIZE) {
-                            add(horizontal, 0, area.x(), area.endX(), 1, area.color());
+                            add(horizontal, 0, area.x(), area.endX(), 1, area.color(), false);
                         }
                     }
                     case BOTTOM -> {
                         if (area.y() == 0) {
-                            add(horizontal, ImprintTile.SIZE, area.x(), area.endX(), -1, area.color());
+                            add(horizontal, ImprintTile.SIZE, area.x(), area.endX(), -1, area.color(), false);
                         }
                     }
                 }
             }
         }
         List<Edge> result = new ArrayList<>();
-        collect(result, vertical, Side.LEFT, Side.RIGHT);
-        collect(result, horizontal, Side.TOP, Side.BOTTOM);
+        collect(result, vertical, Side.LEFT, Side.RIGHT, nodes);
+        collect(result, horizontal, Side.TOP, Side.BOTTOM, nodes);
         return result;
     }
 
-    private static void add(Map<Double, TreeMap<Double, Transition>> lines, double line, double start, double end, int sign, int color) {
-        var vertices = lines.computeIfAbsent(line, ignored -> new TreeMap<>());
-        vertices.merge(start, new Transition(sign, color), Transition::combine);
-        vertices.merge(end, new Transition(-sign, color), Transition::combine);
+    private static @Nullable List<Edge> pixelBoundaries(List<Area> areas, @Nullable NodeConsumer nodes) {
+        int size = ImprintTile.SIZE;
+        int stride = size + 2;
+        // 四周各保留一格空白，使孔洞和格界共用同一套相邻像素判定；空格由 null 表示，颜色可取任意整数。
+        @Nullable Area[] pixels = new Area[stride * stride];
+        for (Area area : areas) {
+            int x = (int) area.x();
+            int y = (int) area.y();
+            if (x != area.x() || y != area.y() || x < 0 || x >= size || y < 0 || y >= size
+                || area.endX() != x + 1 || area.endY() != y + 1) {
+                return null;
+            }
+            int index = (y + 1) * stride + x + 1;
+            if (pixels[index] != null) {
+                return null;
+            }
+            pixels[index] = area;
+        }
+        var result = new ArrayList<Edge>();
+        for (int line = 0; line <= size; line++) {
+            scanPixels(pixels, stride + line, stride, 1, line, Side.LEFT, Side.RIGHT, result, nodes);
+        }
+        for (int line = 0; line <= size; line++) {
+            scanPixels(pixels, line * stride + 1, 1, stride, line, Side.TOP, Side.BOTTOM, result, nodes);
+        }
+        return result;
     }
 
-    private static void collect(List<Edge> result, Map<Double, TreeMap<Double, Transition>> lines, Side negative, Side positive) {
+    private static void scanPixels(@Nullable Area[] pixels, int index, int step, int across, int line,
+                                   Side negative, Side positive, List<Edge> result, @Nullable NodeConsumer nodes) {
+        Side previous = null;
+        int start = 0;
+        int previousColor = 0;
+        for (int at = 0; at <= ImprintTile.SIZE; at++, index += step) {
+            Area before = pixels[index];
+            Area after = pixels[index + across];
+            Side side = null;
+            int color = 0;
+            if (before != null && after == null) {
+                side = positive;
+                color = before.color();
+            } else if (after != null && before == null) {
+                side = negative;
+                color = after.color();
+            }
+            if (nodes != null && (previous != null || side != null)) {
+                nodes.accept(negative, line, at);
+            }
+            if (side != previous || color != previousColor) {
+                if (previous != null) {
+                    result.add(new Edge(previous, line, start, at, previousColor));
+                }
+                start = at;
+                previous = side;
+                previousColor = color;
+            }
+        }
+    }
+
+    private static void add(Map<Double, Double2ObjectAVLTreeMap<Transition>> lines, double line, double start, double end,
+                            int sign, int color, boolean local) {
+        var vertices = lines.computeIfAbsent(line, ignored -> new Double2ObjectAVLTreeMap<>());
+        vertices.computeIfAbsent(start, ignored -> new Transition()).add(sign, color, local, true);
+        vertices.computeIfAbsent(end, ignored -> new Transition()).add(-sign, color, local, false);
+    }
+
+    private static void collect(List<Edge> result, Map<Double, Double2ObjectAVLTreeMap<Transition>> lines,
+                                Side negative, Side positive, @Nullable NodeConsumer nodes) {
         lines.forEach((line, vertices) -> {
             double start = 0;
             int winding = 0;
+            int active = 0;
+            int localWinding = 0;
             int color = 0;
-            for (var vertex : vertices.entrySet()) {
+            for (var vertex : vertices.double2ObjectEntrySet()) {
                 Transition transition = vertex.getValue();
+                int nextWinding = localWinding + transition.localWinding;
+                // 连续穿过端点的长边形成 T 接点。外轮廓和格界还需要与相邻裁片共享顶点。
+                if (nodes != null && (active > transition.ends || localWinding != 0 || nextWinding != 0)) {
+                    nodes.accept(negative, line, vertex.getDoubleKey());
+                }
+                active += transition.starts - transition.ends;
+                localWinding = nextWinding;
                 if (transition.winding == 0 && transition.colors == 0) {
                     continue;
                 }
                 if (winding < 0 && line != ImprintTile.SIZE) {
-                    result.add(new Edge(negative, line, start, vertex.getKey(), color));
+                    result.add(new Edge(negative, line, start, vertex.getDoubleKey(), color));
                 } else if (winding > 0 && line != 0) {
-                    result.add(new Edge(positive, line, start, vertex.getKey(), color));
+                    result.add(new Edge(positive, line, start, vertex.getDoubleKey(), color));
                 }
                 winding += transition.winding;
                 color ^= transition.colors;
-                start = vertex.getKey();
+                start = vertex.getDoubleKey();
             }
         });
     }
 
-    // 每段颜色在进入和离开时各翻转一次。内部边两侧抵消，外边只留下紧邻该边的像素颜色。
-    private record Transition(int winding, int colors) {
-        Transition combine(Transition other) {
-            return new Transition(this.winding + other.winding, this.colors ^ other.colors);
+    interface NodeConsumer {
+        void accept(Side side, double line, double coordinate);
+    }
+
+    private static final class Transition {
+        private int winding;
+        private int colors;
+        private int localWinding;
+        private int starts;
+        private int ends;
+
+        void add(int sign, int color, boolean local, boolean start) {
+            this.winding += sign;
+            this.colors ^= color;
+            if (local) {
+                this.localWinding += sign;
+                if (start) {
+                    this.starts++;
+                } else {
+                    this.ends++;
+                }
+            }
         }
     }
 

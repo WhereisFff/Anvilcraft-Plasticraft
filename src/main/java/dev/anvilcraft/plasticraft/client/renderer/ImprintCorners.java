@@ -1,144 +1,297 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.NavigableSet;
-import java.util.TreeSet;
 import java.util.function.Consumer;
-import java.util.function.Function;
 
 /** 按原始棱线上的接触区间拼合外偏的图案表面；每个制品只绘制靠近自己的半个倒角。 */
 final class ImprintCorners {
-    // 以当前宿主为原点比较相交棱线，精度小于区块网格的浮点顶点间距。
+    // 先量化格内坐标再加整数格偏移，使远离原点的区段也能共享同一条棱线。
     private static final long UNITS = 1L << 24;
     private final BlockPos origin;
-    private final Map<Line, List<Span>> outlines = new HashMap<>();
-    private final Map<GridLine, NavigableSet<Long>> splits = new HashMap<>();
+    private final Map<Line, List<Span>> outlines;
+    private final Map<GridLine, long[]> splits;
 
-    private ImprintCorners(BlockPos origin, List<ImprintTile> nearby, Function<ImprintTile, List<ImprintRim.Edge>> boundaries) {
+    private ImprintCorners(BlockPos origin, Map<GridLine, long[]> splits, Map<Line, List<Span>> outlines) {
+        this.outlines = outlines;
         this.origin = origin;
-        var firstAxis = nearby.getFirst().face().getAxis();
-        if (nearby.stream().anyMatch(tile -> tile.face().getAxis() != firstAxis)) {
-            for (ImprintTile tile : nearby) {
-                index(tile, boundaries.apply(tile));
-            }
-            this.outlines.replaceAll((line, spans) -> merge(spans));
-        }
-        for (ImprintTile tile : nearby) {
-            addSplits(tile);
-        }
+        this.splits = splits;
     }
 
-    /** 区段网格编译期间共享裁片轮廓和同一宿主的接缝索引。编译结束后随本批数据释放。 */
+    /** 编译区段时共用轮廓与接点，以世界定点坐标匹配区段边界两侧的裁片。 */
     static final class Section {
         private final Map<BlockPos, List<ImprintTile>> tiles;
         private final Map<ImprintTile, List<ImprintRim.Edge>> rims = new IdentityHashMap<>();
+        private final Map<ImprintTile, List<ImprintRim.Edge>> materialRims = new IdentityHashMap<>();
+        private final Map<ImprintTile, WallpaperParts> wallpaper = new IdentityHashMap<>();
         private final Map<BlockPos, ImprintCorners> corners = new HashMap<>();
+        private final Map<GridLine, long[]> splits = new HashMap<>();
+        private final Map<Line, List<Span>> outlines = new HashMap<>();
 
         Section(Map<BlockPos, List<ImprintTile>> tiles) {
             this.tiles = tiles;
+            Map<GridLine, LongArrayList> nodes = new HashMap<>();
+            int axes = 0;
+            for (var parts : tiles.values()) {
+                for (var tile : parts) {
+                    axes |= 1 << tile.face().getAxis().ordinal();
+                    ImprintRim.NodeConsumer collect = (side, line, coordinate) -> {
+                        boolean vertical = side == ImprintRim.Side.LEFT;
+                        Direction.Axis axis = (vertical ? ImprintTile.down(tile.face()) : ImprintTile.right(tile.face())).getAxis();
+                        Vec3 point = vertical ? tile.point(line, coordinate, tile.depth()) : tile.point(coordinate, line, tile.depth());
+                        var edgeAxis = (vertical ? ImprintTile.right(tile.face()) : ImprintTile.down(tile.face())).getAxis();
+                        var key = GridLine.at(tile.face(), axis, edgeAxis, point, tile.pos(), 0);
+                        nodes.computeIfAbsent(key, ignored -> new LongArrayList()).add(fixed(point.get(axis)) + offset(tile.pos(), axis));
+                    };
+                    this.rims.put(tile, ImprintRim.boundaries(tile.areas(), neighbors(tile, false), collect));
+                    if (tile.wallpaper()) {
+                        indexWallpaper(tile, collect);
+                    }
+                }
+            }
+            nodes.forEach((line, values) -> this.splits.put(line, sortedNodes(values)));
+            if (Integer.bitCount(axes) > 1) {
+                this.rims.forEach((tile, edges) -> index(this.outlines, tile, edges));
+                this.outlines.replaceAll((line, spans) -> merge(spans));
+                shareBevelNodes();
+            }
+        }
+
+        private static long[] sortedNodes(LongArrayList values) {
+            long[] sorted = values.toLongArray();
+            Arrays.sort(sorted);
+            int count = 1;
+            for (int i = 1; i < sorted.length; i++) {
+                if (sorted[i] != sorted[count - 1]) {
+                    sorted[count++] = sorted[i];
+                }
+            }
+            return count == sorted.length ? sorted : Arrays.copyOf(sorted, count);
+        }
+
+        private void shareBevelNodes() {
+            Map<GridLine, LongArrayList> shared = new HashMap<>();
+            this.outlines.forEach((line, own) -> {
+                var opposite = line.opposite();
+                var across = this.outlines.get(opposite);
+                if (across == null) {
+                    return;
+                }
+                long[] source = this.splits.get(line.grid());
+                if (source == null) {
+                    return;
+                }
+                var target = opposite.grid();
+                long[] existing = this.splits.get(target);
+                if (Arrays.equals(source, existing)) {
+                    return;
+                }
+                int i = 0;
+                int j = 0;
+                while (i < own.size() && j < across.size()) {
+                    Span a = own.get(i);
+                    Span b = across.get(j);
+                    long low = Math.max(a.low, b.low);
+                    long high = Math.min(a.high, b.high);
+                    if (low < high) {
+                        for (int n = after(source, low - 1); n < source.length && source[n] <= high; n++) {
+                            long node = source[n];
+                            if (existing == null || Arrays.binarySearch(existing, node) < 0) {
+                                shared.computeIfAbsent(target, ignored -> new LongArrayList()).add(node);
+                            }
+                        }
+                    }
+                    if (a.high <= b.high) {
+                        i++;
+                    }
+                    if (b.high <= a.high) {
+                        j++;
+                    }
+                }
+            });
+            shared.forEach((line, values) -> {
+                long[] existing = this.splits.get(line);
+                if (existing != null) {
+                    values.addElements(values.size(), existing);
+                }
+                this.splits.put(line, sortedNodes(values));
+            });
+        }
+
+        private void indexWallpaper(ImprintTile tile, ImprintRim.NodeConsumer nodes) {
+            var cover = this.tiles.get(tile.pos()).stream()
+                .filter(other -> !other.wallpaper() && other.matchesPlane(tile.face(), tile.depth()))
+                .flatMap(other -> other.coverageAreas().stream()).toList();
+            if (cover.isEmpty()) {
+                return;
+            }
+            var covered = ImprintTile.Area.intersect(tile.areas(), cover);
+            if (covered.isEmpty()) {
+                return;
+            }
+            var visible = ImprintTile.Area.subtract(tile.areas(), cover);
+            this.wallpaper.put(tile, new WallpaperParts(visible, covered));
+            if (!covered.equals(tile.areas())) {
+                var pieces = new ArrayList<>(visible);
+                pieces.addAll(covered);
+                ImprintRim.boundaries(pieces, List.of(), nodes);
+            }
+        }
+
+        List<ImprintTile.Area> visibleWallpaper(ImprintTile tile) {
+            var parts = this.wallpaper.get(tile);
+            return parts == null ? tile.areas() : parts.visible;
+        }
+
+        List<ImprintTile.Area> coveredWallpaper(ImprintTile tile) {
+            var parts = this.wallpaper.get(tile);
+            return parts == null ? List.of() : parts.covered;
+        }
+
+        private record WallpaperParts(List<ImprintTile.Area> visible, List<ImprintTile.Area> covered) {
+        }
+
+        private List<ImprintRim.Neighbor> neighbors(ImprintTile part, boolean coverage) {
+            List<ImprintRim.Neighbor> neighbors = new ArrayList<>();
+            for (var side : ImprintRim.Side.values()) {
+                var adjacent = part.pos().relative(side.direction(part.face()));
+                for (var other : this.tiles.getOrDefault(adjacent, List.of())) {
+                    if (part.sheetId().equals(other.sheetId()) && part.face() == other.face() && part.depth() == other.depth()) {
+                        neighbors.add(new ImprintRim.Neighbor(side, coverage ? other.coverageAreas() : other.areas()));
+                    }
+                }
+            }
+            return neighbors;
         }
 
         List<ImprintRim.Edge> rim(ImprintTile tile) {
-            return this.rims.computeIfAbsent(tile, part -> {
-                List<ImprintRim.Neighbor> neighbors = new ArrayList<>();
-                for (var side : ImprintRim.Side.values()) {
-                    var adjacent = part.pos().relative(side.direction(part.face()));
-                    for (var other : this.tiles.getOrDefault(adjacent, List.of())) {
-                        if (part.sheetId().equals(other.sheetId()) && part.face() == other.face() && part.depth() == other.depth()) {
-                            neighbors.add(new ImprintRim.Neighbor(side, other.areas()));
-                        }
-                    }
-                }
-                return ImprintRim.boundaries(part.areas(), neighbors);
-            });
+            return this.rims.get(tile);
+        }
+
+        List<ImprintRim.Edge> materialRim(ImprintTile tile) {
+            return this.materialRims.computeIfAbsent(tile,
+                part -> ImprintRim.boundaries(part.coverageAreas(), neighbors(part, true), null));
         }
 
         ImprintCorners at(BlockPos center) {
-            return this.corners.computeIfAbsent(center, pos -> {
-                List<ImprintTile> nearby = new ArrayList<>();
-                for (BlockPos p : BlockPos.betweenClosed(pos.offset(-1, -1, -1), pos.offset(1, 1, 1))) {
-                    nearby.addAll(this.tiles.getOrDefault(p, List.of()));
-                }
-                return new ImprintCorners(pos, nearby, this::rim);
-            });
+            return this.corners.computeIfAbsent(center, pos -> new ImprintCorners(pos, this.splits, this.outlines));
         }
     }
 
-    private void index(ImprintTile tile, List<ImprintRim.Edge> edges) {
-        Vec3 offset = Vec3.atLowerCornerOf(tile.pos().subtract(this.origin));
+    private static void index(Map<Line, List<Span>> outlines, ImprintTile tile, List<ImprintRim.Edge> edges) {
         for (var edge : edges) {
-            Vec3 start = edge.point(tile, edge.start(), tile.depth()).add(offset);
-            Vec3 end = edge.point(tile, edge.end(), tile.depth()).add(offset);
-            var line = Line.at(tile.face(), edge.side().direction(tile.face()), start);
+            Vec3 start = edge.point(tile, edge.start(), tile.depth());
+            Vec3 end = edge.point(tile, edge.end(), tile.depth());
+            var line = Line.at(tile.face(), edge.side().direction(tile.face()), start).translate(tile.pos());
             var axis = line.axis();
+            long base = offset(tile.pos(), axis);
             var interval = Span.between(start.get(axis), end.get(axis));
-            this.outlines.computeIfAbsent(line, ignored -> new ArrayList<>()).add(interval);
+            outlines.computeIfAbsent(line, ignored -> new ArrayList<>()).add(new Span(interval.low + base, interval.high + base));
         }
     }
 
-    private void addSplits(ImprintTile tile) {
-        Vec3 offset = Vec3.atLowerCornerOf(tile.pos().subtract(this.origin));
-        for (var area : tile.areas()) {
-            Vec3 a = tile.point(area.x(), area.y(), tile.depth()).add(offset);
-            Vec3 b = tile.point(area.x(), area.endY(), tile.depth()).add(offset);
-            Vec3 c = tile.point(area.endX(), area.endY(), tile.depth()).add(offset);
-            Vec3 d = tile.point(area.endX(), area.y(), tile.depth()).add(offset);
-            Direction.Axis u = ImprintTile.right(tile.face()).getAxis();
-            Direction.Axis v = ImprintTile.down(tile.face()).getAxis();
-            addSplit(v, a, b);
-            addSplit(u, b, c);
-            addSplit(v, c, d);
-            addSplit(u, d, a);
-        }
+    private static long offset(BlockPos pos, Direction.Axis axis) {
+        return (long) axis.choose(pos.getX(), pos.getY(), pos.getZ()) * UNITS;
     }
 
-    private void addSplit(Direction.Axis axis, Vec3 a, Vec3 b) {
-        var nodes = this.splits.computeIfAbsent(GridLine.at(axis, a), ignored -> new TreeSet<>());
-        nodes.add(fixed(a.get(axis)));
-        nodes.add(fixed(b.get(axis)));
+    private static int after(long[] nodes, long coordinate) {
+        int found = Arrays.binarySearch(nodes, coordinate);
+        return found < 0 ? -found - 1 : found + 1;
     }
 
     void front(ImprintTile tile, Vec3[] face, double bias, Consumer<Vec3[]> output) {
-        if (this.splits.isEmpty()) {
-            output.accept(face);
-            return;
-        }
-        Vec3 shift = vector(tile.face()).scale(bias);
-        List<Vec3> ring = new ArrayList<>();
+        Direction.Axis right = ImprintTile.right(tile.face()).getAxis();
+        Direction.Axis down = ImprintTile.down(tile.face()).getAxis();
+        List<Vec3> ring = null;
+        int[] corners = null;
+        int splitSides = 0;
+        int splitSide = 0;
         for (int i = 0; i < 4; i++) {
             Vec3 a = face[i];
             Vec3 b = face[(i + 1) % 4];
-            Direction.Axis axis = (i % 2 == 0 ? ImprintTile.down(tile.face()) : ImprintTile.right(tile.face())).getAxis();
-            var nodes = this.splits.get(GridLine.at(axis, a.subtract(shift)));
-            ring.add(a);
-            if (nodes != null) {
-                long first = fixed(a.get(axis));
-                long last = fixed(b.get(axis));
-                var middle = nodes.subSet(Math.min(first, last), false, Math.max(first, last), false);
-                for (long node : first < last ? middle : middle.descendingSet()) {
-                    ring.add(a.with(axis, (double) node / UNITS));
+            Direction.Axis axis = i % 2 == 0 ? down : right;
+            Direction.Axis edgeAxis = i % 2 == 0 ? right : down;
+            long[] nodes = this.splits.get(GridLine.at(tile.face(), axis, edgeAxis, a, this.origin, bias));
+            if (ring != null) {
+                corners[i] = ring.size();
+                ring.add(a);
+            }
+            if (nodes == null) {
+                continue;
+            }
+            long base = offset(this.origin, axis);
+            long first = fixed(a.get(axis)) + base;
+            long last = fixed(b.get(axis)) + base;
+            int low = after(nodes, Math.min(first, last));
+            int high = after(nodes, Math.max(first, last) - 1);
+            if (low >= high) {
+                continue;
+            }
+            splitSides++;
+            splitSide = i;
+            if (ring == null) {
+                ring = new ArrayList<>();
+                corners = new int[4];
+                for (int previous = 0; previous <= i; previous++) {
+                    corners[previous] = previous;
+                    ring.add(face[previous]);
                 }
             }
-        }
-        if (ring.size() == 4) {
-            output.accept(face);
-        } else {
-            // 倒角与正面必须在相同位置分段，长边对短边的 T 接点在光栅化后会露出宿主像素。
-            Vec3 center = face[0].add(face[2]).scale(0.5);
-            for (int i = 0; i < ring.size(); i++) {
-                Vec3 next = ring.get((i + 1) % ring.size());
-                output.accept(new Vec3[]{center, ring.get(i), next, next});
+            for (int j = low; j < high; j++) {
+                long node = nodes[first < last ? j : high - 1 - (j - low)];
+                ring.add(a.with(axis, (double) (node - base) / UNITS));
             }
+        }
+        if (ring == null) {
+            output.accept(face);
+            return;
+        }
+        if (splitSides == 1) {
+            int start = corners[splitSide];
+            int end = splitSide == 3 ? ring.size() : corners[splitSide + 1];
+            Vec3 across = face[(splitSide + 2) % 4];
+            output.accept(new Vec3[]{face[splitSide], ring.get(start + 1), across, face[(splitSide + 3) % 4]});
+            for (int i = start + 1; i < end; i++) {
+                output.accept(new Vec3[]{ring.get(i), ring.get((i + 1) % ring.size()), across, across});
+            }
+            return;
+        }
+        // 以矩形对角线分开两半，从直角向对角线逐层拼接，两侧接点可合用一个四边形。
+        wedge(ring, corners[0], corners[1], corners[2], output);
+        wedge(ring, corners[2], corners[3], ring.size(), output);
+    }
+
+    private static void wedge(List<Vec3> ring, int begin, int corner, int end, Consumer<Vec3[]> output) {
+        int left = corner - 1;
+        int right = corner + 1;
+        Vec3 a = ring.get(left);
+        Vec3 b = ring.get(right % ring.size());
+        output.accept(new Vec3[]{a, ring.get(corner), b, b});
+        while (left > begin || right < end) {
+            int nextLeft = Math.max(begin, left - 1);
+            int nextRight = Math.min(end, right + 1);
+            Vec3 c = ring.get(nextLeft);
+            Vec3 d = ring.get(nextRight % ring.size());
+            if (left == nextLeft) {
+                output.accept(new Vec3[]{a, b, d, d});
+            } else {
+                output.accept(new Vec3[]{c, a, b, d});
+            }
+            left = nextLeft;
+            right = nextRight;
+            a = c;
+            b = d;
         }
     }
 
@@ -162,20 +315,26 @@ final class ImprintCorners {
     void emit(ImprintTile tile, ImprintRim.Edge edge, double bias, Consumer<Vec3[]> output) {
         Vec3 a = edge.point(tile, edge.start(), tile.depth());
         var line = Line.at(tile.face(), edge.side().direction(tile.face()), a);
-        List<Span> opposing = this.outlines.get(line.opposite());
+        List<Span> opposing = this.outlines.get(line.opposite().translate(this.origin));
         if (opposing == null) {
-            output.accept(edge.wall(tile, tile.depth() + bias, tile.depth()));
+            var span = Span.between(a.get(line.axis()), edge.point(tile, edge.end(), tile.depth()).get(line.axis()));
+            strip(line, span.low, span.high, vector(line.face).scale(bias), Vec3.ZERO, vector(line.out), output);
             return;
         }
         var axis = line.axis();
         var span = Span.between(a.get(axis), edge.point(tile, edge.end(), tile.depth()).get(axis));
         long cursor = span.low;
+        long base = offset(this.origin, axis);
         Vec3 front = vector(line.face).scale(bias);
         Vec3 across = vector(line.out);
         Vec3 middle = front.add(across.scale(bias)).scale(0.5);
-        for (Span neighbor : opposing) {
-            long low = Math.max(cursor, neighbor.low);
-            long high = Math.min(span.high, neighbor.high);
+        for (int i = firstEndingAfter(opposing, base + cursor); i < opposing.size(); i++) {
+            Span neighbor = opposing.get(i);
+            if (neighbor.low >= span.high + base) {
+                break;
+            }
+            long low = Math.max(cursor, neighbor.low - base);
+            long high = Math.min(span.high, neighbor.high - base);
             if (low >= high) {
                 continue;
             }
@@ -194,10 +353,11 @@ final class ImprintCorners {
 
     private void strip(Line line, long low, long high, Vec3 top, Vec3 bottom, Vec3 normal, Consumer<Vec3[]> output) {
         Vec3 start = line.point(low);
-        var nodes = this.splits.get(GridLine.at(line.axis(), start));
+        var nodes = this.splits.get(line.translate(this.origin).grid());
         if (nodes != null) {
-            for (long node : nodes.subSet(low, false, high, false)) {
-                Vec3 next = line.point(node);
+            long base = offset(this.origin, line.axis());
+            for (int i = after(nodes, low + base); i < nodes.length && nodes[i] < high + base; i++) {
+                Vec3 next = line.point(nodes[i] - base);
                 quad(start.add(top), next.add(top), next.add(bottom), start.add(bottom), normal, output);
                 start = next;
             }
@@ -237,14 +397,28 @@ final class ImprintCorners {
     }
 
     private boolean continues(Line line, long position, boolean positive) {
-        for (Span span : this.outlines.getOrDefault(line, List.of())) {
-            if (positive ? span.low <= position && position < span.high : span.low < position && position <= span.high) {
-                return true;
-            }
+        position += offset(this.origin, line.axis());
+        List<Span> spans = this.outlines.get(line.translate(this.origin));
+        if (spans == null) {
+            return false;
         }
-        return false;
+        int i = firstEndingAfter(spans, positive ? position : position - 1);
+        return i < spans.size() && (positive ? spans.get(i).low <= position : spans.get(i).low < position);
     }
 
+    private static int firstEndingAfter(List<Span> spans, long coordinate) {
+        int start = 0;
+        int end = spans.size();
+        while (start < end) {
+            int mid = (start + end) >>> 1;
+            if (spans.get(mid).high <= coordinate) {
+                start = mid + 1;
+            } else {
+                end = mid;
+            }
+        }
+        return start;
+    }
     private static void quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 normal, Consumer<Vec3[]> output) {
         if (b.subtract(a).cross(c.subtract(a)).dot(normal) < 0) {
             output.accept(new Vec3[]{d, c, b, a});
@@ -261,22 +435,37 @@ final class ImprintCorners {
         return Math.round(value * UNITS);
     }
 
+    static float coordinate(double local, double offset) {
+        // 原矩形与倒角插点在相同网格上取整，避免同一接点被写成两个相邻的 float。
+        return (float) ((double) fixed(local) / UNITS + offset);
+    }
+
     private record Span(long low, long high) {
         static Span between(double a, double b) {
             return new Span(fixed(Math.min(a, b)), fixed(Math.max(a, b)));
         }
     }
 
-    private record GridLine(Direction.Axis axis, long x, long y, long z) {
-        static GridLine at(Direction.Axis axis, Vec3 p) {
-            return new GridLine(axis, axis == Direction.Axis.X ? 0 : fixed(p.x),
-                axis == Direction.Axis.Y ? 0 : fixed(p.y), axis == Direction.Axis.Z ? 0 : fixed(p.z));
+    private record GridLine(Direction face, Direction.Axis axis, long plane, long edge) {
+        static GridLine at(Direction face, Direction.Axis axis, Direction.Axis edgeAxis, Vec3 point, BlockPos pos, double bias) {
+            Direction.Axis normal = face.getAxis();
+            long plane = fixed(point.get(normal) - face.getAxisDirection().getStep() * bias) + offset(pos, normal);
+            return new GridLine(face, axis, plane, fixed(point.get(edgeAxis)) + offset(pos, edgeAxis));
         }
     }
 
     private record Line(Direction face, Direction out, long plane, long edge) {
         static Line at(Direction face, Direction out, Vec3 p) {
             return new Line(face, out, fixed(p.get(face.getAxis())), fixed(p.get(out.getAxis())));
+        }
+
+        GridLine grid() {
+            return new GridLine(this.face, axis(), this.plane, this.edge);
+        }
+
+        Line translate(BlockPos pos) {
+            return new Line(this.face, this.out, this.plane + offset(pos, this.face.getAxis()),
+                this.edge + offset(pos, this.out.getAxis()));
         }
 
         Line opposite() {

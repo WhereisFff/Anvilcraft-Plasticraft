@@ -14,13 +14,18 @@ import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 
 final class MoldingModeRoller {
-    private static final int LEFT = 46;
-    private static final int TOP = 161;
-    private static final int WIDTH = 36;
+    private static final int LEFT = 41;
+    private static final int TOP = 164;
+    private static final int WIDTH = 40;
     private static final int HEIGHT = 12;
-    private static final int STRIDE = 27;
+    private static final double RADIUS = WIDTH / 2d;
+    private static final int SECTOR_TEX_WIDTH = 42;
+    private static final double SECTOR_CENTER = SECTOR_TEX_WIDTH * 0.5;
+    private static final int ICON_SIZE = 10;
+    private static final double MODE_ANGLE = Math.TAU / MoldingProductionMode.values().length;
     private static final int DETENT_WIDTH = 7;
     private static final long CONFIRMATION_TIMEOUT_MS = 500;
+    private static final Identifier ROLLER_TEXTURE = icon("mode_roller");
     private static final Identifier[] ICONS = {icon("cycle"), icon("redstone"), icon("once")};
     private final PlasticMoldingChamberMenu menu;
     private final BooleanSupplier readyToSend;
@@ -173,24 +178,71 @@ final class MoldingModeRoller {
         if (!this.dragging) {
             this.position = this.target + (this.position - this.target) * Math.exp((this.lastFrame - now) / 65d);
         }
+        if (!this.dragging && Math.abs(this.position - this.target) < 0.0001) {
+            this.position = this.target;
+        }
         this.lastFrame = now;
         int x = left + LEFT;
         int y = top + TOP;
-        graphics.enableScissor(x + 1, y + 1, x + WIDTH - 1, y + HEIGHT - 1);
-        int first = (int) Math.floor(this.position);
-        for (int slot = first; slot <= first + 1; slot++) {
-            double offset = (slot - this.position) * STRIDE;
-            if (Math.abs(offset) >= 22) {
-                continue;
+        boolean writable = this.menu.writable();
+        graphics.enableScissor(x, y, x + WIDTH, y + HEIGHT);
+        int nearest = (int) Math.round(this.position);
+        double offset = this.position - nearest;
+        double halfArc = Math.PI / (2 * MODE_ANGLE);
+        int firstCol = (int) Math.floor(SECTOR_CENTER + (offset - halfArc) * SECTOR_TEX_WIDTH);
+        int endCol = (int) Math.ceil(SECTOR_CENTER + (offset + halfArc) * SECTOR_TEX_WIDTH);
+        for (int col = firstCol; col < endCol; col++) {
+            int u = Math.floorMod(col, SECTOR_TEX_WIDTH);
+            drawColumn(graphics, x, y, col, offset, ROLLER_TEXTURE, u, SECTOR_TEX_WIDTH, HEIGHT, writable);
+        }
+        if (this.position == this.target) {
+            graphics.blit(RenderPipelines.GUI_TEXTURED, ICONS[Math.floorMod(this.target, ICONS.length)],
+                x + 15, y + 1, 0, 0, ICON_SIZE, ICON_SIZE, ICON_SIZE, ICON_SIZE, tint(255, writable));
+        } else {
+            for (int slot = -1; slot <= 1; slot++) {
+                Identifier icon = ICONS[Math.floorMod(nearest + slot, ICONS.length)];
+                int firstIconCol = slot * SECTOR_TEX_WIDTH + (SECTOR_TEX_WIDTH - ICON_SIZE) / 2;
+                for (int ic = 0; ic < ICON_SIZE; ic++) {
+                    drawColumn(graphics, x, y + 1, firstIconCol + ic, offset, icon, ic, ICON_SIZE, ICON_SIZE, writable);
+                }
             }
-            double depth = Math.min(1, Math.abs(offset) / 20);
-            int shade = 255 - (int) Math.round(150 * depth * depth);
-            graphics.blit(RenderPipelines.GUI_TEXTURED, ICONS[Math.floorMod(slot, ICONS.length)],
-                x + 13 + (int) Math.round(offset), y + 1, 0, 0, 10, 10, 10, 10, 0xFF000000 | shade * 0x010101);
         }
+        for (int edge = 0; edge < 5; edge++) {
+            int shadow = (112 - 22 * edge) << 24;
+            graphics.fill(x + edge, y, x + edge + 1, y + HEIGHT, shadow);
+            graphics.fill(x + WIDTH - edge - 1, y, x + WIDTH - edge, y + HEIGHT, shadow);
+        }
+        graphics.fill(x, y, x + WIDTH, y + 1, 0x44000000);
         graphics.disableScissor();
-        if (!this.menu.writable()) {
-            graphics.fill(x, y, x + WIDTH, y + HEIGHT, 0x78000000);
+    }
+
+    private static void drawColumn(
+        GuiGraphicsExtractor graphics, int x, int y, int col, double offset,
+        Identifier texture, int u, int textureWidth, int height, boolean writable
+    ) {
+        double theta0 = columnAngle(col, offset);
+        double theta1 = columnAngle(col + 1, offset);
+        float x0 = (float) (x + RADIUS + RADIUS * Math.sin(theta0));
+        float x1 = (float) (x + RADIUS + RADIUS * Math.sin(theta1));
+        float width = x1 - x0;
+        if (width <= 0.001f) {
+            return;
         }
+        float facing = (float) Math.cos((theta0 + theta1) * 0.5);
+        int color = tint(Math.round(122 + 133 * facing), writable);
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(x0, y);
+        graphics.pose().scale(width, 1);
+        graphics.blit(RenderPipelines.GUI_TEXTURED, texture, 0, 0, u, 0, 1, height, textureWidth, height, color);
+        graphics.pose().popMatrix();
+    }
+
+    private static double columnAngle(int col, double offset) {
+        return Math.clamp(((col - SECTOR_CENTER) / SECTOR_TEX_WIDTH - offset) * MODE_ANGLE, -Math.PI / 2, Math.PI / 2);
+    }
+
+    private static int tint(int light, boolean writable) {
+        int gray = writable ? light : light * 53 / 100;
+        return 0xFF000000 | gray * 0x010101;
     }
 }

@@ -7,6 +7,7 @@ import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
+import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -119,6 +120,12 @@ public class UniversalPlasticBlock extends AbstractPlasticEntityBlock<UniversalP
 
     @Override
     public ItemStack getCloneItemStack(LevelReader level, BlockPos pos, BlockState state, boolean includeData, Player player) {
+        if (level.getBlockEntity(pos) instanceof BondedEntityBlockEntity bonded
+            && bonded.getOrCreateRenderEntity() instanceof UniversalPlasticEntity plastic
+            && (!plastic.stickers().isEmpty()
+                || plastic.getMoldedData().filter(data -> MoldingProductTypes.isTank(data.finalType())).isPresent())) {
+            return includeData ? plastic.getCompletePickResult() : plastic.getPickResult();
+        }
         ItemStack bondedDrop = this.getBondedDrop(level.getBlockEntity(pos));
         if (!bondedDrop.isEmpty()) return bondedDrop;
         return this.createDropStack(state);
