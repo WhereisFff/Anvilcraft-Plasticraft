@@ -71,7 +71,7 @@ public final class MoldedPlasticRedstoneConductor {
         synchronized (NETWORKS) {
             Network network = NETWORKS.computeIfAbsent(level, ignored -> new Network());
             previous = network.entries.put(host.getUUID(), replacement);
-            network.sourceIndex.replace(previous == null ? Map.of() : previous.ports, replacement.ports);
+            network.sourceIndex.replace(host.getUUID(), previous == null ? Map.of() : previous.ports, replacement.ports);
         }
         notifyChangedPorts(level, previous, replacement);
     }
@@ -84,7 +84,7 @@ public final class MoldedPlasticRedstoneConductor {
             Entry current = network == null ? null : network.entries.get(host.getUUID());
             if (current != null && current.belongsTo(host)) {
                 removed = network.entries.remove(host.getUUID());
-                network.sourceIndex.replace(current.ports, Map.of());
+                network.sourceIndex.replace(host.getUUID(), current.ports, Map.of());
             }
         }
         if (removed != null) notifyChangedPorts(level, removed, null);
@@ -96,17 +96,19 @@ public final class MoldedPlasticRedstoneConductor {
         List<Entry> matching;
         synchronized (NETWORKS) {
             Network network = NETWORKS.get(level);
-            if (network == null || !network.sourceIndex.contains(sourcePos)) {
+            List<UUID> candidates = network == null ? null : network.sourceIndex.candidates(sourcePos, queryDirection);
+            if (candidates == null) {
                 return 0;
             }
             if (Boolean.TRUE.equals(IGNORE_CONDUCTOR_OUTPUTS.get())) {
                 return 0;
             }
-            SignalKey key = new SignalKey(sourcePos, queryDirection);
-            matching = new ArrayList<>();
-            for (Entry entry : network.entries.values()) {
-                if (gameTime - entry.lastSeenGameTime > 1L) continue;
-                if (entry.ports.containsKey(key)) matching.add(entry);
+            matching = new ArrayList<>(candidates.size());
+            for (UUID candidate : candidates) {
+                Entry entry = network.entries.get(candidate);
+                if (gameTime - entry.lastSeenGameTime <= 1L) {
+                    matching.add(entry);
+                }
             }
         }
         int result = 0;
@@ -289,7 +291,7 @@ public final class MoldedPlasticRedstoneConductor {
     }
 
     private static final class Network {
-        private final RedstonePortIndex sourceIndex = new RedstonePortIndex();
+        private final RedstonePortIndex<UUID> sourceIndex = new RedstonePortIndex<>();
         private final Map<UUID, Entry> entries = new HashMap<>();
     }
 

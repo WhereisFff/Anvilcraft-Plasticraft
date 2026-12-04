@@ -39,6 +39,12 @@ public record MultipartPlacementOutline(SelectionPart part, PackedOutline initia
         if (parts.isEmpty()) {
             return null;
         }
+        if (parts.size() <= SelectionGeometry.MAX_SHAPES) {
+            MultipartPlacementOutline cached = CACHE.getIfPresent(parts);
+            if (cached != null) {
+                return cached;
+            }
+        }
         long bytes = 0;
         int count = 0;
         for (SelectionPart part : parts) {
@@ -71,45 +77,46 @@ public record MultipartPlacementOutline(SelectionPart part, PackedOutline initia
     }
 
     private static PackedOutline initialOutline(SelectionGeometry geometry) {
-        // 后台描边尚未就绪时先绘制轴对齐盒的并集；限制每轴切分数，避免复杂模型阻塞渲染。
-        VoxelShape union = Shapes.empty();
-        if (fitsVoxelGrid(geometry.shapes())) {
-            for (ConvexShape shape : geometry.shapes()) {
-                AABB box = shape.bounds();
-                if (shape.vertices().size() != 8 || !shape.vertices().stream().allMatch(vertex ->
-                    atBound(vertex.x, box.minX, box.maxX) && atBound(vertex.y, box.minY, box.maxY)
-                        && atBound(vertex.z, box.minZ, box.maxZ))) {
-                    union = Shapes.create(geometry.bounds());
-                    break;
-                }
-                union = Shapes.joinUnoptimized(union, Shapes.create(box), BooleanOp.OR);
-            }
-        } else {
-            union = Shapes.create(geometry.bounds());
-        }
-        List<OutlineBuilder.Segment> edges = new ArrayList<>();
-        union.forAllEdges((x0, y0, z0, x1, y1, z1) ->
-            edges.add(new OutlineBuilder.Segment(new Vec3(x0, y0, z0), new Vec3(x1, y1, z1))));
-        return PackedOutline.of(edges);
-    }
-
-    private static boolean fitsVoxelGrid(List<ConvexShape> shapes) {
-        if (shapes.size() <= 8) {
-            return true;
-        }
+        List<ConvexShape> shapes = geometry.shapes();
         var xs = new DoubleOpenHashSet();
         var ys = new DoubleOpenHashSet();
         var zs = new DoubleOpenHashSet();
         for (ConvexShape shape : shapes) {
             AABB box = shape.bounds();
+            if (shape.vertices().size() != 8) {
+                return edges(Shapes.create(geometry.bounds()));
+            }
+            for (Vec3 vertex : shape.vertices()) {
+                if (!atBound(vertex.x, box.minX, box.maxX) || !atBound(vertex.y, box.minY, box.maxY)
+                    || !atBound(vertex.z, box.minZ, box.maxZ)) {
+                    return edges(Shapes.create(geometry.bounds()));
+                }
+            }
+            if (shapes.size() <= 8) {
+                continue;
+            }
             xs.add(box.minX);
             xs.add(box.maxX);
             ys.add(box.minY);
             ys.add(box.maxY);
             zs.add(box.minZ);
             zs.add(box.maxZ);
+            if ((long) (xs.size() - 1) * (ys.size() - 1) * (zs.size() - 1) > 4096) {
+                return edges(Shapes.create(geometry.bounds()));
+            }
         }
-        return (long) (xs.size() - 1) * (ys.size() - 1) * (zs.size() - 1) <= 4096;
+        VoxelShape union = Shapes.empty();
+        for (ConvexShape shape : shapes) {
+            union = Shapes.joinUnoptimized(union, Shapes.create(shape.bounds()), BooleanOp.OR);
+        }
+        return edges(union);
+    }
+
+    private static PackedOutline edges(VoxelShape shape) {
+        List<OutlineBuilder.Segment> edges = new ArrayList<>();
+        shape.forAllEdges((x0, y0, z0, x1, y1, z1) ->
+            edges.add(new OutlineBuilder.Segment(new Vec3(x0, y0, z0), new Vec3(x1, y1, z1))));
+        return PackedOutline.of(edges);
     }
 
     private static boolean atBound(double coordinate, double min, double max) {

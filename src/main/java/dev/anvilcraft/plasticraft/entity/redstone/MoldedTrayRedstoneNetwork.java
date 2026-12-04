@@ -73,7 +73,7 @@ public final class MoldedTrayRedstoneNetwork {
         synchronized (NETWORKS) {
             Network network = NETWORKS.computeIfAbsent(level, ignored -> new Network());
             previous = network.entries.put(key, replacement);
-            network.sourceIndex.replace(previous == null ? Map.of() : previous.ports, replacement.ports);
+            network.sourceIndex.replace(key, previous == null ? Map.of() : previous.ports, replacement.ports);
         }
         notifyChangedPorts(level, previous, replacement);
     }
@@ -88,7 +88,7 @@ public final class MoldedTrayRedstoneNetwork {
                         && entry.getValue().belongsTo(host);
                     if (matches) {
                         removed.add(entry.getValue());
-                        network.sourceIndex.replace(entry.getValue().ports, Map.of());
+                        network.sourceIndex.replace(entry.getKey(), entry.getValue().ports, Map.of());
                     }
                     return matches;
                 });
@@ -107,7 +107,7 @@ public final class MoldedTrayRedstoneNetwork {
             Entry current = network == null ? null : network.entries.get(key);
             if (current != null && current.belongsTo(host)) {
                 removed = network.entries.remove(key);
-                network.sourceIndex.replace(current.ports, Map.of());
+                network.sourceIndex.replace(key, current.ports, Map.of());
             }
         }
         if (removed != null && host.level() instanceof ServerLevel level) {
@@ -394,31 +394,52 @@ public final class MoldedTrayRedstoneNetwork {
     }
 
     private static int signal(SignalGetter getter, BlockPos sourcePos, Direction queryDirection, SignalKind kind) {
-        if (!(getter instanceof Level level)) return 0;
-        long gameTime = level.getGameTime();
-        int result = 0;
+        if (!(getter instanceof Level level)) {
+            return 0;
+        }
+        int available = indexedSignal(level, sourcePos, queryDirection, kind);
+        if (available == 0 || EXCLUDED_HOST.get() != null) {
+            return available;
+        }
+        BlockPos source = sourcePos.immutable();
+        // 原版接收格读取可能同步加载区块并改变投影；返回前再查询当前已发布的端口。
+        if (isFluidBlock(level.getBlockState(source.relative(queryDirection.getOpposite())))) {
+            return 0;
+        }
+        return indexedSignal(level, source, queryDirection, kind);
+    }
+
+    private static int indexedSignal(Level level, BlockPos sourcePos, Direction queryDirection, SignalKind kind) {
         synchronized (NETWORKS) {
             Network network = NETWORKS.get(level);
-            if (network == null || !network.sourceIndex.contains(sourcePos)) {
+            List<EntryKey> candidates = network == null ? null : network.sourceIndex.candidates(sourcePos, queryDirection);
+            if (candidates == null) {
                 return 0;
             }
             UUID excludedHost = EXCLUDED_HOST.get();
+            long gameTime = level.getGameTime();
             SignalKey key = new SignalKey(sourcePos, queryDirection);
-            for (Map.Entry<EntryKey, Entry> networkEntry : network.entries.entrySet()) {
-                if (networkEntry.getKey().hostId.equals(excludedHost)) continue;
-                Entry entry = networkEntry.getValue();
-                if (gameTime - entry.lastSeenGameTime > 1L) continue;
+            int result = 0;
+            for (int index = 0; index < candidates.size(); index++) {
+                EntryKey owner = candidates.get(index);
+                if (owner.hostId.equals(excludedHost)) {
+                    continue;
+                }
+                Entry entry = network.entries.get(owner);
+                if (gameTime - entry.lastSeenGameTime > 1L) {
+                    continue;
+                }
                 PortSignal port = entry.ports.get(key);
-                if (port == null || kind == SignalKind.DIODE_CONTROL && !entry.diode) continue;
-                // 水中的虚拟端口仅供其他移动红石元件读取，流体方块不受电。
-                if (excludedHost == null && isFluidBlock(level.getBlockState(key.receiverPos()))) {
+                if (port == null || kind == SignalKind.DIODE_CONTROL && !entry.diode) {
                     continue;
                 }
                 result = Math.max(result, kind == SignalKind.DIRECT ? port.direct : port.weak);
-                if (result >= 15) return 15;
+                if (result >= 15) {
+                    return 15;
+                }
             }
+            return result;
         }
-        return result;
     }
 
     private static void notifyChangedPorts(
@@ -468,7 +489,7 @@ public final class MoldedTrayRedstoneNetwork {
     }
 
     private static final class Network {
-        private final RedstonePortIndex sourceIndex = new RedstonePortIndex();
+        private final RedstonePortIndex<EntryKey> sourceIndex = new RedstonePortIndex<>();
         private final Map<EntryKey, Entry> entries = new HashMap<>();
     }
 

@@ -200,6 +200,10 @@ public final class PlasticFaceSupport {
         if (result == current) {
             return;
         }
+        if (result == 0 && map != null && map.size() == 1) {
+            next[slot] = null;
+            return;
+        }
         if (map == null) {
             map = new Long2ByteOpenHashMap(2);
             next[slot] = map;
@@ -211,9 +215,6 @@ public final class PlasticFaceSupport {
             map.put(key, (byte) result);
         } else {
             map.remove(key);
-            if (map.isEmpty()) {
-                next[slot] = null;
-            }
         }
     }
 

@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ImprintCornersTest {
@@ -165,8 +166,20 @@ class ImprintCornersTest {
         assertEquals(4, section.materialRim(tile).size());
         assertEquals(64, section.rim(tile).size());
         for (var pixel : pixels) {
+            assertTrue(section.at(tile.pos()).isUnsplitPixel(pixel));
             assertEquals(1, front(section, tile, pixel).size());
         }
+    }
+
+    @Test
+    void adjacentFractionalNodeSplitsAnIntegerPixel() {
+        var pixel = new Area(15, 6, 16, 7, -1);
+        var left = tile(BlockPos.ZERO, Direction.SOUTH, List.of(pixel));
+        var right = tile(left.pos().east(), Direction.SOUTH, List.of(new Area(0, 6, 1, 6.5, -1)));
+        var section = new ImprintCorners.Section(Map.of(left.pos(), List.of(left), right.pos(), List.of(right)));
+        assertFalse(section.at(left.pos()).isUnsplitPixel(pixel));
+        assertTrue(front(section, left, pixel).stream().flatMap(Arrays::stream)
+            .anyMatch(left.point(16, 6.5, 1 + BIAS)::equals));
     }
 
     @Test

@@ -237,7 +237,15 @@ public final class ImprintedSurfaceRenderer {
         for (var area : areas) {
             var buffer = buffers.apply(inkLayer(area.color()));
             int tint = shade(area.color(), shade);
-            corners.front(tile, corners(tile, area, tile.depth() + bias), bias, patch -> inkFace(buffer, patch, offset, tint, u, v, light));
+            var face = corners(tile, area, tile.depth() + bias);
+            if (corners.isUnsplitPixel(area)) {
+                var normal = tile.face();
+                for (var point : face) {
+                    vertex(buffer, point, offset, tint, u, v, light, normal.getStepX(), normal.getStepY(), normal.getStepZ());
+                }
+            } else {
+                corners.front(tile, face, bias, patch -> inkFace(buffer, patch, offset, tint, u, v, light));
+            }
         }
     }
 
@@ -283,8 +291,8 @@ public final class ImprintedSurfaceRenderer {
 
     private static void vertex(VertexConsumer buffer, Vec3 p, Vec3 offset, int tint, float u, float v, int light,
         float nx, float ny, float nz) {
-        buffer.addVertex(coordinate(p.x, offset.x), coordinate(p.y, offset.y), coordinate(p.z, offset.z))
-            .setColor(tint).setUv(u, v).setLight(light).setNormal(nx, ny, nz);
+        buffer.addVertex(coordinate(p.x, offset.x), coordinate(p.y, offset.y), coordinate(p.z, offset.z),
+            tint, u, v, 0, light, nx, ny, nz);
     }
 
     private static @Nullable UseOnContext aim(Minecraft minecraft) {

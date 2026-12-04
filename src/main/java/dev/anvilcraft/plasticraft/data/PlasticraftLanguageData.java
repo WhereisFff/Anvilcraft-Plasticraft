@@ -40,7 +40,11 @@ public final class PlasticraftLanguageData {
         provider.add("block.anvilcraft.big_red_button.small", "Small %s Button");
         provider.add("block.anvilcraft.big_red_button.white", "Big White Button");
         provider.add("block.anvilcraft.big_red_button.yellow", "Big Yellow Button");
+        provider.add("item.anvilcraftplasticraft.condenser_tower", "Condenser Tower");
+        provider.add("item.anvilcraftplasticraft.high_viscosity_resin_block", "High Viscosity Resin Block");
+        provider.add("item.anvilcraftplasticraft.plastic_3d_printing_component", "Plastic 3d Printing Component");
         provider.add("item.anvilcraftplasticraft.plastic_imprinting_component", "Plastic Imprinting Component");
+        provider.add("item.anvilcraftplasticraft.plastic_molding_chamber", "Plastic Molding Chamber");
         provider.add("item.anvilcraftplasticraft.molded_product_suffix.bottle_cap", "Bottle Cap");
         provider.add("tooltip.anvilcraftplasticraft.plastic_sticker", "Sticks to blocks and plastic entities. Remove with an axe.");
         provider.add("tooltip.anvilcraftplasticraft.plastic_wallpaper", "Rigid sheet, attaches wherever it fits; remove with an axe");
@@ -207,7 +211,8 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.molding.numeric", "Numeric property");
         provider.add(
             "screen.anvilcraftplasticraft.molding.numeric.tooltip",
-            "%1$s %2$s\nExpressions: 8/2, +1, -=1, *2\nScroll: 1 px / 15° · Shift: 0.1 px / 1° · Ctrl: 10 px / 45°\nEnter: apply · Esc: cancel · Tab: next field"
+            "%1$s %2$s\nExpressions: 8/2, +1, -=1, *2\nScroll: 1 px / 15° · Shift: 0.1 px / 1° · Ctrl: 10 px / 45°"
+                + "\nEnter: apply · Esc: cancel · Tab: next field"
         );
         provider.add("screen.anvilcraftplasticraft.molding.numeric.position", "Position");
         provider.add("screen.anvilcraftplasticraft.molding.numeric.size", "Size");
@@ -339,7 +344,8 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.molding.disk.missing", "Place a Structure Disk in the disk slot");
         provider.add("screen.anvilcraftplasticraft.molding.disk.load", "Load the Structure Disk model for editing");
         provider.add("screen.anvilcraftplasticraft.molding.disk.invalid", "This Structure Disk has no valid molding model");
-        provider.add("screen.anvilcraftplasticraft.molding.disk.store", "Store the current model on the Structure Disk and in the shared library");
+        provider.add("screen.anvilcraftplasticraft.molding.disk.store",
+            "Store the current model on the Structure Disk and in the shared library");
         provider.add("screen.anvilcraftplasticraft.molding.disk.other_data", "Other Structure Disk data");
         provider.add("screen.anvilcraftplasticraft.molding.blueprint.owner", "Owner: %s");
         provider.add("screen.anvilcraftplasticraft.molding.blueprint.hash", "Hash: %s");
@@ -489,34 +495,48 @@ public final class PlasticraftLanguageData {
         provider.add("message.anvilcraftplasticraft.molding.empty_model", "An empty model cannot be locked");
         provider.add("message.anvilcraftplasticraft.molding.type_cavity_too_small", "The selected type needs a larger sealed cavity");
         provider.add("message.anvilcraftplasticraft.molding.type_cavity_not_empty", "The selected type requires an empty cavity");
-        provider.add("message.anvilcraftplasticraft.molding.type_cavity_ratio_too_small", "The selected type needs at least 50% cavity volume");
+        provider.add("message.anvilcraftplasticraft.molding.type_cavity_ratio_too_small",
+            "The selected type needs at least 50% cavity volume");
         provider.add("message.anvilcraftplasticraft.molding.type_anvil_empty", "An anvil model cannot be empty");
         provider.add("message.anvilcraftplasticraft.molding.type_anvil_height_too_short", "An anvil model needs at least 10 px of height");
         provider.add("message.anvilcraftplasticraft.molding.type_anvil_bottom_too_small", "The anvil bottom needs a flat 12 x 12 px area");
-        provider.add("message.anvilcraftplasticraft.molding.type_anvil_bottom_too_thin", "The anvil bottom segment needs at least 3 px of thickness");
-        provider.add("message.anvilcraftplasticraft.molding.type_anvil_middle_too_thin", "The anvil middle segment needs at least 3 px of thickness");
-        provider.add("message.anvilcraftplasticraft.molding.type_anvil_neck_not_narrow", "The anvil middle segment must be strictly narrower on every side");
+        provider.add("message.anvilcraftplasticraft.molding.type_anvil_bottom_too_thin",
+            "The anvil bottom segment needs at least 3 px of thickness");
+        provider.add("message.anvilcraftplasticraft.molding.type_anvil_middle_too_thin",
+            "The anvil middle segment needs at least 3 px of thickness");
+        provider.add("message.anvilcraftplasticraft.molding.type_anvil_neck_not_narrow",
+            "The anvil middle segment must be strictly narrower on every side");
         provider.add(
             "message.anvilcraftplasticraft.molding.type_anvil_top_not_wide",
             "The anvil top projection may be at most 16 px squared smaller than its bottom projection"
         );
-        provider.add("message.anvilcraftplasticraft.molding.type_anvil_segments_disconnected", "The three anvil segments must connect along Y");
-        provider.add("message.anvilcraftplasticraft.molding.type_anvil_segments_invalid", "The anvil segments do not meet the thickness rules");
+        provider.add("message.anvilcraftplasticraft.molding.type_anvil_segments_disconnected",
+            "The three anvil segments must connect along Y");
+        provider.add("message.anvilcraftplasticraft.molding.type_anvil_segments_invalid",
+            "The anvil segments do not meet the thickness rules");
         provider.add("message.anvilcraftplasticraft.molding.type_anvil_shape_unavailable", "The anvil shape analysis is unavailable");
-        provider.add("message.anvilcraftplasticraft.molding.type_cauldron_not_sealed", "A cauldron needs a closed bottom and side walls with an open top");
-        provider.add("message.anvilcraftplasticraft.molding.type_cauldron_opening_too_small", "A cauldron needs at least 144 px squared of top opening");
+        provider.add("message.anvilcraftplasticraft.molding.type_cauldron_not_sealed",
+            "A cauldron needs a closed bottom and side walls with an open top");
+        provider.add("message.anvilcraftplasticraft.molding.type_cauldron_opening_too_small",
+            "A cauldron needs at least 144 px squared of top opening");
         provider.add("message.anvilcraftplasticraft.molding.type_cauldron_too_shallow", "A cauldron needs at least 8 px of cavity depth");
-        provider.add("message.anvilcraftplasticraft.molding.type_cauldron_not_large", "A large cauldron needs more than 1600 px squared of top opening");
+        provider.add("message.anvilcraftplasticraft.molding.type_cauldron_not_large",
+            "A large cauldron needs more than 1600 px squared of top opening");
         provider.add("message.anvilcraftplasticraft.molding.type_tray_empty", "A tray model needs a solid bottom and top");
-        provider.add("message.anvilcraftplasticraft.molding.type_tray_outside_center", "A tray must fit inside the 48 x 48 px modeling area");
+        provider.add("message.anvilcraftplasticraft.molding.type_tray_outside_center",
+            "A tray must fit inside the 48 x 48 px modeling area");
         provider.add("message.anvilcraftplasticraft.molding.type_tray_too_tall", "A tray may be at most 4 px tall");
-        provider.add("message.anvilcraftplasticraft.molding.type_tray_surface_outside_bounds", "A tray surface may not extend below its bottom or above its top");
-        provider.add("message.anvilcraftplasticraft.molding.type_tray_bottom_not_flat", "A tray needs a completely flat volumetric bottom face");
+        provider.add("message.anvilcraftplasticraft.molding.type_tray_surface_outside_bounds",
+            "A tray surface may not extend below its bottom or above its top");
+        provider.add("message.anvilcraftplasticraft.molding.type_tray_bottom_not_flat",
+            "A tray needs a completely flat volumetric bottom face");
         provider.add("message.anvilcraftplasticraft.molding.type_tray_top_not_flat", "A tray needs a completely flat top face");
-        provider.add("message.anvilcraftplasticraft.molding.type_tray_center_missing", "A tray needs a volumetric cube in its 3 x 3 modeling area");
+        provider.add("message.anvilcraftplasticraft.molding.type_tray_center_missing",
+            "A tray needs a volumetric cube in its 3 x 3 modeling area");
         provider.add("message.anvilcraftplasticraft.molding.type_tray_shape_unavailable", "The tray shape analysis is unavailable");
         provider.add("message.anvilcraftplasticraft.molding.type_unknown_type", "The selected type is unavailable");
-        provider.add("message.anvilcraftplasticraft.molding.missing_printing_component", "Install a 3D Printing Component directly above the chamber");
+        provider.add("message.anvilcraftplasticraft.molding.missing_printing_component",
+            "Install a 3D Printing Component directly above the chamber");
         provider.add("message.anvilcraftplasticraft.molding.not_locked", "Model is not locked");
         provider.add("message.anvilcraftplasticraft.molding.processing", "Processing transaction is active");
         provider.add("message.anvilcraftplasticraft.molding.drain_batch_first", "Drain the forming batch first");
@@ -540,7 +560,8 @@ public final class PlasticraftLanguageData {
         provider.add("message.anvilcraftplasticraft.molding.blueprint_name_taken", "A shared model already uses that filename");
         provider.add("message.anvilcraftplasticraft.molding.invalid_blueprint_name", "That model name cannot be used as a filename");
         provider.add("message.anvilcraftplasticraft.molding.blueprint_loaded", "Structure Disk model loaded for editing");
-        provider.add("message.anvilcraftplasticraft.molding.blueprint_saved", "Model stored on the Structure Disk and in the shared library");
+        provider.add("message.anvilcraftplasticraft.molding.blueprint_saved",
+            "Model stored on the Structure Disk and in the shared library");
         provider.add("message.anvilcraftplasticraft.molding.blueprint_disk_written", "Shared model written to the Structure Disk");
         provider.add(
             "message.anvilcraftplasticraft.molding.confirm_blueprint_delete",

@@ -2,7 +2,6 @@ package dev.anvilcraft.plasticraft.client.renderer;
 
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -263,6 +262,12 @@ class ImprintRenderBenchmarkTest {
                     boolean planar = Arrays.stream(points).allMatch(p -> Math.abs(depth(tile.face(), p) - 1 - BIAS) < 1e-7);
                     if (planar) {
                         assertTrue(facing > 0);
+                        for (int j = 0; j < 4; j++) {
+                            int at = start + j * stride + 28;
+                            assertEquals(127 * tile.face().getStepX(), data.get(at));
+                            assertEquals(127 * tile.face().getStepY(), data.get(at + 1));
+                            assertEquals(127 * tile.face().getStepZ(), data.get(at + 2));
+                        }
                         Vec3 center = points[0].add(points[2]).scale(0.5);
                         int x = (int) (16 * depth(ImprintTile.right(tile.face()), center));
                         int y = (int) (16 * depth(ImprintTile.down(tile.face()), center));
@@ -341,8 +346,8 @@ class ImprintRenderBenchmarkTest {
 
         void begin() {
             this.requestedGlass = false;
-            this.solid = new BufferBuilder(this.solidMemory, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP);
-            this.glass = new BufferBuilder(this.glassMemory, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP);
+            this.solid = new BufferBuilder(this.solidMemory, VertexFormat.Mode.QUADS, RenderType.solid().format());
+            this.glass = new BufferBuilder(this.glassMemory, VertexFormat.Mode.QUADS, RenderType.translucent().format());
         }
 
         VertexConsumer get(RenderType layer) {

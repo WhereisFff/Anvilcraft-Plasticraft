@@ -1,7 +1,9 @@
 package dev.anvilcraft.plasticraft.client.button;
 
+import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import org.joml.Vector3f;
 
 import java.util.Arrays;
 
@@ -64,6 +66,17 @@ final class MountedWorldModel implements VertexConsumer {
     }
 
     void render(PoseStack.Pose pose, VertexConsumer output) {
+        if (output.getClass() == BufferBuilder.class) {
+            var position = new Vector3f();
+            var normal = new Vector3f();
+            for (int i = 0; i < this.size; i += STRIDE) {
+                pose.pose().transformPosition(this.value(i), this.value(i + 1), this.value(i + 2), position);
+                pose.transformNormal(this.value(i + 8), this.value(i + 9), this.value(i + 10), normal);
+                output.addVertex(position.x, position.y, position.z, this.vertices[i + 3], this.value(i + 4), this.value(i + 5),
+                    this.vertices[i + 6], this.vertices[i + 7], normal.x, normal.y, normal.z);
+            }
+            return;
+        }
         for (int i = 0; i < this.size; i += STRIDE) {
             output.addVertex(pose, this.value(i), this.value(i + 1), this.value(i + 2)).setColor(this.vertices[i + 3])
                 .setUv(this.value(i + 4), this.value(i + 5)).setOverlay(this.vertices[i + 6]).setLight(this.vertices[i + 7])

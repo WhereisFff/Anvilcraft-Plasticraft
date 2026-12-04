@@ -22,11 +22,13 @@ final class ImprintCorners {
     private final BlockPos origin;
     private final Map<Line, List<Span>> outlines;
     private final Map<GridLine, long[]> splits;
+    private final boolean pixelAligned;
 
-    private ImprintCorners(BlockPos origin, Map<GridLine, long[]> splits, Map<Line, List<Span>> outlines) {
+    private ImprintCorners(BlockPos origin, Map<GridLine, long[]> splits, Map<Line, List<Span>> outlines, boolean pixelAligned) {
         this.outlines = outlines;
         this.origin = origin;
         this.splits = splits;
+        this.pixelAligned = pixelAligned;
     }
 
     /** 编译区段时共用轮廓与接点，以世界定点坐标匹配区段边界两侧的裁片。 */
@@ -38,6 +40,7 @@ final class ImprintCorners {
         private final Map<BlockPos, ImprintCorners> corners = new HashMap<>();
         private final Map<GridLine, long[]> splits = new HashMap<>();
         private final Map<Line, List<Span>> outlines = new HashMap<>();
+        private boolean pixelAligned = true;
 
         Section(Map<BlockPos, List<ImprintTile>> tiles) {
             this.tiles = tiles;
@@ -47,6 +50,9 @@ final class ImprintCorners {
                 for (var tile : parts) {
                     axes |= 1 << tile.face().getAxis().ordinal();
                     ImprintRim.NodeConsumer collect = (side, line, coordinate) -> {
+                        if (coordinate != (int) coordinate) {
+                            this.pixelAligned = false;
+                        }
                         boolean vertical = side == ImprintRim.Side.LEFT;
                         Direction.Axis axis = (vertical ? ImprintTile.down(tile.face()) : ImprintTile.right(tile.face())).getAxis();
                         Vec3 point = vertical ? tile.point(line, coordinate, tile.depth()) : tile.point(coordinate, line, tile.depth());
@@ -185,7 +191,7 @@ final class ImprintCorners {
         }
 
         ImprintCorners at(BlockPos center) {
-            return this.corners.computeIfAbsent(center, pos -> new ImprintCorners(pos, this.splits, this.outlines));
+            return this.corners.computeIfAbsent(center, pos -> new ImprintCorners(pos, this.splits, this.outlines, this.pixelAligned));
         }
     }
 
@@ -208,6 +214,12 @@ final class ImprintCorners {
     private static int after(long[] nodes, long coordinate) {
         int found = Arrays.binarySearch(nodes, coordinate);
         return found < 0 ? -found - 1 : found + 1;
+    }
+
+    boolean isUnsplitPixel(ImprintTile.Area area) {
+        // 区段内所有接点都在像素边界时，单个整像素的边上没有可插入的接点。
+        return this.pixelAligned && area.x() == (int) area.x() && area.y() == (int) area.y()
+            && area.endX() == area.x() + 1 && area.endY() == area.y() + 1;
     }
 
     void front(ImprintTile tile, Vec3[] face, double bias, Consumer<Vec3[]> output) {

@@ -119,6 +119,7 @@ final class StickerCubeOrder {
         Arrays.setAll(sweep, index -> index);
         Arrays.sort(sweep, (first, second) -> Float.compare(cubes.get(first).left, cubes.get(second).left));
         var edges = new ArrayList<Edge>();
+        boolean intersecting = false;
         for (int i = 0; i < size; i++) {
             int first = sweep[i];
             var cube = cubes.get(first);
@@ -130,11 +131,19 @@ final class StickerCubeOrder {
                 }
                 int relation = cube.compare(other);
                 if (relation == INTERSECT) {
+                    intersecting = true;
                     parents[representative(parents, second)] = representative(parents, first);
                 } else if (relation != 0) {
                     edges.add(relation > 0 ? new Edge(first, second) : new Edge(second, first));
                 }
             }
+        }
+        if (!intersecting && edges.isEmpty() && size > 0) {
+            List<List<Integer>> layer = new ArrayList<>(size);
+            for (int index = 0; index < size; index++) {
+                layer.add(List.of(index));
+            }
+            return List.of(layer);
         }
         List<List<Integer>> groups = new ArrayList<>(size);
         List<List<Integer>> nearer = new ArrayList<>(size);

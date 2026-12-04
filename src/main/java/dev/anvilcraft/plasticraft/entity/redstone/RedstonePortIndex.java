@@ -1,6 +1,6 @@
 package dev.anvilcraft.plasticraft.entity.redstone;
 
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -8,28 +8,41 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.redstone.NeighborUpdater;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 
-/** 多个宿主或方向可以投影到同一格，最后一个端口移除后才删除该格。 */
-final class RedstonePortIndex {
-    private final Long2IntOpenHashMap sourceCounts = new Long2IntOpenHashMap();
+/** 按读取方向和源格记录所有投影到该端口的支架元件。 */
+final class RedstonePortIndex<K> {
+    private final Map<Direction, Long2ObjectOpenHashMap<List<K>>> sources = new EnumMap<>(Direction.class);
 
-    boolean contains(BlockPos pos) {
-        return this.sourceCounts.containsKey(pos.asLong());
+    RedstonePortIndex() {
+        for (Direction direction : Direction.values()) {
+            this.sources.put(direction, new Long2ObjectOpenHashMap<>());
+        }
     }
 
-    void replace(Map<SignalKey, ?> previous, Map<SignalKey, ?> replacement) {
+    @Nullable List<K> candidates(BlockPos pos, Direction direction) {
+        return this.sources.get(direction).get(pos.asLong());
+    }
+
+    void replace(K owner, Map<SignalKey, ?> previous, Map<SignalKey, ?> replacement) {
         for (SignalKey port : previous.keySet()) {
             if (!replacement.containsKey(port)) {
+                var sources = this.sources.get(port.queryDirection);
                 long pos = port.sourcePos.asLong();
-                if (this.sourceCounts.addTo(pos, -1) == 1) {
-                    this.sourceCounts.remove(pos);
+                List<K> owners = sources.get(pos);
+                owners.remove(owner);
+                if (owners.isEmpty()) {
+                    sources.remove(pos);
                 }
             }
         }
         for (SignalKey port : replacement.keySet()) {
             if (!previous.containsKey(port)) {
-                this.sourceCounts.addTo(port.sourcePos.asLong(), 1);
+                this.sources.get(port.queryDirection)
+                    .computeIfAbsent(port.sourcePos.asLong(), pos -> new ArrayList<>(1)).add(owner);
             }
         }
     }

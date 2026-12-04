@@ -28,7 +28,7 @@ import java.util.function.Consumer;
 
 /** 在提取阶段完成凸面裁剪和材质选择，提交阶段只读取顶点及嵌套模型的渲染状态。 */
 public final class StickerGeometry implements MultiBufferSource {
-    private final List<Part> parts = new ArrayList<>();
+    private List<Part> parts = new ArrayList<>();
     private @Nullable Batch batch;
     private @Nullable List<EntityStickerRenderer.Prepared> appearances;
     private boolean pendingStickerSort;
@@ -126,7 +126,7 @@ public final class StickerGeometry implements MultiBufferSource {
     /** 把同一材质的不同绘制顺序分开保存，提交时才能在玻璃之前完成舱内表面。 */
     public VertexConsumer getBuffer(RenderType type, int order) {
         if (this.batch == null || this.batch.type != type || this.batch.order != order) {
-            this.batch = new Batch(type, order);
+            this.batch = cubes == null ? new Batch(type, order) : new Batch(type, order, new int[Batch.STRIDE * 24]);
             this.parts.add(this.batch);
             pendingStickerSort |= StickerRenderTypes.isDeferred(type);
         }
@@ -136,9 +136,9 @@ public final class StickerGeometry implements MultiBufferSource {
     void sortStickerLayers(StickerLayers.View view, boolean local) {
         pendingStickerSort = false;
         var layers = new SortedLayers();
-        var original = List.copyOf(this.parts);
+        var original = this.parts;
         this.batch = null;
-        this.parts.clear();
+        this.parts = new ArrayList<>(original.size());
         List<StickerLayers.Polygon> polygons = new ArrayList<>();
         for (Part part : original) {
             if (part instanceof Sticker sticker) {
@@ -202,8 +202,8 @@ public final class StickerGeometry implements MultiBufferSource {
         if (layers == null) {
             return false;
         }
-        final var original = List.copyOf(parts);
-        parts.clear();
+        final var original = parts;
+        parts = new ArrayList<>(layers.size());
         batch = null;
         pendingStickerSort = false;
         for (var layer : layers) {
@@ -251,8 +251,7 @@ public final class StickerGeometry implements MultiBufferSource {
                 }
                 sequences.add(runs);
             }
-            StickerLayers.merge(sequences, Run::type, run -> parts.add(new CubeBatch(run.getFirst().type,
-                run.stream().map(Run::part).toList())));
+            StickerLayers.merge(sequences, Run::type, run -> parts.add(new CubeBatch(run.getFirst().type, run)));
         }
         return true;
     }
@@ -275,10 +274,11 @@ public final class StickerGeometry implements MultiBufferSource {
         }
     }
 
-    private record CubeBatch(RenderType type, List<Part> meshes) implements Part {
+    private record CubeBatch(RenderType type, List<Run> runs) implements Part {
         private void emit(PoseStack.Pose parent, VertexConsumer out) {
             var pose = new PoseStack();
-            for (var mesh : meshes) {
+            for (var run : runs) {
+                var mesh = run.part;
                 if (mesh instanceof Sticker sticker) {
                     pose.setIdentity();
                     pose.mulPose(parent.pose());
@@ -393,12 +393,17 @@ public final class StickerGeometry implements MultiBufferSource {
         private static final int STRIDE = 11;
         final RenderType type;
         private final int order;
-        int[] vertices = new int[STRIDE * 16];
+        int[] vertices;
         private int size;
 
         Batch(RenderType type, int order) {
+            this(type, order, new int[STRIDE * 16]);
+        }
+
+        private Batch(RenderType type, int order, int[] vertices) {
             this.type = type;
             this.order = order;
+            this.vertices = vertices;
         }
 
         int vertexCount() {
@@ -406,8 +411,7 @@ public final class StickerGeometry implements MultiBufferSource {
         }
 
         private Batch toLocal(PoseStack.Pose inverse) {
-            var local = new Batch(type, order);
-            local.vertices = Arrays.copyOf(vertices, size);
+            var local = new Batch(type, order, Arrays.copyOf(vertices, size));
             local.size = size;
             var point = new Vector3f();
             var normal = new Vector3f();

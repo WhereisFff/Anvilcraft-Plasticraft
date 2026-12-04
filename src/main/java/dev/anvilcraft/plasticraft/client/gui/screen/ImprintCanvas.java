@@ -753,6 +753,7 @@ final class ImprintCanvas {
     }
 
     private void uploadCanvas(int[] display) {
+        int[] previous = this.texture == null ? null : this.uploadedPixels;
         if (this.texture == null) {
             DynamicTexture created = new DynamicTexture(SIZE, SIZE, false);
             try {
@@ -763,17 +764,24 @@ final class ImprintCanvas {
             }
             this.texture = created;
         }
-        NativeImage image = Objects.requireNonNull(this.texture.getPixels());
+        updateImage(Objects.requireNonNull(this.texture.getPixels()), display, previous);
+        this.texture.upload();
+        System.arraycopy(display, 0, this.uploadedPixels, 0, display.length);
+    }
+
+    static void updateImage(NativeImage image, int[] display, int @Nullable [] previous) {
         for (int y = 0; y < SIZE; y++) {
             for (int x = 0; x < SIZE; x++) {
-                int color = display[y * SIZE + x];
+                int index = y * SIZE + x;
+                int color = display[index];
+                if (previous != null && previous[index] == color) {
+                    continue;
+                }
                 int background = ((x / 4 + y / 4) & 1) == 0 ? 0xFF484C53 : 0xFF555A62;
                 int opaque = FastColor.ARGB32.lerp(FastColor.ARGB32.alpha(color) / 255f, background, color | 0xFF000000);
                 image.setPixelRGBA(x, y, FastColor.ABGR32.fromArgb32(opaque));
             }
         }
-        this.texture.upload();
-        System.arraycopy(display, 0, this.uploadedPixels, 0, display.length);
     }
 
     void close() {

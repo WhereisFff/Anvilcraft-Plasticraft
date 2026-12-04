@@ -6,6 +6,7 @@ import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexSorting;
+import com.sun.management.ThreadMXBean;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticConvexShape;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
@@ -22,6 +23,7 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.management.ManagementFactory;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -101,6 +103,12 @@ public final class StickerFrames implements AutoCloseable {
                    Placement placement, Shell shell, @Nullable PlasticConvexShape convex) {
         int frames = hosts.size() == 1 ? repeats : 1;
         double[] times = new double[11];
+        double[] bytesPerFrame = new double[times.length];
+        var allocations = ManagementFactory.getPlatformMXBean(ThreadMXBean.class);
+        boolean countBytes = allocations != null && allocations.isThreadAllocatedMemorySupported();
+        if (countBytes && !allocations.isThreadAllocatedMemoryEnabled()) {
+            allocations.setThreadAllocatedMemoryEnabled(true);
+        }
         int warmed = 0;
         long warmUntil = System.nanoTime() + 800_000_000L;
         do {
@@ -108,6 +116,7 @@ public final class StickerFrames implements AutoCloseable {
             warmed++;
         } while (warmed < 96 || System.nanoTime() < warmUntil);
         for (int sample = 0; sample < times.length; sample++) {
+            long allocatedBefore = countBytes ? allocations.getCurrentThreadAllocatedBytes() : 0;
             long start = System.nanoTime();
             int completed = 0;
             long elapsed;
@@ -118,12 +127,16 @@ public final class StickerFrames implements AutoCloseable {
                 completed += frames;
                 elapsed = System.nanoTime() - start;
             } while (elapsed < 6_000_000L);
+            bytesPerFrame[sample] = countBytes ? (allocations.getCurrentThreadAllocatedBytes() - allocatedBefore) / (double) completed
+                : Double.NaN;
             times[sample] = elapsed / (completed * 1000d);
         }
         Arrays.sort(times);
+        Arrays.sort(bytesPerFrame);
         var result = new Result(this.buffers.vertices, this.buffers.types.size(), this.buffers.batches, times[times.length / 2]);
-        System.out.printf(Locale.ROOT, "%s hosts=%d faces=%d vertices=%d types=%d batches=%d cpu_us=%.2f%n",
-            name, hosts.size(), result.vertices / 4, result.vertices, result.types, result.batches, result.micros);
+        System.out.printf(Locale.ROOT, "%s hosts=%d faces=%d vertices=%d types=%d batches=%d cpu_us=%.2f alloc_bytes_per_frame=%.0f%n",
+            name, hosts.size(), result.vertices / 4, result.vertices, result.types, result.batches, result.micros,
+            bytesPerFrame[bytesPerFrame.length / 2]);
         return result;
     }
 

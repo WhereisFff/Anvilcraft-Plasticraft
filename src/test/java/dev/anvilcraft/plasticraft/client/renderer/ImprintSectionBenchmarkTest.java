@@ -33,6 +33,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
+import java.util.zip.CRC32C;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -110,6 +111,13 @@ class ImprintSectionBenchmarkTest {
                     if (run == rebuild.length - 1) {
                         int frontQuads = countPixelFaces(data, layer.format().getVertexSize());
                         assertEquals(384 * 256, frontQuads);
+                        // BLOCK 的最后一个字节是填充，只对实际提交的顶点属性取校验值。
+                        var checksum = new CRC32C();
+                        int stride = layer.format().getVertexSize();
+                        for (int at = 0; at < data.limit(); at += stride) {
+                            checksum.update(data.slice(at, stride - 1));
+                        }
+                        System.out.printf("imprint vertex_crc32c=%08x%n", checksum.getValue());
                         System.out.printf(Locale.ROOT, "imprint full_section blocks=64 tiles=384 pixels=98304 samples=5"
                             + " construct_ms=%.3f shape_ms=%.3f rebuild_ms=%.3f vertices=%d bytes=%d"
                             + " nearby_positions=%d front_quads=%d"
