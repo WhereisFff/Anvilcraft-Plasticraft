@@ -27,6 +27,7 @@ import dev.dubhe.anvilcraft.mixin.accessor.ModelBakeryAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.block.model.BlockModel;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
@@ -132,9 +133,14 @@ public final class BigRedButtonBlockEntityRenderer implements BlockEntityRendere
         BlockEntityRenderers.register(ModBlockEntities.BIG_RED_BUTTON.get(), BigRedButtonBlockEntityRenderer::new);
     }
 
-    static void model(ModelResourceLocation id, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
+    static RenderType modelLayer(StickerRenderTarget target) {
+        return target == StickerRenderTarget.WORLD ? RenderType.cutout() : Sheets.cutoutBlockSheet();
+    }
+
+    static void model(ModelResourceLocation id, PoseStack pose, MultiBufferSource buffers, int light, int overlay,
+                      StickerRenderTarget target) {
         var client = Minecraft.getInstance();
-        client.getBlockRenderer().getModelRenderer().renderModel(pose.last(), buffers.getBuffer(RenderType.cutout()), null,
+        client.getBlockRenderer().getModelRenderer().renderModel(pose.last(), buffers.getBuffer(modelLayer(target)), null,
             client.getModelManager().getModel(id), 1, 1, 1, light, overlay);
     }
 
@@ -206,7 +212,7 @@ public final class BigRedButtonBlockEntityRenderer implements BlockEntityRendere
                     ? MountedButtonAnimation.get(button).danceTime(tick) : null;
                 projection.render(tick, pose, buffers, light, overlay, cap.facing, dance, orthographic, target);
             } else if (cap.model != null) {
-                model(cap.model, pose, buffers, light, overlay);
+                model(cap.model, pose, buffers, light, overlay, target);
             }
         } finally {
             pose.popPose();
@@ -277,7 +283,8 @@ public final class BigRedButtonBlockEntityRenderer implements BlockEntityRendere
             bounds = bounds.minmax(transform(cap.bottle != null ? cap.bottle.bounds : fit.bounds(), pose).move(button.getBlockPos()));
             if (cap.mounted != null && cap.mounted.state().is(ModBlocks.SMART_BLOCK_PLACER.get())) {
                 fit.apply(pose);
-                bounds = bounds.minmax(transform(MountedButtonAnimation.dancingBounds(cap.mounted.state()), pose).move(button.getBlockPos()));
+                bounds = bounds.minmax(transform(MountedButtonAnimation.dancingBounds(cap.mounted.state()), pose)
+                    .move(button.getBlockPos()));
             }
         }
         this.boundsCache.put(button, new Bounds(cap.facing, cap.bottle, cap.origin, fit, extra, bounds));

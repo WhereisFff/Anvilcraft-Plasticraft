@@ -413,7 +413,7 @@ final class ImprintTextureBrowser {
 
     void drawSource(GuiGraphics graphics, int left, int top, int w, int h) {
         if (image != null) {
-            graphics.blit(PREVIEW, left, top, 0, 0, w, h, w, h);
+            MoldingGuiGraphics.withAlphaBlend(() -> graphics.blit(PREVIEW, left, top, 0, 0, w, h, w, h));
         } else if (!sprites.isEmpty()) {
             sprites.get(selected).draw(graphics, left, top, w, h);
         }

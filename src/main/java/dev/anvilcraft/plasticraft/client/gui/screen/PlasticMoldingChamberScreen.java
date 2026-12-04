@@ -103,7 +103,10 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.client.GlStateBackup;
+import net.neoforged.neoforge.client.event.ContainerScreenEvent;
 import net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtensions;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.joml.Vector2d;
@@ -319,6 +322,8 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private boolean showGrid = true;
     private boolean showAxes = true;
     private MoldingGuiTransform layoutTransform = new MoldingGuiTransform(1.0D, 0.0D, 0.0D);
+    private int screenMouseX;
+    private int screenMouseY;
     private Rect2i panelBounds = new Rect2i(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
     private List<Rect2i> sidePanelBounds = List.of();
     private int heartbeatCountdown = HEARTBEAT_INTERVAL;
@@ -449,15 +454,15 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
 
     @Override
     protected void init() {
-        String typeQuery = this.leftSearch == null ? "" : this.leftSearch.getValue();
-        String blueprintQuery = this.rightSearch == null ? "" : this.rightSearch.getValue();
-        String outlineQuery = this.outlinerSearch == null ? "" : this.outlinerSearch.getValue();
-        int previousTypeScroll = this.typeScrollRow;
-        int previousBlueprintScroll = this.blueprintScrollRow;
-        int previousOutlinerScroll = this.outlinerScroll;
+        final String typeQuery = this.leftSearch == null ? "" : this.leftSearch.getValue();
+        final String blueprintQuery = this.rightSearch == null ? "" : this.rightSearch.getValue();
+        final String outlineQuery = this.outlinerSearch == null ? "" : this.outlinerSearch.getValue();
+        final int previousTypeScroll = this.typeScrollRow;
+        final int previousBlueprintScroll = this.blueprintScrollRow;
+        final int previousOutlinerScroll = this.outlinerScroll;
         NumericField previousNumeric = focusedNumeric();
-        int previousNumericIndex = this.numericFields.indexOf(previousNumeric);
-        String numericDraft = previousNumeric == null ? "" : previousNumeric.box.getValue();
+        final int previousNumericIndex = this.numericFields.indexOf(previousNumeric);
+        final String numericDraft = previousNumeric == null ? "" : previousNumeric.box.getValue();
         cancelEditorGesture();
         super.init();
         this.titleLabelX = (this.imageWidth - this.font.width(this.title)) / 2;
@@ -510,6 +515,8 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        this.screenMouseX = mouseX;
+        this.screenMouseY = mouseY;
         this.requestedSelectionCursor = 0;
         this.renderTransparentBackground(graphics);
         synchronizeTitleMessage();
@@ -527,7 +534,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             if (this.expandedEditor) {
                 this.hoveredSlot = null;
                 renderWorkspace(graphics, (int) logicalMouseX, (int) logicalMouseY, partialTick);
-                for (NumericField field : this.numericFields) field.box.render(graphics, (int) logicalMouseX, (int) logicalMouseY, partialTick);
+                for (NumericField field : this.numericFields) {
+                    field.box.render(graphics, (int) logicalMouseX, (int) logicalMouseY, partialTick);
+                }
                 this.outlinerSearch.render(graphics, (int) logicalMouseX, (int) logicalMouseY, partialTick);
                 if (this.renameField.isVisible()) this.renameField.render(graphics, (int) logicalMouseX, (int) logicalMouseY, partialTick);
             } else {
@@ -564,6 +573,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             }
         } finally {
             graphics.pose().popPose();
+        }
+        if (this.expandedEditor) {
+            NeoForge.EVENT_BUS.post(new ContainerScreenEvent.Render.Foreground(this, graphics, mouseX, mouseY));
         }
         setSelectionCursor(this.requestedSelectionCursor);
         if (this.resourceFilterMenu != null || imprinting() && this.textures.pickerOpen()) {
@@ -1187,8 +1199,8 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         double scrollX,
         double scrollY
     ) {
-        double logicalX = toLogicalX(mouseX);
-        double logicalY = toLogicalY(mouseY);
+        final double logicalX = toLogicalX(mouseX);
+        final double logicalY = toLogicalY(mouseY);
         if (this.resourceFilterMenu != null || this.contextMenuOpen || this.modelDragAxis != null || this.boxSelecting) {
             return true;
         }
@@ -1283,6 +1295,15 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             return true;
         }
         return super.mouseScrolled(logicalX, logicalY, scrollX, scrollY);
+    }
+
+    private void synchronizeResourceLimit() {
+        for (int index = 0; index < RESOURCE_FRAMES.length; index++) {
+            synchronizeResourceLimit(index);
+            if (this.sentResourceLimit[index] != 0) {
+                break;
+            }
+        }
     }
 
     private void synchronizeResourceLimit(int index) {
@@ -1386,8 +1407,10 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             }
             if (keyCode == InputConstants.KEY_TAB) {
                 int index = this.numericFields.indexOf(focusedNumeric());
-                if (commitFocusedNumeric()) focusNumeric(this.numericFields.get(
-                    Math.floorMod(index + (Screen.hasShiftDown() ? -1 : 1), this.numericFields.size())));
+                if (commitFocusedNumeric()) {
+                    focusNumeric(this.numericFields.get(
+                        Math.floorMod(index + (Screen.hasShiftDown() ? -1 : 1), this.numericFields.size())));
+                }
                 return true;
             }
             if (keyCode == InputConstants.KEY_UP || keyCode == InputConstants.KEY_DOWN) {
@@ -1471,8 +1494,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 return true;
             }
             if (keyCode == InputConstants.KEY_Z) {
-                if (Screen.hasShiftDown()) this.editor.redo();
-                else if (releaseControlEnabled(ReleaseControl.UNDO)) executeReleaseControl(ReleaseControl.UNDO);
+                if (Screen.hasShiftDown()) {
+                    this.editor.redo();
+                } else if (releaseControlEnabled(ReleaseControl.UNDO)) {
+                    executeReleaseControl(ReleaseControl.UNDO);
+                }
                 return true;
             }
             if (keyCode == InputConstants.KEY_Y) {
@@ -1657,15 +1683,15 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     }
 
     private void renderDirectionLabels(GuiGraphics graphics, ViewportTransform transform) {
-        Vector2d xOffset = directionCompassOffset(transform, new Vector3d(1.0D, 0.0D, 0.0D));
-        Vector2d yOffset = directionCompassOffset(transform, new Vector3d(0.0D, 1.0D, 0.0D));
-        Vector2d zOffset = directionCompassOffset(transform, new Vector3d(0.0D, 0.0D, 1.0D));
-        drawDirectionAxis(graphics, xOffset, 0xFFF06B6B);
-        drawDirectionAxis(graphics, yOffset, 0xFF70E281);
-        drawDirectionAxis(graphics, zOffset, 0xFF6F9EFF);
-        drawDirectionPairLabels(graphics, xOffset, "E", "W", 0xFFF06B6B);
-        drawDirectionPairLabels(graphics, yOffset, "U", "D", 0xFF70E281);
-        drawDirectionPairLabels(graphics, zOffset, "S", "N", 0xFF6F9EFF);
+        Vector2d offsetX = directionCompassOffset(transform, new Vector3d(1.0D, 0.0D, 0.0D));
+        Vector2d offsetY = directionCompassOffset(transform, new Vector3d(0.0D, 1.0D, 0.0D));
+        Vector2d offsetZ = directionCompassOffset(transform, new Vector3d(0.0D, 0.0D, 1.0D));
+        drawDirectionAxis(graphics, offsetX, 0xFFF06B6B);
+        drawDirectionAxis(graphics, offsetY, 0xFF70E281);
+        drawDirectionAxis(graphics, offsetZ, 0xFF6F9EFF);
+        drawDirectionPairLabels(graphics, offsetX, "E", "W", 0xFFF06B6B);
+        drawDirectionPairLabels(graphics, offsetY, "U", "D", 0xFF70E281);
+        drawDirectionPairLabels(graphics, offsetZ, "S", "N", 0xFF6F9EFF);
     }
 
     private static Vector2d directionCompassOffset(ViewportTransform transform, Vector3d worldDirection) {
@@ -2084,7 +2110,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         int y = this.topPos + viewportY();
         graphics.fill(x, y, x + viewportWidth(), y + viewportHeight(), 0xFF212429);
         GuiRect page = canvasRect();
-        graphics.enableScissor(x, y, x + viewportWidth(), y + viewportHeight());
+        MoldingGuiGraphics.enableScissor(graphics, x, y, x + viewportWidth(), y + viewportHeight());
         Rect2i clip = new Rect2i(x, y, viewportWidth(), viewportHeight());
         int imageX = this.leftPos + page.x;
         int imageY = this.topPos + page.y;
@@ -2238,7 +2264,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         float bottom = imageY + page.height * ImprintCycle.beamBottom(tick);
         int core = (int) Math.floor((top + bottom) / 2);
         int right = imageX + page.width;
-        graphics.enableScissor(imageX, imageY, right, imageY + page.height);
+        MoldingGuiGraphics.enableScissor(graphics, imageX, imageY, right, imageY + page.height);
         graphics.fillGradient(imageX, (int) Math.floor(top), right, core, 0x0067E6FF, 0x7067E6FF);
         graphics.fillGradient(imageX, core + 1, right, (int) Math.ceil(bottom), 0x7067E6FF, 0x0067E6FF);
         graphics.fill(imageX, core, right, core + 1, 0xBBD0FFFF);
@@ -2739,7 +2765,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         GuiRect undo = new GuiRect(269, 136, 16, 16);
         GuiRect copy = new GuiRect(287, 136, 16, 16);
         GuiRect cut = new GuiRect(305, 136, 16, 16);
-        GuiRect paste = new GuiRect(323, 136, 16, 16);
+        final GuiRect paste = new GuiRect(323, 136, 16, 16);
         renderReleaseControl(graphics, ReleaseControl.UNDO, undo, UNDO_BUTTON, mouseX, mouseY);
         renderReleaseControl(graphics, ReleaseControl.COPY, copy, COPY_BUTTON, mouseX, mouseY);
         renderReleaseControl(graphics, ReleaseControl.CUT, cut, CUT_BUTTON, mouseX, mouseY);
@@ -2950,18 +2976,19 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         }
     }
 
-
-
-
-
-
-
-
     private Rect2i panelBounds() {
         if (this.expandedEditor) {
             return this.layoutTransform.screenBounds(0, 0, this.workspaceLayout.width(), this.workspaceLayout.height());
         }
         return this.layoutTransform.screenBounds(this.leftPos, this.topPos, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+    }
+
+    public int screenMouseX() {
+        return this.screenMouseX;
+    }
+
+    public int screenMouseY() {
+        return this.screenMouseY;
     }
 
     @Override
@@ -2988,7 +3015,6 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         return this.layoutTransform.screenBounds(this.leftPos + slot.x, this.topPos + slot.y, 16, 16);
     }
 
-
     private int resourceIndexAt(double x, double y) {
         for (int index = 0; index < RESOURCE_FRAMES.length; index++) {
             if (RESOURCE_FRAMES[index].contains(this.leftPos, this.topPos, x, y)) {
@@ -3005,18 +3031,6 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private int displayedResourceLimit(int index) {
         return this.requestedResourceLimit[index] == 0 ? this.menu.resourceLimit(index) : this.requestedResourceLimit[index];
     }
-
-    private void synchronizeResourceLimit() {
-        for (int index = 0; index < RESOURCE_FRAMES.length; index++) {
-            synchronizeResourceLimit(index);
-            if (this.sentResourceLimit[index] != 0) {
-                break;
-            }
-        }
-    }
-
-
-
 
     private void appendResourceWaitReason(List<Component> lines) {
         MoldingWaitReason reason = this.menu.waitReason();
@@ -3061,14 +3075,14 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     }
 
     private void renderTankLayer(GuiGraphics graphics, int bottom, int fluidHeight, TextureAtlasSprite sprite, int tint) {
-        float red = (tint >> 16 & 0xFF) / 255.0F;
-        float green = (tint >> 8 & 0xFF) / 255.0F;
-        float blue = (tint & 0xFF) / 255.0F;
+        final float red = (tint >> 16 & 0xFF) / 255.0F;
+        final float green = (tint >> 8 & 0xFF) / 255.0F;
+        final float blue = (tint & 0xFF) / 255.0F;
         float alpha = (tint >>> 24) / 255.0F;
         if (alpha == 0.0F) alpha = 1.0F;
         int left = this.leftPos + FLUID_CONTENTS.x;
         final int right = left + FLUID_CONTENTS.width;
-        int top = bottom - fluidHeight;
+        final int top = bottom - fluidHeight;
         int spriteWidth = sprite.contents().width();
         int spriteHeight = sprite.contents().height();
         int atlasWidth = Math.max(1, Math.round(spriteWidth / (sprite.getU1() - sprite.getU0())));
@@ -3078,6 +3092,8 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         float spriteY = sprite.getV0() * atlasHeight;
 
         // 手工裁切边缘纹理块，避免先换算到屏幕整数坐标后再裁剪造成像素偏移
+        GlStateBackup previousState = new GlStateBackup();
+        RenderSystem.backupGlState(previousState);
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         graphics.setColor(red, green, blue, alpha);
@@ -3107,8 +3123,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             }
         } finally {
             graphics.setColor(1.0F, 1.0F, 1.0F, 1.0F);
-            RenderSystem.defaultBlendFunc();
-            RenderSystem.disableBlend();
+            RenderSystem.restoreGlState(previousState);
         }
     }
 
@@ -3516,7 +3531,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         GuiRect pin = new GuiRect(358, 184, 13, 13);
         GuiRect copy = new GuiRect(373, 184, 13, 13);
         GuiRect open = new GuiRect(388, 184, 13, 13);
-        GuiRect delete = new GuiRect(403, 184, 13, 13);
+        final GuiRect delete = new GuiRect(403, 184, 13, 13);
         drawThreeFrameAtlas(
             graphics,
             pin,
@@ -3650,10 +3665,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             || this.cachedHoveredGizmoAxis != hover.gizmoAxis());
         if (!rebuildViewDependent && !rebuildGizmo) return;
         if (rebuildStaticScene) {
-            BakedMoldingModel baked = null;
+            BakedMoldingModel baked;
             try {
                 baked = MoldingModelBaker.bake(this.editor.model());
             } catch (IllegalArgumentException ignored) {
+                baked = null;
             }
             this.cachedBaked = baked;
             this.cachedScene = MoldingSceneBuilder.buildEditor(
@@ -4189,7 +4205,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private boolean releaseChamberControl(double mouseX, double mouseY) {
         ChamberControl control = this.pressedChamberControl;
         if (control == null) return false;
-        @Nullable MoldingBlueprintSummary summary = this.pressedBlueprint;
+        @Nullable final MoldingBlueprintSummary summary = this.pressedBlueprint;
         final Path texture = this.pressedTextureFile;
         this.pressedChamberControl = null;
         this.pressedBlueprint = null;
@@ -4344,6 +4360,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                     displayBlueprintMessage("confirm_blueprint_delete");
                 }
             }
+            default -> throw new IllegalStateException("未知舱体操作 " + control);
         }
     }
 
@@ -4557,6 +4574,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                     refreshNumericFields();
                 }
             }
+            default -> throw new IllegalStateException("未知工作区操作 " + control);
         }
     }
 
@@ -4811,6 +4829,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             case CENTER_PIVOT -> this.editor.centerPivot();
             case FOCUS -> focusSelection();
             case RESET_CAMERA -> this.camera.reset();
+            default -> throw new IllegalStateException("未知上下文菜单操作 " + action);
         }
     }
 
@@ -4863,9 +4882,12 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         if (!this.expandedEditor && this.hoveredSlot != null
             && keyCode >= InputConstants.KEY_0 && keyCode <= InputConstants.KEY_9) return false;
         MoldingViewPreset preset = switch (keyCode) {
-            case InputConstants.KEY_NUMPAD1, InputConstants.KEY_1 -> Screen.hasControlDown() ? MoldingViewPreset.BACK : MoldingViewPreset.FRONT;
-            case InputConstants.KEY_NUMPAD3, InputConstants.KEY_3 -> Screen.hasControlDown() ? MoldingViewPreset.LEFT : MoldingViewPreset.RIGHT;
-            case InputConstants.KEY_NUMPAD7, InputConstants.KEY_7 -> Screen.hasControlDown() ? MoldingViewPreset.BOTTOM : MoldingViewPreset.TOP;
+            case InputConstants.KEY_NUMPAD1, InputConstants.KEY_1 -> Screen.hasControlDown()
+                ? MoldingViewPreset.BACK : MoldingViewPreset.FRONT;
+            case InputConstants.KEY_NUMPAD3, InputConstants.KEY_3 -> Screen.hasControlDown()
+                ? MoldingViewPreset.LEFT : MoldingViewPreset.RIGHT;
+            case InputConstants.KEY_NUMPAD7, InputConstants.KEY_7 -> Screen.hasControlDown()
+                ? MoldingViewPreset.BOTTOM : MoldingViewPreset.TOP;
             case InputConstants.KEY_NUMPAD5, InputConstants.KEY_5 -> MoldingViewPreset.PERSPECTIVE;
             default -> null;
         };
@@ -5032,8 +5054,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         if (this.renameField != null && this.renameField.isVisible()) positionRenameField();
         if (this.blueprintRenameField != null) {
             this.blueprintRenameField.setVisible(this.rightOverlayOpen && !this.renamingBlueprintFileId.isEmpty());
-            if (this.blueprintRenameField.isVisible()) positionBlueprintRenameField();
-            else if (!this.rightOverlayOpen) closeBlueprintRename();
+            if (this.blueprintRenameField.isVisible()) {
+                positionBlueprintRenameField();
+            } else if (!this.rightOverlayOpen) {
+                closeBlueprintRename();
+            }
         }
     }
 
@@ -5156,7 +5181,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private void commitBlueprintRename() {
         if (this.blueprintRenameField == null || !this.blueprintRenameField.isVisible()) return;
         String fileId = this.renamingBlueprintFileId;
-        long revision = this.renamingBlueprintRevision;
+        final long revision = this.renamingBlueprintRevision;
         String requested = this.blueprintRenameField.getValue().strip();
         closeBlueprintRename();
         if (fileId.isEmpty() || requested.isEmpty()) return;
@@ -5309,8 +5334,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             int visible = this.workspaceLayout.outlinerRows();
             for (int index = 0; index < rows.size(); index++) {
                 if (!rows.get(index).id().equals(primary.get())) continue;
-                if (index < this.outlinerScroll) this.outlinerScroll = index;
-                else if (index >= this.outlinerScroll + visible) this.outlinerScroll = index - visible + 1;
+                if (index < this.outlinerScroll) {
+                    this.outlinerScroll = index;
+                } else if (index >= this.outlinerScroll + visible) {
+                    this.outlinerScroll = index - visible + 1;
+                }
                 return;
             }
             return;
@@ -5319,8 +5347,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         for (int index = 0; index < objects.size(); index++) {
             if (!objects.get(index).id().equals(primary.get())) continue;
             int row = index / 2;
-            if (row < this.elementScrollRow) this.elementScrollRow = row;
-            else if (row >= this.elementScrollRow + 2) this.elementScrollRow = row - 1;
+            if (row < this.elementScrollRow) {
+                this.elementScrollRow = row;
+            } else if (row >= this.elementScrollRow + 2) {
+                this.elementScrollRow = row - 1;
+            }
             return;
         }
     }
@@ -5757,6 +5788,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         graphics.fill(0, 0, width, height, 0xF51C1E22);
         graphics.fill(0, 0, width, 23, 0xFF30343A);
         graphics.fill(sidebar, 26, width - 4, height - 22, 0xFF292C31);
+        NeoForge.EVENT_BUS.post(new ContainerScreenEvent.Render.Background(this, graphics, this.screenMouseX, this.screenMouseY));
         renderViewport(graphics, mouseX, mouseY, partialTick);
         renderToolButtons(graphics, mouseX, mouseY);
         for (WorkspaceAction action : WorkspaceAction.values()) {
@@ -5765,8 +5797,10 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             boolean hovered = rect.contains(0, 0, mouseX, mouseY);
             drawWorkspaceButton(graphics, rect, workspaceActionKey(action), enabled, hovered,
                 this.pressedWorkspaceAction == action);
-            if (hovered) this.hoveredControlTooltip = List.of(Component.translatable(
-                "screen.anvilcraftplasticraft.molding.workspace." + action.name().toLowerCase(Locale.ROOT) + ".tooltip"));
+            if (hovered) {
+                this.hoveredControlTooltip = List.of(Component.translatable(
+                    "screen.anvilcraftplasticraft.molding.workspace." + action.name().toLowerCase(Locale.ROOT) + ".tooltip"));
+            }
         }
         int[] colors = {0xFFF06B6B, 0xFF70E281, 0xFF6F9EFF};
         MoldingNumericProperty[] properties = MoldingNumericProperty.values();
@@ -5797,9 +5831,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 this.editor.selection().ids().size()).getString();
         graphics.drawString(this.font, this.font.plainSubstrByWidth(status, width - 12), 6, height - 15,
             this.editorFeedbackTicks > 0 ? 0xFFFFA36B : 0xFFAEB7C3, false);
-        if (mouseY >= height - 20) this.hoveredControlTooltip = List.of(
-            Component.translatable("screen.anvilcraftplasticraft.molding.workspace.navigation"),
-            Component.translatable("screen.anvilcraftplasticraft.molding.workspace.precision"));
+        if (mouseY >= height - 20) {
+            this.hoveredControlTooltip = List.of(
+                Component.translatable("screen.anvilcraftplasticraft.molding.workspace.navigation"),
+                Component.translatable("screen.anvilcraftplasticraft.molding.workspace.precision"));
+        }
     }
 
     private void drawWorkspaceButton(GuiGraphics graphics, GuiRect rect, String key,
@@ -6019,6 +6055,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             case REDO -> this.editor.redo();
             case FOCUS -> focusSelection();
             case DONE -> toggleWorkspace();
+            default -> throw new IllegalStateException("未知工作区操作 " + action);
         }
         refreshNumericFields();
         syncElementSelectionAnchor();
@@ -6045,8 +6082,10 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                     this.editor.selection().contains(row.id()) ? 0xFF435A78 : 0xFF353E49);
             }
             int indent = Math.min(row.depth() * 8, Math.max(8, width / 3));
-            if (row.group()) graphics.drawString(this.font, this.collapsedGroups.contains(row.id()) ? ">" : "v",
-                x + indent + 2, y + 4, 0xFFABB8C9, false);
+            if (row.group()) {
+                graphics.drawString(this.font, this.collapsedGroups.contains(row.id()) ? ">" : "v",
+                    x + indent + 2, y + 4, 0xFFABB8C9, false);
+            }
             String name = this.font.plainSubstrByWidth(row.name(), Math.max(8, width - indent - 45));
             graphics.drawString(this.font, name, x + indent + 12, y + 4,
                 row.locked() ? 0xFF9097A2 : row.visible() ? 0xFFE4E9F1 : 0xFF777F8B, false);
@@ -6058,9 +6097,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                     "screen.anvilcraftplasticraft.molding.workspace.outliner_" + action));
             }
         }
-        if (rows.isEmpty()) graphics.drawString(this.font,
-            this.font.plainSubstrByWidth(Component.translatable("screen.anvilcraftplasticraft.molding.workspace.empty").getString(), width),
-            x + 3, this.workspaceLayout.outlinerY() + 5, 0xFF8995A4, false);
+        if (rows.isEmpty()) {
+            String empty = Component.translatable("screen.anvilcraftplasticraft.molding.workspace.empty").getString();
+            graphics.drawString(this.font, this.font.plainSubstrByWidth(empty, width),
+                x + 3, this.workspaceLayout.outlinerY() + 5, 0xFF8995A4, false);
+        }
         if (rows.size() > visible) {
             int track = visible * 16;
             int thumb = Math.max(8, track * visible / rows.size());
@@ -6075,7 +6116,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         int color = visible ? 0xFFCAD5E3 : 0xFF687380;
         graphics.renderOutline(x, y + 2, 10, 6, color);
         graphics.fill(x + 4, y + 3, x + 6, y + 7, color);
-        if (!visible) for (int i = 0; i < 10; i++) graphics.fill(x + i, y + i, x + i + 1, y + i + 1, color);
+        if (!visible) {
+            for (int i = 0; i < 10; i++) {
+                graphics.fill(x + i, y + i, x + i + 1, y + i + 1, color);
+            }
+        }
     }
 
     private static void drawOutlinerLock(GuiGraphics graphics, int x, int y, boolean locked) {
@@ -6108,7 +6153,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         int x = this.workspaceLayout.sidebarX() + 4;
         int width = this.workspaceLayout.sidebarWidth() - 8;
         if (!new GuiRect(x, this.workspaceLayout.outlinerY(), width,
-            this.workspaceLayout.outlinerRows() * 16).contains(0, 0, mouseX, mouseY)) return false;
+            this.workspaceLayout.outlinerRows() * 16).contains(0, 0, mouseX, mouseY)) {
+            return false;
+        }
         List<MoldingOutliner.Row> rows = outlinerRows();
         int visible = this.workspaceLayout.outlinerRows();
         if (button == 0 && rows.size() > visible && mouseX >= x + width - 4) {

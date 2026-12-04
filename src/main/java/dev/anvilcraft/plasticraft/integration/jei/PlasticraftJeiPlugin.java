@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.integration.jei;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.gui.screen.PlasticMoldingChamberScreen;
+import dev.anvilcraft.plasticraft.client.molding.editor.MoldingGuiTransform;
 import dev.anvilcraft.plasticraft.init.PlasticraftRecipeTypes;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.recipe.CondenserRecipe;
@@ -17,12 +18,12 @@ import mezz.jei.api.gui.builder.IClickableIngredientFactory;
 import mezz.jei.api.gui.handlers.IGhostIngredientHandler;
 import mezz.jei.api.gui.handlers.IGuiContainerHandler;
 import mezz.jei.api.ingredients.ITypedIngredient;
-import mezz.jei.api.runtime.IClickableIngredient;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.registration.IGuiHandlerRegistration;
 import mezz.jei.api.registration.IRecipeCatalystRegistration;
 import mezz.jei.api.registration.IRecipeCategoryRegistration;
 import mezz.jei.api.registration.IRecipeRegistration;
+import mezz.jei.api.runtime.IClickableIngredient;
 import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Rect2i;
@@ -177,7 +178,7 @@ public final class PlasticraftJeiPlugin implements IModPlugin {
                 return Optional.empty();
             }
             Rect2i bounds = screen.slotBounds(slot);
-            if (!bounds.contains((int) Math.floor(mouseX), (int) Math.floor(mouseY))) {
+            if (!MoldingGuiTransform.containsScreenPoint(bounds, mouseX, mouseY)) {
                 return Optional.empty();
             }
             return factory.createBuilder(slot.getItem()).buildWithArea(bounds);

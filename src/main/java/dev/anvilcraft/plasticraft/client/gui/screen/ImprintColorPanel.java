@@ -154,7 +154,7 @@ final class ImprintColorPanel {
             EditBox box = box(field);
             int padding = Math.max(0, (field.width - 2 - Minecraft.getInstance().font.width(box.getValue())) / 2);
             box.setX(left + field.left + 1 + padding);
-            graphics.enableScissor(box.getX(), box.getY() - 1, box.getRight(), box.getBottom());
+            MoldingGuiGraphics.enableScissor(graphics, box.getX(), box.getY() - 1, box.getRight(), box.getBottom());
             box.render(graphics, mouseX, mouseY, partialTick);
             graphics.disableScissor();
         }
@@ -196,7 +196,7 @@ final class ImprintColorPanel {
     private void drawCursors(GuiGraphics graphics) {
         int cx = left + 5 + Math.round(canvas.saturation() * LAST);
         int cy = top + 27 + Math.round((1f - canvas.value()) * LAST);
-        graphics.enableScissor(left + 5, top + 27, left + 5 + SIZE, top + 27 + SIZE);
+        MoldingGuiGraphics.enableScissor(graphics, left + 5, top + 27, left + 5 + SIZE, top + 27 + SIZE);
         graphics.fill(cx - 1, cy - 2, cx + 2, cy - 1, 0xFF111111);
         graphics.fill(cx - 1, cy + 2, cx + 2, cy + 3, 0xFF111111);
         graphics.fill(cx - 2, cy - 1, cx - 1, cy + 2, 0xFF111111);
@@ -225,7 +225,7 @@ final class ImprintColorPanel {
             int color = ImprintPalette.representativeColor(dye);
             if ((mask & (1 << dye.getId())) != 0) {
                 graphics.fill(x, top + 89, x + 4, top + 96, color);
-                graphics.blit(PIGMENT_BEAD, x, top + 89, 0, 0, 4, 7, 4, 7);
+                MoldingGuiGraphics.withAlphaBlend(() -> graphics.blit(PIGMENT_BEAD, x, top + 89, 0, 0, 4, 7, 4, 7));
                 if (menu.modelEditable() && inside(mouseX, mouseY, 8 + 4 * i, 89, 4, 7)) {
                     hovered = i;
                 }
@@ -239,7 +239,7 @@ final class ImprintColorPanel {
         if (hovered >= 0 && elapsed < GLINT_DURATION) {
             drawGlint(graphics, left + 8 + 4 * hovered, top + 89, (float) elapsed / GLINT_DURATION);
         }
-        graphics.blit(PIGMENT_GLASS, left + 8, top + 89, 0, 0, 64, 7, 64, 7);
+        MoldingGuiGraphics.withAlphaBlend(() -> graphics.blit(PIGMENT_GLASS, left + 8, top + 89, 0, 0, 64, 7, 64, 7));
         if (menu.modelEditable() && inside(mouseX, mouseY, 7, 88, 66, 9) && carriedDye() != null) {
             graphics.renderOutline(left + 7, top + 88, 66, 9, 0xDFFFFFFF);
         }

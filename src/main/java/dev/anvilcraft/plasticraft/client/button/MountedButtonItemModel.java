@@ -24,10 +24,12 @@ public final class MountedButtonItemModel extends BlockEntityWithoutLevelRendere
     }
 
     @Override
-    public void renderByItem(ItemStack stack, ItemDisplayContext context, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
-        BigRedButtonBlockEntityRenderer.model(BigRedButtonBlockEntityRenderer.BASE, pose, buffers, light, overlay);
+    public void renderByItem(ItemStack stack, ItemDisplayContext context, PoseStack pose, MultiBufferSource buffers,
+                             int light, int overlay) {
+        var target = StickerRenderTarget.forItem(context);
+        BigRedButtonBlockEntityRenderer.model(BigRedButtonBlockEntityRenderer.BASE, pose, buffers, light, overlay, target);
         BigRedButtonBlockEntityRenderer.renderCap(stack.getComponents(), null,
             Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false),
-            pose, buffers, light, overlay, context == ItemDisplayContext.GUI, StickerRenderTarget.forItem(context));
+            pose, buffers, light, overlay, context == ItemDisplayContext.GUI, target);
     }
 }

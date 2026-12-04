@@ -121,7 +121,8 @@ public final class MountedBlockProjection {
             plastic = PlasticEntityRenderTransforms.canonicalize(plastic);
         }
         this.plastic = plastic;
-        this.translucent = plastic != null && (PlasticEntityRenderHelper.isTransparent(plastic) || stack.getItem() instanceof ResinAnvilItem);
+        this.translucent = plastic != null
+            && (PlasticEntityRenderHelper.isTransparent(plastic) || stack.getItem() instanceof ResinAnvilItem);
         this.molded = stack.has(PlasticraftDataComponents.MOLDED_PLASTIC.get()) ? BottleCapModel.get(mounted.material()) : null;
         this.stickers = this.plastic == null || this.molded != null ? null : MountedStickers.from(stack, null, this.translucent);
         this.chromatic = mounted.state().is(ModBlocks.CHROMATIC_STONE.get());
@@ -190,7 +191,8 @@ public final class MountedBlockProjection {
                 this.view == null ? null : this.view.getBlockEntity(pos), visible));
         });
         this.fit = footprint.fit(mount);
-        this.entityOutline = this.parts.stream().anyMatch(Part::visible) ? null : PlasticSelectionGeometry.fromShape(mount.outline(Direction.UP, false));
+        this.entityOutline = this.parts.stream().anyMatch(Part::visible) ? null
+            : PlasticSelectionGeometry.fromShape(mount.outline(Direction.UP, false));
     }
 
     static MountedBlockProjection get(MountedButtonBlock block, @Nullable BigRedButtonBlockEntity host) {
@@ -223,6 +225,10 @@ public final class MountedBlockProjection {
 
     public static Fit fit(MountedButtonBlock block) {
         return get(block, null).fit;
+    }
+
+    Fit fit() {
+        return this.fit;
     }
 
     @Nullable SelectionPart entityOutline() {
@@ -298,10 +304,6 @@ public final class MountedBlockProjection {
         return this.local;
     }
 
-    Fit fit() {
-        return this.fit;
-    }
-
     void render(float partialTick, PoseStack pose, MultiBufferSource buffers, int light, int overlay,
                 Direction facing, @Nullable Double dance, boolean orthographic,
                 StickerRenderTarget target) {
@@ -312,7 +314,8 @@ public final class MountedBlockProjection {
         pose.pushPose();
         try {
             if (this.chromatic) {
-                BigRedButtonBlockEntityRenderer.model(BigRedButtonBlockEntityRenderer.chromaticModel(this.mounted), pose, buffers, light, overlay);
+                BigRedButtonBlockEntityRenderer.model(BigRedButtonBlockEntityRenderer.chromaticModel(this.mounted),
+                    pose, buffers, light, overlay, target);
                 return;
             }
             var state = this.plastic;
@@ -407,18 +410,21 @@ public final class MountedBlockProjection {
             if (!fluid.isEmpty()) {
                 this.capture.setIdentity();
                 var surface = part.surfaces.computeIfAbsent(ItemBlockRenderTypes.getRenderLayer(fluid), key -> new MountedWorldModel());
-                dispatcher.renderLiquid(part.pos, this.view, new VertexConsumerWithPose(surface, this.capture.last(), part.pos), part.state, fluid);
+                dispatcher.renderLiquid(part.pos, this.view, new VertexConsumerWithPose(surface, this.capture.last(), part.pos),
+                    part.state, fluid);
             }
         }
     }
 
-    private void renderPart(Part part, float tick, PoseStack pose, MultiBufferSource buffers, int light, int overlay, @Nullable Double dance) {
+    private void renderPart(Part part, float tick, PoseStack pose, MultiBufferSource buffers, int light, int overlay,
+                            @Nullable Double dance) {
         var client = Minecraft.getInstance();
         var dispatcher = client.getBlockRenderer();
         if (this.view == null) {
             if (!part.visible && part.offset.equals(BlockPos.ZERO) && part.state.hasBlockEntity()) {
                 pose.translate(0.5, 0.5, 0.5);
-                client.getItemRenderer().renderStatic(this.mounted.material().create(), ItemDisplayContext.NONE, light, overlay, pose, buffers, null, 0);
+                client.getItemRenderer().renderStatic(this.mounted.material().create(), ItemDisplayContext.NONE, light, overlay,
+                    pose, buffers, null, 0);
             } else {
                 dispatcher.renderSingleBlock(part.state, pose, buffers, light, overlay);
             }

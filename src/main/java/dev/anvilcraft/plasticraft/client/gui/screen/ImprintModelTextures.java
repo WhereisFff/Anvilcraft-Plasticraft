@@ -207,9 +207,9 @@ final class ImprintModelTextures {
 
         void draw(GuiGraphics graphics, int x, int y, int w, int h) {
             if (sprite == null) {
-                graphics.blit(id, x, y, 0, 0, w, h, w, h);
+                MoldingGuiGraphics.withAlphaBlend(() -> graphics.blit(id, x, y, 0, 0, w, h, w, h));
             } else {
-                graphics.blit(x, y, 0, w, h, sprite);
+                MoldingGuiGraphics.withAlphaBlend(() -> graphics.blit(x, y, 0, w, h, sprite));
             }
         }
     }

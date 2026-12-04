@@ -49,6 +49,11 @@ public record MoldingGuiTransform(double scale, double originX, double originY) 
             (int) Math.ceil(this.toScreenY(y + height)) - top);
     }
 
+    public static boolean containsScreenPoint(Rect2i bounds, double x, double y) {
+        return x >= bounds.getX() && x < bounds.getX() + bounds.getWidth()
+            && y >= bounds.getY() && y < bounds.getY() + bounds.getHeight();
+    }
+
     public double toLogicalX(double screenX) {
         return (screenX - this.originX) / this.scale;
     }
