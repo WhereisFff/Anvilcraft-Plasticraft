@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.gametest;
 
+import dev.anvilcraft.plasticraft.molding.machine.MoldingResourceFilter;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.MoldingRegionPart;
 import dev.anvilcraft.plasticraft.block.Plastic3DPrintingComponentBlock;
@@ -101,6 +102,106 @@ public final class PlasticMoldingChamberGameTests {
     private static final double EPSILON = 1.0E-8D;
 
     private PlasticMoldingChamberGameTests() {
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "17x7x9", floor = true)
+    @TestHolder(description = "同格堆叠超算以四倍速注泥，双格超算合并三层注泥并以十六倍速泵至容量上限")
+    static void acceleratedCasting(ExtendedGameTestHelper helper) {
+        int cost = MoldingPowerBridge.energyPerWorkingTick();
+        for (int count : List.of(1, 2)) {
+            var chamber = placeChamber(helper, new BlockPos(count == 1 ? 4 : 12, 2, 2));
+            check(chamber.replaceEditableModel(cubeModel(28), chamber.revision()).accepted(), "浇铸模型未载入");
+            chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT, ModBlocks.SPACETIME_SUPERCOMPUTER.asStack(2));
+            if (count == 2) {
+                chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2, ModBlocks.SPACETIME_SUPERCOMPUTER.asStack());
+            }
+            check(chamber.requestLock().accepted(), "超算浇铸未锁定");
+            int clay = chamber.requiredClayBalls();
+            int claySlot = PlasticMoldingChamberBlockEntity.CLAY_SLOT;
+            chamber.inventory().setItem(claySlot, new ItemStack(Items.CLAY_BALL, clay));
+            int speed = count == 1 ? 4 : 16;
+            int fillTicks = Math.ceilDiv(12, speed);
+            int capacity = chamber.batchFluidCapacity();
+            int rate = 250 * speed;
+            int pumpTicks = Math.ceilDiv(capacity, rate);
+            int budget = (fillTicks + pumpTicks) * cost;
+            chamber.energyStorage().receiveEnergy(budget, false);
+            for (int step = 1; step <= fillTicks; step++) {
+                tick(chamber, 1);
+                int progress = Math.min(12, step * speed);
+                int consumed = Math.ceilDiv(clay * (progress / 4), 3);
+                check(chamber.moldFillProgress() == progress && chamber.moldedClayBalls() == consumed
+                    && chamber.inventory().getItem(claySlot).getCount() == clay - consumed
+                    && chamber.energyStored() == budget - step * cost, count + " 格超算注泥进度、分层扣泥或单刻用电错误");
+            }
+            check(chamber.fluidHandler().fill(new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), capacity + 1),
+                IFluidHandler.FluidAction.EXECUTE) == capacity + 1, "测试熔体未完整注入");
+            for (int step = 1; step <= pumpTicks; step++) {
+                tick(chamber, 1);
+                int pumped = Math.min(capacity, step * rate);
+                check(chamber.batchFluidAmount() == pumped && chamber.stagingFluidAmount() == capacity + 1 - pumped
+                    && chamber.energyStored() == (pumpTicks - step) * cost, count + " 格超算泵速、批次容量或单刻用电错误");
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x7x9", floor = true)
+    @TestHolder(description = "菜单与水平物流共用资源过滤，切换和清除过滤保留原有物品")
+    static void resourceFiltersApplyToMenuAndAutomation(ExtendedGameTestHelper helper) {
+        var chamber = placeChamber(helper, new BlockPos(4, 2, 2));
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(chamber.getBlockPos().getCenter());
+        chamber.openMenu(player);
+        var menu = (PlasticMoldingChamberMenu) player.containerMenu;
+        int index = PlasticMoldingChamberBlockEntity.RESOURCE_SLOT;
+        var slot = menu.getSlot(index);
+        var port = helper.getLevel().getCapability(Capabilities.ItemHandler.BLOCK, chamber.getBlockPos(), Direction.EAST);
+        if (port == null) {
+            throw new GameTestAssertException("成型舱东侧缺少物品接口");
+        }
+        check(!MoldingResourceFilter.CREATIVE_GENERATOR.selectable() && MoldingResourceFilter.NONE.selectable(),
+            "资源槽菜单应隐藏创造发电机，并保留清除过滤选项");
+        for (var filter : MoldingResourceFilter.values()) {
+            check(chamber.applyMachineAction(player, menu.sessionId(), chamber.revision(), MoldingMachineAction.SET_RESOURCE_FILTER,
+                filter.protocolId()).accepted() && menu.resourceFilter(0) == filter, "菜单未同步资源过滤项 " + filter);
+            for (var candidate : MoldingResourceFilter.values()) {
+                if (candidate == MoldingResourceFilter.NONE) {
+                    continue;
+                }
+                var stack = candidate.displayStack();
+                boolean accepts = filter == MoldingResourceFilter.NONE || candidate == filter;
+                check(slot.mayPlace(stack) == accepts && chamber.inventory().canPlaceItem(index, stack) == accepts,
+                    filter + " 手动投料错误处理 " + candidate);
+                check(port.insertItem(1, stack, true).isEmpty() == accepts,
+                    filter + " 水平物流错误处理 " + candidate);
+                check(!slot.hasItem(), "未提交的自动投料改变了资源槽");
+            }
+        }
+        var computer = ModBlocks.SPACETIME_SUPERCOMPUTER.asStack();
+        slot.safeInsert(computer.copy());
+        check(chamber.setResourceFilter(0, MoldingResourceFilter.PLASTIC_MELT, chamber.revision()).accepted()
+            && ItemStack.matches(slot.getItem(), computer), "切换过滤时丢失原有超算");
+        check(!port.insertItem(1, computer, true).isEmpty() && port.extractItem(1, 1, false).getCount() == 1,
+            "切换过滤后旧物品未被限制为只出不进");
+        var bucket = PlasticraftItems.UNIVERSAL_PLASTIC_MELT_BUCKET.asStack();
+        PlasticMeltColor.set(bucket, DyeColor.RED);
+        slot.safeInsert(bucket.copy());
+        menu.getSlot(PlasticMoldingChamberMenu.PLAYER_SLOT_START).set(bucket.copy());
+        menu.quickMoveStack(player, PlasticMoldingChamberMenu.PLAYER_SLOT_START);
+        check(ItemStack.matches(slot.getItem(), bucket.copyWithCount(2)), "快捷移动未将同色熔体桶合堆");
+        check(port.extractItem(1, 2, false).getCount() == 2, "水平物流未取出完整的同色熔体桶堆叠");
+        check(chamber.setResourceFilter(0, MoldingResourceFilter.NONE, chamber.revision()).accepted(), "左格未清除熔体过滤");
+        var second = menu.getSlot(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2);
+        check(second.safeInsert(bucket.copy()).isEmpty(), "右格未接收同色熔体桶");
+        menu.getSlot(PlasticMoldingChamberMenu.PLAYER_SLOT_START).set(bucket.copy());
+        menu.quickMoveStack(player, PlasticMoldingChamberMenu.PLAYER_SLOT_START);
+        check(!slot.hasItem() && ItemStack.matches(second.getItem(), bucket.copyWithCount(2)), "左格空闲时快捷投料未优先与右格合堆");
+        check(slot.safeInsert(computer.copy()).isEmpty() && ItemStack.matches(slot.getItem(), computer), "清除过滤后未恢复手动投入超算");
+        player.discard();
+        helper.succeed();
     }
 
     @GameTest(timeoutTicks = 20)
@@ -319,7 +420,7 @@ public final class PlasticMoldingChamberGameTests {
         EditableMoldingModel model = cubeModel(20.0D);
         check(chamber.replaceEditableModel(model, chamber.revision()).accepted(), "production model was rejected");
         check(chamber.requiredClayBalls() == 0, "editable chamber retained a clay reservation");
-        check(chamber.clayLimit() == 256, "clay limit did not default to 256");
+        check(chamber.clayLimit() == 250, "clay limit did not default to 250");
         check(chamber.setClayLimit(64, chamber.revision()).accepted(), "clay refill limit was rejected");
         check(chamber.energyStorage().receiveEnergy(MoldingPowerBridge.capacity(), false)
             == MoldingPowerBridge.capacity(), "energy buffer did not accept one super-capacitor charge");
@@ -362,14 +463,14 @@ public final class PlasticMoldingChamberGameTests {
 
         IFluidHandler fluids = chamber.fluidHandler();
         FluidStack melt = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 8000);
-        check(fluids.fill(melt, IFluidHandler.FluidAction.EXECUTE) == 8000,
-            "staging tank did not accept 8 B of plastic melt");
+        check(fluids.fill(melt, IFluidHandler.FluidAction.EXECUTE) == 7876,
+            "31 个剩余粘土球应占用 124 mB 暂存空间");
         tick(chamber, 1);
-        check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 7750,
+        check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 7626,
             "melt pump did not transfer exactly 250 mB in one tick");
         check(fluids.fill(melt.copyWithAmount(250), IFluidHandler.FluidAction.EXECUTE) == 250,
             "released staging capacity could not be refilled");
-        check(chamber.stagingFluidAmount() == 8000 && chamber.batchFluidAmount() == 250,
+        check(chamber.stagingFluidAmount() == 7876 && chamber.batchFluidAmount() == 250,
             "staging and batch tanks did not retain independent capacities");
 
         FluidStack redMelt = melt.copyWithAmount(1000);
@@ -459,23 +560,28 @@ public final class PlasticMoldingChamberGameTests {
 
         IFluidHandler fluids = chamber.fluidHandler();
         FluidStack melt = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 8000);
-        check(fluids.fill(melt, IFluidHandler.FluidAction.EXECUTE) == 8000,
-            "batch return staging tank did not fill");
+        check(fluids.fill(melt.copyWithAmount(7400), IFluidHandler.FluidAction.EXECUTE) == 7400,
+            "暂存罐未接收第一批熔体");
         tick(chamber, 1);
-        check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 7750,
+        check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 7150,
             "batch return setup did not pump 250 mB");
         check(chamber.unlock().accepted(), "batch melt did not return to available staging space");
-        check(chamber.batchFluidAmount() == 0 && chamber.stagingFluidAmount() == 8000,
-            "successful unlock did not atomically restore the full 8 B staging amount");
+        check(chamber.batchFluidAmount() == 0 && chamber.stagingFluidAmount() == 7400
+            && chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getCount() == 150,
+            "解锁应先退回全部熔体，再将 49 个成模粘土球放入剩余空间");
+        var region = PlasticMoldingChamberStructure.regionBounds(chamber.getBlockPos(), Direction.NORTH);
+        var overflow = helper.getLevel().getEntitiesOfClass(ItemEntity.class, region, item -> item.getItem().is(Items.CLAY_BALL));
+        check(overflow.stream().mapToInt(item -> item.getItem().getCount()).sum() == 52, "解锁未将多余的 52 个粘土球掉落在成型区");
+        overflow.forEach(ItemEntity::discard);
 
         check(chamber.requestLock().accepted(), "second batch return cycle did not lock");
         tick(chamber, PlasticMoldingChamberBlockEntity.MOLD_FILL_TICKS + 1);
-        check(fluids.fill(melt.copyWithAmount(250), IFluidHandler.FluidAction.EXECUTE) == 250,
-            "batch return setup could not refill released staging space");
+        check(fluids.fill(melt.copyWithAmount(600), IFluidHandler.FluidAction.EXECUTE) == 600,
+            "第二次注模释放的暂存空间未接受补料");
         PlasticMoldingChamberBlockEntity.MachineOutcome rejected = chamber.unlock();
         check(!rejected.accepted() && rejected.reason().equals("drain_batch_first"),
             "unlock accepted a batch that could not fully return to staging");
-        check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 8000,
+        check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 7750,
             "rejected unlock partially moved or discarded batch melt");
         helper.succeed();
     }
@@ -559,19 +665,19 @@ public final class PlasticMoldingChamberGameTests {
     @TestHolder(description = "Clay limit persists and redstone mode responds only to new rising edges")
     static void clayLimitPersistenceAndRedstoneEdge(ExtendedGameTestHelper helper) {
         PlasticMoldingChamberBlockEntity chamber = placeChamber(helper, new BlockPos(4, 2, 2));
-        check(chamber.clayLimit() == 256, "clay limit did not default to 256");
-        ItemStack fullStack = new ItemStack(Items.CLAY_BALL, 256);
+        check(chamber.clayLimit() == 250, "clay limit did not default to 250");
+        ItemStack fullStack = new ItemStack(Items.CLAY_BALL, 250);
         check(chamber.clayItemHandler().insertItem(0, fullStack, false).isEmpty(),
             "clay capability retained the item default stack limit");
-        check(chamber.clayItemHandler().getStackInSlot(0).getCount() == 256,
-            "clay capability did not retain 256 balls");
-        ItemStack synchronizedStack = new ItemStack(Items.CLAY_BALL, 256);
+        check(chamber.clayItemHandler().getStackInSlot(0).getCount() == 250,
+            "clay capability did not retain 250 balls");
+        ItemStack synchronizedStack = new ItemStack(Items.CLAY_BALL, 250);
         var synchronizedInventory = PlasticMoldingChamberBlockEntity.createInventory();
         synchronizedInventory.setItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT, synchronizedStack);
-        check(synchronizedInventory.getItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getCount() == 256,
+        check(synchronizedInventory.getItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getCount() == 250,
             "client-side menu inventory truncated a synchronized clay stack to 64");
         check(chamber.clayItemHandler().insertItem(0, new ItemStack(Items.CLAY_BALL), false).getCount() == 1,
-            "clay capability exceeded its default 256-ball limit");
+            "clay capability exceeded its default 250-ball limit");
         PlasticMoldingChamberBlockEntity fullRestored = new PlasticMoldingChamberBlockEntity(
             PlasticraftBlockEntities.PLASTIC_MOLDING_CHAMBER.get(),
             chamber.getBlockPos(),
@@ -581,9 +687,9 @@ public final class PlasticMoldingChamberGameTests {
             chamber.saveWithoutMetadata(helper.getLevel().registryAccess()),
             helper.getLevel().registryAccess()
         );
-        check(fullRestored.inventory().getItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getCount() == 256,
-            "save/load truncated the 256-ball clay stack");
-        chamber.clayItemHandler().extractItem(0, 256, false);
+        check(fullRestored.inventory().getItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getCount() == 250,
+            "save/load truncated the 250-ball clay stack");
+        chamber.clayItemHandler().extractItem(0, 250, false);
         check(chamber.setClayLimit(1, chamber.revision()).accepted(), "valid clay limit was rejected");
         ItemStack remainder = chamber.clayItemHandler().insertItem(
             0,

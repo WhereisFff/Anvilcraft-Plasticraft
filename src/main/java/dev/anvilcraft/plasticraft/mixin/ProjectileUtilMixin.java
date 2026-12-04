@@ -1,6 +1,8 @@
 package dev.anvilcraft.plasticraft.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.anvilcraft.plasticraft.api.entity.ShapedCollisionEntity;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticProjectileCollision;
@@ -14,14 +16,13 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
 
 import java.util.Optional;
 import java.util.function.Predicate;
 
 @Mixin(ProjectileUtil.class)
 abstract class ProjectileUtilMixin {
-    @Redirect(
+    @WrapOperation(
         method = {
             "getEntityHitResult(Lnet/minecraft/world/entity/Entity;"
                 + "Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/Vec3;"
@@ -39,15 +40,15 @@ abstract class ProjectileUtilMixin {
         )
     )
     private static Optional<Vec3> plasticraft$clipRealSurface(
-        AABB bounds, Vec3 start, Vec3 end,
+        AABB bounds, Vec3 start, Vec3 end, Operation<Optional<Vec3>> original,
         @Local(ordinal = 2) Entity target, @Local(argsOnly = true) Entity shooter
     ) {
         return shooter instanceof Projectile && target instanceof ShapedCollisionEntity shaped
             ? PlasticProjectileCollision.clip(shaped, start, end)
-            : bounds.clip(start, end);
+            : original.call(bounds, start, end);
     }
 
-    @Redirect(
+    @WrapOperation(
         method = "getEntityHitResult(Lnet/minecraft/world/entity/Entity;"
             + "Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/Vec3;"
             + "Lnet/minecraft/world/phys/AABB;Ljava/util/function/Predicate;D)"
@@ -58,12 +59,12 @@ abstract class ProjectileUtilMixin {
         )
     )
     private static boolean plasticraft$containsRealSurface(
-        AABB bounds, Vec3 point,
+        AABB bounds, Vec3 point, Operation<Boolean> original,
         @Local(ordinal = 2) Entity target, @Local(argsOnly = true) Entity shooter
     ) {
         return shooter instanceof Projectile && target instanceof ShapedCollisionEntity shaped
             ? PlasticProjectileCollision.contains(shaped, point)
-            : bounds.contains(point);
+            : original.call(bounds, point);
     }
 
     // 原版此重载只返回目标中心，塑料命中还需保留真实表面位置供后续命中处理使用。

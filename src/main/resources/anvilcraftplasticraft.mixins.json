@@ -4,6 +4,7 @@
   "package": "dev.anvilcraft.plasticraft.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "MoldingResourceDragMixin",
     "AbstractArrowCollisionMixin",
     "AdhesiveEntityLifecycleMixin",
     "BaseLaserBlockEntityMixin",
@@ -24,11 +25,13 @@
     "ItemEntityCollisionMixin",
     "LevelBondedPistonDropMixin",
     "LargeCauldronBlockMixin",
+    "LevelCollisionMixin",
     "LivingEntityLargeCauldronMixin",
     "LivingEntityResinHeadMixin",
     "PistonBaseBlockMixin",
     "PistonMovingBlockEntityMixin",
     "PistonStructureResolverMixin",
+    "PlasticCauldronRecipeMixin",
     "PlasticWorldChangeMixin",
     "PlasticCrateSearchMixin",
     "PlasticCrateStorageAccessMixin",
@@ -42,6 +45,11 @@
     "VillagerExperienceAccessor"
   ],
   "client": [
+    "WheelScreenAccessor",
+    "HammerWheelDirectionInvoker",
+    "HammerWheelLabelInvoker",
+    "HammerWheelModelMixin",
+    "MoldingResourceDragPreviewMixin",
     "CreativeModeInventoryScreenMixin",
     "CreativeModeInventoryScreenAccessor",
     "CreativeModeTabAccessor",

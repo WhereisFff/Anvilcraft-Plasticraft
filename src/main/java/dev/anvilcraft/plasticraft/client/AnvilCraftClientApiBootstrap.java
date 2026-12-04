@@ -5,7 +5,6 @@ import dev.anvilcraft.lib.v2.multiblock.dynamic.definition.MultiblockDefinition;
 import dev.anvilcraft.lib.v2.util.predicate.BlockStatePredicate;
 import dev.anvilcraft.plasticraft.block.IgnitedFluidEffects;
 import dev.anvilcraft.plasticraft.client.renderer.IgnitedFluidFlameRenderer;
-import dev.anvilcraft.plasticraft.client.renderer.MoldingBlueprintDiskPreviewRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticOilCatalysisRenderer;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
@@ -15,7 +14,6 @@ import dev.dubhe.anvilcraft.block.entity.fluid.PipeCheckValveBlockEntity;
 import dev.dubhe.anvilcraft.block.fluid.PipeBlock;
 import dev.dubhe.anvilcraft.client.renderer.blockentity.FishTankRenderHooks;
 import dev.dubhe.anvilcraft.client.renderer.blockentity.LargeCauldronRenderHooks;
-import dev.dubhe.anvilcraft.client.support.StructureDiskPreviewSupport;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.util.LevelLike;
 import dev.dubhe.anvilcraft.util.RecipeUtil;
@@ -45,7 +43,6 @@ public final class AnvilCraftClientApiBootstrap {
 
     public static void register() {
         RecipeUtil.registerLevelLikeCustomizer(AnvilCraftClientApiBootstrap::seedCondenserValves);
-        StructureDiskPreviewSupport.registerPreviewHandler(MoldingBlueprintDiskPreviewRenderer::renderPreviewAt);
         LargeCauldronRenderHooks.register(new LargeCauldronRenderHooks.Handler() {
             @Override
             public boolean showVanillaFire(LargeCauldronBlockEntity cauldron) {

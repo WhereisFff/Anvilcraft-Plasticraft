@@ -6,6 +6,7 @@ import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.HardenedResinAnvilBlock;
 import dev.anvilcraft.plasticraft.block.HardenedResinCauldronBlock;
 import dev.anvilcraft.plasticraft.block.HighViscosityResinFluidBlock;
+import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.block.piston.HighViscosityPistonBudget;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.ElasticPlasticEntity;
@@ -2962,8 +2963,7 @@ public final class PlasticAnvilGameTests {
             anvil,
             1.0F
         );
-        NeoForge.EVENT_BUS.post(new AnvilEvent.BeforeInWorldRecipe(event));
-        NeoForge.EVENT_BUS.post(new AnvilEvent.AfterInWorldRecipe(event));
+        NeoForge.EVENT_BUS.post(event);
 
         for (int index = 0; index < pots.size(); index++) {
             HardenedResinCauldronEntity pot = pots.get(index);
@@ -2974,6 +2974,70 @@ public final class PlasticAnvilGameTests {
             pot.discard();
         }
         helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 50)
+    @EmptyTemplate(value = "17x9x12", floor = true)
+    @TestHolder(description = "原版和塑料铁砧跨格自由下落时，底面的方块锅、实体锅和方块化锅各加工一次")
+    static void fallingAnvilsProcessFourCauldrons(ExtendedGameTestHelper helper) {
+        List<Runnable> assertions = new ArrayList<>();
+        for (boolean vanilla : List.of(false, true)) {
+            for (int blockCount : List.of(0, 2, 4)) {
+                BlockPos corner = new BlockPos(3 + blockCount * 2, 2, vanilla ? 8 : 3);
+                for (int i = 0; i < 4; i++) {
+                    BlockPos pos = corner.offset(i % 2 - 1, 0, i / 2 - 1);
+                    String name = (vanilla ? "原版铁砧" : "硬化树脂铁砧") + "，锅位 " + pos;
+                    if (i < blockCount) {
+                        helper.setBlock(pos, Blocks.CAULDRON);
+                        Vec3 center = helper.absolutePos(pos).getCenter();
+                        ItemEntity input = new ItemEntity(helper.getLevel(), center.x, center.y + 0.125, center.z,
+                            new ItemStack(Items.STICK, 2), 0, 0, 0);
+                        input.setNoGravity(true);
+                        helper.getLevel().addFreshEntity(input);
+                        AABB cell = new AABB(helper.absolutePos(pos));
+                        assertions.add(() -> {
+                            List<ItemEntity> items = helper.getLevel().getEntitiesOfClass(ItemEntity.class, cell);
+                            check(items.stream().filter(item -> item.getItem().is(Items.STICK))
+                                .mapToInt(item -> item.getItem().getCount()).sum() == 1, name + " 应剩余一根木棍");
+                            check(items.stream().filter(item -> item.getItem().is(Items.DIAMOND))
+                                .mapToInt(item -> item.getItem().getCount()).sum() == 1, name + " 应产出一颗钻石");
+                        });
+                    } else {
+                        HardenedResinCauldronEntity pot = createPot(helper, Vec3.atBottomCenterOf(pos), PlasticEntityOrientation.DEFAULT);
+                        pot.setNoGravity(true);
+                        if (blockCount == 2 && i == 2) {
+                            helper.setBlock(pos, pot.getDisplayState().setValue(AbstractPlasticEntityBlock.BONDED, true));
+                            var bonded = (BondedEntityBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(pos));
+                            check(bonded != null && bonded.initialize(pot, pot.getDisplayState(), Direction.UP,
+                                PlasticEntityOrientation.DEFAULT, true), name + " 方块化失败");
+                            pot.discard();
+                            pot = (HardenedResinCauldronEntity) bonded.getOrCreateRenderEntity();
+                        }
+                        HardenedResinCauldronEntity target = pot;
+                        check(target.getInput().insertItem(0, new ItemStack(Items.STICK, 2), false).isEmpty(),
+                            name + " 无法装入木棍");
+                        assertions.add(() -> {
+                            check(countItem(target.getInput(), Items.STICK) == 1, name + " 应剩余一根木棍");
+                            check(countItem(target.getOutput(), Items.DIAMOND) == 1, name + " 应产出一颗钻石");
+                        });
+                    }
+                }
+                BlockPos start = corner.above(4);
+                if (vanilla) {
+                    helper.setBlock(start, Blocks.ANVIL);
+                    FallingBlockEntity anvil = FallingBlockEntity.fall(
+                        helper.getLevel(), helper.absolutePos(start), Blocks.ANVIL.defaultBlockState()
+                    );
+                    anvil.setPos(Vec3.atLowerCornerOf(helper.absolutePos(start)));
+                } else {
+                    createAnvil(helper, Vec3.atLowerCornerOf(start));
+                }
+            }
+        }
+        helper.runAfterDelay(35, () -> {
+            assertions.forEach(Runnable::run);
+            helper.succeed();
+        });
     }
 
     @GameTest(timeoutTicks = 20)
@@ -3018,8 +3082,7 @@ public final class PlasticAnvilGameTests {
             anvil,
             1.0F
         );
-        NeoForge.EVENT_BUS.post(new AnvilEvent.BeforeInWorldRecipe(event));
-        NeoForge.EVENT_BUS.post(new AnvilEvent.AfterInWorldRecipe(event));
+        NeoForge.EVENT_BUS.post(event);
 
         for (HardenedResinCauldronEntity pot : pots) {
             if (pot == center) {
@@ -5417,6 +5480,50 @@ public final class PlasticAnvilGameTests {
             .orElseThrow(() -> new GameTestAssertException("plastic entity has no interaction shape"));
         Vec3 center = faceBox.getCenter();
         return new Vec3(faceBox.maxX - entity.getX(), center.y - entity.getY(), center.z - entity.getZ());
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x5x7", floor = true)
+    @TestHolder(description = "A cauldron retains items and fluid until it breaks and creative attacks drop only its contents")
+    static void cauldronDestructionDropsContents(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        for (GameType mode : List.of(GameType.SURVIVAL, GameType.CREATIVE)) {
+            boolean creative = mode == GameType.CREATIVE;
+            Vec3 relativePos = new Vec3(creative ? 6.5d : 2.5d, 2, 3.5d);
+            HardenedResinCauldronEntity cauldron = createPot(helper, relativePos, PlasticEntityOrientation.DEFAULT);
+            var input = cauldron.getInput();
+            var fluids = cauldron.getFluidHandler();
+            check(input.insertItem(0, new ItemStack(Items.COBBLESTONE, 3), false).isEmpty(), "could not fill cauldron input");
+            check(fluids.fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE) == 1000,
+                "could not fill cauldron with water");
+            AABB bounds = cauldron.getBoundingBox().inflate(1);
+            var attack = level.damageSources().playerAttack(helper.makeMockPlayer(mode));
+            check(cauldron.hurt(attack, 1f), mode + " first hit was rejected");
+            if (!creative) {
+                check(cauldron.isAlive(), "first survival hit destroyed the cauldron");
+                check(countItem(input, Items.COBBLESTONE) == 3, "first survival hit changed the cauldron input");
+                check(fluids.getFluidInTank(0).is(Fluids.WATER) && fluids.getFluidInTank(0).getAmount() == 1000,
+                    "first survival hit changed the stored water");
+                check(level.getEntitiesOfClass(ItemEntity.class, bounds).isEmpty(), "first survival hit dropped cauldron items");
+                check(cauldron.hurt(attack, 1f), "second survival hit was rejected");
+            }
+            check(cauldron.isRemoved(), mode + " did not destroy the cauldron");
+            var drops = level.getEntitiesOfClass(ItemEntity.class, bounds);
+            int contents = 0;
+            int bodies = 0;
+            for (ItemEntity drop : drops) {
+                ItemStack stack = drop.getItem();
+                if (stack.is(Items.COBBLESTONE)) {
+                    contents += stack.getCount();
+                }
+                if (stack.is(PlasticraftBlocks.HARDEND_RESIN_CAULDRON.asItem())) {
+                    bodies += stack.getCount();
+                }
+            }
+            check(contents == 3, mode + " destruction did not drop all of the cauldron input");
+            check(bodies == (creative ? 0 : 1), mode + " destruction dropped the wrong number of cauldrons");
+        }
+        helper.succeed();
     }
 
     private static int countItem(IItemHandler handler, Item item) {

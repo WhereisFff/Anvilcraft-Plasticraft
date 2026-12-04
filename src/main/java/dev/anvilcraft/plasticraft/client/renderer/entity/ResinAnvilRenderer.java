@@ -1,7 +1,8 @@
 package dev.anvilcraft.plasticraft.client.renderer.entity;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import dev.anvilcraft.plasticraft.client.gui.screen.PlasticHammerScreen;
+import dev.anvilcraft.plasticraft.client.event.PlasticHammerInteractionHandler;
+import dev.anvilcraft.plasticraft.client.renderer.HammerWheelAxes;
 import dev.anvilcraft.plasticraft.entity.ResinAnvilEntity;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
@@ -32,7 +33,7 @@ public class ResinAnvilRenderer extends EntityRenderer<ResinAnvilEntity> {
         MultiBufferSource buffers,
         int packedLight
     ) {
-        PlasticHammerScreen.HammerPreview preview = PlasticHammerScreen.getPreview(entity);
+        var preview = PlasticHammerInteractionHandler.getPreview(entity);
         if (preview != null) {
             pose.pushPose();
             PlasticEntityRenderTransforms.applyPreview(pose, entity, preview.orientation());
@@ -47,7 +48,7 @@ public class ResinAnvilRenderer extends EntityRenderer<ResinAnvilEntity> {
             pose.popPose();
             pose.pushPose();
             PlasticEntityRenderTransforms.applyWorldAlignedPreview(pose, entity);
-            PlasticEntityRenderHelper.renderHammerAxis(entity, this.dispatcher, pose, buffers);
+            HammerWheelAxes.render(entity, this.dispatcher, pose, buffers);
             pose.popPose();
             super.render(entity, yaw, partialTick, pose, buffers, packedLight);
             return;

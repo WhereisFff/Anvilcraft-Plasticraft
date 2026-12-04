@@ -7,8 +7,8 @@ import dev.anvilcraft.plasticraft.client.renderer.ClearPlasticRenderTypes;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
-import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexHull;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import net.minecraft.core.BlockPos;
@@ -89,6 +89,11 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
         if (!ClearPlasticRenderTypes.isDeferredPassActive() || !isTransparent(entity)) return delegate;
         Vec3 camera = ClearPlasticRenderTypes.deferredCamera();
         float partialTick = ClearPlasticRenderTypes.deferredPartialTick();
+        if (isWobbling(entity, partialTick)) {
+            return shadeBlockFaces
+                ? new TransparentPlasticFaceCullingVertexConsumer(entity, delegate, OccluderBuckets.EMPTY, List.of(), camera, true)
+                : delegate;
+        }
         // 成型网格按源 Cube 保留表面，自身内部相接的实体面同样参与遮挡。
         CachedOccluders self = cached(entity, partialTick);
         List<PlanarOccluder> neighbours = new ArrayList<>();
@@ -98,7 +103,9 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
             UniversalPlasticEntity.class,
             entity.getBoundingBox().inflate(CONTACT_EPSILON)
         )) {
-            if (other == entity || !other.isAlive() || !matches(entity, other)) continue;
+            if (other == entity || !other.isAlive() || !matches(entity, other) || isWobbling(other, partialTick)) {
+                continue;
+            }
             CachedOccluders neighbour = cached(other, partialTick);
             neighbours.addAll(neighbour.shared());
             if (!neighbour.volumes().isEmpty()) {
@@ -140,6 +147,10 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
         return isTransparent(other)
             && source.getDisplayState().getBlock() == other.getDisplayState().getBlock()
             && source.getDisplayTint() == other.getDisplayTint();
+    }
+
+    private static boolean isWobbling(UniversalPlasticEntity entity, float partialTick) {
+        return isLiveWorldEntity(entity) && PlasticEntityRenderTransforms.hitWobbleAngle(entity, partialTick) != 0;
     }
 
     private static boolean isLiveWorldEntity(UniversalPlasticEntity entity) {

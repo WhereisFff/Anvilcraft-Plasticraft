@@ -93,6 +93,27 @@ public final class PlasticraftLanguageData {
             "container.anvilcraftplasticraft.plastic_molding_chamber",
             "Plastic Molding Chamber"
         );
+        provider.add("screen.anvilcraftplasticraft.molding.clay_balls", "Clay balls: %1$s / %2$s (%3$s mB)");
+        provider.add("screen.anvilcraftplasticraft.molding.molded_clay", "Molded: %1$s / %2$s required");
+        provider.add("screen.anvilcraftplasticraft.molding.mode_roller_hint", "Scroll or drag horizontally to switch mode");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_slot.menu_hint", "Right-click to open menu");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.clear", "Clear filter");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.none", "Accepts all resource items");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.capacitor", "Charges the molding chamber");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.super_capacitor", "Charges the molding chamber");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.plastic_melt", "Supplies plastic melt");
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.resource_filter.multiphase_transcendium",
+            "Bypasses product type restrictions"
+        );
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.resource_filter.creative_generator",
+            "Waives material costs and model limits"
+        );
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.resource_filter.spacetime_supercomputer",
+            "4× speed in one slot, 16× in both slots"
+        );
         provider.add("screen.anvilcraftplasticraft.molding.search_type", "Search type");
         provider.add("screen.anvilcraftplasticraft.molding.search_json", "Search model");
         provider.add("screen.anvilcraftplasticraft.molding.rename", "Rename");
@@ -411,7 +432,7 @@ public final class PlasticraftLanguageData {
         provider.add("message.anvilcraftplasticraft.molding.not_locked", "Model is not locked");
         provider.add("message.anvilcraftplasticraft.molding.processing", "Processing transaction is active");
         provider.add("message.anvilcraftplasticraft.molding.drain_batch_first", "Drain the forming batch first");
-        provider.add("message.anvilcraftplasticraft.molding.invalid_clay_limit", "Clay limit must be 1 to 256");
+        provider.add("message.anvilcraftplasticraft.molding.invalid_clay_limit", "Clay limit must be 1 to 250");
         provider.add("message.anvilcraftplasticraft.molding.fluid_interaction_failed", "Fluid container interaction failed");
         provider.add("message.anvilcraftplasticraft.molding.invalid_machine_action", "Invalid machine action");
         provider.add("message.anvilcraftplasticraft.molding.reserved_clay", "Return reserved clay first");
@@ -556,6 +577,13 @@ public final class PlasticraftLanguageData {
         provider.add("gui.anvilcraftplasticraft.category.condenser", "Condensation");
         // JEI 开放催化页面：四种塑料熔体的催化剂、环境要求与非消耗说明。
         provider.add("gui.anvilcraftplasticraft.category.plastic_melt_catalysis", "Plastic Melt Catalysis");
+        provider.add("jei.anvilcraftplasticraft.condenser.layer", "Layer %s");
+        provider.add(
+            "jei.anvilcraftplasticraft.condenser.layer_tooltip",
+            "Condenses in condenser tower layer %s from bottom"
+        );
+        provider.add("jei.anvilcraftplasticraft.plasma_jet.normal", "Plasma Jet");
+        provider.add("jei.anvilcraftplasticraft.plasma_jet.enhanced", "Enhanced Plasma Jet");
         provider.add("jei.anvilcraftplasticraft.plastic_melt_catalysis.catalyst", "Catalyst efficiency:\n%s%%");
         provider.add("jei.anvilcraftplasticraft.plastic_melt_catalysis.not_consumed", "Catalysts are not consumed");
         provider.add("jei.anvilcraftplasticraft.plastic_melt_catalysis.heat", "Requires heat directly below");

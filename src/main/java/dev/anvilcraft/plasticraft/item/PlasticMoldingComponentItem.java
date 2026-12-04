@@ -9,8 +9,9 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.BlockHitResult;
 
-public class Plastic3DPrintingComponentItem extends BlockItem {
-    public Plastic3DPrintingComponentItem(Block block, Properties properties) {
+/** 两种成型舱组件共用顶部安装交互和放置预览。 */
+public class PlasticMoldingComponentItem extends BlockItem {
+    public PlasticMoldingComponentItem(Block block, Properties properties) {
         super(block, properties);
     }
 

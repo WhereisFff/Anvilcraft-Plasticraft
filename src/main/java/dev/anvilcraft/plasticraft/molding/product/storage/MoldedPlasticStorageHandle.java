@@ -109,10 +109,15 @@ public final class MoldedPlasticStorageHandle {
             return Optional.empty();
         }
         MoldedPlasticData value = current.orElseThrow();
-        if (value.storageId().isEmpty() && !create) {
-            MoldedPlasticCrateStorage empty = new MoldedPlasticCrateStorage(new UUID(0, 0));
-            empty.initializeCapacity(value.capacity());
-            return Optional.of(empty);
+        if (!create) {
+            Optional<MoldedPlasticCrateStorage> existing = value.storageId()
+                .flatMap(id -> Storages.get().get(id, MoldedPlasticCrateStorage.class));
+            if (existing.isPresent()) {
+                return existing;
+            }
+            MoldedPlasticCrateStorage preview = new MoldedPlasticCrateStorage(value.storageId().orElse(new UUID(0, 0)));
+            preview.initializeCapacity(value.capacity());
+            return Optional.of(preview);
         }
         UUID id = value.storageId().orElseGet(UUID::randomUUID);
         MoldedPlasticCrateStorage storage = Storages.get().getOrCreate(id, MoldedPlasticCrateStorage.class);

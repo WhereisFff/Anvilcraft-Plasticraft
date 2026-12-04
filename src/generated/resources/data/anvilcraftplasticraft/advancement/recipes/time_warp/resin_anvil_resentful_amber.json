@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:resin_anvil_resentful_amber"
+        "recipe": "anvilcraftplasticraft:time_warp/resin_anvil_resentful_amber"
       },
       "trigger": "minecraft:recipe_unlocked"
     }
@@ -26,7 +26,7 @@
   ],
   "rewards": {
     "recipes": [
-      "anvilcraftplasticraft:resin_anvil_resentful_amber"
+      "anvilcraftplasticraft:time_warp/resin_anvil_resentful_amber"
     ]
   }
 }

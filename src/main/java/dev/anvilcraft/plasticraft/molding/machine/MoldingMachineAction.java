@@ -7,7 +7,11 @@ public enum MoldingMachineAction {
     SET_CLAY_LIMIT(2),
     INTERACT_STAGING_FLUID(3),
     // 保留协议 ID，成型方式现由顶部是否安装打印组件自动判定。
-    SET_FORMING_MODE(4);
+    SET_FORMING_MODE(4),
+    SET_RESOURCE_FILTER(6),
+    SET_RESOURCE_LIMIT(7),
+    SET_RESOURCE_FILTER_2(8),
+    SET_RESOURCE_LIMIT_2(9);
 
     private final int protocolId;
 

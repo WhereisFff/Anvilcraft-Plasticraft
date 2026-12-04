@@ -6,8 +6,9 @@ import dev.anvilcraft.plasticraft.init.PlasticraftMenuTypes;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintDisk;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintSummary;
-import dev.anvilcraft.plasticraft.molding.machine.MoldingProductionMode;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingFormingMode;
+import dev.anvilcraft.plasticraft.molding.machine.MoldingProductionMode;
+import dev.anvilcraft.plasticraft.molding.machine.MoldingResourceFilter;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingWaitReason;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingCommand;
@@ -23,24 +24,27 @@ import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.ContainerData;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.SimpleContainerData;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
 import java.util.function.IntSupplier;
 
 /** 成型舱界面菜单；模型编辑本身通过带修订号的语义命令同步。 */
 public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
-    public static final int MACHINE_SLOT_COUNT = 3;
+    public static final int MACHINE_SLOT_COUNT = 4;
     public static final int PLAYER_SLOT_START = MACHINE_SLOT_COUNT;
     public static final int PLAYER_SLOT_END = PLAYER_SLOT_START + 36;
+    private static final int RESOURCE_DATA_STRIDE = 4;
+    private static final int RESOURCE_EFFECT_PULSE_DATA = 28;
+    private final int[] initialResourceEffectPulses = {-1, -1};
     private final BlockPos chamberPos;
     private final Player player;
     private final ContainerData machineData;
@@ -74,6 +78,9 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
         this.revision = snapshot.revision();
         this.model = snapshot.model();
         this.machineData = chamber.menuData();
+        for (int i = 0; i < 2; i++) {
+            this.initialResourceEffectPulses[i] = this.resourceEffectPulse(i);
+        }
         this.addSlots(chamber.inventory(), playerInventory);
         this.addDataSlots(this.machineData);
     }
@@ -94,6 +101,10 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
         this.revision = buffer.readVarLong();
         this.model = MoldingModelStreams.readModel(buffer);
         this.machineData = new SimpleContainerData(PlasticMoldingChamberBlockEntity.MENU_DATA_COUNT);
+        for (int i = 0; i < 2; i++) {
+            this.machineData.set(26 + i * RESOURCE_DATA_STRIDE, PlasticMoldingChamberBlockEntity.DEFAULT_RESOURCE_LIMIT);
+            this.machineData.set(RESOURCE_EFFECT_PULSE_DATA + i * RESOURCE_DATA_STRIDE, -1);
+        }
         this.addSlots(PlasticMoldingChamberBlockEntity.createInventory(), playerInventory);
         this.addDataSlots(this.machineData);
     }
@@ -267,7 +278,31 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
     }
 
     public boolean structureComplete() {
-        return this.machineData.get(11) != 0;
+        return (this.machineData.get(11) & PlasticMoldingChamberBlockEntity.FLAG_STRUCTURE_COMPLETE) != 0;
+    }
+
+    public boolean gridCharging() {
+        return (this.machineData.get(11) & PlasticMoldingChamberBlockEntity.FLAG_GRID_CHARGING) != 0;
+    }
+
+    public MoldingResourceFilter resourceFilter(int index) {
+        return MoldingResourceFilter.fromProtocolId(this.machineData.get(25 + index * RESOURCE_DATA_STRIDE));
+    }
+
+    public int resourceLimit(int index) {
+        return this.machineData.get(26 + index * RESOURCE_DATA_STRIDE);
+    }
+
+    public int resourceEffectKind(int index) {
+        return this.machineData.get(27 + index * RESOURCE_DATA_STRIDE);
+    }
+
+    public int resourceEffectPulse(int index) {
+        return this.machineData.get(RESOURCE_EFFECT_PULSE_DATA + index * RESOURCE_DATA_STRIDE);
+    }
+
+    public int initialResourceEffectPulse(int index) {
+        return this.initialResourceEffectPulses[index];
     }
 
     public boolean canUndo() {
@@ -325,38 +360,78 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
     }
 
     @Override
+    public void setData(int id, int value) {
+        super.setData(id, value);
+        if (id == RESOURCE_EFFECT_PULSE_DATA || id == RESOURCE_EFFECT_PULSE_DATA + RESOURCE_DATA_STRIDE) {
+            int index = (id - RESOURCE_EFFECT_PULSE_DATA) / RESOURCE_DATA_STRIDE;
+            if (this.initialResourceEffectPulses[index] < 0) {
+                this.initialResourceEffectPulses[index] = value;
+            }
+        }
+    }
+
+    @Override
+    public void clicked(int slotIndex, int button, ClickType input, Player player) {
+        if (slotIndex == PlasticMoldingChamberBlockEntity.DISK_SLOT && !this.getSlot(slotIndex).isActive()) {
+            return;
+        }
+        if (slotIndex == PlasticMoldingChamberBlockEntity.CLAY_SLOT || slotIndex == PlasticMoldingChamberBlockEntity.RESOURCE_SLOT
+            || slotIndex == PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2) {
+            Slot slot = this.getSlot(slotIndex);
+            ItemStack stored = slot.getItem();
+            // 数字键会将整组直接写入背包，扩容槽只能交换玩家可持有的一组。
+            if (input == ClickType.SWAP && (button >= 0 && button < 9 || button == 40)
+                && stored.getCount() > stored.getMaxStackSize()) {
+                if (player.getInventory().getItem(button).isEmpty() && slot.mayPickup(player)) {
+                    player.getInventory().setItem(button, slot.safeTake(stored.getMaxStackSize(), Integer.MAX_VALUE, player));
+                }
+                return;
+            }
+        }
+        super.clicked(slotIndex, button, input, player);
+    }
+
+    @Override
     public ItemStack quickMoveStack(Player player, int index) {
         Slot slot = this.slots.get(index);
-        if (!slot.hasItem()) return ItemStack.EMPTY;
+        if (!slot.hasItem()) {
+            return ItemStack.EMPTY;
+        }
         ItemStack stack = slot.getItem();
         ItemStack copy = stack.copy();
         if (index < MACHINE_SLOT_COUNT) {
-            if (index == PlasticMoldingChamberBlockEntity.RESOURCE_SLOT && this.creativeOverrideLocked()) {
+            if (!slot.mayPickup(player)) {
                 return ItemStack.EMPTY;
             }
-            if (!this.moveItemStackTo(stack, PLAYER_SLOT_START, PLAYER_SLOT_END, true)) return ItemStack.EMPTY;
+            if (!this.moveItemStackTo(stack, PLAYER_SLOT_START, PLAYER_SLOT_END, true)) {
+                return ItemStack.EMPTY;
+            }
         } else if (stack.is(Items.CLAY_BALL)) {
-            if (!this.moveItemStackTo(stack, PlasticMoldingChamberBlockEntity.CLAY_SLOT, 1, false)) {
-                return ItemStack.EMPTY;
-            }
+            this.getSlot(PlasticMoldingChamberBlockEntity.CLAY_SLOT).safeInsert(stack);
         } else if (MoldingBlueprintDisk.isStructureDisk(stack)) {
-            if (!this.moveItemStackTo(stack, PlasticMoldingChamberBlockEntity.DISK_SLOT, 2, false)) {
-                return ItemStack.EMPTY;
-            }
-        } else if (PlasticMoldingChamberBlockEntity.isResourceInput(stack)) {
-            if (!this.moveItemStackTo(
-                stack,
-                PlasticMoldingChamberBlockEntity.RESOURCE_SLOT,
-                PlasticMoldingChamberBlockEntity.RESOURCE_SLOT + 1,
-                false
-            )) {
+            if (!this.getSlot(PlasticMoldingChamberBlockEntity.DISK_SLOT).mayPlace(stack)
+                || !this.moveItemStackTo(stack, PlasticMoldingChamberBlockEntity.DISK_SLOT, 2, false)) {
                 return ItemStack.EMPTY;
             }
         } else {
+            Slot first = this.getSlot(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT);
+            Slot second = this.getSlot(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2);
+            if (!first.hasItem() && ItemStack.isSameItemSameComponents(second.getItem(), stack)) {
+                second.safeInsert(stack);
+                first.safeInsert(stack);
+            } else {
+                first.safeInsert(stack);
+                second.safeInsert(stack);
+            }
+        }
+        if (stack.getCount() == copy.getCount()) {
             return ItemStack.EMPTY;
         }
-        if (stack.isEmpty()) slot.setByPlayer(ItemStack.EMPTY);
-        else slot.setChanged();
+        if (stack.isEmpty()) {
+            slot.setByPlayer(ItemStack.EMPTY);
+        } else {
+            slot.setChanged();
+        }
         return copy;
     }
 
@@ -374,10 +449,10 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
         this.addSlot(new FilteredSlot(
             machine,
             PlasticMoldingChamberBlockEntity.CLAY_SLOT,
-            9,
-            143,
+            -10000,
+            -10000,
             Filter.CLAY,
-            this::clayLimit
+            () -> PlasticMoldingChamberBlockEntity.clayCapacity(this.clayLimit(), this.stagingFluidAmount())
         ));
         this.addSlot(new FilteredSlot(
             machine,
@@ -387,13 +462,8 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
             Filter.DISK,
             () -> 1
         ));
-        this.addSlot(new ResourceSlot(
-            machine,
-            PlasticMoldingChamberBlockEntity.RESOURCE_SLOT,
-            63,
-            178,
-            () -> !this.creativeOverrideLocked()
-        ));
+        this.addSlot(new ResourceSlot(machine, PlasticMoldingChamberBlockEntity.RESOURCE_SLOT, 42, 180, 0));
+        this.addSlot(new ResourceSlot(machine, PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2, 64, 180, 1));
         for (int row = 0; row < 3; row++) {
             for (int column = 0; column < 9; column++) {
                 this.addSlot(new Slot(inventory, column + row * 9 + 9, 94 + column * 18, 144 + row * 18));
@@ -409,7 +479,7 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
         DISK
     }
 
-    private static final class FilteredSlot extends Slot {
+    private final class FilteredSlot extends Slot {
         private final Filter filter;
         private final IntSupplier limit;
 
@@ -429,9 +499,21 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
         @Override
         public boolean mayPlace(ItemStack stack) {
             return switch (this.filter) {
-                case CLAY -> stack.is(Items.CLAY_BALL);
-                case DISK -> MoldingBlueprintDisk.isStructureDisk(stack);
+                case CLAY -> stack.is(Items.CLAY_BALL) && this.getItem().getCount() < this.getMaxStackSize()
+                    && (this.getItem().getCount() <= this.getItem().getMaxStackSize()
+                    || ItemStack.isSameItemSameComponents(this.getItem(), stack));
+                case DISK -> this.isActive() && MoldingBlueprintDisk.isStructureDisk(stack);
             };
+        }
+
+        @Override
+        public ItemStack remove(int amount) {
+            return super.remove(this.filter == Filter.CLAY ? Math.min(amount, this.getItem().getMaxStackSize()) : amount);
+        }
+
+        @Override
+        public boolean mayPickup(Player player) {
+            return this.isActive() && super.mayPickup(player);
         }
 
         @Override
@@ -445,22 +527,41 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
         }
     }
 
-    private static final class ResourceSlot extends Slot {
-        private final BooleanSupplier mayPickup;
+    /** 拖拽分配与点击投料均使用成型舱设定的容量。 */
+    public final class ResourceSlot extends Slot {
+        private final int resourceIndex;
 
-        private ResourceSlot(Container container, int slot, int x, int y, BooleanSupplier mayPickup) {
+        private ResourceSlot(Container container, int slot, int x, int y, int resourceIndex) {
             super(container, slot, x, y);
-            this.mayPickup = mayPickup;
+            this.resourceIndex = resourceIndex;
         }
 
         @Override
         public boolean mayPlace(ItemStack stack) {
-            return PlasticMoldingChamberBlockEntity.isResourceInput(stack);
+            ItemStack stored = this.getItem();
+            // 光标交换也会在单格拖拽结束时触发，超出单组时只允许合堆。
+            return resourceFilter(this.resourceIndex).matches(stack) && (stored.getCount() <= stored.getMaxStackSize()
+                || ItemStack.isSameItemSameComponents(stored, stack));
+        }
+
+        @Override
+        public int getMaxStackSize() {
+            return resourceLimit(this.resourceIndex);
+        }
+
+        @Override
+        public int getMaxStackSize(ItemStack stack) {
+            return resourceLimit(this.resourceIndex);
+        }
+
+        @Override
+        public ItemStack remove(int amount) {
+            return super.remove(Math.min(amount, this.getItem().getMaxStackSize()));
         }
 
         @Override
         public boolean mayPickup(Player player) {
-            return this.mayPickup.getAsBoolean();
+            return !creativeOverrideLocked() || !PlasticMoldingChamberBlockEntity.isCreativeGenerator(this.getItem());
         }
     }
 }

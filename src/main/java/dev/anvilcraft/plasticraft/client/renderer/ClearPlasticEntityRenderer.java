@@ -1,10 +1,10 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
-import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.vertex.PoseStack;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
-import dev.anvilcraft.plasticraft.client.gui.screen.PlasticHammerScreen;
+import dev.anvilcraft.plasticraft.client.event.PlasticHammerInteractionHandler;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderHelper;
 import dev.anvilcraft.plasticraft.client.renderer.entity.UniversalPlasticEntityRenderer;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
@@ -15,8 +15,8 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
-import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -49,7 +49,7 @@ public final class ClearPlasticEntityRenderer {
         if (blockEntity.isInitialized() && blockEntity.isHammerDeflected()) return false;
         if (blockEntity.isInitialized()
             && (!(blockEntity.getOrCreateRenderEntity() instanceof UniversalPlasticEntity plastic)
-                || !PlasticEntityRenderHelper.isTransparent(plastic))) {
+                || !PlasticEntityRenderHelper.isTransparent(plastic) || PlasticHammerInteractionHandler.getPreview(plastic) != null)) {
             return false;
         }
         DEFERRED_BLOCK_ENTITIES.add(blockEntity);
@@ -144,7 +144,7 @@ public final class ClearPlasticEntityRenderer {
             if (!(entity instanceof UniversalPlasticEntity plastic)
                 || !plastic.isAlive()
                 || !PlasticEntityRenderHelper.isTransparent(plastic)
-                || PlasticHammerScreen.getPreview(plastic) != null) {
+                || PlasticHammerInteractionHandler.getPreview(plastic) != null) {
                 continue;
             }
             plastics.add(new DeferredPlastic(plastic, partialTick, cameraDistance(plastic, partialTick, camera)));

@@ -10,9 +10,7 @@ import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
-import dev.dubhe.anvilcraft.AnvilCraft;
 import dev.dubhe.anvilcraft.client.init.ModRenderTypes;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -20,16 +18,11 @@ import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.BakedModel;
-import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 
 /** 实体化塑料制品共用的方块模型渲染逻辑。 */
 public final class PlasticEntityRenderHelper {
-    private static final ModelResourceLocation HAMMER_AXIS_MODEL = ModelResourceLocation.standalone(
-        AnvilCraft.of("block/axis")
-    );
-
     private PlasticEntityRenderHelper() {
     }
 
@@ -202,28 +195,6 @@ public final class PlasticEntityRenderHelper {
     }
 
     /** 渲染固定在世界坐标轴上的蓝色方向轴。 */
-    public static void renderHammerAxis(
-        AbstractPlasticEntity entity,
-        BlockRenderDispatcher dispatcher,
-        PoseStack pose,
-        MultiBufferSource buffers
-    ) {
-        BlockState state = PlasticEntityRenderTransforms.canonicalize(entity.getDisplayState());
-        VertexConsumer consumer = buffers.getBuffer(ModRenderTypes.TRANSLUCENT_COLORED_OVERLAY);
-        BakedModel axis = Minecraft.getInstance().getModelManager().getModel(HAMMER_AXIS_MODEL);
-        dispatcher.getModelRenderer().renderModel(
-            pose.last(),
-            consumer,
-            state,
-            axis,
-            1.0F,
-            1.0F,
-            1.0F,
-            LightTexture.FULL_BRIGHT,
-            OverlayTexture.NO_OVERLAY
-        );
-    }
-
     private static final class PreviewColorVertexConsumer implements VertexConsumer {
         private final VertexConsumer delegate;
         private final int red;

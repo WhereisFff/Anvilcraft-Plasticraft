@@ -36,7 +36,7 @@ import dev.anvilcraft.plasticraft.item.HardenedResinAnvilItem;
 import dev.anvilcraft.plasticraft.item.HardenedResinCauldronItem;
 import dev.anvilcraft.plasticraft.item.HighViscosityResinBlockItem;
 import dev.anvilcraft.plasticraft.item.PlasticMoldingChamberItem;
-import dev.anvilcraft.plasticraft.item.Plastic3DPrintingComponentItem;
+import dev.anvilcraft.plasticraft.item.PlasticMoldingComponentItem;
 import dev.anvilcraft.plasticraft.item.ResinAnvilItem;
 import dev.anvilcraft.plasticraft.item.UniversalPlasticBlockItem;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
@@ -134,7 +134,7 @@ public final class PlasticraftBlocks {
                     )
                     .build());
             })
-            .item(Plastic3DPrintingComponentItem::new)
+            .item(PlasticMoldingComponentItem::new)
             .model((context, provider) -> provider.withExistingParent(
                 context.getName(),
                 provider.modLoc("block/print_component")

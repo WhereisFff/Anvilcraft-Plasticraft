@@ -663,7 +663,7 @@ public final class PlasticEntityPhysics {
     }
 
     /**
-     * 返回本次落地要逐格发布落砧事件的全部位置，首个元素固定为 {@link #landingPosition} 的中心格。
+     * 返回本次落地要逐格发布落砧事件的全部位置，若中心格被覆盖，首个元素为 {@link #landingPosition} 的中心格。
      * 制品底面可以横跨多格，只要某格被底面压到就算被砸到，因此按重力面所在平面上的碰撞子盒逐格展开覆盖范围。
      * 只取抵达该平面的子盒：悬在上方的部位没有参与这次冲击，否则紧贴其下方的侧面方块会被误判为被砸。
      */
@@ -675,13 +675,38 @@ public final class PlasticEntityPhysics {
         List<AABB> components = collisionComponents(entity, entity.getBoundingBox());
         if (components.isEmpty()) return List.of(centerCell);
         double facePlane = faceCoordinate(enclosingBounds(components), gravityDirection);
-        Set<BlockPos> positions = new LinkedHashSet<>();
-        positions.add(centerCell);
+        LinkedHashSet<BlockPos> positions = new LinkedHashSet<>();
         for (AABB component : components) {
             if (Math.abs(faceCoordinate(component, gravityDirection) - facePlane) > FACE_EPSILON) continue;
             addFaceCells(positions, component, gravityDirection.getAxis(), centerCell);
         }
+        if (positions.remove(centerCell)) {
+            positions.addFirst(centerCell);
+        }
         return List.copyOf(positions);
+    }
+
+    /** 检查抵达冲击平面的子盒是否与目标在两个切向轴上都有效重叠。 */
+    public static boolean overlapsImpactFace(FallingBlockEntity anvil, Direction direction, AABB target) {
+        AABB bounds = ShapedCollisionEntity.collisionBounds(anvil);
+        double plane = faceCoordinate(bounds, direction);
+        for (AABB component : collisionComponents(anvil, anvil.getBoundingBox())) {
+            if (Math.abs(faceCoordinate(component, direction) - plane) > FACE_EPSILON) {
+                continue;
+            }
+            boolean overlaps = true;
+            for (Direction.Axis axis : Direction.Axis.values()) {
+                if (axis != direction.getAxis()
+                    && Math.min(component.max(axis), target.max(axis)) - Math.max(component.min(axis), target.min(axis)) <= FACE_EPSILON) {
+                    overlaps = false;
+                    break;
+                }
+            }
+            if (overlaps) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 重力轴固定在底面所在格，另两轴按子盒的覆盖范围展开。 */
@@ -765,7 +790,7 @@ public final class PlasticEntityPhysics {
         }
     }
 
-    private static double faceCoordinate(AABB box, Direction direction) {
+    public static double faceCoordinate(AABB box, Direction direction) {
         return switch (direction) {
             case DOWN -> box.minY;
             case UP -> box.maxY;

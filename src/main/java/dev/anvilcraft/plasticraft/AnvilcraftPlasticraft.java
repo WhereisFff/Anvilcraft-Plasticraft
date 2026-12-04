@@ -163,7 +163,7 @@ public final class AnvilcraftPlasticraft {
         event.registerBlockEntity(
             Capabilities.ItemHandler.BLOCK,
             PlasticraftBlockEntities.PLASTIC_MOLDING_CHAMBER.get(),
-            (chamber, side) -> side == Direction.UP || side == Direction.DOWN ? null : chamber.clayItemHandler()
+            (chamber, side) -> side == Direction.UP || side == Direction.DOWN ? null : chamber.itemHandler()
         );
         event.registerBlockEntity(
             Capabilities.FluidHandler.BLOCK,

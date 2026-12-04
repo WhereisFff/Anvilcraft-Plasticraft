@@ -18,11 +18,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.Direction;
-import net.minecraft.util.Mth;
 import net.minecraft.util.FastColor;
+import net.minecraft.util.Mth;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -303,9 +304,20 @@ public final class MoldedPlasticMeshRenderer {
         int packedLight,
         FluidLayerRenderPass renderPass
     ) {
+        renderFluidLayers(prepared, pose, buffers, packedLight, renderPass, false);
+    }
+
+    static void renderItemTankFluids(PreparedTankFluids prepared, PoseStack pose, MultiBufferSource buffers, int packedLight) {
+        renderFluidLayers(prepared, pose, buffers, packedLight, FluidLayerRenderPass.ALL, true);
+    }
+
+    private static void renderFluidLayers(
+        PreparedTankFluids prepared, PoseStack pose, MultiBufferSource buffers, int packedLight,
+        FluidLayerRenderPass renderPass, boolean item
+    ) {
         if (prepared.layers.isEmpty()) return;
         PoseStack.Pose lastPose = pose.last();
-        boolean deferredPass = ClearPlasticRenderTypes.isDeferredPassActive();
+        boolean deferredPass = !item && ClearPlasticRenderTypes.isDeferredPassActive();
         for (PreparedFluidLayer layer : prepared.layers) {
             FluidStack fluid = layer.fluid;
             IClientFluidTypeExtensions properties = IClientFluidTypeExtensions.of(fluid.getFluid());
@@ -316,7 +328,7 @@ public final class MoldedPlasticMeshRenderer {
                     ? ClearPlasticRenderTypes.moldedFluid()
                     : opaque
                         ? RenderType.entityCutoutNoCull(InventoryMenu.BLOCK_ATLAS)
-                        : RenderType.translucent()
+                          : item ? Sheets.translucentCullBlockSheet() : RenderType.translucent()
             );
             TextureAtlasSprite sprite = Minecraft.getInstance()
                 .getTextureAtlas(InventoryMenu.BLOCK_ATLAS)

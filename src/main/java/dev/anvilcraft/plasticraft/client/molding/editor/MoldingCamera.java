@@ -66,17 +66,19 @@ public final class MoldingCamera {
         this.target.add(right.mul(-horizontal * scale)).add(up.mul(vertical * scale));
     }
 
-    public void zoom(double amount) {
-        if (!Double.isFinite(amount)) return;
-        if (this.preset == MoldingViewPreset.PERSPECTIVE) {
-            this.distance = Math.clamp(this.distance * Math.pow(1.1D, amount), MIN_DISTANCE, MAX_DISTANCE);
-        } else {
-            this.orthographicSpan = Math.clamp(
-                this.orthographicSpan * Math.pow(1.1D, amount),
-                MIN_ORTHOGRAPHIC_SPAN,
-                MAX_ORTHOGRAPHIC_SPAN
-            );
+    public boolean zoom(double amount) {
+        if (!Double.isFinite(amount)) {
+            return false;
         }
+        if (this.preset == MoldingViewPreset.PERSPECTIVE) {
+            double before = this.distance;
+            this.distance = Math.clamp(this.distance * Math.pow(1.1D, amount), MIN_DISTANCE, MAX_DISTANCE);
+            return before != this.distance;
+        }
+        double before = this.orthographicSpan;
+        this.orthographicSpan = Math.clamp(this.orthographicSpan * Math.pow(1.1D, amount),
+            MIN_ORTHOGRAPHIC_SPAN, MAX_ORTHOGRAPHIC_SPAN);
+        return before != this.orthographicSpan;
     }
 
     public void focus(Vector3d center, double extent) {

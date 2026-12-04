@@ -46,7 +46,13 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
     private final Map<EditorDrawPhase, CachedBuffer> buffers = new EnumMap<>(EditorDrawPhase.class);
     private final MoldingViewportCompositor1211 compositor = new MoldingViewportCompositor1211();
     private final ByteBufferBuilder blockBuffer = new ByteBufferBuilder(BLOCK_BUFFER_CAPACITY);
-    private final MultiBufferSource.BufferSource blockBuffers = MultiBufferSource.immediate(this.blockBuffer);
+    private final ByteBufferBuilder translucentBuffer = new ByteBufferBuilder(Sheets.translucentCullBlockSheet().bufferSize());
+    private final MultiBufferSource.BufferSource blockBuffers = MultiBufferSource.immediateWithBuffers(
+        new java.util.LinkedHashMap<>(Map.of(Sheets.translucentCullBlockSheet(), this.translucentBuffer)), this.blockBuffer
+    );
+    private final MultiBufferSource modelBuffers = type -> this.blockBuffers.getBuffer(
+        type == Sheets.translucentItemSheet() ? Sheets.translucentCullBlockSheet() : type
+    );
     private final MoldingViewportTargetLifecycle<TextureTarget> targetLifecycle =
         new MoldingViewportTargetLifecycle<>(new MoldingViewportTargetLifecycle.Adapter<>() {
             @Override
@@ -121,24 +127,15 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
         target.clear(Minecraft.ON_OSX);
         target.bindWrite(true);
         try {
-            if (frame.controllerState() != null || frame.printingScene() != null) {
-                renderOpaqueBlockModels(frame, target);
-            }
             ShaderInstance shader = Objects.requireNonNull(
                 GameRenderer.getPositionColorShader(),
                 "Position-color shader is unavailable"
             );
-            for (EditorDrawPhase phase : EditorDrawPhase.values()) {
-                CachedBuffer cached = this.buffers.get(phase);
-                if (cached == null) continue;
-                configure(phase.drawState());
-                cached.buffer.bind();
-                cached.buffer.drawWithShader(
-                    frame.transform().viewMatrix(),
-                    frame.transform().projectionMatrix(),
-                    shader
-                );
+            drawScene(frame, shader, true);
+            if (frame.controllerState() != null || frame.printingScene() != null) {
+                renderOpaqueBlockModels(frame, target);
             }
+            drawScene(frame, shader, false);
         } finally {
             VertexBuffer.unbind();
             RenderSystem.depthMask(true);
@@ -146,6 +143,26 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
             RenderSystem.enableCull();
             RenderSystem.disableBlend();
             Minecraft.getInstance().getMainRenderTarget().bindWrite(true);
+        }
+    }
+
+    private void drawScene(ViewportFrame frame, ShaderInstance shader, boolean solid) {
+        for (EditorDrawPhase phase : EditorDrawPhase.values()) {
+            boolean opaque = phase.drawState() == EditorDrawState.OPAQUE || phase.drawState() == EditorDrawState.DOUBLE_SIDED;
+            if (opaque != solid) {
+                continue;
+            }
+            CachedBuffer cached = this.buffers.get(phase);
+            if (cached == null) {
+                continue;
+            }
+            configure(phase.drawState());
+            cached.buffer.bind();
+            cached.buffer.drawWithShader(
+                frame.transform().viewMatrix(),
+                frame.transform().projectionMatrix(),
+                shader
+            );
         }
     }
 
@@ -171,6 +188,7 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
         releaseBuffers();
         this.targetLifecycle.close();
         this.blockBuffer.close();
+        this.translucentBuffer.close();
         MoldingViewportResources.INSTANCE.unregister(this);
     }
 
@@ -229,7 +247,7 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
         Minecraft.getInstance().getBlockRenderer().renderSingleBlock(
             frame.controllerState(),
             pose,
-            this.blockBuffers,
+            this.modelBuffers,
             frame.controllerLight(),
             OverlayTexture.NO_OVERLAY
         );
@@ -244,7 +262,7 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
         Minecraft.getInstance().getBlockRenderer().renderSingleBlock(
             scene.componentState(),
             componentPose,
-            this.blockBuffers,
+            this.modelBuffers,
             scene.packedLight(),
             OverlayTexture.NO_OVERLAY
         );
@@ -252,7 +270,7 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
             scene.componentState(),
             scene.componentFluid(),
             componentPose,
-            this.blockBuffers,
+            this.modelBuffers,
             scene.packedLight(),
             Minecraft.getInstance().getBlockRenderer()
         );

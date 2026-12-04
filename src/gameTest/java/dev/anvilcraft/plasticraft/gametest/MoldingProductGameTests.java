@@ -1,10 +1,12 @@
 package dev.anvilcraft.plasticraft.gametest;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveBondingService;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
@@ -630,12 +632,18 @@ public final class MoldingProductGameTests {
         MoldedPlasticData template = MoldedPlasticData.get(demonstration).orElseThrow();
         for (PlasticMaterial material : PlasticMaterial.values()) {
             ItemStack stack = material.productStack(DyeColor.CYAN);
-            MoldedPlasticData.set(stack, template.withMaterial(new FluidStack(material.melt(), template.material().getAmount())));
+            Optional<UUID> initialId = material == PlasticMaterial.ENGINEERING ? Optional.of(UUID.randomUUID()) : Optional.empty();
+            MoldedPlasticData.set(stack, template.withStorageId(initialId)
+                .withMaterial(new FluidStack(material.melt(), template.material().getAmount())));
             UniversalPlasticEntity crate = createProduct(helper, new BlockPos(2, 2, 3), stack, material, DyeColor.CYAN);
             MoldedPlasticItemHandler items = crate.getMoldedItemHandler();
             check(items.insertItem(0, new ItemStack(Items.DIAMOND, 3201), true).getCount() == 1,
                 "默认板条箱未按实际内腔提供3200个普通物品的空间");
+            check(items.getStackInSlot(0).isEmpty() && crate.getMoldedData().flatMap(MoldedPlasticData::storageId).equals(initialId)
+                && initialId.flatMap(id -> Storages.get().get(id)).isEmpty(), "预检空板条箱时分配了仓储或改变了载体");
             check(items.insertItem(0, new ItemStack(Items.DIAMOND, 96), false).isEmpty(), "板条箱未接受合并库存");
+            check(items.extractItem(0, 8, true).getCount() == 8 && items.getStackInSlot(0).getCount() == 96,
+                "板条箱模拟抽取未返回预期数量或扣除了真实库存");
             long source = MoldedPlasticCrateAccess.open(player, crate, null);
             validateCrateRequest(player, source);
             check(StorageServerStub.load(player.getUUID(), source).capacity().spaceSize() == template.capacity(),
@@ -1024,6 +1032,55 @@ public final class MoldingProductGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "7x5x7", floor = true)
+    @TestHolder(description = "自由和胶合储罐的创造中键复制独立的流体快照")
+    static void creativePickCopiesMoldedTankContents(ExtendedGameTestHelper helper) {
+        var data = fullData(model(MoldingProductTypes.TANK_ID));
+        var sourcePos = new BlockPos(2, 2, 2);
+        var source = createProduct(helper, sourcePos, data, PlasticMaterial.ENGINEERING, DyeColor.CYAN);
+        var fluid = source.getMoldedFluidHandler();
+        var execute = IFluidHandler.FluidAction.EXECUTE;
+        check(fluid.fill(new FluidStack(Fluids.WATER, 400), execute) == 400
+            && fluid.fill(new FluidStack(Fluids.LAVA, 200), execute) == 200, "源储罐无法存入两层流体");
+        var storage = source.getMoldedData().flatMap(MoldedPlasticData::storageId);
+        check(storage.isPresent(), "源储罐未建立仓储");
+        List<ItemStack> picks = new ArrayList<>(List.of(source.getPickResult(), source.getCompletePickResult()));
+        var level = helper.getLevel();
+        var absolute = helper.absolutePos(sourcePos);
+        check(BondedFallingBlocks.putPatch(level, absolute.below(), Direction.UP)
+            && AdhesiveBondingService.bondEntityFromPatch(level, source, absolute.below(), Direction.UP), "储罐无法胶合");
+        var bonded = (BondedEntityBlockEntity) level.getBlockEntity(absolute);
+        var fixed = (UniversalPlasticEntity) bonded.getOrCreateRenderEntity();
+        var state = level.getBlockState(absolute);
+        Player player = helper.makeMockPlayer(GameType.CREATIVE);
+        BlockHitResult target = new BlockHitResult(absolute.getCenter(), Direction.UP, absolute, false);
+        picks.add(state.getCloneItemStack(target, level, absolute, player));
+        for (int index = 0; index < picks.size(); index++) {
+            var picked = picks.get(index);
+            var snapshot = MoldedPlasticData.get(picked).orElseThrow();
+            String mode = switch (index) {
+                case 0 -> "自由储罐普通中键";
+                case 1 -> "自由储罐 Ctrl 中键";
+                default -> "胶合储罐中键";
+            };
+            var fluids = snapshot.contents().fluids();
+            check(snapshot.storageId().isEmpty() && fluids.size() == 2
+                && fluids.getFirst().is(Fluids.WATER) && fluids.getFirst().getAmount() == 400
+                && fluids.getLast().is(Fluids.LAVA) && fluids.getLast().getAmount() == 200, mode + "丢失流体或仍与源仓储共享 ID");
+            var duplicate = createProduct(helper, new BlockPos(4, 2, 4), picked);
+            var drained = duplicate.getMoldedFluidHandler().drain(200, execute);
+            check(drained.is(Fluids.LAVA) && drained.getAmount() == 200, mode + "放置后的储罐未恢复顶层流体");
+            var copiedStorage = duplicate.getMoldedData().flatMap(MoldedPlasticData::storageId);
+            check(copiedStorage.isPresent() && !copiedStorage.equals(storage), mode + "修改复制品时复用了源仓储 ID");
+            var original = fixed.getMoldedFluidHandler();
+            check(original.getFluidInTank(1).getAmount() == 200 && original.getFluidInTank(0).getAmount() == 400
+                && fixed.getMoldedData().flatMap(MoldedPlasticData::storageId).equals(storage), mode + "修改了源储罐");
+            duplicate.discard();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "7x5x7", floor = true)
     @TestHolder(description = "Molded tanks and cauldrons retain lava for every plastic material")
     static void fluidContainersRetainLavaForEveryMaterial(ExtendedGameTestHelper helper) {
         MoldedPlasticData tank = fullData(model(MoldingProductTypes.TANK_ID));
@@ -1158,7 +1215,39 @@ public final class MoldingProductGameTests {
         check(fluids.fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE) == 1000,
             "stacking tank rejected a valid fluid");
         check(tank.getMaxStackSize() == 1, "non-empty molded tank remained stackable");
+        checkWorldStorageTransfers(helper);
         helper.succeed();
+    }
+
+    private static void checkWorldStorageTransfers(ExtendedGameTestHelper helper) {
+        ItemStack product = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
+        MoldedPlasticData data = completeData(cauldronModel(MoldingProductTypes.CAULDRON_ID, 17, 12, 12));
+        MoldedPlasticData.set(product, data);
+        var items = new MoldedPlasticItemHandler(() -> MoldedPlasticData.get(product), value -> MoldedPlasticData.set(product, value));
+        var fluids = new MoldedPlasticFluidHandler(() -> MoldedPlasticData.get(product), value -> MoldedPlasticData.set(product, value));
+        int slot = PlasticCauldronLayout.NORMAL.outputSlots();
+        ItemStack iron = new ItemStack(Items.IRON_INGOT, 10);
+        FluidStack water = new FluidStack(Fluids.WATER, 100);
+        check(items.insertItem(slot, iron, true).isEmpty() && fluids.fill(water, IFluidHandler.FluidAction.SIMULATE) == 100,
+            "空成型锅的物品或流体预检未返回实际可存入量");
+        check(MoldedPlasticData.get(product).orElseThrow().storageId().isEmpty()
+            && items.getStackInSlot(slot).isEmpty() && fluids.getFluidInTank(0).isEmpty(), "成型锅首次预检分配了仓储或保存了内容");
+        check(items.insertItem(slot, iron, false).isEmpty() && fluids.fill(water, IFluidHandler.FluidAction.EXECUTE) == 100,
+            "成型锅的两种能力未能连续存入铁锭和水");
+        UUID id = MoldedPlasticData.get(product).orElseThrow().storageId().orElseThrow();
+        PlasticraftStorages warehouses = PlasticraftStorages.get(helper.getLevel().getServer());
+        check(items.extractItem(slot, 3, true).getCount() == 3 && fluids.drain(40, IFluidHandler.FluidAction.SIMULATE).getAmount() == 40,
+            "已有仓储未返回模拟取出的物品或流体");
+        var stored = warehouses.get(id).orElseThrow();
+        check(stored.itemInSlot(slot).getCount() == 10 && stored.fluids().getFirst().getAmount() == 100,
+            "模拟取出改变了世界仓储的铁锭或水量");
+        check(items.extractItem(slot, 10, false).getCount() == 10
+            && MoldedPlasticData.get(product).orElseThrow().storageId().filter(id::equals).isPresent()
+            && fluids.drain(100, IFluidHandler.FluidAction.EXECUTE).getAmount() == 100,
+            "连续取空物品与流体时丢失了原仓储");
+        MoldedPlasticData empty = MoldedPlasticData.get(product).orElseThrow();
+        check(warehouses.get(id).isEmpty() && empty.storageId().isEmpty() && empty.summary().isVacant(),
+            "成型锅取空后残留世界仓储、载体编号或内容摘要");
     }
 
     @GameTest(timeoutTicks = 20)

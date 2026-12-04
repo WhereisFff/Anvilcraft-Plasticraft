@@ -102,9 +102,9 @@ public final class PlasticraftRecipeData {
             .pattern("R")
             .define('A', Ingredient.of(PlasticraftBlocks.RESIN_ANVIL.asItem()))
             .define('L', Ingredient.of(Items.LIGHTNING_ROD))
-            .define('R', Ingredient.of(ModItems.HARDEND_RESIN.get()))
+            .define('R', Ingredient.of(ModItems.HARDENED_RESIN.get()))
             .unlockedBy("has_resin_anvil", RegistrumRecipeProvider.has(PlasticraftBlocks.RESIN_ANVIL.asItem()))
-            .unlockedBy("has_hardend_resin", RegistrumRecipeProvider.has(ModItems.HARDEND_RESIN))
+            .unlockedBy("has_hardend_resin", RegistrumRecipeProvider.has(ModItems.HARDENED_RESIN))
             .save(provider, AnvilcraftPlasticraft.of("resin_anvil_hammer"));
 
         // 有序合成：以磁铁锭替代普通树脂砧的中心树脂，直接产出带磁化数据的树脂砧。
@@ -172,8 +172,8 @@ public final class PlasticraftRecipeData {
             .pattern("H H")
             .pattern("H H")
             .pattern("HHH")
-            .define('H', Ingredient.of(ModItems.HARDEND_RESIN.get()))
-            .unlockedBy("has_hardend_resin", RegistrumRecipeProvider.has(ModItems.HARDEND_RESIN))
+            .define('H', Ingredient.of(ModItems.HARDENED_RESIN.get()))
+            .unlockedBy("has_hardend_resin", RegistrumRecipeProvider.has(ModItems.HARDENED_RESIN))
             .save(provider, AnvilcraftPlasticraft.of("hardend_resin_cauldron"));
 
         // 有序合成：以储罐、结构扫描仪和超级电容器构成核心，输出继承电容器的满电或空电状态。
@@ -219,8 +219,8 @@ public final class PlasticraftRecipeData {
             .pattern("H H")
             .pattern("HHH")
             .define('M', Ingredient.of(ModItems.MAGNET_INGOT.get()))
-            .define('H', Ingredient.of(ModItems.HARDEND_RESIN.get()))
-            .unlockedBy("has_hardend_resin", RegistrumRecipeProvider.has(ModItems.HARDEND_RESIN))
+            .define('H', Ingredient.of(ModItems.HARDENED_RESIN.get()))
+            .unlockedBy("has_hardend_resin", RegistrumRecipeProvider.has(ModItems.HARDENED_RESIN))
             .unlockedBy("has_magnet_ingot", RegistrumRecipeProvider.has(ModItems.MAGNET_INGOT))
             .save(provider, AnvilcraftPlasticraft.of("magnetic_hardend_resin_cauldron"));
 

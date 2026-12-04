@@ -57,7 +57,7 @@ public final class PlasticraftTagData {
             // 树脂催化剂的材料种子；合成和锻造产生的后续制品由运行时配方闭包补齐。
             provider.addTag(PlasticraftItemTags.RESIN_ITEMS).add(
                 itemKey(ModItems.RESIN),
-                itemKey(ModItems.HARDEND_RESIN),
+                itemKey(ModItems.HARDENED_RESIN),
                 itemKey(ModBlocks.RESIN_BLOCK),
                 itemKey(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET),
                 itemKey(PlasticraftBlocks.HIGH_VISCOSITY_RESIN_BLOCK),

@@ -16,7 +16,6 @@ import dev.anvilcraft.plasticraft.recipe.CauldronImpactRecipeProcessor;
 import dev.anvilcraft.plasticraft.recipe.PlasticOilCatalysis;
 import dev.anvilcraft.plasticraft.vapor.LargeCauldronVaporHost;
 import dev.anvilcraft.plasticraft.vapor.VaporizationManager;
-import dev.dubhe.anvilcraft.api.event.AnvilEvent;
 import dev.dubhe.anvilcraft.api.event.FishTankEvent;
 import dev.dubhe.anvilcraft.api.event.GiantAnvilEvent;
 import dev.dubhe.anvilcraft.api.event.LargeCauldronEvent;
@@ -60,20 +59,6 @@ public final class AnvilCraftApiEvents {
         new IdentityHashMap<>();
 
     private AnvilCraftApiEvents() {
-    }
-
-    @SubscribeEvent
-    public static void beforeInWorldRecipe(AnvilEvent.BeforeInWorldRecipe event) {
-        if (event.getLanding().getLevel() instanceof ServerLevel level) {
-            CauldronImpactRecipeProcessor.beginEventRecipeProcessing(level, event.getLanding());
-        }
-    }
-
-    @SubscribeEvent
-    public static void afterInWorldRecipe(AnvilEvent.AfterInWorldRecipe event) {
-        if (event.getLanding().getLevel() instanceof ServerLevel) {
-            CauldronImpactRecipeProcessor.finishEventRecipeProcessing();
-        }
     }
 
     @SubscribeEvent

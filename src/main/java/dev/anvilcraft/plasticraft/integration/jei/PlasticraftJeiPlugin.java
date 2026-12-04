@@ -12,7 +12,9 @@ import dev.dubhe.anvilcraft.integration.jei.util.JeiRecipeUtil;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.constants.RecipeTypes;
-import mezz.jei.api.gui.handlers.IGuiProperties;
+import mezz.jei.api.gui.builder.IClickableIngredientFactory;
+import mezz.jei.api.gui.handlers.IGuiContainerHandler;
+import mezz.jei.api.runtime.IClickableIngredient;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.registration.IGuiHandlerRegistration;
 import mezz.jei.api.registration.IRecipeCatalystRegistration;
@@ -20,7 +22,7 @@ import mezz.jei.api.registration.IRecipeCategoryRegistration;
 import mezz.jei.api.registration.IRecipeRegistration;
 import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -29,6 +31,7 @@ import net.minecraft.world.item.crafting.RecipeHolder;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -126,47 +129,29 @@ public final class PlasticraftJeiPlugin implements IModPlugin {
 
     @Override
     public void registerGuiHandlers(IGuiHandlerRegistration registration) {
-        // 新版 JEI 会在空属性后回退到 AbstractContainerScreen 默认处理器，因此将界面标记为占满屏幕以隐藏侧栏。
-        registration.addGuiScreenHandler(PlasticMoldingChamberScreen.class, PlasticraftJeiPlugin::getFullScreenGuiProperties);
+        registration.addGuiContainerHandler(PlasticMoldingChamberScreen.class, new ChamberSlots());
     }
 
-    private static IGuiProperties getFullScreenGuiProperties(PlasticMoldingChamberScreen screen) {
-        return new IGuiProperties() {
-            @Override
-            public Class<? extends Screen> screenClass() {
-                return screen.getClass();
-            }
+    private static final class ChamberSlots implements IGuiContainerHandler<PlasticMoldingChamberScreen> {
+        @Override
+        public List<Rect2i> getGuiExtraAreas(PlasticMoldingChamberScreen screen) {
+            return screen.sidePanelBounds();
+        }
 
-            @Override
-            public int guiLeft() {
-                return 0;
+        @Override
+        public Optional<? extends IClickableIngredient<?>> getClickableIngredientUnderMouse(
+            IClickableIngredientFactory factory, PlasticMoldingChamberScreen screen, double mouseX, double mouseY
+        ) {
+            var slot = screen.getSlotUnderMouse();
+            if (slot == null || !slot.hasItem()) {
+                return Optional.empty();
             }
-
-            @Override
-            public int guiTop() {
-                return 0;
+            Rect2i bounds = screen.slotBounds(slot);
+            if (!bounds.contains((int) Math.floor(mouseX), (int) Math.floor(mouseY))) {
+                return Optional.empty();
             }
-
-            @Override
-            public int guiXSize() {
-                return screen.width;
-            }
-
-            @Override
-            public int guiYSize() {
-                return screen.height;
-            }
-
-            @Override
-            public int screenWidth() {
-                return screen.width;
-            }
-
-            @Override
-            public int screenHeight() {
-                return screen.height;
-            }
-        };
+            return factory.createBuilder(slot.getItem()).buildWithArea(bounds);
+        }
     }
 
     static boolean isEnhancedRecipe(RecipeHolder<PlasmaJetBlastingRecipe> holder) {

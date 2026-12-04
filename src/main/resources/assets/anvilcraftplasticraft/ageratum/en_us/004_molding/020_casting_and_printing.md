@@ -18,17 +18,19 @@ The recipe accepts a charged or empty Super Capacitor, and the chamber inherits 
 
 ## Melt and batch size
 
-The chamber's staging tank holds 8B, or 8000mB, and accepts universal, engineering, clear, heat-resistant and elastic plastic melt. The resource slot can empty a bucket of plastic melt and return the empty bucket. Note that the casting batch and printing component have their own separate storage and do not share this capacity. Once the structure and cycle are ready, the chamber pumps at most 250mB/gt
+The chamber's staging tank holds 8B, or 8000mB, and accepts universal, engineering, clear, heat-resistant and elastic plastic melt. Each stored clay ball uses 4mB of the same tank. With 250 clay balls in storage, 7000mB remains for melt. Clay in the mold frees up its storage space. Both resource slots work at once. They can discharge two capacitors or empty two melt containers in the same tick when the chamber has room for both. Note that the casting batch and printing component have their own separate storage and do not share this capacity. The base pump rate is 250 mB/gt.
+
+A Spacetime Supercomputer speeds up casting and printing. A stack of any size in one slot gives 4× speed. Putting one in each slot gives 16× speed and raises the pump rate to 4000 mB/gt.
 
 The arithmetic is easy: one complete product needs 1mB of melt for every 4 cubic pixels, rounded up, with a minimum batch of 250mB
 
-The first melt entering a batch fixes its fluid, color and material until the storage is empty. The printing component holds 8192mB; it only starts once the full amount for one product has been pumped in, then consumes at most 1mB/gt while printing
+The first melt entering a batch fixes its fluid, color and material until the storage is empty. The printing component holds 8192mB; it only starts once the full amount for one product has been pumped in, then consumes at most 1 mB/gt at normal printing speed
 
 ## Casting clay
 
 Casting fills the mold with clay first: one clay ball for every 1024 empty cubic pixels in the forming space, rounded up. The ordinary 48x48x48px workspace needs at most 108 clay balls. Cavities need clay too, and zero-thickness Cubes will not save you any
 
-After locking, clay filling takes 12gt and completes the 3x3 mold in three layers. If the next layer lacks clay or power, the chamber stops before it and takes no partial layer
+After locking, clay filling takes 12 gt at normal speed and completes the 3x3 mold in three layers. If the next layer lacks clay or power, the chamber stops before it and takes no partial layer
 
 ## Short batches and complete printing
 

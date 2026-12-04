@@ -15,7 +15,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.Sheets;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
@@ -245,7 +245,9 @@ public final class PlasticOilCatalysisRenderer {
             rendered = true;
         }
         pose.popPose();
-        if (rendered) buffers.endBatch(RenderType.translucent());
+        if (rendered) {
+            buffers.endBatch(Sheets.translucentCullBlockSheet());
+        }
     }
 
     @SubscribeEvent
@@ -296,7 +298,8 @@ public final class PlasticOilCatalysisRenderer {
             maxX + BOX_OFFSET,
             maxY + BOX_OFFSET,
             maxZ + BOX_OFFSET,
-            buffers.getBuffer(deferredTransparent ? ClearPlasticRenderTypes.fluid() : RenderType.translucent()),
+            FluidRenderOpacity.vertices(buffers,
+                deferredTransparent ? ClearPlasticRenderTypes.fluid() : Sheets.translucentCullBlockSheet()),
             pose,
             packedLight,
             renderBottom,

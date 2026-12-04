@@ -1,12 +1,14 @@
 package dev.anvilcraft.plasticraft.client.renderer.entity;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveTransit;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.Vec3;
@@ -34,11 +36,24 @@ public final class PlasticEntityRenderTransforms {
     }
 
     /** 按实体几何声明的枢轴和原点应用离散朝向。 */
+    static float hitWobbleAngle(AbstractPlasticEntity entity, float partialTick) {
+        float elapsed = (float) (entity.level().getGameTime() - entity.lastHit()) + partialTick;
+        return elapsed >= 0 && elapsed < AbstractPlasticEntity.WOBBLE_DURATION_TICKS
+            ? Mth.sin(elapsed / 1.5f * Mth.PI) * 3f : 0;
+    }
+
     public static void apply(PoseStack pose, AbstractPlasticEntity entity) {
         apply(pose, entity, entity.getOrientation());
     }
 
     public static void apply(PoseStack pose, AbstractPlasticEntity entity, float partialTick) {
+        float wobble = hitWobbleAngle(entity, partialTick);
+        if (wobble != 0) {
+            Vec3 center = entity.getBoundingBox().getCenter().subtract(entity.position());
+            pose.translate(center.x, center.y, center.z);
+            pose.mulPose(Axis.YP.rotationDegrees(wobble));
+            pose.translate(-center.x, -center.y, -center.z);
+        }
         RenderOverride override = RENDER_OVERRIDE.get();
         if (override != null && override.entity() == entity) {
             applyInterpolated(pose, entity, override.from(), override.to(), override.progress());

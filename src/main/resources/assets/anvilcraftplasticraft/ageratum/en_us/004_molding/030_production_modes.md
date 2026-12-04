@@ -25,7 +25,7 @@ The 3D Printing Component selects the forming method independently of these prod
 
 ## Inputs and outputs
 
-The chamber's top and bottom expose one bidirectional fluid interface, which is where staged melt goes in and comes out. The four horizontal faces accept clay items but not fluids. The 3D Printing Component above has separate storage
+The chamber's top and bottom expose one bidirectional fluid interface, which is where staged melt goes in and comes out. Each horizontal face exposes three item slots. Slot 0 accepts clay. Slots 1 and 2 accept resources and each follows its own filter and stack limit. The 3D Printing Component above has separate storage
 
 External melt enters staging first, then moves into the casting batch or printing component once the model, structure, lock and power are all ready
 

@@ -3,12 +3,12 @@ package dev.anvilcraft.plasticraft.client.renderer.blockentity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.plasticraft.block.entity.CondenserTowerBlockEntity;
+import dev.anvilcraft.plasticraft.client.renderer.FluidRenderOpacity;
 import dev.dubhe.anvilcraft.client.support.FluidRenderHelper;
 import dev.dubhe.anvilcraft.util.LiquidEnchantmentClientFluidTypeExtension;
-import dev.dubhe.anvilcraft.util.ModClientFluidTypeExtensionImpl;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -68,9 +68,9 @@ public final class CondenserTowerBlockEntityRenderer implements BlockEntityRende
         TextureAtlasSprite texture = Minecraft.getInstance()
             .getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
             .apply(properties.getStillTexture(fluid));
-        boolean opaque = properties instanceof ModClientFluidTypeExtensionImpl extension && extension.isOpaque()
-            || fluid.is(NeoForgeMod.MILK.value());
-        VertexConsumer vertices = buffers.getBuffer(opaque ? RenderType.cutout() : RenderType.translucent());
+        VertexConsumer vertices = fluid.is(NeoForgeMod.MILK.value())
+            ? FluidRenderOpacity.vertices(buffers, Sheets.cutoutBlockSheet())
+            : FluidRenderOpacity.vertices(buffers, fluid);
         int light = withFluidLight(packedLight, fluid);
         int[] colors = properties instanceof LiquidEnchantmentClientFluidTypeExtension extension
             ? extension.getLayerColors(fluid)

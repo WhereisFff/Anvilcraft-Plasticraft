@@ -29,7 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** 为 Jade 指向的可移动 Plasticraft 实体添加简要状态信息。 */
-public enum PlasticEntityProvider implements IEntityComponentProvider, IServerDataProvider<EntityAccessor> {
+public enum PlasticEntityProvider implements IServerDataProvider<EntityAccessor> {
     INSTANCE;
 
     private static final String PUSHABLE_KEY = "pushable";
@@ -53,96 +53,107 @@ public enum PlasticEntityProvider implements IEntityComponentProvider, IServerDa
     }
 
     @Override
-    public IElement getIcon(
-        EntityAccessor accessor,
-        IPluginConfig config,
-        IElement currentIcon
-    ) {
-        if (!(accessor.getEntity() instanceof AbstractPlasticEntity plastic)) return currentIcon;
-        ItemStack picked = plastic.getPickResult();
-        return picked.isEmpty() ? currentIcon : IElementHelper.get().item(picked);
+    public ResourceLocation getUid() {
+        return UID;
     }
 
-    @Override
-    public void appendTooltip(ITooltip tooltip, EntityAccessor accessor, IPluginConfig config) {
-        if (!(accessor.getEntity() instanceof AbstractPlasticEntity)) {
-            return;
+    public enum Client implements IEntityComponentProvider {
+        INSTANCE;
+
+        @Override
+        public IElement getIcon(
+            EntityAccessor accessor,
+            IPluginConfig config,
+            IElement currentIcon
+        ) {
+            if (!(accessor.getEntity() instanceof AbstractPlasticEntity plastic)) {
+                return currentIcon;
+            }
+            ItemStack picked = plastic.getPickResult();
+            return picked.isEmpty() ? currentIcon : IElementHelper.get().item(picked);
         }
 
-        CompoundTag data = accessor.getServerData();
-        if (data.getBoolean(PUSHABLE_KEY)) {
-            tooltip.add(IElementHelper.get().text(Component.literal("  ")
-                .append(Component.translatable("tooltip.anvilcraftplasticraft.jade.pushable"))
-                .withStyle(ChatFormatting.GRAY)).tag(PlasticJadeLayout.PUSHABLE));
-        }
-        if (data.getBoolean(MAGNETIZED_KEY)) {
-            tooltip.add(Component.translatable("tooltip.anvilcraftplasticraft.magnetized"));
-        }
+        @Override
+        public void appendTooltip(ITooltip tooltip, EntityAccessor accessor, IPluginConfig config) {
+            if (!(accessor.getEntity() instanceof AbstractPlasticEntity)) {
+                return;
+            }
 
-        boolean moldedSummary = accessor.getEntity() instanceof UniversalPlasticEntity
-            && data.contains(MOLDED_SUMMARY_KEY, Tag.TAG_COMPOUND);
-        if (moldedSummary) {
-            appendMoldedSummary(
-                tooltip,
-                MoldedPlasticContentSummary.fromTag(
-                    data.getCompound(MOLDED_SUMMARY_KEY),
-                    accessor.getEntity().registryAccess()
-                )
-            );
-        }
+            CompoundTag data = accessor.getServerData();
+            if (data.getBoolean(PUSHABLE_KEY)) {
+                tooltip.add(IElementHelper.get().text(Component.literal("  ")
+                    .append(Component.translatable("tooltip.anvilcraftplasticraft.jade.pushable"))
+                    .withStyle(ChatFormatting.GRAY)).tag(PlasticJadeLayout.PUSHABLE));
+            }
+            if (data.getBoolean(MAGNETIZED_KEY)) {
+                tooltip.add(Component.translatable("tooltip.anvilcraftplasticraft.magnetized"));
+            }
 
-        // 成型制品的槽位内容已由摘要列出，只有硬化树脂锅需要实体同步列表兜底
-        PlasticCauldron pot = moldedSummary ? null : PlasticCauldrons.of(accessor.getEntity());
-        if (pot != null) {
-            IElementHelper helper = IElementHelper.get();
-            List<ItemStack> items = pot.getSyncedItems();
-            if (!items.isEmpty()) {
-                for (ItemStack stack : items) {
-                    List<IElement> itemElements = new ArrayList<>(2);
-                    itemElements.add(helper.smallItem(stack));
-                    itemElements.add(helper.text(Component.translatable(
-                        "tooltip.anvilcraftplasticraft.jade.item_count",
-                        IDisplayHelper.get().stripColor(stack.getHoverName()),
-                        stack.getCount()
-                    ).withStyle(ChatFormatting.GRAY)).message(null));
-                    tooltip.add(itemElements);
+            boolean moldedSummary = accessor.getEntity() instanceof UniversalPlasticEntity
+                && data.contains(MOLDED_SUMMARY_KEY, Tag.TAG_COMPOUND);
+            if (moldedSummary) {
+                appendMoldedSummary(
+                    tooltip,
+                    MoldedPlasticContentSummary.fromTag(
+                        data.getCompound(MOLDED_SUMMARY_KEY),
+                        accessor.getEntity().registryAccess()
+                    )
+                );
+            }
+
+            // 成型制品的槽位内容已由摘要列出，只有硬化树脂锅需要实体同步列表兜底
+            PlasticCauldron pot = moldedSummary ? null : PlasticCauldrons.of(accessor.getEntity());
+            if (pot != null) {
+                IElementHelper helper = IElementHelper.get();
+                List<ItemStack> items = pot.getSyncedItems();
+                if (!items.isEmpty()) {
+                    for (ItemStack stack : items) {
+                        List<IElement> itemElements = new ArrayList<>(2);
+                        itemElements.add(helper.smallItem(stack));
+                        itemElements.add(helper.text(Component.translatable(
+                            "tooltip.anvilcraftplasticraft.jade.item_count",
+                            IDisplayHelper.get().stripColor(stack.getHoverName()),
+                            stack.getCount()
+                        ).withStyle(ChatFormatting.GRAY)).message(null));
+                        tooltip.add(itemElements);
+                    }
                 }
             }
         }
-    }
 
-    private static void appendMoldedSummary(ITooltip tooltip, MoldedPlasticContentSummary summary) {
-        if (PlasticCauldronLayout.of(summary.type()) != null) {
-            appendItems(tooltip, summary);
+        private static void appendMoldedSummary(ITooltip tooltip, MoldedPlasticContentSummary summary) {
+            if (PlasticCauldronLayout.of(summary.type()) != null) {
+                appendItems(tooltip, summary);
+            }
         }
-    }
 
-    private static void appendItems(ITooltip tooltip, MoldedPlasticContentSummary summary) {
-        IElementHelper helper = IElementHelper.get();
-        for (MoldedPlasticContentSummary.ItemEntry item : summary.items()) {
-            List<IElement> elements = new ArrayList<>(2);
-            elements.add(helper.smallItem(item.stack()));
-            elements.add(helper.text(Component.translatable(
-                "tooltip.anvilcraftplasticraft.jade.item_count",
-                IDisplayHelper.get().stripColor(item.stack().getHoverName()),
-                item.count()
-            ).withStyle(ChatFormatting.GRAY)).message(null));
-            tooltip.add(elements);
+        private static void appendItems(ITooltip tooltip, MoldedPlasticContentSummary summary) {
+            IElementHelper helper = IElementHelper.get();
+            for (MoldedPlasticContentSummary.ItemEntry item : summary.items()) {
+                List<IElement> elements = new ArrayList<>(2);
+                elements.add(helper.smallItem(item.stack()));
+                elements.add(helper.text(Component.translatable(
+                    "tooltip.anvilcraftplasticraft.jade.item_count",
+                    IDisplayHelper.get().stripColor(item.stack().getHoverName()),
+                    item.count()
+                ).withStyle(ChatFormatting.GRAY)).message(null));
+                tooltip.add(elements);
+            }
+            appendOmitted(tooltip, summary.omittedItemTypes());
         }
-        appendOmitted(tooltip, summary.omittedItemTypes());
-    }
 
-    private static void appendOmitted(ITooltip tooltip, int count) {
-        if (count > 0) {
-            tooltip.add(Component.translatable(
-                "tooltip.anvilcraftplasticraft.molded_more_contents",
-                count
-            ).withStyle(ChatFormatting.DARK_GRAY));
+        private static void appendOmitted(ITooltip tooltip, int count) {
+            if (count > 0) {
+                tooltip.add(Component.translatable(
+                    "tooltip.anvilcraftplasticraft.molded_more_contents",
+                    count
+                ).withStyle(ChatFormatting.DARK_GRAY));
+            }
         }
-    }
 
-    @Override
-    public ResourceLocation getUid() {
-        return UID;
+        @Override
+        public ResourceLocation getUid() {
+            return PlasticEntityProvider.INSTANCE.getUid();
+        }
     }
 }

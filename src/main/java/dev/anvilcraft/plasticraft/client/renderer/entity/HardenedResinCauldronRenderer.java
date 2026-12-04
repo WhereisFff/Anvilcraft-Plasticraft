@@ -3,7 +3,8 @@ package dev.anvilcraft.plasticraft.client.renderer.entity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
-import dev.anvilcraft.plasticraft.client.gui.screen.PlasticHammerScreen;
+import dev.anvilcraft.plasticraft.client.event.PlasticHammerInteractionHandler;
+import dev.anvilcraft.plasticraft.client.renderer.HammerWheelAxes;
 import dev.anvilcraft.plasticraft.client.renderer.IgnitedFluidFlameRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticOilCatalysisRenderer;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronEntity;
@@ -57,7 +58,7 @@ public class HardenedResinCauldronRenderer extends EntityRenderer<HardenedResinC
         MultiBufferSource buffers,
         int packedLight
     ) {
-        PlasticHammerScreen.HammerPreview preview = PlasticHammerScreen.getPreview(entity);
+        var preview = PlasticHammerInteractionHandler.getPreview(entity);
         if (preview != null) {
             pose.pushPose();
             PlasticEntityRenderTransforms.applyPreview(pose, entity, preview.orientation());
@@ -72,7 +73,7 @@ public class HardenedResinCauldronRenderer extends EntityRenderer<HardenedResinC
             pose.popPose();
             pose.pushPose();
             PlasticEntityRenderTransforms.applyWorldAlignedPreview(pose, entity);
-            PlasticEntityRenderHelper.renderHammerAxis(entity, this.dispatcher, pose, buffers);
+            HammerWheelAxes.render(entity, this.dispatcher, pose, buffers);
             pose.popPose();
             super.render(entity, yaw, partialTick, pose, buffers, packedLight);
             return;

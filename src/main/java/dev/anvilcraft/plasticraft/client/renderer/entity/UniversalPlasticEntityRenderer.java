@@ -2,7 +2,8 @@ package dev.anvilcraft.plasticraft.client.renderer.entity;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import dev.anvilcraft.plasticraft.client.gui.screen.PlasticHammerScreen;
+import dev.anvilcraft.plasticraft.client.event.PlasticHammerInteractionHandler;
+import dev.anvilcraft.plasticraft.client.renderer.HammerWheelAxes;
 import dev.anvilcraft.plasticraft.client.renderer.ClearPlasticRenderTypes;
 import dev.anvilcraft.plasticraft.client.renderer.DynamicPlasticTextureManager;
 import dev.anvilcraft.plasticraft.client.renderer.FluidRenderOpacity;
@@ -74,7 +75,7 @@ public class UniversalPlasticEntityRenderer extends EntityRenderer<UniversalPlas
         MultiBufferSource buffers,
         int packedLight
     ) {
-        PlasticHammerScreen.HammerPreview preview = PlasticHammerScreen.getPreview(entity);
+        var preview = PlasticHammerInteractionHandler.getPreview(entity);
         if (preview != null) {
             pose.pushPose();
             PlasticEntityRenderTransforms.applyPreview(pose, entity, preview.orientation());
@@ -100,7 +101,7 @@ public class UniversalPlasticEntityRenderer extends EntityRenderer<UniversalPlas
             pose.popPose();
             pose.pushPose();
             PlasticEntityRenderTransforms.applyWorldAlignedPreview(pose, entity);
-            PlasticEntityRenderHelper.renderHammerAxis(entity, this.dispatcher, pose, buffers);
+            HammerWheelAxes.render(entity, this.dispatcher, pose, buffers);
             pose.popPose();
             super.render(entity, yaw, partialTick, pose, buffers, packedLight);
             return;

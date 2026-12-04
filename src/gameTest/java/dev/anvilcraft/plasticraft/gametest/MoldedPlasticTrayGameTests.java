@@ -212,8 +212,13 @@ public final class MoldedPlasticTrayGameTests {
                 data
             );
             AABB geometryBounds = tray.getBoundingBox();
-            check(tray.hurt(helper.getLevel().damageSources().generic(), 1.0F),
-                "offset tray rejected destruction damage on " + attachmentFace);
+            var damage = helper.getLevel().damageSources().generic();
+            check(tray.hurt(damage, 1f) && tray.isAlive(),
+                "offset tray did not survive its first hit on " + attachmentFace);
+            check(helper.getLevel().getEntitiesOfClass(ItemEntity.class, geometryBounds.inflate(2)).isEmpty(),
+                "offset tray dropped an item on its first hit on " + attachmentFace);
+            check(tray.hurt(damage, 1f) && tray.isRemoved(),
+                "offset tray did not break on its second hit on " + attachmentFace);
             List<ItemEntity> drops = helper.getLevel().getEntitiesOfClass(
                 ItemEntity.class,
                 geometryBounds.inflate(2.0D),

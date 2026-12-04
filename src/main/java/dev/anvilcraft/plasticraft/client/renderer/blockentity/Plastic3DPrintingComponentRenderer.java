@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.Plastic3DPrintingComponentBlock;
 import dev.anvilcraft.plasticraft.block.entity.Plastic3DPrintingComponentBlockEntity;
+import dev.anvilcraft.plasticraft.client.renderer.FluidRenderOpacity;
 import dev.dubhe.anvilcraft.client.support.FluidRenderHelper;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
@@ -119,7 +120,7 @@ public final class Plastic3DPrintingComponentRenderer
             TANK_MAX_X,
             fluidTop,
             TANK_MAX_Z,
-            bufferSource,
+            FluidRenderOpacity.vertices(bufferSource, fluid),
             poseStack,
             packedLight,
             true,

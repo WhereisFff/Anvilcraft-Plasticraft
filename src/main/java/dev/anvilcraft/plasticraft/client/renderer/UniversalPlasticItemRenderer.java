@@ -1,20 +1,24 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
-import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderHelper;
+import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
+import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
-import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.Direction;
+import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
@@ -25,6 +29,8 @@ import net.minecraft.world.phys.Vec3;
 /** 在同一物品 ID 上渲染旧方块外形和动态制造外形。 */
 public final class UniversalPlasticItemRenderer extends BlockEntityWithoutLevelRenderer {
     private static UniversalPlasticItemRenderer instance;
+    private final Cache<MoldedPlasticData, MoldedPlasticMeshRenderer.PreparedTankFluids> tankFluids =
+        CacheBuilder.newBuilder().weakKeys().build();
 
     private UniversalPlasticItemRenderer(Minecraft minecraft) {
         super(minecraft.getBlockEntityRenderDispatcher(), minecraft.getEntityModels());
@@ -78,6 +84,15 @@ public final class UniversalPlasticItemRenderer extends BlockEntityWithoutLevelR
         pose.translate(0.5D, 0.5D, 0.5D);
         pose.scale(scale, scale, scale);
         pose.translate(-center.x, -center.y, -center.z);
+        if (MoldingProductTypes.isTank(data.finalType()) && !data.limitOverride() && !data.contents().isEmpty()) {
+            var layers = this.tankFluids.asMap().computeIfAbsent(data,
+                tank -> MoldedPlasticMeshRenderer.prepareTankFluids(tank, new Vec3(0, 1, 0)));
+            MoldedPlasticMeshRenderer.renderItemTankFluids(layers, pose, buffers, packedLight);
+            if (!layers.isEmpty() && translucent && buffers instanceof MultiBufferSource.BufferSource source) {
+                source.endBatch(RenderType.entityCutoutNoCull(InventoryMenu.BLOCK_ATLAS));
+                source.endBatch(Sheets.translucentCullBlockSheet());
+            }
+        }
         MoldedPlasticMeshRenderer.render(
             data,
             pose,

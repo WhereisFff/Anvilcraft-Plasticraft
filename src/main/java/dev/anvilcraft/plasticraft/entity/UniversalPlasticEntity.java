@@ -596,7 +596,11 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
 
     private CompoundTag createDisplayFluidsTag(MoldedPlasticData data, HolderLookup.Provider registries) {
         CompoundTag tag = new CompoundTag();
-        if (!MoldingProductTypes.isCauldron(data.finalType())) return tag;
+        // 免渲染的储罐物品只保存仓储编号，客户端创造拾取需要从实体同步得到各层流体。
+        if (!MoldingProductTypes.isCauldron(data.finalType())
+            && !(data.limitOverride() && MoldingProductTypes.isTank(data.finalType()))) {
+            return tag;
+        }
         List<FluidStack> fluids = this.level().isClientSide
             ? data.contents().fluids()
             : new MoldedPlasticStorageHandle(() -> Optional.of(data), ignored -> {}).fluids();
@@ -610,7 +614,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
 
     private void readSyncedFluids(CompoundTag tag) {
         ListTag stacks = tag.getList("Fluids", Tag.TAG_COMPOUND);
-        int count = Math.min(stacks.size(), PlasticCauldronLayout.LARGE.fluidLayers());
+        int count = stacks.size();
         List<FluidStack> fluids = new ArrayList<>(count);
         for (int index = 0; index < count; index++) {
             FluidStack fluid = FluidStack.parse(this.registryAccess(), stacks.getCompound(index))
@@ -694,7 +698,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         if (MoldedLargeCauldronInteraction.applies(this) && !player.isShiftKeyDown()
             && !player.getItemInHand(hand).is(ModItemTags.ANVIL_HAMMER)) {
             this.plasticraft$wakeFromRest();
-            return this.interactCauldron(player, hand, location);
+            InteractionResult result = this.interactCauldron(player, hand, location);
+            return result == InteractionResult.PASS && !player.getItemInHand(hand).isEmpty()
+                ? InteractionResult.CONSUME : result;
         }
         if (this.isMoldedTray()) {
             Optional<MoldedTrayCell> target = this.trayCellAt(location);
@@ -787,13 +793,24 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
 
     @Override
     public ItemStack getCompletePickResult() {
-        return this.withCauldronPickState(super.getCompletePickResult());
+        ItemStack stack = this.withCauldronPickState(super.getCompletePickResult());
+        MoldedPlasticData.get(stack).filter(data -> MoldingProductTypes.isTank(data.finalType())).ifPresent(data -> {
+            List<FluidStack> fluids = this.level().isClientSide && data.limitOverride()
+                ? this.getSyncedFluids() : this.moldedFluidHandler.copyFluids();
+            // 创造拾取可能放置多个储罐，每个副本首次写入时才分配独立仓储。
+            MoldedPlasticData.set(stack, data.withStorageId(Optional.empty())
+                .withContents(new MoldedPlasticContents(List.of(), fluids))
+                .withSummary(MoldedPlasticContentSummary.create(data.finalType(), data.capacity(), List.of(), fluids)));
+        });
+        return stack;
     }
 
     @Override
     protected ItemStack prepareInitialPickResult(ItemStack stack) {
         MoldedPlasticCauldronState.clear(stack);
-        MoldedPlasticData.get(stack).ifPresent(data -> MoldedPlasticData.set(stack, data.withoutContents()));
+        MoldedPlasticData.get(stack)
+            .filter(data -> !MoldingProductTypes.isTank(data.finalType()))
+            .ifPresent(data -> MoldedPlasticData.set(stack, data.withoutContents()));
         return stack;
     }
 
