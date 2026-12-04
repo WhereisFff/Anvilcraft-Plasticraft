@@ -13,12 +13,10 @@ import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.Direction;
-import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
@@ -87,11 +85,7 @@ public final class UniversalPlasticItemRenderer extends BlockEntityWithoutLevelR
         if (MoldingProductTypes.isTank(data.finalType()) && !data.limitOverride() && !data.contents().isEmpty()) {
             var layers = this.tankFluids.asMap().computeIfAbsent(data,
                 tank -> MoldedPlasticMeshRenderer.prepareTankFluids(tank, new Vec3(0, 1, 0)));
-            MoldedPlasticMeshRenderer.renderItemTankFluids(layers, pose, buffers, packedLight);
-            if (!layers.isEmpty() && translucent && buffers instanceof MultiBufferSource.BufferSource source) {
-                source.endBatch(RenderType.entityCutoutNoCull(InventoryMenu.BLOCK_ATLAS));
-                source.endBatch(Sheets.translucentCullBlockSheet());
-            }
+            MoldedPlasticMeshRenderer.renderItemTankFluids(layers, pose, buffers, packedLight, translucent);
         }
         MoldedPlasticMeshRenderer.render(
             data,

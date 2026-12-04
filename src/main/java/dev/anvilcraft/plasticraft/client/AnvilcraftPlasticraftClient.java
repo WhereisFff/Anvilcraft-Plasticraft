@@ -3,6 +3,9 @@ package dev.anvilcraft.plasticraft.client;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.api.texture.PlasticTextureCache;
 import dev.anvilcraft.plasticraft.block.UniversalPlasticMeltCauldronBlock;
+import dev.anvilcraft.plasticraft.client.button.BigRedButtonBlockEntityRenderer;
+import dev.anvilcraft.plasticraft.client.button.MountedButtonItemModel;
+import dev.anvilcraft.plasticraft.client.button.MountedBlockProjection;
 import dev.anvilcraft.plasticraft.client.event.PlasticraftPlacementPreviewRenderer;
 import dev.anvilcraft.plasticraft.client.hud.AdhesiveBondHud;
 import dev.anvilcraft.plasticraft.client.hud.BondedBlockTooltipProvider;
@@ -30,6 +33,7 @@ import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.item.PlasticraftCreativeTabState;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.dubhe.anvilcraft.api.tooltip.HudTooltipManager;
+import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.ItemBlockRenderTypes;
 import net.minecraft.client.renderer.RenderType;
@@ -60,6 +64,8 @@ public final class AnvilcraftPlasticraftClient {
         modEventBus.addListener(PlasticraftFluids::registerClientExtensions);
         modEventBus.addListener(AnvilcraftPlasticraftClient::clientSetup);
         modEventBus.addListener(AnvilcraftPlasticraftClient::registerAdditionalModels);
+        modEventBus.addListener(BigRedButtonBlockEntityRenderer::registerModels);
+        modEventBus.addListener(BigRedButtonBlockEntityRenderer::reload);
         modEventBus.addListener(PlasticSelectionIntegration::reload);
         modEventBus.addListener(PlasticraftPlacementPreviewRenderer::reload);
         modEventBus.addListener(AnvilcraftPlasticraftClient::registerParticleProviders);
@@ -82,10 +88,12 @@ public final class AnvilcraftPlasticraftClient {
         MoldingViewportResources.INSTANCE.closeAll();
         PlasticraftCreativeTabState.reset();
         PlasticSelectionGeometry.clear();
+        MountedBlockProjection.clear();
     }
 
     private static void clientSetup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
+            BigRedButtonBlockEntityRenderer.registerRenderer();
             PlasticSelectionIntegration.register();
             HudTooltipManager.INSTANCE.registerBlockTooltip(new BondedBlockTooltipProvider());
             ItemBlockRenderTypes.setRenderLayer(
@@ -204,6 +212,12 @@ public final class AnvilcraftPlasticraftClient {
     }
 
     private static void registerClientExtensions(RegisterClientExtensionsEvent event) {
+        event.registerItem(new IClientItemExtensions() {
+            @Override
+            public BlockEntityWithoutLevelRenderer getCustomRenderer() {
+                return MountedButtonItemModel.getInstance();
+            }
+        }, ModBlocks.BIG_RED_BUTTON.asItem());
         event.registerItem(new IClientItemExtensions() {
             @Override
             public BlockEntityWithoutLevelRenderer getCustomRenderer() {

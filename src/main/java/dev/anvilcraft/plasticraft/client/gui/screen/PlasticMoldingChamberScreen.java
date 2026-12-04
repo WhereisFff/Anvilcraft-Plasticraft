@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.client.gui.screen;
 
+import com.google.common.base.Suppliers;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
@@ -36,6 +37,8 @@ import dev.anvilcraft.plasticraft.client.renderer.molding.MoldingViewportBackend
 import dev.anvilcraft.plasticraft.client.renderer.molding.MoldingViewportBackend1211;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.inventory.PlasticMoldingChamberMenu;
+import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
+import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.bake.BakedMoldingModel;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprint;
@@ -90,6 +93,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
@@ -111,6 +115,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /** 349x226 成型舱界面的客户端宿主与离屏建模器入口。 */
 public class PlasticMoldingChamberScreen extends AbstractContainerScreen<PlasticMoldingChamberMenu> {
@@ -127,6 +132,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private static final int OVERLAY_Y = 72;
     private static final int LAYOUT_PADDING = 4;
     private static final int FULL_LAYOUT_WIDTH = LOGICAL_WIDTH + (OVERLAY_WIDTH - 1) * 2;
+    private static final Supplier<ItemStack> BOTTLE_CAP_ICON = Suppliers.memoize(() ->
+        MoldedPlasticDemoItemStacks.product(PlasticMaterial.UNIVERSAL, MoldingProductTypes.BOTTLE_CAP_ID, DyeColor.RED).orElseThrow()
+    );
     private static final int HEARTBEAT_INTERVAL = 40;
     private static final int TITLE_MESSAGE_TICKS = 100;
     private static final int TITLE_BAR_HEIGHT = 13;
@@ -2356,6 +2364,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         if (MoldingProductTypes.ANVIL_ID.equals(type)) return Items.ANVIL.getDefaultInstance();
         // 锅类型图标用原版炼药锅物品，不用默认蓝图模型
         if (MoldingProductTypes.isCauldron(type)) return Items.CAULDRON.getDefaultInstance();
+        if (MoldingProductTypes.BOTTLE_CAP_ID.equals(type)) {
+            return BOTTLE_CAP_ICON.get();
+        }
         if (MoldingProductTypes.TRAY_ID.equals(type)) return MoldingTrayTypeIcon.stack();
         return PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
     }

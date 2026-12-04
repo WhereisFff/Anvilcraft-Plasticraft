@@ -23,7 +23,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.fml.ModList;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.gen.Invoker;
@@ -305,6 +305,7 @@ abstract class EntityCarrierCollisionMixin implements CarrierMoveContextHolder {
         CarrierMoveContext context = this.plasticraft$carrierMoveContext;
         if (context == null) return;
         this.plasticraft$carrierMoveContext = context.parent();
+        context.pressBottleCaps(self);
         if (self instanceof FallingGiantAnvilEntity giant && type == MoverType.SELF && movement.y < 0
             && giant.onGround() && giant.level() instanceof ServerLevel level) {
             // 巨砧以实体锅为支撑时可能直接碎裂，九格落砧事件只在成功放置后发布。

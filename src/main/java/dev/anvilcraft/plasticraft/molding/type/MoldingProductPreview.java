@@ -93,8 +93,9 @@ public record MoldingProductPreview(
         );
         MoldingFunctionalAnalysis analysis = typeOverride || creativeOverride
             ? maximumCaseAnalysis(baked, bakedVolume, geometry)
-            : MoldingShellAnalyzer.analyze(formedVolume, barriers).withTrayShape(
-                MoldingTrayShapeAnalyzer.analyze(formedVolume, geometry.surfaceMesh())
+            : MoldingShellAnalyzer.analyze(formedVolume, barriers).withSurfaceShapes(
+                MoldingTrayShapeAnalyzer.analyze(formedVolume, geometry.surfaceMesh()),
+                !geometry.surfaceMesh().isEmpty() && baked.functionalAnalysis().bottleCapFits()
             );
         boolean fullyFormed = formedProportion >= 1.0D - 1.0E-7D;
         if (fullyFormed && !typeOverride && !creativeOverride) {
@@ -194,7 +195,8 @@ public record MoldingProductPreview(
             false,
             baked.functionalAnalysis().anvilShape(),
             MoldingTrayShapeAnalyzer.analyze(dimensions, geometry.surfaceMesh()),
-            MoldingCauldronShapeAnalyzer.maximumCase(maximumCavity)
+            MoldingCauldronShapeAnalyzer.maximumCase(maximumCavity),
+            baked.functionalAnalysis().bottleCapFits()
         );
     }
 }

@@ -42,7 +42,14 @@
     "ServerLevelTrayRedstoneMixin",
     "SignalGetterMixin",
     "SpawnItemMixin",
-    "VillagerExperienceAccessor"
+    "VillagerExperienceAccessor",
+    "ButtonBlockEntityMixin",
+    "ButtonBlockMixin",
+    "ButtonHoldPacketMixin",
+    "ButtonOffhandMixin",
+    "ButtonItemRegistrationMixin",
+    "BottleCapBlockMixin",
+    "BottleCapPhysicsMixin"
   ],
   "client": [
     "WheelScreenAccessor",
@@ -57,7 +64,13 @@
     "PlasticEntityPickBlockMixin",
     "PlasticEntitySelectionMixin",
     "PlasticPlacementPreviewMixin",
-    "PistonHeadRendererMixin"
+    "PistonHeadRendererMixin",
+    "ButtonHammerUseMixin",
+    "ButtonInputMixin",
+    "ButtonWheelIconMixin",
+    "ButtonWheelModelInvoker",
+    "ButtonAnimationMixin",
+    "ButtonPickingMixin"
   ],
   "injectors": {
     "defaultRequire": 1

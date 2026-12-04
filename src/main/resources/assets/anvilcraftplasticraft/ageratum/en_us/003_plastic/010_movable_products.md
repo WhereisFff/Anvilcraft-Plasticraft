@@ -41,3 +41,5 @@ The redstone rule is blunt: only a non-transparent plastic block or product whos
 Redstone components mounted on a tray are exempt from all of this and keep their own vanilla behavior; see [Redstone Trays](040_plastic_components.md)
 
 Material abilities are listed in [Material Comparison](000_material_comparison.md); how much melt a product costs and how casting differs from printing are covered by [Casting and 3D Printing](../004_molding/020_casting_and_printing.md)
+
+A molded bottle cap fits a Big Red Button base on a floor, wall, or ceiling. See [Plastic Bottle Caps and Big Buttons](050_bottle_caps.md) for installation and travel.

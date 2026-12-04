@@ -1,0 +1,25 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_big_red_button": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraft:big_red_button"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "requirements": [
+    [
+      "has_big_red_button"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "anvilcraftplasticraft:dyeing/big_button/pink"
+    ]
+  }
+}

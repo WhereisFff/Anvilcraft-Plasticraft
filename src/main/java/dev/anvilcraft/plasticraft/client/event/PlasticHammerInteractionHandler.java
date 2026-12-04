@@ -118,7 +118,7 @@ public final class PlasticHammerInteractionHandler {
     }
 
     public static boolean isHammerWheelModel(WheelMenuModel model) {
-        return pending != null && pending.hasModel(model);
+        return ButtonWheels.isHammerWheelModel(model) || pending != null && pending.hasModel(model);
     }
 
     public static PlasticHammerWheel.@Nullable HammerPreview getPreview(AbstractPlasticEntity entity) {

@@ -5,6 +5,7 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
 import dev.anvilcraft.plasticraft.molding.model.MoldingGroup;
 import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
+import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -73,12 +74,14 @@ public final class MoldingModelBaker {
         MoldingVolumeMask volume = new MoldingVolumeMask(space.sizeX(), space.sizeY(), space.sizeZ());
         Set<MoldingBarrierFace> barriers = new HashSet<>();
         List<MoldingQuad> zeroThicknessQuads = new ArrayList<>();
+        List<MoldingVec3> modelVertices = new ArrayList<>();
 
         for (MoldingElement element : model.elements()) {
             List<MoldingGroup> hierarchy = hierarchy(element, groups);
             if (!element.visible() || hierarchy.stream().anyMatch(group -> !group.visible())) continue;
             List<MoldingVec3> vertices = translatedVertices(element, hierarchy, space.offset());
             validateWorkspace(vertices, space);
+            modelVertices.addAll(vertices);
             if (element.hasVolume()) {
                 rasterizeCube(volume, element, hierarchy, vertices, space);
             } else {
@@ -93,7 +96,7 @@ public final class MoldingModelBaker {
         List<MoldingCavity> cavities = findCavities(volume, barriers);
         MoldingFunctionalAnalysis functionalAnalysis = MoldingShellAnalyzer.analyze(volume, barriers)
             .withAnvilShape(MoldingAnvilShapeAnalyzer.analyze(model, volume))
-            .withTrayShape(MoldingTrayShapeAnalyzer.analyze(volume, surface));
+            .withSurfaceShapes(MoldingTrayShapeAnalyzer.analyze(volume, surface), MoldingBottleCap.fitsVertices(modelVertices));
         int cavityVolume = cavities.stream().mapToInt(MoldingCavity::volume).sum();
         boolean hasShape = !volume.isEmpty() || !barriers.isEmpty();
         int minimumMelt = hasShape ? Math.max((volume.volume() + 3) / 4, 250) : 0;

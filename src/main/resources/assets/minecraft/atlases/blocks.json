@@ -7,6 +7,56 @@
     },
     {
       "type": "anvilcraftplasticraft:generated_plastic"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "anvilcraft:item/anvil_hammer",
+      "sprite": "anvilcraftplasticraft:block/anvil_hammer"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "anvilcraft:item/royal_anvil_hammer",
+      "sprite": "anvilcraftplasticraft:block/royal_anvil_hammer"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "anvilcraft:item/ember_anvil_hammer",
+      "sprite": "anvilcraftplasticraft:block/ember_anvil_hammer"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "anvilcraft:item/transcendence_anvil_hammer",
+      "sprite": "anvilcraftplasticraft:block/transcendence_anvil_hammer"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "anvilcraft:item/frost_anvil_hammer",
+      "sprite": "anvilcraftplasticraft:block/frost_anvil_hammer"
+    },
+    {
+      "type": "minecraft:paletted_permutations",
+      "textures": [
+        "anvilcraftplasticraft:block/big_red_button"
+      ],
+      "palette_key": "anvilcraftplasticraft:colormap/big_red_button/grayscale",
+      "permutations": {
+        "white": "anvilcraftplasticraft:colormap/big_red_button/white",
+        "orange": "anvilcraftplasticraft:colormap/big_red_button/orange",
+        "magenta": "anvilcraftplasticraft:colormap/big_red_button/magenta",
+        "light_blue": "anvilcraftplasticraft:colormap/big_red_button/light_blue",
+        "yellow": "anvilcraftplasticraft:colormap/big_red_button/yellow",
+        "lime": "anvilcraftplasticraft:colormap/big_red_button/lime",
+        "pink": "anvilcraftplasticraft:colormap/big_red_button/pink",
+        "gray": "anvilcraftplasticraft:colormap/big_red_button/gray",
+        "light_gray": "anvilcraftplasticraft:colormap/big_red_button/light_gray",
+        "cyan": "anvilcraftplasticraft:colormap/big_red_button/cyan",
+        "purple": "anvilcraftplasticraft:colormap/big_red_button/purple",
+        "blue": "anvilcraftplasticraft:colormap/big_red_button/blue",
+        "brown": "anvilcraftplasticraft:colormap/big_red_button/brown",
+        "green": "anvilcraftplasticraft:colormap/big_red_button/green",
+        "red": "anvilcraftplasticraft:colormap/big_red_button/red",
+        "black": "anvilcraftplasticraft:colormap/big_red_button/black"
+      }
     }
   ]
 }

@@ -14,6 +14,7 @@ import dev.anvilcraft.plasticraft.init.item.PlasticraftItemTags;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
+import dev.anvilcraft.plasticraft.recipe.ButtonDyeingRecipe;
 import dev.anvilcraft.plasticraft.recipe.CondenserGas;
 import dev.anvilcraft.plasticraft.recipe.CondenserRecipe;
 import dev.anvilcraft.plasticraft.recipe.FluidFastCookingRecipe;
@@ -81,6 +82,15 @@ public final class PlasticraftRecipeData {
     }
 
     private static void generateRecipes(RegistrumRecipeProvider provider) {
+        for (DyeColor color : DyeColor.values()) {
+            ResourceLocation id = AnvilcraftPlasticraft.of("dyeing/big_button/" + color.getName());
+            AdvancementHolder unlock = provider.advancement()
+                .addCriterion("has_big_red_button", RegistrumRecipeProvider.has(ModBlocks.BIG_RED_BUTTON.asItem()))
+                .rewards(AdvancementRewards.Builder.recipe(id))
+                .build(id.withPrefix("recipes/redstone/"));
+            provider.accept(id, new ButtonDyeingRecipe(color), unlock);
+        }
+
         // 有序合成：用树脂块构成砧面、树脂构成砧腰和底座，产出弹性树脂铁砧。
         ShapedRecipeBuilder.shaped(RecipeCategory.BUILDING_BLOCKS, PlasticraftBlocks.RESIN_ANVIL.asItem())
             .pattern("BBB")

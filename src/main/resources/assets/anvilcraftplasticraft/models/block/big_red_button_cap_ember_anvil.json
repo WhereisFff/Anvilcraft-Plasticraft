@@ -1,0 +1,6 @@
+{
+  "parent": "anvilcraftplasticraft:block/big_red_button_cap_anvil",
+  "textures": {
+    "hammer": "anvilcraftplasticraft:block/ember_anvil_hammer"
+  }
+}

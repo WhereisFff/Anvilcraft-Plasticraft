@@ -69,7 +69,8 @@ public final class MoldingNegativeCavityAnalyzer {
             candidate.internalDecoration(),
             original.anvilShape(),
             original.trayShape(),
-            candidate.cauldronShape()
+            candidate.cauldronShape(),
+            original.bottleCapFits()
         );
     }
 

@@ -2,10 +2,11 @@ package dev.anvilcraft.plasticraft.entity.collision;
 
 import dev.anvilcraft.plasticraft.api.entity.CarrierMovableEntity;
 import dev.anvilcraft.plasticraft.api.entity.ElasticCollisionEntity;
+import dev.anvilcraft.plasticraft.button.MountedBottleCap;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondManager;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +25,7 @@ public final class CarrierMoveContext {
     @Nullable
     private List<CarrierMovableEntity> retryCollisionTargets;
     private boolean retryingCollision;
+    private @Nullable List<MountedBottleCap> bottleCaps;
 
     public CarrierMoveContext(
         @Nullable CarrierMoveContext parent,
@@ -82,6 +84,21 @@ public final class CarrierMoveContext {
 
     public boolean isRetryingCollision() {
         return this.retryingCollision;
+    }
+
+    public void addBottleCap(MountedBottleCap cap) {
+        if (this.bottleCaps == null) {
+            this.bottleCaps = new ArrayList<>(1);
+        }
+        if (!this.bottleCaps.contains(cap)) {
+            this.bottleCaps.add(cap);
+        }
+    }
+
+    public void pressBottleCaps(Entity entity) {
+        if (this.bottleCaps != null) {
+            this.bottleCaps.forEach(cap -> cap.contact(entity));
+        }
     }
 
     public boolean collidesDuringRetry(CarrierMovableEntity target) {

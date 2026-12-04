@@ -15,3 +15,5 @@ There is plenty to mount: Redstone Repeaters, Comparators, Redstone Torches, But
 - Components keep their vanilla model, menu, delay, interaction and redstone state, so everything you already know still applies
 - Adjacent cells can pass signals inside the tray, while external input and output follow the tray's position and orientation
 - Moving, rotating or bonding a tray takes its components and their states along
+
+To fit a molded cap, remove the original Big Red Button cap with the Alt wheel, then use the molded cap on the base. See [Plastic Bottle Caps and Big Buttons](050_bottle_caps.md).

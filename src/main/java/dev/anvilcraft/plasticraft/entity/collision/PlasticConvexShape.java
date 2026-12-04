@@ -60,6 +60,29 @@ public final class PlasticConvexShape {
         return new PlasticConvexShape(vertices, faces, edges);
     }
 
+    /** 为零厚度制品面沿真实法线生成窄棱柱，倾斜面保留原有边界。 */
+    public static PlasticConvexShape thinFace(Face face, double thickness) {
+        List<Vec3> polygon = face.vertices().stream().distinct().toList();
+        Vec3 offset = face.normal().scale(thickness / 2);
+        List<Vec3> lower = polygon.stream().map(point -> point.subtract(offset)).toList();
+        List<Vec3> upper = polygon.stream().map(point -> point.add(offset)).toList();
+        List<Vec3> vertices = new ArrayList<>(lower);
+        vertices.addAll(upper);
+        List<Face> faces = new ArrayList<>();
+        faces.add(new Face(lower, face.normal().scale(-1)));
+        faces.add(new Face(upper, face.normal()));
+        List<Edge> edges = new ArrayList<>();
+        for (int index = 0; index < polygon.size(); index++) {
+            int next = (index + 1) % polygon.size();
+            Vec3 side = polygon.get(next).subtract(polygon.get(index)).cross(face.normal());
+            faces.add(new Face(List.of(lower.get(index), lower.get(next), upper.get(next), upper.get(index)), side));
+            edges.add(new Edge(lower.get(index), lower.get(next)));
+            edges.add(new Edge(upper.get(index), upper.get(next)));
+            edges.add(new Edge(lower.get(index), upper.get(index)));
+        }
+        return new PlasticConvexShape(vertices, faces, edges);
+    }
+
     public static PlasticConvexShape box(AABB box) {
         Objects.requireNonNull(box, "box");
         List<Vec3> vertices = new ArrayList<>(8);

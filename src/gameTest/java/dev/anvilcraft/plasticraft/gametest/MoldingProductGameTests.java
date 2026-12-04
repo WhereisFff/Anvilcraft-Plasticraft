@@ -1,5 +1,7 @@
 package dev.anvilcraft.plasticraft.gametest;
 
+import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
+import dev.anvilcraft.plasticraft.molding.model.MoldingCommand;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
@@ -97,6 +99,32 @@ import java.util.UUID;
 /** TODO-06 功能类型、容量派生和无菜单能力的服务端回归测试。 */
 public final class MoldingProductGameTests {
     private MoldingProductGameTests() {
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "3x3x3", floor = true)
+    @TestHolder(description = "瓶盖允许底面以上向外延伸，底面任一边达到底座尺寸就降为普通制品")
+    static void bottleCapFootprint(ExtendedGameTestHelper helper) {
+        ResourceLocation type = MoldingProductTypes.BOTTLE_CAP_ID;
+        var selectCap = new MoldingCommand.SetRequestedType(type);
+        var model = selectCap.apply(EditableMoldingModel.empty());
+        check(model.elements().isEmpty(), "空模型选择瓶盖后出现了额外元素");
+        check(type.equals(model.requestedType()), "空模型未记录所选的瓶盖类型");
+        check(type.equals(completeData(MoldingBottleCap.defaultModel()).finalType()), "原装尺寸的示例模型未成型为瓶盖");
+        MoldingElement top = MoldingElement.cube("外沿", vec(3, 17, 6), vec(34, 25, 23));
+        MoldingElement foot = MoldingElement.cube("底面", vec(10, 16, 11), vec(21.85, 17, 20));
+        var custom = model.withElements(List.of(foot, top));
+        check(selectCap.apply(custom).equals(custom), "选择瓶盖类型覆盖了已有自定义模型");
+        check(type.equals(completeData(custom).finalType()), "超过底座宽度的外沿导致瓶盖降级");
+        var partial = MoldedPlasticData.manufacture(custom, MoldingModelBaker.bake(custom),
+            new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 250), 250);
+        check(type.equals(partial.finalType()), "以部分熔体成型时，符合底面限制的瓶盖失去了功能");
+        for (MoldingVec3 end : List.of(vec(22, 17, 20), vec(18, 17, 23), vec(22.15, 17, 22))) {
+            var wide = custom.withElements(List.of(MoldingElement.cube("底面", vec(10, 16, 11), end), top));
+            check(MoldingProductTypes.NORMAL_ID.equals(completeData(wide).finalType()),
+                "底面延伸至 " + end + " 的模型仍然可以成型为瓶盖");
+        }
+        helper.succeed();
     }
 
     @GameTest(timeoutTicks = 20)

@@ -18,6 +18,32 @@ public final class PlasticraftLanguageData {
     }
 
     private static void generate(RegistrumLangProvider provider) {
+        provider.add("screen.anvilcraft.big_red_button.flowing", "Flowing Rainbow");
+        provider.add("screen.anvilcraft.big_red_button.gradient", "Color Cycle");
+        provider.add("block.anvilcraft.big_red_button.base", "Big Button Base");
+        provider.add("block.anvilcraft.big_red_button.black", "Big Black Button");
+        provider.add("block.anvilcraft.big_red_button.blue", "Big Blue Button");
+        provider.add("block.anvilcraft.big_red_button.brown", "Big Brown Button");
+        provider.add("block.anvilcraft.big_red_button.cyan", "Big Cyan Button");
+        provider.add("block.anvilcraft.big_red_button.gray", "Big Gray Button");
+        provider.add("block.anvilcraft.big_red_button.green", "Big Green Button");
+        provider.add("block.anvilcraft.big_red_button.large", "Large %s Button");
+        provider.add("block.anvilcraft.big_red_button.light_blue", "Big Light Blue Button");
+        provider.add("block.anvilcraft.big_red_button.light_gray", "Big Light Gray Button");
+        provider.add("block.anvilcraft.big_red_button.lime", "Big Lime Button");
+        provider.add("block.anvilcraft.big_red_button.magenta", "Big Magenta Button");
+        provider.add("block.anvilcraft.big_red_button.mounted", "%s Button");
+        provider.add("block.anvilcraft.big_red_button.orange", "Big Orange Button");
+        provider.add("block.anvilcraft.big_red_button.pink", "Big Pink Button");
+        provider.add("block.anvilcraft.big_red_button.purple", "Big Purple Button");
+        provider.add("block.anvilcraft.big_red_button.rgb", "Rainbow RGB Button");
+        provider.add("block.anvilcraft.big_red_button.small", "Small %s Button");
+        provider.add("block.anvilcraft.big_red_button.white", "Big White Button");
+        provider.add("block.anvilcraft.big_red_button.yellow", "Big Yellow Button");
+        provider.add("item.anvilcraftplasticraft.molded_product_suffix.bottle_cap", "Bottle Cap");
+        provider.add("screen.anvilcraftplasticraft.molding.type.bottle_cap", "Bottle Cap");
+        provider.add("message.anvilcraftplasticraft.molding.type_bottle_cap_footprint",
+            "The cap's bottom must be less than 12 px wide and less than 12 px deep");
         ConfigData.readConfigClass(provider, PlasticraftClientConfig.class);
         // 静态物品提示的翻译键与运行时 manager 共用同一份声明，避免两边漏改。
         PlasticItemTooltipManager.getNormalMap().forEach(

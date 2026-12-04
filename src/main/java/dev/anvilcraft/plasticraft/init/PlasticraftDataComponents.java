@@ -1,6 +1,9 @@
 package dev.anvilcraft.plasticraft.init;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.button.ButtonCap;
+import dev.anvilcraft.plasticraft.button.ButtonMaterial;
+import dev.anvilcraft.plasticraft.button.MountedButtonBlock;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronContents;
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
@@ -16,6 +19,19 @@ public final class PlasticraftDataComponents {
     private static final DeferredRegister<DataComponentType<?>> COMPONENTS = DeferredRegister.create(
         Registries.DATA_COMPONENT_TYPE,
         AnvilcraftPlasticraft.MOD_ID
+    );
+
+    public static final Supplier<DataComponentType<ButtonCap>> BUTTON_CAP = COMPONENTS.register(
+        "button_cap", () -> DataComponentType.<ButtonCap>builder()
+            .persistent(ButtonCap.CODEC).networkSynchronized(ButtonCap.STREAM_CODEC).build()
+    );
+    public static final Supplier<DataComponentType<MountedButtonBlock>> MOUNTED_BLOCK = COMPONENTS.register(
+        "mounted_block", () -> DataComponentType.<MountedButtonBlock>builder()
+            .persistent(MountedButtonBlock.CODEC).networkSynchronized(MountedButtonBlock.STREAM_CODEC).build()
+    );
+    public static final Supplier<DataComponentType<ButtonMaterial>> PLASTIC_BUTTON_CAP = COMPONENTS.register(
+        "plastic_button_cap", () -> DataComponentType.<ButtonMaterial>builder()
+            .persistent(ButtonMaterial.CODEC).networkSynchronized(ButtonMaterial.STREAM_CODEC).build()
     );
 
     public static final Supplier<DataComponentType<MoldedPlasticData>> MOLDED_PLASTIC = COMPONENTS.register(

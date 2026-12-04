@@ -9,7 +9,8 @@ public record MoldingFunctionalAnalysis(
     boolean internalDecoration,
     MoldingAnvilShapeAnalysis anvilShape,
     MoldingTrayShapeAnalysis trayShape,
-    MoldingCauldronShapeAnalysis cauldronShape
+    MoldingCauldronShapeAnalysis cauldronShape,
+    boolean bottleCapFits
 ) {
     public MoldingFunctionalAnalysis(
         MoldingVolumeMask cavityMask,
@@ -65,7 +66,8 @@ public record MoldingFunctionalAnalysis(
             internalDecoration,
             anvilShape,
             trayShape,
-            MoldingCauldronShapeAnalysis.invalid("cauldron_shape_unavailable")
+            MoldingCauldronShapeAnalysis.invalid("cauldron_shape_unavailable"),
+            false
         );
     }
 
@@ -90,7 +92,7 @@ public record MoldingFunctionalAnalysis(
         return this.cavityMask.copy();
     }
 
-    public MoldingFunctionalAnalysis withTrayShape(MoldingTrayShapeAnalysis replacement) {
+    public MoldingFunctionalAnalysis withSurfaceShapes(MoldingTrayShapeAnalysis tray, boolean capFits) {
         return new MoldingFunctionalAnalysis(
             this.cavityMask,
             this.cavityCount,
@@ -98,8 +100,9 @@ public record MoldingFunctionalAnalysis(
             this.shellVolume,
             this.internalDecoration,
             this.anvilShape,
-            replacement,
-            this.cauldronShape
+            tray,
+            this.cauldronShape,
+            capFits
         );
     }
 
@@ -112,7 +115,8 @@ public record MoldingFunctionalAnalysis(
             this.internalDecoration,
             replacement,
             this.trayShape,
-            this.cauldronShape
+            this.cauldronShape,
+            this.bottleCapFits
         );
     }
 
@@ -125,7 +129,8 @@ public record MoldingFunctionalAnalysis(
             this.internalDecoration,
             this.anvilShape,
             this.trayShape,
-            replacement
+            replacement,
+            this.bottleCapFits
         );
     }
 }

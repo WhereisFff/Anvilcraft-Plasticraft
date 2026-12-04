@@ -307,8 +307,14 @@ public final class MoldedPlasticMeshRenderer {
         renderFluidLayers(prepared, pose, buffers, packedLight, renderPass, false);
     }
 
-    static void renderItemTankFluids(PreparedTankFluids prepared, PoseStack pose, MultiBufferSource buffers, int packedLight) {
+    public static void renderItemTankFluids(
+        PreparedTankFluids prepared, PoseStack pose, MultiBufferSource buffers, int packedLight, boolean translucentShell
+    ) {
         renderFluidLayers(prepared, pose, buffers, packedLight, FluidLayerRenderPass.ALL, true);
+        if (!prepared.isEmpty() && translucentShell && buffers instanceof MultiBufferSource.BufferSource source) {
+            source.endBatch(RenderType.entityCutoutNoCull(InventoryMenu.BLOCK_ATLAS));
+            source.endBatch(Sheets.translucentCullBlockSheet());
+        }
     }
 
     private static void renderFluidLayers(

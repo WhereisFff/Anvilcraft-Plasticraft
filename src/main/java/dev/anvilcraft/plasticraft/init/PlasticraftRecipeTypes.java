@@ -1,6 +1,7 @@
 package dev.anvilcraft.plasticraft.init;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.recipe.ButtonDyeingRecipe;
 import dev.anvilcraft.plasticraft.recipe.FluidFastCookingRecipe;
 import dev.anvilcraft.plasticraft.recipe.CondenserRecipe;
 import dev.anvilcraft.plasticraft.recipe.PlasmaJetBlastingRecipe;
@@ -60,6 +61,9 @@ public final class PlasticraftRecipeTypes {
         });
     public static final DeferredHolder<RecipeSerializer<?>, RecipeSerializer<CondenserRecipe>> CONDENSER_SERIALIZER =
         SERIALIZERS.register("condenser", CondenserRecipe.Serializer::new);
+
+    public static final DeferredHolder<RecipeSerializer<?>, RecipeSerializer<ButtonDyeingRecipe>> BUTTON_DYEING =
+        SERIALIZERS.register("button_dyeing", ButtonDyeingRecipe.Serializer::new);
 
     private PlasticraftRecipeTypes() {
     }

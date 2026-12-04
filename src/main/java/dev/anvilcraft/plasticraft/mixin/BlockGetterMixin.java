@@ -40,15 +40,20 @@ interface BlockGetterMixin {
                 nearestDistance = distance;
             }
         }
-        for (BondedPlasticShapeIndex.Entry entry : BondedPlasticShapeIndex.extendedInteractionEntries(
+        for (BondedPlasticShapeIndex.Entry entry : BondedPlasticShapeIndex.rayEntries(
             getter,
             rayBounds
         )) {
             BlockPos anchor = entry.anchor();
             if (!BondedPlasticShapeIndex.isCurrent(getter, anchor)) continue;
             BlockState state = getter.getBlockState(anchor);
-            VoxelShape shape = context.getBlockShape(state, getter, anchor);
-            BlockHitResult candidate = getter.clipWithInteractionOverride(from, to, anchor, shape, state);
+            BlockHitResult candidate;
+            if (entry.travel() != null && context instanceof PlasticProjectileClipContext exact && exact.plasticraft$clipsBottleCaps()) {
+                candidate = PlasticProjectileCollision.clip(entry, from, to);
+            } else {
+                VoxelShape shape = context.getBlockShape(state, getter, anchor);
+                candidate = getter.clipWithInteractionOverride(from, to, anchor, shape, state);
+            }
             if (candidate == null) continue;
             double candidateDistance = from.distanceToSqr(candidate.getLocation());
             if (candidateDistance >= nearestDistance) continue;

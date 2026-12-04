@@ -28,6 +28,8 @@ public final class MoldingProductTypes {
     public static final ResourceLocation CAULDRON_ID = AnvilcraftPlasticraft.of("cauldron");
     public static final ResourceLocation LARGE_CAULDRON_ID = AnvilcraftPlasticraft.of("large_cauldron");
     public static final ResourceLocation TRAY_ID = AnvilcraftPlasticraft.of("tray");
+    public static final ResourceLocation BOTTLE_CAP_ID = AnvilcraftPlasticraft.of("bottle_cap");
+
     private static final Map<ResourceLocation, MoldingProductType> TYPES = createTypes();
 
     private MoldingProductTypes() {
@@ -201,6 +203,7 @@ public final class MoldingProductTypes {
         register(types, new CauldronType());
         register(types, new LargeCauldronType());
         register(types, new TrayType());
+        register(types, new MoldingBottleCap());
         return types;
     }
 

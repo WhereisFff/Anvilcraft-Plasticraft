@@ -41,3 +41,5 @@ navigation:
 支架上那些红石元件不受这条限制，它们各自沿用原版行为，见[红石支架](040_plastic_components.md)
 
 材料能力见[材料比较](000_material_comparison.md)，成型要花多少熔体、铸造和打印差在哪，见[铸造与 3D 打印](../004_molding/020_casting_and_printing.md)
+
+成型瓶盖可以安装到地面、墙壁或天花板上的大红按钮底座。安装方式和按压行程见[塑料瓶盖与大红按钮](050_bottle_caps.md)。
