@@ -62,6 +62,7 @@ import net.neoforged.neoforge.items.IItemHandler;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 import java.util.Set;
 import javax.annotation.Nullable;
@@ -934,6 +935,11 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     @Override
     protected InteractionResult interactNormally(Player player, InteractionHand hand) {
         return this.interactCauldron(player, hand, null);
+    }
+
+    @Override
+    public boolean allowsSurfaceUse(Player player, InteractionHand hand, Vec3 location) {
+        return (player.isShiftKeyDown() || !this.plasticraft$isCauldron()) && super.allowsSurfaceUse(player, hand, location);
     }
 
     protected InteractionResult interactCauldron(Player player, InteractionHand hand, @Nullable Vec3 relativeHit) {

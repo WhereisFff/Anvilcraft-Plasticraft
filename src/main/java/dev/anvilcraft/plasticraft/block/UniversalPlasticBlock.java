@@ -130,7 +130,8 @@ public class UniversalPlasticBlock extends AbstractPlasticEntityBlock<UniversalP
         BlockEntity blockEntity = level.getBlockEntity(pos);
         if (blockEntity instanceof BondedEntityBlockEntity bonded
             && bonded.getOrCreateRenderEntity() instanceof UniversalPlasticEntity plastic
-            && plastic.getMoldedData().filter(data -> MoldingProductTypes.isTank(data.finalType())).isPresent()) {
+            && (!plastic.stickers().isEmpty()
+                || plastic.getMoldedData().filter(data -> MoldingProductTypes.isTank(data.finalType())).isPresent())) {
             return plastic.getPickResult();
         }
         ItemStack bondedDrop = this.getBondedDrop(blockEntity);

@@ -44,7 +44,10 @@ public final class MachineModelGeometry {
         if ("neoforge:composite".equals(loader)) {
             for (Map.Entry<String, JsonElement> child : definition.getAsJsonObject("children").entrySet()) {
                 if (owner.customData.isComponentVisible(child.getKey(), true)) {
-                    shapes.addAll(this.decode(child.getValue().getAsJsonObject(), depth + 1));
+                    JsonElement model = child.getValue();
+                    JsonObject childModel = model.isJsonPrimitive()
+                        ? this.json(ResourceLocation.parse(model.getAsString())) : model.getAsJsonObject();
+                    shapes.addAll(this.decode(childModel, depth + 1));
                 }
                 checkCount(shapes.size());
             }

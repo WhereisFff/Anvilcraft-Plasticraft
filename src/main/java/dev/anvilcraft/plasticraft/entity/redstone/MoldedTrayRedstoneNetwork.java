@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.entity.redstone;
 
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.entity.redstone.RedstonePortIndex.SignalKey;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockTags;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTrayCell;
@@ -14,11 +15,14 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.SignalGetter;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DiodeBlock;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -26,7 +30,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
@@ -34,6 +37,7 @@ import java.util.function.IntSupplier;
 
 /** 将移动支架的方向性输入输出映射到元件真实表面附近的方块格。 */
 public final class MoldedTrayRedstoneNetwork {
+    private static final Direction[] FACES = Direction.values();
     private static final double FACE_EPSILON = 1.0E-5D;
     private static final Map<Level, Network> NETWORKS = new WeakHashMap<>();
     /** 输出投影可能落入同一宿主的输入候选格，查询期间必须排除自身以免发生回灌。 */
@@ -67,8 +71,9 @@ public final class MoldedTrayRedstoneNetwork {
         }
         Entry replacement = Entry.create(host, cell, component, shapeHash, occupiedCellMask, gameTime);
         synchronized (NETWORKS) {
-            previous = NETWORKS.computeIfAbsent(level, ignored -> new Network())
-                .entries.put(key, replacement);
+            Network network = NETWORKS.computeIfAbsent(level, ignored -> new Network());
+            previous = network.entries.put(key, replacement);
+            network.sourceIndex.replace(previous == null ? Map.of() : previous.ports, replacement.ports);
         }
         notifyChangedPorts(level, previous, replacement);
     }
@@ -81,7 +86,10 @@ public final class MoldedTrayRedstoneNetwork {
                 network.entries.entrySet().removeIf(entry -> {
                     boolean matches = entry.getKey().hostId.equals(host.getUUID())
                         && entry.getValue().belongsTo(host);
-                    if (matches) removed.add(entry.getValue());
+                    if (matches) {
+                        removed.add(entry.getValue());
+                        network.sourceIndex.replace(entry.getValue().ports, Map.of());
+                    }
                     return matches;
                 });
             }
@@ -97,7 +105,10 @@ public final class MoldedTrayRedstoneNetwork {
         synchronized (NETWORKS) {
             Network network = NETWORKS.get(host.level());
             Entry current = network == null ? null : network.entries.get(key);
-            if (current != null && current.belongsTo(host)) removed = network.entries.remove(key);
+            if (current != null && current.belongsTo(host)) {
+                removed = network.entries.remove(key);
+                network.sourceIndex.replace(current.ports, Map.of());
+            }
         }
         if (removed != null && host.level() instanceof ServerLevel level) {
             notifyChangedPorts(level, removed, null);
@@ -105,11 +116,11 @@ public final class MoldedTrayRedstoneNetwork {
     }
 
     public static int weakSignal(SignalGetter getter, BlockPos sourcePos, Direction queryDirection) {
-        return signal(getter, new SignalKey(sourcePos, queryDirection), SignalKind.WEAK);
+        return signal(getter, sourcePos, queryDirection, SignalKind.WEAK);
     }
 
     public static int directSignal(SignalGetter getter, BlockPos sourcePos, Direction queryDirection) {
-        return signal(getter, new SignalKey(sourcePos, queryDirection), SignalKind.DIRECT);
+        return signal(getter, sourcePos, queryDirection, SignalKind.DIRECT);
     }
 
     public static int controlSignal(
@@ -120,7 +131,8 @@ public final class MoldedTrayRedstoneNetwork {
     ) {
         return signal(
             getter,
-            new SignalKey(sourcePos, queryDirection),
+            sourcePos,
+            queryDirection,
             diodesOnly ? SignalKind.DIODE_CONTROL : SignalKind.WEAK
         );
     }
@@ -185,7 +197,7 @@ public final class MoldedTrayRedstoneNetwork {
         return MoldedRedstonePortGeometry.candidateLayers(bounds, worldFace);
     }
 
-    /** 返回最近有方块层所需的虚拟源方块格；没有接收方块时默认使用近层。 */
+    /** 返回接收方查询的虚拟信号源位置。支架之间也可以通过未放置方块的格子传递信号。 */
     public static List<BlockPos> outputSourceCells(
         UniversalPlasticEntity host,
         Direction localFace
@@ -198,7 +210,9 @@ public final class MoldedTrayRedstoneNetwork {
         MoldedTrayCell cell,
         Direction localFace
     ) {
-        return List.of(outputProjection(host, cell, localFace).sourcePos);
+        Direction worldFace = host.getOrientation().worldDirection(localFace);
+        OutputProjection output = outputProjection(host, cell, localFace, null);
+        return List.of(output.receiver.relative(worldFace.getOpposite()));
     }
 
     static boolean shouldPrioritizeDiode(UniversalPlasticEntity host, Direction localOutputFace) {
@@ -211,9 +225,11 @@ public final class MoldedTrayRedstoneNetwork {
         Direction localOutputFace
     ) {
         Direction worldOutputFace = host.getOrientation().worldDirection(localOutputFace);
-        Optional<BlockPos> receiver = nearestOutputReceiver(host, cell, localOutputFace);
-        if (receiver.isEmpty()) return false;
-        BlockState state = host.level().getBlockState(receiver.get());
+        OutputProjection output = outputProjection(host, cell, localOutputFace, null);
+        if (!output.connected) {
+            return false;
+        }
+        BlockState state = host.level().getBlockState(output.receiver);
         return DiodeBlock.isDiode(state)
             && state.getValue(BlockStateProperties.HORIZONTAL_FACING) != worldOutputFace;
     }
@@ -293,74 +309,30 @@ public final class MoldedTrayRedstoneNetwork {
         return (int) Math.floor(coordinate - FACE_EPSILON);
     }
 
-    private static boolean isOutputReceiver(UniversalPlasticEntity host, BlockPos position) {
-        BlockState state = host.level().getBlockState(position);
-        return !state.isAir()
-            && !isFluidBlock(state)
-            && !(position.equals(host.plasticraft$getAnchorBlockPos())
-                && state.is(PlasticraftBlockTags.PLASTIC_PRODUCTS));
-    }
-
-    private static Optional<BlockPos> nearestOutputReceiver(
-        UniversalPlasticEntity host,
-        MoldedTrayCell cell,
-        Direction localFace
-    ) {
-        return nearestOutputCell(host, cell, localFace, true, null);
-    }
-
-    private static OutputProjection outputProjection(
-        UniversalPlasticEntity host,
-        MoldedTrayCell cell,
-        Direction localFace
-    ) {
-        return outputProjection(host, cell, localFace, null);
-    }
-
     private static OutputProjection outputProjection(
         UniversalPlasticEntity host,
         MoldedTrayCell cell,
         Direction localFace,
-        Map<BlockPos, Boolean> receiverStates
+        @Nullable Map<BlockPos, Boolean> receiverStates
     ) {
         Direction worldFace = host.getOrientation().worldDirection(localFace);
-        Optional<BlockPos> receiver = nearestOutputCell(host, cell, localFace, true, receiverStates);
-        BlockPos receiverCell = receiver.orElseGet(() -> nearestOutputCell(
-            host,
-            cell,
-            localFace,
-            false,
-            receiverStates
-        ).orElseThrow());
-        return new OutputProjection(
-            receiverCell.relative(worldFace.getOpposite()).immutable(),
-            receiver.isPresent()
-        );
-    }
-
-    private static BlockPos nearestOutputCell(
-        UniversalPlasticEntity host,
-        MoldedTrayCell cell,
-        Direction localFace
-    ) {
-        return nearestOutputCell(host, cell, localFace, false, null).orElseThrow();
-    }
-
-    private static Optional<BlockPos> nearestOutputCell(
-        UniversalPlasticEntity host,
-        MoldedTrayCell cell,
-        Direction localFace,
-        boolean receiversOnly,
-        Map<BlockPos, Boolean> receiverStates
-    ) {
         AABB range = outputRange(host, cell, localFace);
-        Direction worldFace = host.getOrientation().worldDirection(localFace);
-        Vec3 outputCenter = range.getCenter().subtract(
-            worldFace.getStepX() * 0.5D,
-            worldFace.getStepY() * 0.5D,
-            worldFace.getStepZ() * 0.5D
-        );
+        Vec3 faceCenter = range.getCenter().relative(worldFace, -0.5);
+        MoldedPlasticData data = host.getMoldedData().orElseThrow();
+        // 侧装的薄元件贴近板面，其实际输出轴线会偏离整格中心。
+        Vec3 outputCenter = data.contents().trayComponent(cell)
+            .map(component -> MoldedTrayComponentGeometry.localInteractionShape(
+                data, cell, component.state(), host.level(), host.blockPosition()
+            ))
+            .filter(shape -> !shape.isEmpty())
+            .map(shape -> host.plasticraft$getGeometry()
+                .worldPointAt(host.position(), host.getOrientation(), shape.bounds().getCenter()))
+            .orElse(faceCenter)
+            .with(worldFace.getAxis(), faceCenter.get(worldFace.getAxis()));
+        BlockPos front = BlockPos.containing(outputCenter.relative(worldFace, FACE_EPSILON));
+        BlockPos next = front.relative(worldFace);
         BlockPos nearest = null;
+        boolean nearestAhead = false;
         double nearestDistance = Double.POSITIVE_INFINITY;
         for (BlockPos candidate : BlockPos.betweenClosed(
             containingMinimum(range.minX),
@@ -371,21 +343,31 @@ public final class MoldedTrayRedstoneNetwork {
             containingMaximum(range.maxZ)
         )) {
             BlockPos position = candidate.immutable();
-            if (receiversOnly || receiverStates != null) {
-                boolean receiver = isOutputReceiver(host, position);
-                if (receiverStates != null) receiverStates.put(position, receiver);
-                if (receiversOnly && !receiver) continue;
+            boolean receiver = isOutputReceiver(host, position);
+            if (receiverStates != null) {
+                receiverStates.put(position, receiver);
             }
-            double distance = Vec3.atCenterOf(position).distanceToSqr(outputCenter);
-            if (nearest == null
-                || distance < nearestDistance - FACE_EPSILON
-                || Math.abs(distance - nearestDistance) <= FACE_EPSILON
-                    && comparePositions(position, nearest) < 0) {
+            boolean ahead = position.equals(front) || position.equals(next);
+            if (!receiver || nearestAhead && !ahead) {
+                continue;
+            }
+            double distance = new AABB(position).distanceToSqr(outputCenter);
+            if (nearest == null || ahead && !nearestAhead
+                || distance < nearestDistance
+                || distance == nearestDistance && comparePositions(position, nearest) < 0) {
                 nearest = position;
+                nearestAhead = ahead;
                 nearestDistance = distance;
             }
         }
-        return Optional.ofNullable(nearest);
+        return nearest == null ? new OutputProjection(front, false) : new OutputProjection(nearest, true);
+    }
+
+    private static boolean isOutputReceiver(UniversalPlasticEntity host, BlockPos position) {
+        BlockState state = host.level().getBlockState(position);
+        return !state.isAir() && !isFluidBlock(state)
+            && !(state.is(PlasticraftBlockTags.PLASTIC_PRODUCTS)
+                && position.equals(host.plasticraft$getAnchorBlockPos()));
     }
 
     private static int comparePositions(BlockPos first, BlockPos second) {
@@ -396,7 +378,8 @@ public final class MoldedTrayRedstoneNetwork {
     }
 
     private static boolean isFluidBlock(BlockState state) {
-        return !state.getFluidState().isEmpty()
+        return state.getBlock() instanceof LiquidBlock || state.is(Blocks.BUBBLE_COLUMN)
+            || !state.getFluidState().isEmpty()
             && state.getFluidState().createLegacyBlock().is(state.getBlock());
     }
 
@@ -410,20 +393,27 @@ public final class MoldedTrayRedstoneNetwork {
             .orElse(0);
     }
 
-    private static int signal(SignalGetter getter, SignalKey key, SignalKind kind) {
+    private static int signal(SignalGetter getter, BlockPos sourcePos, Direction queryDirection, SignalKind kind) {
         if (!(getter instanceof Level level)) return 0;
         long gameTime = level.getGameTime();
-        UUID excludedHost = EXCLUDED_HOST.get();
         int result = 0;
         synchronized (NETWORKS) {
             Network network = NETWORKS.get(level);
-            if (network == null) return 0;
+            if (network == null || !network.sourceIndex.contains(sourcePos)) {
+                return 0;
+            }
+            UUID excludedHost = EXCLUDED_HOST.get();
+            SignalKey key = new SignalKey(sourcePos, queryDirection);
             for (Map.Entry<EntryKey, Entry> networkEntry : network.entries.entrySet()) {
                 if (networkEntry.getKey().hostId.equals(excludedHost)) continue;
                 Entry entry = networkEntry.getValue();
                 if (gameTime - entry.lastSeenGameTime > 1L) continue;
                 PortSignal port = entry.ports.get(key);
                 if (port == null || kind == SignalKind.DIODE_CONTROL && !entry.diode) continue;
+                // 水中的虚拟端口仅供其他移动红石元件读取，流体方块不受电。
+                if (excludedHost == null && isFluidBlock(level.getBlockState(key.receiverPos()))) {
+                    continue;
+                }
                 result = Math.max(result, kind == SignalKind.DIRECT ? port.direct : port.weak);
                 if (result >= 15) return 15;
             }
@@ -462,12 +452,12 @@ public final class MoldedTrayRedstoneNetwork {
             ? replacement.componentBlock
             : previous.componentBlock;
         for (SignalKey key : changedPorts) {
-            level.updateNeighborsAt(key.sourcePos, notifyingBlock);
-            level.updateNeighborsAtExceptFromFacing(
-                key.receiverPos(),
-                notifyingBlock,
-                key.queryDirection
-            );
+            if (!connectedBefore.contains(key) && !connectedAfter.contains(key)
+                && (replacement != null || level.hasChunkAt(key.receiverPos()))
+                && isFluidBlock(level.getBlockState(key.receiverPos()))) {
+                continue;
+            }
+            key.notifyNeighbors(level, notifyingBlock, replacement == null);
         }
     }
 
@@ -478,6 +468,7 @@ public final class MoldedTrayRedstoneNetwork {
     }
 
     private static final class Network {
+        private final RedstonePortIndex sourceIndex = new RedstonePortIndex();
         private final Map<EntryKey, Entry> entries = new HashMap<>();
     }
 
@@ -509,7 +500,7 @@ public final class MoldedTrayRedstoneNetwork {
             Map<BlockPos, Boolean> receiverStates = new HashMap<>();
             PlasticEntityOrientation orientation = host.getOrientation();
             MoldedTrayRedstoneBehavior behavior = MoldedTrayRedstoneBehaviors.find(component.state());
-            for (Direction worldQueryDirection : Direction.values()) {
+            for (Direction worldQueryDirection : FACES) {
                 Direction localQueryDirection = orientation.localDirection(worldQueryDirection);
                 Direction outputFace = localQueryDirection.getOpposite();
                 int weak = behavior.weakSignal(component, localQueryDirection);
@@ -522,7 +513,7 @@ public final class MoldedTrayRedstoneNetwork {
                 }
                 PortSignal signal = new PortSignal(weak, direct);
                 OutputProjection projection = outputProjection(host, cell, outputFace, receiverStates);
-                SignalKey key = new SignalKey(projection.sourcePos, worldQueryDirection);
+                SignalKey key = new SignalKey(projection.receiver.relative(worldQueryDirection), worldQueryDirection);
                 ports.merge(key, signal, PortSignal::maximum);
                 if (projection.connected) connectedPorts.add(key);
             }
@@ -558,7 +549,9 @@ public final class MoldedTrayRedstoneNetwork {
                 return false;
             }
             for (Map.Entry<BlockPos, Boolean> entry : this.receiverStates.entrySet()) {
-                if (isOutputReceiver(host, entry.getKey()) != entry.getValue()) return false;
+                if (isOutputReceiver(host, entry.getKey()) != entry.getValue()) {
+                    return false;
+                }
             }
             return true;
         }
@@ -589,17 +582,7 @@ public final class MoldedTrayRedstoneNetwork {
     private record EntryKey(UUID hostId, MoldedTrayCell cell) {
     }
 
-    private record OutputProjection(BlockPos sourcePos, boolean connected) {
-    }
-
-    private record SignalKey(BlockPos sourcePos, Direction queryDirection) {
-        private SignalKey {
-            sourcePos = sourcePos.immutable();
-        }
-
-        private BlockPos receiverPos() {
-            return sourcePos.relative(queryDirection.getOpposite());
-        }
+    private record OutputProjection(BlockPos receiver, boolean connected) {
     }
 
     private record PortSignal(int weak, int direct) {

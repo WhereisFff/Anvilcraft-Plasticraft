@@ -23,7 +23,7 @@ import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Objects;
@@ -203,6 +203,7 @@ public final class MoldedTrayComponentSupport {
     private static void removeRuntimeData(CompoundTag tag) {
         tag.remove("OutputSignal");
         CompoundTag extraData = tag.getCompound("ExtraData");
+        extraData.remove("InputSignal");
         extraData.remove("Inputting");
         extraData.remove("State");
         extraData.remove("PhaseStartGameTime");

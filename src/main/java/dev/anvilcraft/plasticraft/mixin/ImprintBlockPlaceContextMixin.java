@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.mixin;
 
+import dev.anvilcraft.plasticraft.entity.PlasticSurfaceUse;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
@@ -25,7 +26,8 @@ abstract class ImprintBlockPlaceContextMixin {
         at = @At("RETURN"))
     private void plasticraft$placeAgainstWallpaper(Level level, @Nullable Player player, InteractionHand hand, ItemStack stack,
                                                   BlockHitResult hit, CallbackInfo ci) {
-        if (this.replaceClicked && player != null && ImprintedSurfaces.hitWallpaper(level, hit)) {
+        if (this.replaceClicked && (hit instanceof PlasticSurfaceUse.SurfaceHit
+            || player != null && ImprintedSurfaces.hitWallpaper(level, hit))) {
             this.replaceClicked = false;
         }
     }

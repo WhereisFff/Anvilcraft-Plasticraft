@@ -1,6 +1,9 @@
 package dev.anvilcraft.plasticraft.entity.redstone;
 
+import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.entity.physics.PlasticFaceSupport;
+import dev.anvilcraft.plasticraft.entity.redstone.RedstonePortIndex.SignalKey;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
@@ -10,6 +13,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.SignalGetter;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -29,6 +33,7 @@ import java.util.function.IntSupplier;
 public final class MoldedPlasticRedstoneConductor {
     private static final double SIZE_EPSILON = 1.0E-7D;
     private static final double FACE_EPSILON = 1.0E-5D;
+    private static final Direction[] FACES = Direction.values();
     private static final Map<Level, Network> NETWORKS = new WeakHashMap<>();
     /** 输入查询屏蔽同类导体输出，避免相邻导体用上一刻信号形成无源锁存。 */
     private static final ThreadLocal<Boolean> IGNORE_CONDUCTOR_OUTPUTS = new ThreadLocal<>();
@@ -42,16 +47,21 @@ public final class MoldedPlasticRedstoneConductor {
             && Math.abs(bounds.getZsize() - 1.0D) <= SIZE_EPSILON;
     }
 
+    public static boolean canSupplyWire(AbstractPlasticEntity host) {
+        if (!(host instanceof UniversalPlasticEntity plastic) || !conductsRedstone(plastic)) {
+            return false;
+        }
+        AABB localBounds = plastic.getMoldedData()
+            .map(MoldedPlasticData::surfaceBounds)
+            .orElseGet(() -> plastic.plasticraft$getGeometry().localBounds());
+        return isFullBlockSized(localBounds);
+    }
+
     public static void update(UniversalPlasticEntity host) {
-        if (!(host.level() instanceof ServerLevel level)) return;
-        if (host.isRemoved() || !conductsRedstone(host)) {
-            remove(host);
+        if (!(host.level() instanceof ServerLevel level)) {
             return;
         }
-        AABB localBounds = host.getMoldedData()
-            .map(MoldedPlasticData::surfaceBounds)
-            .orElseGet(() -> host.plasticraft$getGeometry().localBounds());
-        if (!isFullBlockSized(localBounds)) {
+        if (host.isRemoved() || !canSupplyWire(host)) {
             remove(host);
             return;
         }
@@ -59,8 +69,9 @@ public final class MoldedPlasticRedstoneConductor {
         Entry replacement = Entry.create(host, level.getGameTime());
         Entry previous;
         synchronized (NETWORKS) {
-            previous = NETWORKS.computeIfAbsent(level, ignored -> new Network())
-                .entries.put(host.getUUID(), replacement);
+            Network network = NETWORKS.computeIfAbsent(level, ignored -> new Network());
+            previous = network.entries.put(host.getUUID(), replacement);
+            network.sourceIndex.replace(previous == null ? Map.of() : previous.ports, replacement.ports);
         }
         notifyChangedPorts(level, previous, replacement);
     }
@@ -73,20 +84,26 @@ public final class MoldedPlasticRedstoneConductor {
             Entry current = network == null ? null : network.entries.get(host.getUUID());
             if (current != null && current.belongsTo(host)) {
                 removed = network.entries.remove(host.getUUID());
+                network.sourceIndex.replace(current.ports, Map.of());
             }
         }
         if (removed != null) notifyChangedPorts(level, removed, null);
     }
 
     public static int weakSignal(SignalGetter getter, BlockPos sourcePos, Direction queryDirection) {
-        if (Boolean.TRUE.equals(IGNORE_CONDUCTOR_OUTPUTS.get())) return 0;
         if (!(getter instanceof Level level)) return 0;
-        SignalKey key = new SignalKey(sourcePos, queryDirection);
         long gameTime = level.getGameTime();
-        List<Entry> matching = new ArrayList<>();
+        List<Entry> matching;
         synchronized (NETWORKS) {
             Network network = NETWORKS.get(level);
-            if (network == null) return 0;
+            if (network == null || !network.sourceIndex.contains(sourcePos)) {
+                return 0;
+            }
+            if (Boolean.TRUE.equals(IGNORE_CONDUCTOR_OUTPUTS.get())) {
+                return 0;
+            }
+            SignalKey key = new SignalKey(sourcePos, queryDirection);
+            matching = new ArrayList<>();
             for (Entry entry : network.entries.values()) {
                 if (gameTime - entry.lastSeenGameTime > 1L) continue;
                 if (entry.ports.containsKey(key)) matching.add(entry);
@@ -114,10 +131,32 @@ public final class MoldedPlasticRedstoneConductor {
             .orElse(true);
     }
 
+    /** 低四位是附着导线收到的信号，高四位排除粉线输入，供网络向粉线输出时使用。 */
+    public static int wireInput(ServerLevel level, BlockPos support, BlockPos.MutableBlockPos source) {
+        if (!PlasticFaceSupport.conducts(level, support)) {
+            return 0;
+        }
+        int total = 0;
+        int nonDust = 0;
+        for (Direction face : FACES) {
+            source.setWithOffset(support, face);
+            BlockState state = level.getBlockState(source);
+            int signal = state.getDirectSignal(level, source, face);
+            total = Math.max(total, signal);
+            if (!state.is(Blocks.REDSTONE_WIRE)) {
+                nonDust = Math.max(nonDust, signal);
+                if (nonDust == 15) {
+                    break;
+                }
+            }
+        }
+        return total | nonDust << 4;
+    }
+
     private static int receivedDirectSignal(UniversalPlasticEntity host, AABB bounds) {
         SignalGetter getter = host.level();
         int result = 0;
-        for (Direction face : Direction.values()) {
+        for (Direction face : FACES) {
             for (List<BlockPos> layer : candidateLayers(bounds, face)) {
                 int layerSignal = 0;
                 for (BlockPos source : layer) {
@@ -245,16 +284,12 @@ public final class MoldedPlasticRedstoneConductor {
             ? PlasticraftBlocks.UNIVERSAL_PLASTIC.get()
             : notifyingOwner.getDisplayState().getBlock();
         for (SignalKey key : changed) {
-            level.updateNeighborsAt(key.sourcePos, notifyingBlock);
-            level.updateNeighborsAtExceptFromFacing(
-                key.receiverPos(),
-                notifyingBlock,
-                key.queryDirection
-            );
+            key.notifyNeighbors(level, notifyingBlock, replacement == null);
         }
     }
 
     private static final class Network {
+        private final RedstonePortIndex sourceIndex = new RedstonePortIndex();
         private final Map<UUID, Entry> entries = new HashMap<>();
     }
 
@@ -270,7 +305,7 @@ public final class MoldedPlasticRedstoneConductor {
             int signal = receivedDirectSignal(host, bounds);
             Map<SignalKey, Integer> ports = new HashMap<>();
             Set<SignalKey> connected = new HashSet<>();
-            for (Direction outputFace : Direction.values()) {
+            for (Direction outputFace : FACES) {
                 OutputProjection projection = outputProjection(host.level(), bounds, outputFace);
                 SignalKey key = new SignalKey(projection.sourcePos, outputFace.getOpposite());
                 ports.merge(key, signal, Math::max);
@@ -293,16 +328,6 @@ public final class MoldedPlasticRedstoneConductor {
     private record OutputProjection(BlockPos sourcePos, boolean connected) {
         private OutputProjection {
             sourcePos = sourcePos.immutable();
-        }
-    }
-
-    private record SignalKey(BlockPos sourcePos, Direction queryDirection) {
-        private SignalKey {
-            sourcePos = sourcePos.immutable();
-        }
-
-        private BlockPos receiverPos() {
-            return this.sourcePos.relative(this.queryDirection.getOpposite());
         }
     }
 }

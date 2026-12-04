@@ -24,18 +24,23 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -209,6 +214,24 @@ public abstract class AbstractPlasticEntityBlock<E extends AbstractPlasticEntity
     }
 
     protected abstract EntityType<? extends E> getPlasticEntityType();
+
+    @Override
+    protected List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
+        if (params.getOptionalParameter(LootContextParams.BLOCK_ENTITY) instanceof BondedEntityBlockEntity bonded
+            && bonded.getOrCreateRenderEntity() instanceof AbstractPlasticEntity plastic && !plastic.stickers().isEmpty()) {
+            return List.of(plastic.getDropStack());
+        }
+        return super.getDrops(state, params);
+    }
+
+    @Override
+    public ItemStack getCloneItemStack(BlockState state, HitResult target, LevelReader level, BlockPos pos, Player player) {
+        if (level.getBlockEntity(pos) instanceof BondedEntityBlockEntity bonded
+            && bonded.getOrCreateRenderEntity() instanceof AbstractPlasticEntity plastic && !plastic.stickers().isEmpty()) {
+            return plastic.getPickResult();
+        }
+        return super.getCloneItemStack(state, target, level, pos, player);
+    }
 
     /** 构造由方块创建的实体所携带且保留变体信息的物品堆。 */
     protected ItemStack createDropStack(BlockState state) {

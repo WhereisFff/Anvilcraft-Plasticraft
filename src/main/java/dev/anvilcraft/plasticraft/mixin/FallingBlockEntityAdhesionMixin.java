@@ -2,7 +2,6 @@ package dev.anvilcraft.plasticraft.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveFallingBlockBehavior;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticFallingBlockSupport;
 import dev.anvilcraft.plasticraft.recipe.CauldronImpactRecipeProcessor;
@@ -17,17 +16,14 @@ import net.minecraft.world.level.ItemLike;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.AnvilBlock;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.List;
 import javax.annotation.Nullable;
 
 /** 粘附期间由树脂系统接管普通下落方块的位置和生命周期。 */
@@ -126,7 +122,7 @@ abstract class FallingBlockEntityAdhesionMixin {
         AdhesiveFallingBlockBehavior.afterTick(entity);
     }
 
-    @Redirect(
+    @WrapOperation(
         method = "tick",
         at = @At(
             value = "INVOKE",
@@ -137,26 +133,19 @@ abstract class FallingBlockEntityAdhesionMixin {
         Level level,
         BlockPos pos,
         BlockState state,
-        int flags
+        int flags,
+        Operation<Boolean> original
     ) {
         FallingBlockEntity entity = (FallingBlockEntity) (Object) this;
-        List<AbstractPlasticEntity> plasticSupports = state.getBlock() instanceof FallingBlock
-            ? PlasticFallingBlockSupport.findSupports(level, pos, entity)
-            : List.of();
-        boolean placed = level.setBlock(pos, state, flags);
+        boolean placed = original.call(level, pos, state, flags);
         if (placed && level instanceof ServerLevel serverLevel) {
+            this.plasticraft$settledImpact = true;
             AdhesiveFallingBlockBehavior.afterLanding(serverLevel, entity, pos);
-            if (state.getBlock() instanceof FallingBlock fallingBlock && !plasticSupports.isEmpty()) {
-                for (AbstractPlasticEntity support : plasticSupports) {
-                    support.plasticraft$recordSupportedFallingBlock(pos);
-                }
-                serverLevel.scheduleTick(pos, fallingBlock, 2);
-            }
         }
         return placed;
     }
 
-    @Redirect(
+    @WrapOperation(
         method = "tick",
         at = @At(
             value = "INVOKE",
@@ -165,9 +154,10 @@ abstract class FallingBlockEntityAdhesionMixin {
                 Lnet/minecraft/world/level/block/state/BlockState;)Z"""
         )
     )
-    private boolean plasticraft$acceptAlignedPlasticEntitySupport(BlockState state) {
-        boolean free = FallingBlock.isFree(state);
-        if (!free) return false;
+    private boolean plasticraft$acceptAlignedPlasticEntitySupport(BlockState state, Operation<Boolean> original) {
+        if (!original.call(state)) {
+            return false;
+        }
         FallingBlockEntity entity = (FallingBlockEntity) (Object) this;
         return !PlasticFallingBlockSupport.hasSupport(entity.level(), entity.blockPosition(), entity);
     }

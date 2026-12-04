@@ -52,12 +52,24 @@ public final class StickerFrames implements AutoCloseable {
         return new EntitySticker(new UUID(0, 1), PlasticMaterial.CLEAR, DyeColor.WHITE, plane, patches);
     }
 
-    public static EntityStickerRenderer.Surface surface(EntityStickerRenderer.Pass pass) {
+    public static EntityStickerRenderer.Surface surface(EntityStickerRenderer.Pass pass, List<EntitySticker> sheets) {
         var atlas = new StickerAtlas(64, new StickerRenderBenchmarkTest.Pages());
-        var sheets = List.of(ink(0xFFFF3300));
         var mesh = EntityStickerRenderer.bake(sheets, atlas,
             back -> new EntityStickerRenderer.Texture(TextureAtlas.LOCATION_BLOCKS, 0, 0, 1, 1, null));
         return new EntityStickerRenderer.Surface(mesh, pass);
+    }
+
+    public record Submitted(int shellVertices, int depthVertices) {}
+
+    public static Submitted submit(EntityStickerRenderer.Surface surface, PoseStack pose, boolean world) {
+        try (var shellMemory = new ByteBufferBuilder(1 << 16); var depthMemory = new ByteBufferBuilder(1 << 16)) {
+            var shell = new MeshBatches(shellMemory);
+            var depth = new MeshBatches(depthMemory);
+            surface.render(pose, shell, world ? depth : null, LIGHT, OVERLAY);
+            shell.endBatch();
+            depth.endBatch();
+            return new Submitted(shell.vertices, depth.vertices);
+        }
     }
 
     interface Paint {

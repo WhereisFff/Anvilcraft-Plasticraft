@@ -1,22 +1,13 @@
 package dev.anvilcraft.plasticraft.entity.physics;
 
-import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.FallingBlock;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
-
-import javax.annotation.Nullable;
-
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /** 让碰撞顶面与世界网格对齐的塑料实体支撑普通下落方块。 */
 public final class PlasticFallingBlockSupport {
@@ -29,41 +20,37 @@ public final class PlasticFallingBlockSupport {
     }
 
     public static boolean hasSupport(Level level, BlockPos fallingBlockPos, @Nullable Entity fallingEntity) {
-        return !findSupports(level, fallingBlockPos, fallingEntity).isEmpty();
+        return PlasticFaceSupport.hasBelow(level, fallingBlockPos) || hasEntitySupport(level, fallingBlockPos, fallingEntity, false);
     }
 
-    public static List<AbstractPlasticEntity> findSupports(
-        Level level,
-        BlockPos fallingBlockPos,
-        @Nullable Entity fallingEntity
-    ) {
-        double supportY = fallingBlockPos.getY();
-        AABB probe = new AABB(
-            fallingBlockPos.getX(),
-            supportY - PROBE_DEPTH,
-            fallingBlockPos.getZ(),
-            fallingBlockPos.getX() + 1.0D,
-            supportY + ALIGNMENT_EPSILON,
-            fallingBlockPos.getZ() + 1.0D
-        );
-        AABB fallingBlockBox = new AABB(fallingBlockPos);
-        return level.getEntitiesOfClass(
-            AbstractPlasticEntity.class,
-            probe.inflate(COLLISION_QUERY_MARGIN),
-            candidate -> candidate != fallingEntity
-                && hasAlignedCollisionTop(candidate, fallingBlockBox, supportY)
-        );
+    /** 方块态还可由占据下方整格的非对齐碰撞面支撑。 */
+    public static boolean hasScheduledSupport(Level level, BlockPos pos) {
+        return hasEntitySupport(level, pos, null, true);
     }
 
-    /** 方块态下落方块只按下方逻辑格是否被塑料实体占用判断，不要求其顶面对齐网格。 */
-    public static boolean occupiesCellBelow(Level level, BlockPos fallingBlockPos) {
-        AABB supportCell = new AABB(fallingBlockPos.below());
-        return !level.getEntitiesOfClass(
-            AbstractPlasticEntity.class,
-            supportCell.inflate(COLLISION_QUERY_MARGIN),
-            candidate -> candidate.isAlive()
-                && candidate.plasticraft$getCollisionBox().components().stream().anyMatch(supportCell::intersects)
-        ).isEmpty();
+    private static boolean hasEntitySupport(Level level, BlockPos pos, @Nullable Entity fallingEntity, boolean checkOccupiedCell) {
+        int x = pos.getX();
+        int y = pos.getY();
+        int z = pos.getZ();
+        double minY = y - (checkOccupiedCell ? 1 : PROBE_DEPTH);
+        double maxY = y + ALIGNMENT_EPSILON;
+        if (!PlasticFaceSupport.mayIntersect(level, x, minY, z, x + 1, maxY, z + 1)) {
+            return false;
+        }
+        AABB probe = new AABB(x, minY, z, x + 1, maxY, z + 1);
+        for (AbstractPlasticEntity candidate : level.getEntitiesOfClass(
+            AbstractPlasticEntity.class, probe.inflate(COLLISION_QUERY_MARGIN))) {
+            if (candidate == fallingEntity || !candidate.isAlive()) {
+                continue;
+            }
+            for (AABB component : candidate.plasticraft$getCollisionBox().components()) {
+                if (Math.abs(component.maxY - y) <= ALIGNMENT_EPSILON && hasHorizontalOverlap(component, probe)
+                    || checkOccupiedCell && component.intersects(x, y - 1, z, x + 1, y, z + 1)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** 区分整格顶面着陆、弹性反弹和非整格顶面碎裂，避免继续进入 AnvilCraft 的实体碎裂判定。 */
@@ -78,16 +65,17 @@ public final class PlasticFallingBlockSupport {
             currentBottom - PROBE_DEPTH,
             previousBottom + ALIGNMENT_EPSILON
         );
-        BlockPos supportCellPos = fallingEntity.blockPosition().below();
+        BlockPos pos = fallingEntity.blockPosition();
         if (!Double.isFinite(supportTop)
             && fallingEntity.verticalCollisionBelow
-            && FallingBlock.isFree(fallingEntity.level().getBlockState(supportCellPos))) {
-            AABB supportCell = new AABB(supportCellPos);
+            && PlasticFaceSupport.mayIntersect(fallingEntity.level(), fallingBox.minX, pos.getY() - 1, fallingBox.minZ,
+                fallingBox.maxX, Math.min(currentBottom, pos.getY()) + ALIGNMENT_EPSILON, fallingBox.maxZ)
+            && FallingBlock.isFree(fallingEntity.level().getBlockState(pos.below()))) {
             supportTop = findHighestSupportTop(
                 fallingEntity,
                 fallingBox,
-                supportCell.minY,
-                Math.min(currentBottom, supportCell.maxY) + ALIGNMENT_EPSILON
+                pos.getY() - 1,
+                Math.min(currentBottom, pos.getY()) + ALIGNMENT_EPSILON
             );
         }
         if (!Double.isFinite(supportTop)) return LandingAction.NONE;
@@ -113,7 +101,10 @@ public final class PlasticFallingBlockSupport {
         double minimumTop,
         double maximumTop
     ) {
-        if (maximumTop < minimumTop) return Double.NEGATIVE_INFINITY;
+        if (maximumTop < minimumTop || !PlasticFaceSupport.mayIntersect(fallingEntity.level(),
+            fallingBox.minX, minimumTop, fallingBox.minZ, fallingBox.maxX, maximumTop, fallingBox.maxZ)) {
+            return Double.NEGATIVE_INFINITY;
+        }
         AABB probe = new AABB(
             fallingBox.minX,
             minimumTop,
@@ -140,67 +131,6 @@ public final class PlasticFallingBlockSupport {
             }
         }
         return supportTop;
-    }
-
-    public static Set<BlockPos> updateSupportChecks(
-        AbstractPlasticEntity support,
-        Set<BlockPos> previousPositions
-    ) {
-        if (!(support.level() instanceof ServerLevel level)) return Set.of();
-        Set<BlockPos> currentPositions = fallingBlockPositions(level, support);
-        // 绝大多数塑料实体头顶没有下落方块，此时两个集合都为空，直接省掉整个记账与集合分配。
-        if (currentPositions.isEmpty() && previousPositions.isEmpty()) return Set.of();
-        Set<BlockPos> trackedPositions = new HashSet<>(currentPositions);
-        for (BlockPos pos : previousPositions) {
-            if (currentPositions.contains(pos)) {
-                continue;
-            }
-            if (hasSupport(level, pos, null) || BondedFallingBlocks.isBonded(level, pos)) {
-                trackedPositions.add(pos);
-                continue;
-            }
-            BlockState state = level.getBlockState(pos);
-            if (state.getBlock() instanceof FallingBlock) {
-                FallingBlockEntity.fall(level, pos, state);
-            }
-        }
-        for (BlockPos pos : currentPositions) {
-            BlockState state = level.getBlockState(pos);
-            if (state.getBlock() instanceof FallingBlock fallingBlock) {
-                level.scheduleTick(pos, fallingBlock, 2);
-            }
-        }
-        return trackedPositions;
-    }
-
-    private static Set<BlockPos> fallingBlockPositions(ServerLevel level, AbstractPlasticEntity support) {
-        // 命中下落方块是少数情况，集合延迟到真正需要时才创建。
-        Set<BlockPos> positions = null;
-        for (AABB component : support.plasticraft$getCollisionBox().components()) {
-            int fallingY = Mth.floor(component.maxY - ALIGNMENT_EPSILON) + 1;
-            int minX = Mth.floor(component.minX + ALIGNMENT_EPSILON);
-            int maxX = Mth.floor(component.maxX - ALIGNMENT_EPSILON);
-            int minZ = Mth.floor(component.minZ + ALIGNMENT_EPSILON);
-            int maxZ = Mth.floor(component.maxZ - ALIGNMENT_EPSILON);
-            for (BlockPos pos : BlockPos.betweenClosed(minX, fallingY, minZ, maxX, fallingY, maxZ)) {
-                if (!(level.getBlockState(pos).getBlock() instanceof FallingBlock)) continue;
-                if (positions == null) positions = new HashSet<>();
-                positions.add(pos.immutable());
-            }
-        }
-        return positions == null ? Set.of() : positions;
-    }
-
-    private static boolean hasAlignedCollisionTop(
-        AbstractPlasticEntity candidate,
-        AABB fallingBlockBox,
-        double supportY
-    ) {
-        if (!candidate.isAlive()) return false;
-        return candidate.plasticraft$getCollisionBox().components().stream().anyMatch(component ->
-            Math.abs(component.maxY - supportY) <= ALIGNMENT_EPSILON
-                && hasHorizontalOverlap(component, fallingBlockBox)
-        );
     }
 
     private static boolean hasHorizontalOverlap(AABB first, AABB second) {

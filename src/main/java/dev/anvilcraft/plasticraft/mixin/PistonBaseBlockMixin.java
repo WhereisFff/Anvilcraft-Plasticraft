@@ -15,7 +15,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
@@ -24,7 +23,7 @@ import java.util.Set;
 /** 使用活塞本次真实解析出的移动列表同步迁移胶粘状态。 */
 @Mixin(PistonBaseBlock.class)
 abstract class PistonBaseBlockMixin {
-    @Redirect(
+    @WrapOperation(
         method = "checkIfExtend",
         at = @At(
             value = "INVOKE",
@@ -40,17 +39,18 @@ abstract class PistonBaseBlockMixin {
         BlockPos pistonPos,
         Block piston,
         int eventId,
-        int eventParam
+        int eventParam,
+        Operation<Void> original
     ) {
         Direction facing = Direction.from3DDataValue(eventParam & 7);
         int adjustedEventId = eventId == PistonBaseBlock.TRIGGER_CONTRACT
             && PlasticPistonOccupancy.shouldDropOnRetraction(level, pistonPos, facing)
             ? PistonBaseBlock.TRIGGER_DROP
             : eventId;
-        level.blockEvent(pistonPos, piston, adjustedEventId, eventParam);
+        original.call(level, pistonPos, piston, adjustedEventId, eventParam);
     }
 
-    @Redirect(
+    @WrapOperation(
         method = "triggerEvent",
         at = @At(
             value = "INVOKE",
@@ -59,8 +59,10 @@ abstract class PistonBaseBlockMixin {
                      + ")Lnet/minecraft/world/level/block/state/BlockState;"
         )
     )
-    private BlockState plasticraft$includePlasticEntityDuringRetraction(Level level, BlockPos pos) {
-        return PlasticPistonOccupancy.blockState(level, pos, level.getBlockState(pos));
+    private BlockState plasticraft$includePlasticEntityDuringRetraction(
+        Level level, BlockPos pos, Operation<BlockState> original
+    ) {
+        return PlasticPistonOccupancy.blockState(level, pos, original.call(level, pos));
     }
 
     @Inject(method = "isPushable", at = @At("RETURN"), cancellable = true)
@@ -79,7 +81,7 @@ abstract class PistonBaseBlockMixin {
         }
     }
 
-    @Redirect(
+    @WrapOperation(
         method = "moveBlocks",
         at = @At(
             value = "INVOKE",
@@ -88,12 +90,15 @@ abstract class PistonBaseBlockMixin {
     )
     private boolean plasticraft$prepareAdhesiveMovement(
         PistonStructureResolver resolver,
+        Operation<Boolean> original,
         Level level,
         BlockPos pistonPos,
         Direction facing,
         boolean extending
     ) {
-        if (!resolver.resolve()) return false;
+        if (!original.call(resolver)) {
+            return false;
+        }
         Direction movementDirection = extending ? facing : facing.getOpposite();
         List<BlockPos> resolvedPositions = List.copyOf(resolver.getToPush());
         Set<BlockPos> virtualPositions = PlasticPistonOccupancy.beginMovement(

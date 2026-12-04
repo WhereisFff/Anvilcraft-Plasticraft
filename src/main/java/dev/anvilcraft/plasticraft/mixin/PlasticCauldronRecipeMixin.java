@@ -39,7 +39,9 @@ abstract class PlasticCauldronRecipeMixin {
         }
         // 普通砧只发布中心格事件，巨砧发布中心周围九格，偏格时只补实际覆盖的其余方块锅。
         for (BlockPos pos : PlasticEntityPhysics.landingPositions(anvil, Direction.DOWN)) {
-            if (Math.max(Math.abs(pos.getX() - center.getX()), Math.abs(pos.getZ() - center.getZ())) <= (giant ? 1 : 0)
+            int radius = giant ? 1 : 0;
+            if (Math.abs(pos.getX() - center.getX()) <= radius && Math.abs(pos.getY() - center.getY()) <= radius
+                && Math.abs(pos.getZ() - center.getZ()) <= radius
                 || !event.getLevel().getBlockState(pos.below()).is(BlockTags.CAULDRONS)) {
                 continue;
             }

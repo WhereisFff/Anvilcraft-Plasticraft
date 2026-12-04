@@ -8,6 +8,7 @@ import dev.anvilcraft.plasticraft.entity.redstone.MoldedTrayLightSource;
 import dev.anvilcraft.plasticraft.entity.redstone.MoldedTrayRedstoneNetwork;
 import dev.anvilcraft.plasticraft.entity.redstone.MoldedTrayRedstoneRuntime;
 import dev.anvilcraft.plasticraft.entity.redstone.MoldedTrayRedstoneRuntimeManager;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.inventory.HardenedResinAnvilMenu;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
@@ -49,6 +50,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.stats.Stats;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
@@ -56,6 +58,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BasePressurePlateBlock;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gameevent.GameEvent;
@@ -64,6 +68,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.FluidUtil;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
@@ -526,6 +531,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         ItemStack synchronizedStack = moldedData
             .map(data -> {
                 ItemStack copy = stack.copyWithCount(1);
+                copy.remove(PlasticraftDataComponents.ENTITY_STICKERS.get());
                 MoldedPlasticData setView = data.withContents(data.contents().renderView());
                 MoldedPlasticData.set(copy, setView.withOrientation(PlasticEntityOrientation.DEFAULT));
                 return copy;
@@ -694,7 +700,49 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     }
 
     @Override
-    public InteractionResult interactAt(Player player, Vec3 location, InteractionHand hand) {
+    protected InteractionResult interactBeforeSurfaceUse(Player player, InteractionHand hand) {
+        if (!player.isShiftKeyDown() && (this.isMoldedTray() || MoldedLargeCauldronInteraction.applies(this))) {
+            return InteractionResult.PASS;
+        }
+        return super.interactBeforeSurfaceUse(player, hand);
+    }
+
+    @Override
+    public boolean allowsSurfaceUse(Player player, InteractionHand hand, Vec3 location) {
+        if (!super.allowsSurfaceUse(player, hand, location)) {
+            return false;
+        }
+        if (player.isShiftKeyDown()) {
+            return true;
+        }
+        Optional<MoldedPlasticData> data = this.getMoldedData();
+        if (data.isEmpty()) {
+            return true;
+        }
+        MoldedPlasticData molded = data.orElseThrow();
+        if (MoldingProductTypes.isCrate(molded.finalType()) || this.isMoldedAnvil()) {
+            return false;
+        }
+        ItemStack held = player.getItemInHand(hand);
+        if (this.isMoldedTray()) {
+            Optional<MoldedTrayCell> cell = this.trayCellAt(location);
+            if (cell.isEmpty()) {
+                return true;
+            }
+            Optional<MoldedTrayComponent> existing = molded.contents().trayComponent(cell.orElseThrow());
+            if (existing.isEmpty()) {
+                return !supportsTrayCell(molded, cell.orElseThrow()) || !MoldedTrayComponentSupport.isSupportedItem(held);
+            }
+            BlockState state = existing.orElseThrow().state();
+            return state.is(Blocks.REDSTONE_TORCH) || state.getBlock() instanceof BasePressurePlateBlock
+                || state.is(BlockTags.PRESSURE_PLATES);
+        }
+        return !MoldingProductTypes.holdsFluids(molded.finalType())
+            || held.getCapability(Capabilities.FluidHandler.ITEM) == null;
+    }
+
+    @Override
+    public InteractionResult interactAtHit(Player player, Vec3 location, InteractionHand hand) {
         if (MoldedLargeCauldronInteraction.applies(this) && !player.isShiftKeyDown()
             && !player.getItemInHand(hand).is(ModItemTags.ANVIL_HAMMER)) {
             this.plasticraft$wakeFromRest();
@@ -702,13 +750,16 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
             return result == InteractionResult.PASS && !player.getItemInHand(hand).isEmpty()
                 ? InteractionResult.CONSUME : result;
         }
-        if (this.isMoldedTray()) {
+        if (this.isMoldedTray() && !player.getItemInHand(hand).is(ModItemTags.ANVIL_HAMMER)) {
+            this.plasticraft$wakeFromRest();
             Optional<MoldedTrayCell> target = this.trayCellAt(location);
             if (target.isPresent()) {
                 MoldedTrayCell cell = target.orElseThrow();
                 if (!player.isShiftKeyDown()) {
                     InteractionResult result = this.interactTrayCell(player, hand, cell);
-                    if (result != InteractionResult.PASS) return result;
+                    if (result != InteractionResult.PASS) {
+                        return result;
+                    }
                 } else if (player.getItemInHand(hand).isEmpty()) {
                     BlockPos position = MoldedTrayRedstoneNetwork.componentPosition(this, cell);
                     if (!player.getAbilities().mayBuild || !this.level().mayInteract(player, position)) {
@@ -733,7 +784,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
                 }
             }
         }
-        return super.interactAt(player, location, hand);
+        return super.interactAtHit(player, location, hand);
     }
 
     private Optional<MoldedTrayCell> trayCellAt(Vec3 relativeLocation) {
@@ -786,9 +837,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     }
 
     @Override
-    public void remove(RemovalReason reason) {
+    protected void onWorldRemoval(RemovalReason reason) {
         this.plasticraft$removeVirtualRedstone();
-        super.remove(reason);
+        super.onWorldRemoval(reason);
     }
 
     @Override

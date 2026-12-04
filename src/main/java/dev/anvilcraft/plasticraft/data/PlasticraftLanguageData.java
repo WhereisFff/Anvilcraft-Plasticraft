@@ -40,6 +40,7 @@ public final class PlasticraftLanguageData {
         provider.add("block.anvilcraft.big_red_button.small", "Small %s Button");
         provider.add("block.anvilcraft.big_red_button.white", "Big White Button");
         provider.add("block.anvilcraft.big_red_button.yellow", "Big Yellow Button");
+        provider.add("item.anvilcraftplasticraft.plastic_imprinting_component", "Plastic Imprinting Component");
         provider.add("item.anvilcraftplasticraft.molded_product_suffix.bottle_cap", "Bottle Cap");
         provider.add("tooltip.anvilcraftplasticraft.plastic_sticker", "Sticks to blocks and plastic entities. Remove with an axe.");
         provider.add("tooltip.anvilcraftplasticraft.plastic_wallpaper", "Rigid sheet, attaches wherever it fits; remove with an axe");
@@ -378,7 +379,7 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.molding.printing_progress", "Printing: %1$s / %2$s voxels");
         provider.add(
             "screen.anvilcraftplasticraft.molding.high_precision_requires_component",
-            "High-precision types require a 3D Printing Component"
+            "This type requires a 3D Printing Component"
         );
         provider.add("screen.anvilcraftplasticraft.molding.fluid_staging", "Staging: %1$s / %2$s mB");
         provider.add("screen.anvilcraftplasticraft.molding.fluid_batch", "Batch: %1$s / %2$s mB");
@@ -398,9 +399,6 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.molding.partial_downgrade", "This result will downgrade to a normal product");
         provider.add("screen.anvilcraftplasticraft.molding.energy", "Energy: %1$s / %2$s FE");
         provider.add("screen.anvilcraftplasticraft.molding.rated_power", "Charging power: %s kW");
-        provider.add("screen.anvilcraftplasticraft.molding.resource_slot", "Insert a capacitor to charge");
-        provider.add("screen.anvilcraftplasticraft.molding.resource_slot.fluid", "Insert a bucket of plastic melt to fill");
-        provider.add("screen.anvilcraftplasticraft.molding.resource_slot.type_override", "Insert Multiphase Transcendium to bypass type limits");
         provider.add("screen.anvilcraftplasticraft.molding.wait.none", "Standing by");
         provider.add("screen.anvilcraftplasticraft.molding.wait.invalid_model", "Invalid or empty model");
         provider.add("screen.anvilcraftplasticraft.molding.wait.structure_incomplete", "Chamber structure incomplete");
@@ -467,6 +465,10 @@ public final class PlasticraftLanguageData {
         provider.add(
             "tooltip.anvilcraftplasticraft.molded_tray",
             "A plastic tray that carries up to nine compatible redstone components with their native behavior and lighting"
+        );
+        provider.add(
+            "tooltip.anvilcraftplasticraft.molded_tray_output",
+            "Output skips fluid and prefers blocks straight ahead within one block"
         );
         provider.add("tooltip.anvilcraftplasticraft.molded_crate_contents", "Used capacity: %1$s/%2$s");
         provider.add("tooltip.anvilcraftplasticraft.molded_tank_contents", "Stored fluid: %1$s mB/%2$s B");
