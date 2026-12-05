@@ -1,6 +1,10 @@
 {
   "model": {
-    "type": "minecraft:model",
-    "model": "anvilcraftplasticraft:block/high_viscosity_resin"
+    "type": "minecraft:special",
+    "base": "anvilcraftplasticraft:block/high_viscosity_resin",
+    "model": {
+      "type": "anvilcraft:has_mob_block",
+      "block": "anvilcraftplasticraft:high_viscosity_resin_block"
+    }
   }
 }

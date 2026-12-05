@@ -50,6 +50,7 @@ import dev.dubhe.anvilcraft.block.cauldron.Layered4LevelCauldronBlock;
 import dev.dubhe.anvilcraft.block.multipart.SimpleMultiPartBlock;
 import dev.dubhe.anvilcraft.block.state.Cube3x3PartHalf;
 import dev.dubhe.anvilcraft.init.block.ModBlockTags;
+import dev.dubhe.anvilcraft.client.renderer.item.HasMobBlockItemRenderer;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.item.block.SimpleMultiPartBlockItem;
 import dev.dubhe.anvilcraft.util.registrater.DataGenUtil;
@@ -178,7 +179,9 @@ public final class PlasticraftBlocks {
         .lang("High-Viscosity Resin Block")
         .blockstate(() -> (ctx, gen) -> gen.create(ctx.get(), gen.modLoc("block/high_viscosity_resin")))
         .item(HighViscosityResinBlockItem::new)
-        .model(() -> (ctx, gen) -> gen.createWithExistingModel(ctx.get(), gen.modLoc("block/high_viscosity_resin")))
+        .model(() -> (ctx, gen) -> gen.itemModelOutput.accept(ctx.get(), ItemModelUtils.specialModel(
+            gen.modLoc("block/high_viscosity_resin"), new HasMobBlockItemRenderer.Unbaked(ctx.get().getBlock())
+        )))
         .build()
         .tag(PlasticraftBlockTags.RESIN_SHOCK_COMPATIBLE)
         .register();
