@@ -107,7 +107,7 @@ public final class MoldedPlasticMeshRenderer {
         RenderType renderType = deferredTransparent
             ? ClearPlasticRenderTypes.molded(textureRef.texture())
             : translucent
-                ? RenderTypes.entityTranslucentCullItemTarget(textureRef.texture())
+                ? ClearPlasticRenderTypes.item(textureRef.texture())
                 : RenderTypes.entityCutout(textureRef.texture());
         if (PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC) {
             renderMesh(mesh.coreVertices(data), pose, buffers.getBuffer(renderType), packedLight,
@@ -239,7 +239,7 @@ public final class MoldedPlasticMeshRenderer {
         RenderType renderType = deferredTransparent
             ? ClearPlasticRenderTypes.molded(textureRef.texture())
             : translucent
-                ? RenderTypes.entityTranslucentCullItemTarget(textureRef.texture())
+                ? ClearPlasticRenderTypes.item(textureRef.texture())
                 : RenderTypes.entityCutout(textureRef.texture());
         renderMesh(
             outlet.vertices,
@@ -332,10 +332,12 @@ public final class MoldedPlasticMeshRenderer {
                 continue;
             }
             RenderType type;
-            if (deferredPass || item && !opaque) {
+            if (deferredPass) {
                 type = ClearPlasticRenderTypes.moldedFluid();
+            } else if (item && !opaque) {
+                type = ClearPlasticRenderTypes.item(TextureAtlas.LOCATION_BLOCKS);
             } else {
-                type = opaque ? RenderTypes.entityCutout(TextureAtlas.LOCATION_BLOCKS) : Sheets.translucentBlockSheet();
+                type = opaque ? ClearPlasticRenderTypes.OPAQUE_MOLDED_FLUID : Sheets.translucentBlockSheet();
             }
             VertexConsumer consumer = buffers.getBuffer(type);
             TextureAtlasSprite sprite = FluidRenderOpacity.model(fluid).stillMaterial().sprite();

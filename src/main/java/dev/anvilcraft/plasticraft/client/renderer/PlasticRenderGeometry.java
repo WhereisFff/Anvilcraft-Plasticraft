@@ -18,7 +18,6 @@ import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.util.ARGB;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -181,7 +180,7 @@ public final class PlasticRenderGeometry implements MultiBufferSource {
             } else if (part instanceof Batch mesh && mesh.type.mode() == VertexFormat.Mode.QUADS) {
                 // GUI 的固定方块缓冲区留到帧末刷批，会越过贴面。切到相同图集的独立玻璃批次。
                 RenderType type = local && mesh.type == Sheets.translucentBlockItemSheet()
-                    ? ClearPlasticRenderTypes.molded(TextureAtlas.LOCATION_BLOCKS) : mesh.type;
+                    ? ClearPlasticRenderTypes.ORDERED_ITEM_BLOCK : mesh.type;
                 mesh.collectPolygons(polygons, view, type);
             } else {
                 StickerLayers.sort(polygons, view, layers);

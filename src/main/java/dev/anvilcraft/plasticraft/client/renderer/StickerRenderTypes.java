@@ -32,6 +32,7 @@ enum StickerRenderTypes {
     private final Map<Identifier, RenderType> solidPages = new HashMap<>();
     private final Map<Identifier, RenderType> translucentPages = new HashMap<>();
     private final Map<Identifier, RenderType> deferredPages = new HashMap<>();
+    private final Map<Identifier, RenderType> deferredWorldPages = new HashMap<>();
 
     StickerRenderTypes(String name, float units, float solidCutoff) {
         solid = pipeline(name, units, true, false, solidCutoff);
@@ -54,8 +55,9 @@ enum StickerRenderTypes {
 
     RenderType type(Identifier texture, boolean opaque, boolean ordered) {
         if (ordered) {
-            return deferredPages.computeIfAbsent(texture, page -> {
-                var type = create(deferred, page, true, false);
+            boolean world = ClearPlasticRenderTypes.isDeferredPassActive();
+            return (world ? deferredWorldPages : deferredPages).computeIfAbsent(texture, page -> {
+                var type = create(deferred, page, world ? ClearPlasticRenderTypes.WORLD_TARGET : OutputTarget.ITEM_ENTITY_TARGET, false);
                 DEFERRED.add(type);
                 if (this == BACK) {
                     SUBSTRATES.add(type);
@@ -63,15 +65,12 @@ enum StickerRenderTypes {
                 return type;
             });
         }
-        return opaque ? solidPages.computeIfAbsent(texture, page -> create(solid, page, false, false))
-            : translucentPages.computeIfAbsent(texture, page -> create(translucent, page, true, true));
+        return opaque ? solidPages.computeIfAbsent(texture, page -> create(solid, page, OutputTarget.MAIN_TARGET, false))
+            : translucentPages.computeIfAbsent(texture, page -> create(translucent, page, OutputTarget.ITEM_ENTITY_TARGET, true));
     }
 
-    private static RenderType create(RenderPipeline pipeline, Identifier page, boolean blended, boolean sort) {
-        var setup = RenderSetup.builder(pipeline).withTexture("Sampler0", page).useLightmap().useOverlay();
-        if (blended) {
-            setup.setOutputTarget(OutputTarget.ITEM_ENTITY_TARGET);
-        }
+    private static RenderType create(RenderPipeline pipeline, Identifier page, OutputTarget target, boolean sort) {
+        var setup = RenderSetup.builder(pipeline).withTexture("Sampler0", page).useLightmap().useOverlay().setOutputTarget(target);
         if (sort) {
             setup.sortOnUpload();
         }
@@ -91,6 +90,7 @@ enum StickerRenderTypes {
             side.solidPages.clear();
             side.translucentPages.clear();
             side.deferredPages.clear();
+            side.deferredWorldPages.clear();
         }
         DEFERRED.clear();
         SUBSTRATES.clear();
