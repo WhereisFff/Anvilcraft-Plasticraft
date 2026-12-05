@@ -32,4 +32,13 @@ dependencies {
     runtimeOnly(libs.jei.forge)
     compileOnly(libs.jade)
     runtimeOnly(libs.jade)
+
+    // 默认不加载 Sable，用 -PwithSable 联测 Sable 2.0.6 和真实子世界。
+    compileOnly(libs.sable) { transitive = false }
+    compileOnly(libs.sable.companion) { transitive = false }
+    if (project.hasProperty('withSable')) {
+        runtimeOnly(libs.sable) { transitive = false }
+    } else {
+        sourceSets.gameTest.java.exclude('**/SableGameTests.java')
+    }
 }

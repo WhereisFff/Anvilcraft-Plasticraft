@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.mixin;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.client.renderer.StickerSelection;
+import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.molding.imprint.EntityStickerTarget;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
@@ -30,18 +31,21 @@ abstract class ImprintedSheetPickingMixin {
             ((StickerSelection) player).plasticraft$setStickerRay(null);
             return original;
         }
-        Vec3 eye = player.getEyePosition(partialTick);
+        Vec3 eye = InteractionSpace.eye(player, partialTick);
         Vec3 look = player.getViewVector(partialTick);
         var pick = EntityStickerTarget.pick(player, eye, look, partialTick);
         boolean plastic = original instanceof EntityHitResult hit && hit.getEntity() instanceof AbstractPlasticEntity
             || original instanceof BlockHitResult block && block.getType() == HitResult.Type.BLOCK
             && player.level().getBlockEntity(block.getBlockPos()) instanceof BondedEntityBlockEntity bonded && bonded.isPlastic();
         HitResult selected = original;
+        var level = player.level();
+        Vec3 worldEye = InteractionSpace.world(level, eye, partialTick);
         if (plastic || pick.contact() != null && (original.getType() == HitResult.Type.MISS
-            || eye.distanceToSqr(pick.selection().getLocation()) <= eye.distanceToSqr(original.getLocation()) + 1e-8)) {
+            || worldEye.distanceToSqr(InteractionSpace.world(level, pick.selection().getLocation(), partialTick))
+            <= worldEye.distanceToSqr(InteractionSpace.world(level, original.getLocation(), partialTick)) + 1e-8)) {
             selected = pick.selection();
         }
-        selected = axe ? ImprintedSurfaces.pickForAxe(player.level(), eye, look, blockReach, selected) : selected;
+        selected = axe ? ImprintedSurfaces.pickForAxe(level, eye, look, blockReach, selected, partialTick) : selected;
         ((StickerSelection) player).plasticraft$setStickerRay(new StickerSelection.Ray(selected, eye, look, player.level().getGameTime(),
             partialTick, selected == pick.selection() ? pick.contact() : null));
         return selected;

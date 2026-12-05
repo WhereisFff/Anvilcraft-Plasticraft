@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.molding.imprint;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
+import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticModelPose;
 import dev.anvilcraft.plasticraft.entity.collision.BondedPlasticShapeIndex;
@@ -43,6 +44,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** 两端按同一条视线比较可移动实体、方块化模型与前方遮挡物。 */
@@ -54,7 +56,7 @@ public record EntityStickerTarget(AbstractPlasticEntity entity, @Nullable Bonded
         return stack.getItem() instanceof ImprintedSheetItem sheet && !sheet.wallpaper();
     }
 
-    public record Contact(EntityStickerTarget target, StickerSurface.Hit hit, Vec3 position, PlasticModelPose pose) {
+    public record Contact(EntityStickerTarget target, StickerSurface.Hit hit, Vec3 position, PlasticModelPose pose, float partialTick) {
         public Plane plane() {
             return hit.plane();
         }
@@ -131,12 +133,12 @@ public record EntityStickerTarget(AbstractPlasticEntity entity, @Nullable Bonded
 
     public static Pick pick(Player player, Vec3 eye, Vec3 look, float partialTick) {
         double reach = Math.max(player.blockInteractionRange(), player.entityInteractionRange());
-        return trace(player, eye, eye.add(look.scale(reach)), partialTick);
+        var source = InteractionSpace.at(player.level(), eye, partialTick);
+        return trace(player, source.world(eye), source.world(eye.add(look.scale(reach))), partialTick);
     }
 
-    private static Pick trace(Player player, Vec3 eye, Vec3 end, float partialTick) {
+    private static BlockHitResult clipBlocks(Player player, Vec3 eye, Vec3 end, Set<BlockPos> anchors) {
         var level = player.level();
-        var anchors = new HashSet<BlockPos>();
         var ray = new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player) {
             @Override
             public VoxelShape getBlockShape(BlockState state, BlockGetter world, BlockPos pos) {
@@ -148,13 +150,34 @@ public record EntityStickerTarget(AbstractPlasticEntity entity, @Nullable Bonded
                 return super.getBlockShape(state, world, pos);
             }
         };
-        final BlockHitResult blockHit = level.clip(ray);
+        BlockHitResult hit = InteractionSpace.clipLocal(level, ray);
         AABB bounds = new AABB(eye, end).inflate(0.001);
         AABB search = bounds.inflate(PlasticEntityGeometry.modelSearchMargin());
         for (var entry : BondedPlasticShapeIndex.interactionEntries(level, search)) {
             if (entry.interactionBounds() != null && (entry.interactionBounds().intersects(bounds)
                 || level.getBlockEntity(entry.anchor()) instanceof BondedEntityBlockEntity block && block.isHammerDeflected())) {
                 anchors.add(entry.anchor());
+            }
+        }
+        return hit;
+    }
+
+    private static Pick trace(Player player, Vec3 eye, Vec3 end, float partialTick) {
+        var level = player.level();
+        var anchors = new HashSet<BlockPos>();
+        AABB bounds = new AABB(eye, end).inflate(0.001);
+        AABB search = bounds.inflate(PlasticEntityGeometry.modelSearchMargin());
+        Direction forward = Direction.getNearest(end.subtract(eye));
+        HitResult selection = BlockHitResult.miss(end, forward.getOpposite(), BlockPos.containing(end));
+        double nearest = eye.distanceToSqr(end);
+        for (var space : InteractionSpace.intersecting(level, search, partialTick)) {
+            var block = clipBlocks(player, space.local(eye), space.local(end), anchors);
+            if (block.getType() != HitResult.Type.MISS) {
+                double distance = eye.distanceToSqr(space.world(block.getLocation()));
+                if (distance <= nearest) {
+                    selection = block;
+                    nearest = distance;
+                }
             }
         }
         List<EntityStickerTarget> candidates = new ArrayList<>();
@@ -167,26 +190,32 @@ public record EntityStickerTarget(AbstractPlasticEntity entity, @Nullable Bonded
         for (var plastic : level.getEntitiesOfClass(AbstractPlasticEntity.class, search, Entity::isPickable)) {
             candidates.add(new EntityStickerTarget(plastic, null));
         }
-        HitResult selection = blockHit;
-        double nearest = eye.distanceToSqr(blockHit.getLocation());
         for (Entity candidate : level.getEntities(player, bounds.inflate(1),
             entity -> !(entity instanceof AbstractPlasticEntity) && entity.isPickable() && !entity.isSpectator())) {
+            var space = InteractionSpace.at(level, candidate.position(), partialTick);
+            Vec3 from = space.local(eye);
             AABB box = candidate.getBoundingBox().inflate(candidate.getPickRadius());
-            Vec3 point = box.contains(eye) ? eye : box.clip(eye, end).orElse(null);
-            if (point != null && eye.distanceToSqr(point) < nearest) {
-                nearest = eye.distanceToSqr(point);
+            Vec3 point = box.contains(from) ? from : box.clip(from, space.local(end)).orElse(null);
+            if (point == null) {
+                continue;
+            }
+            double distance = eye.distanceToSqr(space.world(point));
+            if (distance < nearest) {
+                nearest = distance;
                 selection = new EntityHitResult(candidate, point);
             }
         }
-        Direction forward = Direction.getNearest(end.subtract(eye));
         Contact closest = null;
         for (var target : candidates) {
             var entity = target.entity;
             var pose = PlasticModelPose.of(entity, target.bonded, partialTick);
             var inverse = new Matrix4f(pose.matrix()).invert();
             var geometry = entity.plasticraft$getGeometry();
-            Vec3 start = new Vec3(inverse.transformPosition(eye.subtract(pose.position()).toVector3f()));
-            Vec3 finish = new Vec3(inverse.transformPosition(end.subtract(pose.position()).toVector3f()));
+            var space = InteractionSpace.at(level, pose.position(), partialTick);
+            Vec3 localEye = space.local(eye);
+            Vec3 localEnd = space.local(end);
+            Vec3 start = new Vec3(inverse.transformPosition(localEye.subtract(pose.position()).toVector3f()));
+            Vec3 finish = new Vec3(inverse.transformPosition(localEnd.subtract(pose.position()).toVector3f()));
             AABB extent = geometry.localBounds().inflate(1e-6);
             if (!extent.contains(start) && extent.clip(start, finish).isEmpty()) {
                 continue;
@@ -205,7 +234,7 @@ public record EntityStickerTarget(AbstractPlasticEntity entity, @Nullable Bonded
             if (distance <= nearest) {
                 nearest = distance;
                 if (distance <= reach * reach) {
-                    closest = new Contact(target, hit, worldPoint, pose);
+                    closest = new Contact(target, hit, localEye.lerp(localEnd, hit.fraction()), pose, partialTick);
                     selection = closest.selection();
                 } else {
                     closest = null;
@@ -251,15 +280,19 @@ public record EntityStickerTarget(AbstractPlasticEntity entity, @Nullable Bonded
         if (!isSticker(held) || !permitted(player, contact, held) || !Double.isFinite(center.u()) || !Double.isFinite(center.v())) {
             return false;
         }
-        Vec3 world = contact.pose.world(contact.plane().point(center.u(), center.v()));
+        Vec3 position = contact.pose.world(contact.plane().point(center.u(), center.v()));
+        var level = player.level();
+        float partialTick = contact.partialTick();
+        var space = InteractionSpace.at(level, contact.pose.position(), partialTick);
+        Vec3 world = space.world(position);
         double reach = bonded == null ? player.entityInteractionRange() : player.blockInteractionRange();
-        Vec3 eye = player.getEyePosition();
+        Vec3 eye = InteractionSpace.world(level, InteractionSpace.eye(player, partialTick), partialTick);
         if (!(eye.distanceToSqr(world) <= reach * reach)) {
             return false;
         }
-        if (world.distanceToSqr(contact.position) > 1e-8) {
-            var obstacle = trace(player, eye, world, 1).selection;
-            if (eye.distanceTo(obstacle.getLocation()) + 1e-5 < eye.distanceTo(world)) {
+        if (position.distanceToSqr(contact.position) > 1e-8) {
+            var obstacle = trace(player, eye, world, partialTick).selection;
+            if (eye.distanceTo(InteractionSpace.world(level, obstacle.getLocation(), partialTick)) + 1e-5 < eye.distanceTo(world)) {
                 return false;
             }
         }

@@ -28,6 +28,12 @@ repositories {
         url = 'https://api.modrinth.com/maven'
         content { includeGroup 'maven.modrinth' }
     }
+    exclusiveContent {
+        forRepository {
+            maven { url = 'https://maven.ryanhcode.dev/releases' }
+        }
+        filter { includeGroup 'dev.ryanhcode.sable-companion' }
+    }
     maven {
         name = "Jared's Maven"
         url = 'https://maven.blamejared.com/'

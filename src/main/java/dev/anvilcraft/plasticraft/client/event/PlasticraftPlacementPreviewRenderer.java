@@ -15,6 +15,7 @@ import dev.anvilcraft.plasticraft.block.entity.Plastic3DPrintingComponentBlockEn
 import dev.anvilcraft.plasticraft.client.selection.MachineBlockSelection;
 import dev.anvilcraft.plasticraft.client.selection.MultipartPlacementOutline;
 import dev.anvilcraft.plasticraft.client.selection.PlasticSelectionGeometry;
+import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
 import dev.anvilcraft.plasticraft.config.PlasticraftClientConfig.PlacementPreviewMode;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
@@ -100,29 +101,36 @@ public final class PlasticraftPlacementPreviewRenderer {
         PoseStack pose = new PoseStack();
         pose.mulPose(event.getModelViewMatrix());
         Vec3 camera = event.getCamera().getPosition();
+        Vec3 origin = Vec3.atLowerCornerOf(current.origin());
+        float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(true);
+        var space = InteractionSpace.at(minecraft.level, origin, partialTick);
+        AbstractPlasticEntity entity = current.entity();
+        Vec3 detached = entity == null ? null : space.detachedPosition(entity);
+        if (entity != null && detached != null) {
+            // 离船生成的实体保持世界朝向，预览只平移到同一生成点。
+            camera = entity.position().add(camera.subtract(detached));
+            Vec3 offset = origin.subtract(camera);
+            pose.translate(offset.x, offset.y, offset.z);
+        } else {
+            pose.mulPose(space.model(origin, camera));
+            camera = space.local(camera);
+        }
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
         if (mode == PlacementPreviewMode.GHOST) {
             int alpha = (int) (255 * AnvilcraftPlasticraft.CLIENT_CONFIG.placementPreviewGhostOpacity);
             if (ghostDirty || !GHOST.isValid() || ghostAlpha != alpha) {
                 rebuildGhost(minecraft.level, context, current, alpha);
             }
-            pose.pushPose();
-            try {
-                pose.translate(current.origin().getX() - camera.x, current.origin().getY() - camera.y,
-                    current.origin().getZ() - camera.z);
-                GHOST.render(pose, event.getProjectionMatrix(), buffers);
-            } finally {
-                pose.popPose();
-            }
+            GHOST.render(pose, event.getProjectionMatrix(), buffers);
         }
         if (mode != PlacementPreviewMode.GHOST && GHOST.isValid()) {
             GHOST.close();
         }
         if (mode == PlacementPreviewMode.OUTLINE || !current.valid()) {
-            renderOutlines(pose, buffers, camera, current.outlines(), current.valid());
+            renderOutlines(pose, buffers, origin, camera, current.outlines(), current.valid());
         } else if (current.workspace() != null) {
             // 成型工作区没有可见方块模型，虚影模式仍需标出其真实占用范围。
-            renderOutlines(pose, buffers, camera, List.of(current.workspace()), true);
+            renderOutlines(pose, buffers, origin, camera, List.of(current.workspace()), true);
         }
     }
 
@@ -316,13 +324,13 @@ public final class PlasticraftPlacementPreviewRenderer {
         return new BlockHitResult(context.getClickLocation(), context.getClickedFace(), context.getClickedPos(), false);
     }
 
-    private static void renderOutlines(PoseStack pose, MultiBufferSource.BufferSource buffers, Vec3 camera,
+    private static void renderOutlines(PoseStack pose, MultiBufferSource.BufferSource buffers, Vec3 origin, Vec3 camera,
                                        List<Outline> outlines, boolean valid) {
         float alpha = (float) AnvilcraftPlasticraft.CLIENT_CONFIG.placementPreviewOutlineOpacity;
         for (Outline outline : outlines) {
             pose.pushPose();
             try {
-                Vec3 position = outline.origin().subtract(camera);
+                Vec3 position = outline.origin().subtract(origin);
                 pose.translate(position.x, position.y, position.z);
                 outline.part().apply(pose);
                 var geometry = outline.part().geometry();

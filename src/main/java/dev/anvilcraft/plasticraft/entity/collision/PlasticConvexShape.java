@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /** 动态塑料实体使用的不可变凸碰撞体，保留源 Cube 的连续斜面和棱边。 */
 public final class PlasticConvexShape {
@@ -168,6 +169,49 @@ public final class PlasticConvexShape {
 
     public boolean isAxisAlignedBox() {
         return this.geometry.axisAlignedBox;
+    }
+
+    /** 按仿射变换比较两个凸体。连续旋转产生的分离轴只在本次求交时使用。 */
+    public boolean intersectsTransformed(PlasticConvexShape other, UnaryOperator<Vec3> transform, double tolerance) {
+        Vec3 origin = other.bounds.getCenter();
+        Vec3 center = transform.apply(origin);
+        Vec3 x = transform.apply(origin.add(1, 0, 0)).subtract(center);
+        Vec3 y = transform.apply(origin.add(0, 1, 0)).subtract(center);
+        Vec3 z = transform.apply(origin.add(0, 0, 1)).subtract(center);
+        List<Vec3> vertices = other.vertices().stream().map(p -> transform.apply(p).subtract(this.translation)).toList();
+        if (!bounds(vertices).intersects(this.geometry.bounds)) {
+            return false;
+        }
+        // 面法线按余子式矩阵变换，跨两艘非均匀缩放且旋转的船时，棱边与对应法线可能不再平行。
+        Vec3 nx = y.cross(z);
+        Vec3 ny = z.cross(x);
+        Vec3 nz = x.cross(y);
+        List<Vec3> normals = other.faceNormals().stream().map(n -> combine(nx, ny, nz, n)).toList();
+        List<Vec3> directions = other.edgeDirections().stream().map(e -> combine(x, y, z, e)).toList();
+        var basis = new AxisBasis(distinctAxes(normals), distinctAxes(directions));
+        for (Vec3 axis : this.geometry.axisBasis.combine(basis)) {
+            Projection a = this.geometry.project(axis);
+            Projection b = project(vertices, axis);
+            if (a.maximum() <= b.minimum() + tolerance || a.minimum() >= b.maximum() - tolerance) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Vec3 combine(Vec3 x, Vec3 y, Vec3 z, Vec3 vector) {
+        return x.scale(vector.x).add(y.scale(vector.y)).add(z.scale(vector.z));
+    }
+
+    private static Projection project(List<Vec3> vertices, Vec3 axis) {
+        double minimum = vertices.getFirst().dot(axis);
+        double maximum = minimum;
+        for (int index = 1; index < vertices.size(); index++) {
+            double projection = vertices.get(index).dot(axis);
+            minimum = Math.min(minimum, projection);
+            maximum = Math.max(maximum, projection);
+        }
+        return new Projection(minimum, maximum);
     }
 
     /** 返回点是否位于该闭凸体内。 */
@@ -472,14 +516,7 @@ public final class PlasticConvexShape {
         }
 
         private Projection project(Vec3 axis) {
-            double minimum = this.vertices.getFirst().dot(axis);
-            double maximum = minimum;
-            for (int index = 1; index < this.vertices.size(); index++) {
-                double projection = this.vertices.get(index).dot(axis);
-                minimum = Math.min(minimum, projection);
-                maximum = Math.max(maximum, projection);
-            }
-            return new Projection(minimum, maximum);
+            return PlasticConvexShape.project(this.vertices, axis);
         }
     }
 

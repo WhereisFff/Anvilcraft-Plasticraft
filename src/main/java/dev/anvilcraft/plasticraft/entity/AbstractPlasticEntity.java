@@ -5,6 +5,8 @@ import dev.anvilcraft.plasticraft.api.entity.PlasticGravityTypeProvider;
 import dev.anvilcraft.plasticraft.api.entity.ShapedCollisionEntity;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.piston.PlasticPistonOccupancy;
+import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
+import dev.anvilcraft.plasticraft.compat.sable.SablePlacement;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveFaces;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondManager;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondState;
@@ -2262,6 +2264,14 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         PlasticEntityOrientation targetOrientation,
         Vec3 targetPosition
     ) {
+        Vec3 spawn = InteractionSpace.spawnPosition(this, targetPosition);
+        if (!spawn.equals(targetPosition)) {
+            // 船上的方块使用局部坐标，移出船体的实体则必须按实际生成位置与世界中的障碍求交。
+            PlasticEntityCollisionBox worldBox = this.currentGeometry().collisionBoxAt(spawn, targetOrientation);
+            return this.plasticraft$canOccupyBlocks(targetOrientation, targetPosition)
+                && this.hasUnobstructedBlocks(worldBox, Set.of())
+                && SablePlacement.clearOfEntities(this, worldBox);
+        }
         return this.isGeometryUnobstructed(targetOrientation, targetPosition, Set.of());
     }
 

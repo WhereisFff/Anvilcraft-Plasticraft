@@ -172,7 +172,7 @@ public final class PlasticConvexCollisionGameTests {
         }).thenSucceed();
     }
 
-    private static ButtonMaterial bottleCap(EditableMoldingModel model) {
+    static ButtonMaterial bottleCap(EditableMoldingModel model) {
         BakedMoldingModel baked = MoldingModelBaker.bake(model);
         int amount = Math.max(250, (baked.analysis().volume() + 3) / 4);
         FluidStack melt = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), amount);
@@ -1451,7 +1451,7 @@ public final class PlasticConvexCollisionGameTests {
             .withElements(List.of(rotated));
     }
 
-    private static UniversalPlasticEntity createDynamicPlastic(
+    static UniversalPlasticEntity createDynamicPlastic(
         ExtendedGameTestHelper helper,
         Vec3 relativePosition,
         EditableMoldingModel model
@@ -1489,7 +1489,7 @@ public final class PlasticConvexCollisionGameTests {
         return product;
     }
 
-    private static EditableMoldingModel cubeModel(double sizePx) {
+    static EditableMoldingModel cubeModel(double sizePx) {
         return EditableMoldingModel.empty()
             .withName("Head Carry Cube")
             .withElements(List.of(MoldingElement.cube(
@@ -1523,7 +1523,7 @@ public final class PlasticConvexCollisionGameTests {
             "head-carried plastic forced the player into " + player.getPose() + " " + when);
     }
 
-    private static BondedPlasticShapeIndex.Entry createBondedSlope(
+    static BondedPlasticShapeIndex.Entry createBondedSlope(
         ExtendedGameTestHelper helper,
         BlockPos relativeAnchor
     ) {

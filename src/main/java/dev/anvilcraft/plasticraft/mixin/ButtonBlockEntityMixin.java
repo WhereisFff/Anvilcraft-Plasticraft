@@ -5,6 +5,7 @@ import dev.anvilcraft.plasticraft.button.ButtonDisplayPower;
 import dev.anvilcraft.plasticraft.button.MountedBottleCap;
 import dev.anvilcraft.plasticraft.button.MountedButtonBlock;
 import dev.anvilcraft.plasticraft.client.button.MountedButtonAnimation;
+import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
 import dev.dubhe.anvilcraft.api.power.PowerGrid;
 import dev.dubhe.anvilcraft.block.entity.BigRedButtonBlockEntity;
 import dev.dubhe.anvilcraft.block.BigRedButtonBlock;
@@ -21,6 +22,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -150,7 +152,14 @@ abstract class ButtonBlockEntityMixin extends BlockEntity implements ButtonDispl
     @Redirect(method = "lambda$checkPressed$0", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/world/entity/player/Player;canInteractWithBlock(Lnet/minecraft/core/BlockPos;D)Z"))
     private boolean plasticraft$canReachMount(Player player, BlockPos pos, double margin) {
-        return this.getBlockState().getShape(player.level(), pos).bounds().move(pos).distanceToSqr(player.getEyePosition())
+        var level = player.level();
+        var space = InteractionSpace.at(level, Vec3.atCenterOf(pos), 1);
+        Vec3 eye = InteractionSpace.world(level, player.getEyePosition(), 1);
+        Vec3 local = space.local(eye);
+        var bounds = this.getBlockState().getShape(level, pos).bounds().move(pos);
+        Vec3 closest = new Vec3(Mth.clamp(local.x, bounds.minX, bounds.maxX), Mth.clamp(local.y, bounds.minY, bounds.maxY),
+            Mth.clamp(local.z, bounds.minZ, bounds.maxZ));
+        return eye.distanceToSqr(space.world(closest))
             <= Mth.square(player.blockInteractionRange() + margin);
     }
 }

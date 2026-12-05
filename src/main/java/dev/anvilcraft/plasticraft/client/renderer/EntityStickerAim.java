@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.client.renderer;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
+import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.ImprintedSheetItem;
@@ -72,7 +73,7 @@ final class EntityStickerAim {
         }
         float partial = minecraft.getTimer().getGameTimeDeltaPartialTick(true);
         var ray = ((StickerSelection) player).plasticraft$stickerRay();
-        var eye = player.getEyePosition(partial);
+        var eye = InteractionSpace.eye(player, partial);
         var look = player.getViewVector(partial);
         var contact = ray != null && ray.selection() == minecraft.hitResult && ray.partial() == partial
             && ray.tick() == player.level().getGameTime() && ray.eye().equals(eye) && ray.look().equals(look)
@@ -167,8 +168,8 @@ final class EntityStickerAim {
             return false;
         }
         pose.pushPose();
-        Vec3 offset = contact.pose().position().subtract(camera);
-        pose.translate(offset.x, offset.y, offset.z);
+        Vec3 origin = contact.pose().position();
+        pose.mulPose(InteractionSpace.at(player.level(), origin, contact.partialTick()).model(origin, camera));
         pose.mulPose(contact.pose().matrix());
         long tick = player.level().getGameTime();
         if (cached == null || cached.tick != tick || cached.pattern != pattern || !cached.center.equals(center)

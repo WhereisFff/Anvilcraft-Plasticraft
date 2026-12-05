@@ -1,7 +1,9 @@
 package dev.anvilcraft.plasticraft.entity.collision;
 
 import dev.anvilcraft.plasticraft.api.entity.ShapedCollisionEntity;
+import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
 import net.minecraft.core.Direction;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -14,6 +16,10 @@ public final class PlasticProjectileCollision {
     }
 
     public static Optional<Vec3> clip(ShapedCollisionEntity target, Vec3 start, Vec3 end) {
+        if (target instanceof Entity entity) {
+            start = positionInTargetSpace(entity, start);
+            end = positionInTargetSpace(entity, end);
+        }
         Vec3 nearest = null;
         double nearestDistance = Double.POSITIVE_INFINITY;
         for (PlasticConvexShape shape : collisionShapes(target)) {
@@ -29,10 +35,22 @@ public final class PlasticProjectileCollision {
     }
 
     public static boolean contains(ShapedCollisionEntity target, Vec3 point) {
+        if (target instanceof Entity entity) {
+            point = positionInTargetSpace(entity, point);
+        }
         for (PlasticConvexShape shape : collisionShapes(target)) {
             if (shape.contains(point, 0.0D)) return true;
         }
         return false;
+    }
+
+    // 方块射线先命中船体时，截短后的终点可能与起点处于不同坐标系。
+    private static Vec3 positionInTargetSpace(Entity target, Vec3 point) {
+        if (InteractionSpace.same(target.level(), target.position(), point)) {
+            return point;
+        }
+        Vec3 world = InteractionSpace.world(target.level(), point, 1);
+        return InteractionSpace.at(target.level(), target.position(), 1).local(world);
     }
 
     @Nullable

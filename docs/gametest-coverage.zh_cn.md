@@ -21,6 +21,8 @@ Unix：`./gradlew compileGameTestJava` 与 `./gradlew runGameTestServer`。`CONT
 
 入口点是 `src/gameTest/java/dev/anvilcraft/plasticraft/gametest/PlasticraftGameTestEntrypoint.java`，测试模组 ID 为 `anvilcraftplasticraft_tests`。运行目录是 `run/gameTestServer`，日志在 `run/gameTestServer/logs`。测试专用配方放在 `src/gameTest/resources/data/anvilcraftplasticraft_tests/`。
 
+默认不加载 Sable。Windows 上使用 `.\gradlew.bat runGameTestServer -PwithSable` 加载 Sable 并运行真实子世界中的放置和射线测试。Unix 上使用 `./gradlew runGameTestServer -PwithSable`。
+
 两个智能体不要同时跑 Gradle / GameTest：会互抢 `session.lock`、互杀 Java 进程。
 
 涉及区块加载、卸载或服务器生命周期的改动，除了检查测试汇总，还必须确认测试服务器正常结束且 Gradle 返回成功。测试全部通过后仍卡在保存或区块卸载阶段，不算生命周期验证通过。

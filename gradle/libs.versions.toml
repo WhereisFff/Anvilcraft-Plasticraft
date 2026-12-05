@@ -6,6 +6,8 @@ jade = "15.10.6+neoforge"
 anvillib = "2.0.1+snapshot.714"
 ageratum = "1.0.0"
 anvilcraft = "1.6.0"
+sable = "fg9dTRz9"
+sableCompanion = "1.6.0"
 modDevGradle = "2.0.148"
 
 [libraries]
@@ -18,6 +20,8 @@ anvillib-recipe = { group = "dev.anvilcraft.lib", name = "anvillib-recipe-neofor
 anvillib-moveableEntityBlock = { group = "dev.anvilcraft.lib", name = "anvillib-moveable-entity-block-neoforge-1.21.1", version.ref = "anvillib" }
 ageratum = { group = "dev.anvilcraft.resource", name = "ageratum-neoforge-1.21.1", version.ref = "ageratum" }
 anvilcraft = { group = "dev.dubhe", name = "anvilcraft-neoforge-1.21.1", version.ref = "anvilcraft" }
+sable = { group = "maven.modrinth", name = "sable", version.ref = "sable" }
+sable-companion = { group = "dev.ryanhcode.sable-companion", name = "sable-companion-common-1.21.1", version.ref = "sableCompanion" }
 
 [plugins]
 modDevGradle = { id = "net.neoforged.moddev", version.ref = "modDevGradle" }

@@ -31,7 +31,6 @@ import java.util.function.Predicate;
 interface EntityGetterMixin {
     /**
      * 原版只会把实体外包围盒加入碰撞列表；这里替换为可组合形状。
-     * 26.1 移植时需重新核对 EntityGetter#getEntityCollisions 和 isUnobstructed 的形状构造点。
      */
     @ModifyExpressionValue(
         method = "getEntityCollisions",
@@ -69,24 +68,6 @@ interface EntityGetterMixin {
         return Shapes.joinIsNotEmpty(Shapes.create(collisionBox), collisionShape, BooleanOp.AND)
             ? collisionShape
             : Shapes.empty();
-    }
-
-    @ModifyExpressionValue(
-        method = "isUnobstructed",
-        at = @At(
-            value = "INVOKE",
-            target = """
-                Lnet/minecraft/world/phys/shapes/Shapes;create(Lnet/minecraft/world/phys/AABB;)\
-                Lnet/minecraft/world/phys/shapes/VoxelShape;"""
-        )
-    )
-    private VoxelShape plasticraft$useShapedCollisionInObstructionQuery(
-        VoxelShape original,
-        @Local(ordinal = 1) Entity entity
-    ) {
-        return entity instanceof ShapedCollisionEntity shaped
-            ? shaped.plasticraft$getCollisionShape()
-            : original;
     }
 
     @ModifyReturnValue(method = "getEntityCollisions", at = @At("RETURN"))

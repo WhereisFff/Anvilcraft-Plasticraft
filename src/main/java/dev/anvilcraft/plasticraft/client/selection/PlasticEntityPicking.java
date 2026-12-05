@@ -2,12 +2,13 @@ package dev.anvilcraft.plasticraft.client.selection;
 
 import dev.anvilcraft.lib.v2.cube.client.SelectionPart;
 import dev.anvilcraft.lib.v2.cube.geometry.SelectionGeometry;
+import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 
@@ -22,30 +23,38 @@ public final class PlasticEntityPicking {
         double nearest = maximumDistanceSquared;
         Entity selected = null;
         Vec3 position = null;
+        var source = InteractionSpace.at(camera.level(), start, partialTick);
+        Vec3 worldStart = source.world(start);
+        Vec3 worldEnd = source.world(end);
         for (Entity candidate : candidates) {
+            var space = InteractionSpace.at(camera.level(), candidate.position(), partialTick);
+            Vec3 from = space.local(worldStart);
+            Vec3 to = space.local(worldEnd);
             Vec3 hit;
             boolean inside;
             if (candidate instanceof AbstractPlasticEntity plastic) {
                 SelectionPart part = PlasticSelectionGeometry.get(plastic.plasticraft$getGeometry()).selection(plastic.getOrientation());
                 float entityPartialTick = plastic.level().tickRateManager().isEntityFrozen(plastic) ? 1.0F : partialTick;
                 Vec3 origin = plastic.getPosition(entityPartialTick);
-                SelectionGeometry.RayHit result = part.clip(start.subtract(origin), end.subtract(origin));
-                hit = result == null ? null : start.lerp(end, result.fraction());
+                SelectionGeometry.RayHit result = part.clip(from.subtract(origin), to.subtract(origin));
+                hit = result == null ? null : from.lerp(to, result.fraction());
                 inside = result != null && result.inside();
             } else {
                 AABB bounds = candidate.getBoundingBox().inflate(candidate.getPickRadius());
-                hit = bounds.clip(start, end).orElse(null);
-                inside = bounds.contains(start);
+                hit = bounds.clip(from, to).orElse(null);
+                inside = bounds.contains(from);
             }
             if (inside) {
                 if (nearest >= 0) {
                     selected = candidate;
-                    position = hit == null ? start : hit;
+                    position = hit == null ? from : hit;
                     nearest = 0;
                 }
             } else if (hit != null) {
-                double distance = start.distanceToSqr(hit);
-                if (distance >= nearest && nearest != 0) continue;
+                double distance = worldStart.distanceToSqr(space.world(hit));
+                if (distance >= nearest && nearest != 0) {
+                    continue;
+                }
                 if (candidate.getRootVehicle() == camera.getRootVehicle() && !candidate.canRiderInteract()) {
                     if (nearest == 0) {
                         selected = candidate;

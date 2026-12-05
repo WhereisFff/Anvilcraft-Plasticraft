@@ -6,6 +6,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.lib.v2.cube.client.CubeSelection;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.UniversalPlasticShape;
+import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.ImprintedSheetItem;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
@@ -33,6 +34,7 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -322,8 +324,9 @@ public final class ImprintedSurfaceRenderer {
             && block.getType() == HitResult.Type.BLOCK
             ? block : null;
         AIM.select(player.level(), hand, player.getInventory().selected, stack);
+        float partialTick = minecraft.getTimer().getGameTimeDeltaPartialTick(true);
         BlockHitResult hit = AIM.resolve(pointed, pattern, Screen.hasAltDown(), Screen.hasControlDown(),
-            player.getEyePosition(), player.getLookAngle(), player.blockInteractionRange());
+            InteractionSpace.eye(player, partialTick), player.getViewVector(partialTick), player.blockInteractionRange(), partialTick);
         return hit == null ? null : new UseOnContext(player, hand, hit);
     }
 
@@ -370,22 +373,28 @@ public final class ImprintedSurfaceRenderer {
 
     private static boolean canReachTarget(Player player, UseOnContext context) {
         double reach = player.blockInteractionRange();
-        Vec3 eye = player.getEyePosition();
-        Vec3 target = context.getClickLocation();
+        float partialTick = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true);
+        Vec3 eye = InteractionSpace.world(player.level(), InteractionSpace.eye(player, partialTick), partialTick);
+        Vec3 target = InteractionSpace.world(player.level(), context.getClickLocation(), partialTick);
         double distance = eye.distanceTo(target);
         if (distance > reach || !(player.level() instanceof ClientLevel level) || !level.hasChunkAt(context.getClickedPos())) {
             return false;
         }
         Vec3 end = target.add(target.subtract(eye).normalize().scale(0.0001));
-        var ray = new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player);
-        float partialTick = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true);
-        return BlockGetter.traverseBlocks(eye, end, level, (world, pos) -> {
-            var obstacle = clipTarget(world, pos, ray, partialTick);
-            if (obstacle != null && eye.distanceTo(obstacle.getLocation()) + 0.0001 < distance) {
-                return Boolean.FALSE;
+        for (var space : InteractionSpace.intersecting(level, new AABB(eye, end).inflate(0.0001), partialTick)) {
+            var ray = new ClipContext(space.local(eye), space.local(end), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player);
+            boolean blocked = BlockGetter.traverseBlocks(ray.getFrom(), ray.getTo(), level, (world, pos) -> {
+                var obstacle = clipTarget(world, pos, ray, partialTick);
+                if (obstacle != null && eye.distanceTo(space.world(obstacle.getLocation())) + 0.0001 < distance) {
+                    return Boolean.TRUE;
+                }
+                return null;
+            }, world -> Boolean.FALSE);
+            if (blocked) {
+                return false;
             }
-            return null;
-        }, world -> Boolean.TRUE);
+        }
+        return true;
     }
 
     private static @Nullable BlockHitResult clipTarget(ClientLevel level, BlockPos pos, ClipContext ray, float partialTick) {
@@ -445,18 +454,26 @@ public final class ImprintedSurfaceRenderer {
         }
         int color = cached.valid ? 0xFF85EBAB : 0xFFEC5951;
         VertexConsumer lines = buffers.getBuffer(RenderType.lines());
-        Vec3 offset = Vec3.atLowerCornerOf(frame.pos()).subtract(event.getCamera().getPosition());
+        Vec3 origin = Vec3.atLowerCornerOf(frame.pos());
+        float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(true);
+        var space = InteractionSpace.at(level, origin, partialTick);
         double endX = frame.x() + pattern.width();
         double endY = frame.y() + pattern.height();
         double depth = frame.depth() + SURFACE_BIAS;
-        Vec3 a = ImprintTile.point(frame.face(), frame.x(), frame.y(), depth).add(offset);
-        Vec3 b = ImprintTile.point(frame.face(), frame.x(), endY, depth).add(offset);
-        Vec3 c = ImprintTile.point(frame.face(), endX, endY, depth).add(offset);
-        Vec3 d = ImprintTile.point(frame.face(), endX, frame.y(), depth).add(offset);
-        line(pose.last(), lines, a, b, color);
-        line(pose.last(), lines, b, c, color);
-        line(pose.last(), lines, c, d, color);
-        line(pose.last(), lines, d, a, color);
+        Vec3 a = ImprintTile.point(frame.face(), frame.x(), frame.y(), depth);
+        Vec3 b = ImprintTile.point(frame.face(), frame.x(), endY, depth);
+        Vec3 c = ImprintTile.point(frame.face(), endX, endY, depth);
+        Vec3 d = ImprintTile.point(frame.face(), endX, frame.y(), depth);
+        pose.pushPose();
+        try {
+            pose.mulPose(space.model(origin, event.getCamera().getPosition()));
+            line(pose.last(), lines, a, b, color);
+            line(pose.last(), lines, b, c, color);
+            line(pose.last(), lines, c, d, color);
+            line(pose.last(), lines, d, a, color);
+        } finally {
+            pose.popPose();
+        }
         buffers.endBatch(RenderType.lines());
     }
 

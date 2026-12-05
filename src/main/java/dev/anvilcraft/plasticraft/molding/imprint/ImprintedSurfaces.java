@@ -1,6 +1,7 @@
 package dev.anvilcraft.plasticraft.molding.imprint;
 
 import com.mojang.serialization.Codec;
+import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile.Area;
 import io.netty.buffer.ByteBuf;
@@ -16,6 +17,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -338,8 +340,32 @@ public final class ImprintedSurfaces {
 
     /** 精细模型可能使准星穿过覆盖开口的墙纸。斧头仍可命中视线中最靠近的贴面。 */
     public static HitResult pickForAxe(Level level, Vec3 from, Vec3 direction, double reach, HitResult original) {
-        double distance = original.getType() == HitResult.Type.MISS ? reach : Math.min(reach, from.distanceTo(original.getLocation()));
-        Vec3 end = from.add(direction.scale(distance + ImprintTile.EPSILON));
+        return pickForAxe(level, from, direction, reach, original, 1);
+    }
+
+    public static HitResult pickForAxe(Level level, Vec3 from, Vec3 direction, double reach, HitResult original, float partialTick) {
+        var source = InteractionSpace.at(level, from, partialTick);
+        Vec3 start = source.world(from);
+        Vec3 look = source.world(from.add(direction)).subtract(start).normalize();
+        double distance = original.getType() == HitResult.Type.MISS ? reach
+            : Math.min(reach, start.distanceTo(InteractionSpace.world(level, original.getLocation(), partialTick)));
+        Vec3 end = start.add(look.scale(distance + ImprintTile.EPSILON));
+        HitResult nearest = original;
+        double best = Double.POSITIVE_INFINITY;
+        for (var space : InteractionSpace.intersecting(level, new AABB(start, end).inflate(ImprintTile.EPSILON), partialTick)) {
+            var hit = clipTiles(level, space.local(start), space.local(end));
+            if (hit != null) {
+                double d = start.distanceToSqr(space.world(hit.getLocation()));
+                if (d < best) {
+                    best = d;
+                    nearest = hit;
+                }
+            }
+        }
+        return nearest;
+    }
+
+    private static @Nullable BlockHitResult clipTiles(Level level, Vec3 from, Vec3 end) {
         return BlockGetter.traverseBlocks(from, end, level, (world, pos) -> {
             var data = get(world, pos);
             if (data == null) {
@@ -358,7 +384,7 @@ public final class ImprintedSurfaces {
                 }
             }
             return closest;
-        }, world -> original);
+        }, world -> null);
     }
 
     public static boolean removeSheet(Level level, ImprintTile target, Player player) {

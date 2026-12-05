@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
+import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile;
 import net.minecraft.core.BlockPos;
@@ -52,7 +53,7 @@ final class ImprintAim {
     }
 
     @Nullable BlockHitResult resolve(@Nullable BlockHitResult pointed, ImprintPattern pattern, boolean alt, boolean control,
-                                     Vec3 eye, Vec3 look, double reach) {
+                                     Vec3 eye, Vec3 look, double reach, float partialTick) {
         boolean pressed = alt && !this.altDown;
         this.altDown = alt;
         if (pressed) {
@@ -63,8 +64,16 @@ final class ImprintAim {
         }
 
         BlockHitResult reference = this.frozen != null ? this.frozen : this.lastResolved;
-        if (pointed == null && reference != null && (this.frozen != null || this.releasedAt != null || this.offset.lengthSqr() > 0)) {
-            pointed = projectRay(reference, eye, look, reach);
+        if (reference != null && this.level != null) {
+            if (pointed != null && !InteractionSpace.same(this.level, reference.getLocation(), pointed.getLocation())) {
+                this.clearTarget();
+            } else if (pointed == null && (this.frozen != null || this.releasedAt != null || this.offset.lengthSqr() > 0)) {
+                var source = InteractionSpace.at(this.level, eye, partialTick);
+                var target = InteractionSpace.at(this.level, reference.getLocation(), partialTick);
+                Vec3 start = target.local(source.world(eye));
+                Vec3 direction = target.local(source.world(eye.add(look))).subtract(start);
+                pointed = projectRay(reference, start, direction, reach);
+            }
         }
         if (pointed == null) {
             this.clearTarget();

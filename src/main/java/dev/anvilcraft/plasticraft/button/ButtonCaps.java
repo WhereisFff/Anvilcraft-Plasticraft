@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.button;
 
+import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
@@ -184,25 +185,29 @@ public final class ButtonCaps {
     }
 
     public static @Nullable BlockHitResult visibleHit(Player player, BigRedButtonBlockEntity button, Vec3 location, boolean followCap) {
-        Vec3 eye = player.getEyePosition();
+        var level = player.level();
+        var pos = button.getBlockPos();
+        var space = InteractionSpace.at(level, Vec3.atCenterOf(pos), 1);
+        Vec3 eye = InteractionSpace.world(level, player.getEyePosition(), 1);
+        Vec3 target = space.world(location);
         double reach = player.blockInteractionRange() + 1;
-        double distance = eye.distanceTo(location);
+        double distance = eye.distanceTo(target);
         if (!Double.isFinite(distance) || distance < 1E-6 || distance > reach) {
             return null;
         }
-        Vec3 direction = location.subtract(eye).scale(1 / distance);
+        Vec3 direction = target.subtract(eye).scale(1 / distance);
         // 按下后帽面会移动，续按沿上次的命中方向重新寻找当前帽面。
-        Vec3 end = eye.add(direction.scale(followCap ? reach : distance + 1E-4));
-        var level = player.level();
-        var pos = button.getBlockPos();
-        BlockHitResult hit = plastic(button.components()) != null ? MountedBottleCap.get(button).clip(eye, end)
-            : button.getBlockState().getShape(level, pos, CollisionContext.of(player)).clip(eye, end, pos);
+        Vec3 end = space.local(eye.add(direction.scale(followCap ? reach : distance + 1E-4)));
+        Vec3 start = space.local(eye);
+        BlockHitResult hit = plastic(button.components()) != null ? MountedBottleCap.get(button).clip(start, end)
+            : button.getBlockState().getShape(level, pos, CollisionContext.of(player)).clip(start, end, pos);
         if (hit == null) {
             return null;
         }
-        var obstruction = level.clip(new ClipContext(eye, hit.getLocation(), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        Vec3 worldHit = space.world(hit.getLocation());
+        var obstruction = level.clip(new ClipContext(eye, worldHit, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
         if (obstruction.getType() == HitResult.Type.BLOCK && !obstruction.getBlockPos().equals(pos)
-            && eye.distanceToSqr(obstruction.getLocation()) < eye.distanceToSqr(hit.getLocation()) - 1E-6) {
+            && eye.distanceToSqr(InteractionSpace.world(level, obstruction.getLocation(), 1)) < eye.distanceToSqr(worldHit) - 1E-6) {
             return null;
         }
         return hit;
