@@ -1,45 +1,45 @@
 package dev.anvilcraft.plasticraft.client.molding.blueprint;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.client.gui.screen.PlasticMoldingChamberScreen;
 import dev.anvilcraft.plasticraft.inventory.PlasticMoldingChamberMenu;
 import dev.anvilcraft.plasticraft.molding.blueprint.BlueprintException;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprint;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintCodec;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintImporter;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintLibrary;
+import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
-import dev.anvilcraft.plasticraft.network.MoldingBlueprintListRequestPacket;
 import dev.anvilcraft.plasticraft.network.MoldingBlueprintUploadPacket;
+import dev.anvilcraft.plasticraft.network.MoldingHeartbeatPacket;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.network.PacketDistributor;
-import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
-import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
+import java.util.concurrent.CompletableFuture;
 
-/** 只在客户端定位本地权威目录或创建远程只读副本。 */
+/** 每个连接目标和世界独立存放导入原件和导出副本，只有玩家确认的模型才会上传。 */
 public final class MoldingBlueprintClientFiles {
-    private static final int MAX_SCANNED_FILES = MoldingBlueprintLibrary.MAX_LIBRARY_FILES + 128;
-    private static final Pattern MANAGED_EXPORT = Pattern.compile(".+-r\\d+-[0-9a-f]{8}\\.json");
-    @Nullable
-    private static UploadContext uploadContext;
+    private static final String MESSAGE = "message.anvilcraftplasticraft.molding.";
+    private static long scanId;
 
     private MoldingBlueprintClientFiles() {
     }
@@ -50,266 +50,167 @@ public final class MoldingBlueprintClientFiles {
         UUID sessionId,
         String fileId,
         String text,
-        boolean localAuthority,
+        UUID worldId,
         boolean openFolder
     ) {
-        Path path = null;
-        try {
-            if (!fileId.isEmpty() && !MoldingBlueprintLibrary.isSafeFileId(fileId)) {
-                throw new IOException("Unsafe blueprint filename");
-            }
-            Minecraft minecraft = Minecraft.getInstance();
-            MinecraftServer integrated = minecraft.getSingleplayerServer();
-            boolean authoritative = localAuthority && integrated != null;
-            Path root;
-            if (authoritative) {
-                root = MoldingBlueprintLibrary.libraryRoot(integrated);
-                path = fileId.isEmpty() ? root : checkedFile(root, fileId);
-                if (!fileId.isEmpty() && !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-                    throw new IOException("Authoritative blueprint no longer exists");
-                }
-            } else {
-                root = clientExportRoot(minecraft);
-                path = root;
-                if (!fileId.isEmpty()) {
-                    MoldingBlueprint blueprint = MoldingBlueprintCodec.decode(text);
-                    String stem = fileId.substring(0, fileId.length() - ".json".length());
-                    String exportedId = stem + "-r" + blueprint.fileRevision() + '-'
-                        + blueprint.modelHash().substring(0, 8) + ".json";
-                    path = checkedFile(root, exportedId);
-                    if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) writeReadOnly(path, text);
-                }
-            }
-            UploadContext context = uploadContext;
-            boolean sameContext = context != null
-                && context.chamberPos.equals(chamberPos)
-                && context.sessionId.equals(sessionId)
-                && context.root.equals(root)
-                && context.localAuthority == authoritative;
-            if (!sameContext) uploadContext = new UploadContext(root, chamberPos, sessionId, authoritative);
-            UploadContext active = uploadContext;
-            if (openFolder) {
-                minecraft.keyboardHandler.setClipboard(root.toAbsolutePath().toString());
-                Util.getPlatform().openFile(root.toFile());
-            } else {
-                if (sameContext && active != null && active.pending != null) confirmPending(player, active);
-                scan(player, active);
-            }
-        } catch (IOException | BlueprintException | RuntimeException exception) {
-            String fallback = path == null ? "" : path.toAbsolutePath().toString();
-            if (!fallback.isEmpty()) Minecraft.getInstance().keyboardHandler.setClipboard(fallback);
-            PlasticMoldingChamberMenu.showTitleMessage(
-                player,
-                chamberPos,
-                Component.translatable("message.anvilcraftplasticraft.molding.open_folder_failed")
-                    .append(fallback.isEmpty() ? "" : ": " + fallback)
-                    .append(exception.getMessage() == null ? "" : " (" + exception.getMessage() + ')')
-            );
-        }
-    }
-
-    public static void handleUploadResult(
-        Player player,
-        BlockPos chamberPos,
-        UUID sessionId,
-        String filename,
-        long sourceSize,
-        long sourceModifiedAt,
-        boolean accepted
-    ) {
-        UploadContext context = uploadContext;
-        if (context == null
-            || !context.chamberPos.equals(chamberPos)
-            || !context.sessionId.equals(sessionId)) {
+        var minecraft = Minecraft.getInstance();
+        if (!(minecraft.screen instanceof PlasticMoldingChamberScreen screen)
+            || !(player.containerMenu instanceof PlasticMoldingChamberMenu menu)
+            || !menu.isForChamber(chamberPos) || !menu.sessionId().equals(sessionId)) {
             return;
         }
+        var local = minecraft.getSingleplayerServer();
+        var remote = minecraft.getCurrentServer();
+        if (local == null && remote == null) {
+            return;
+        }
+        String target = local != null ? local.getWorldData().getLevelName() : remote.ip;
+        String scope = (local != null ? "world:" : "server:") + target + "/" + worldId;
+        long request = ++scanId;
         try {
-            Path path = checkedUploadFile(context.root, filename);
-            FileStamp expected = new FileStamp(sourceSize, sourceModifiedAt);
-            if (!expected.equals(context.inFlight.get(path))) return;
-            context.inFlight.remove(path);
-            if (!accepted
-                || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
-                || !expected.equals(stamp(path))) {
+            Path root = directory(minecraft, scope);
+            Path imports = root.resolve("imports");
+            Path exports = root.resolve("exports");
+            createCheckedDirectory(imports);
+            createCheckedDirectory(exports);
+            if (openFolder) {
+                minecraft.keyboardHandler.setClipboard(imports.toAbsolutePath().toString());
+                if (!fileId.isEmpty()) {
+                    export(exports, fileId, text);
+                }
+                Util.getPlatform().openFile(imports.toFile());
                 return;
             }
-            Files.delete(path);
-        } catch (IOException | BlueprintException exception) {
-            PlasticMoldingChamberMenu.showTitleMessage(
-                player,
-                chamberPos,
-                Component.translatable(
-                    "message.anvilcraftplasticraft.molding.delete_imported_source_failed",
-                    filename
-                ).append(exception.getMessage() == null ? "" : ": " + exception.getMessage())
-            );
+            int remaining = MoldingBlueprintLibrary.MAX_LIBRARY_FILES - menu.blueprints().size();
+            if (remaining <= 0) {
+                menu.showTitleMessage(Component.translatable(MESSAGE + "library_full"));
+                return;
+            }
+            Set<String> known = new HashSet<>();
+            for (var row : menu.blueprints()) {
+                if (row.ownerId().equals(player.getUUID())) {
+                    known.add(row.contentHash());
+                }
+            }
+            CompletableFuture.supplyAsync(() -> scan(imports, known, remaining)).whenCompleteAsync((batch, error) -> {
+                if (request != scanId || minecraft.screen != screen || player.containerMenu != menu
+                    || !menu.sessionId().equals(sessionId)) {
+                    return;
+                }
+                if (error != null) {
+                    menu.showTitleMessage(Component.translatable(MESSAGE + "import_failed", imports.getFileName().toString())
+                        .append(" " + error.getMessage()));
+                } else {
+                    if (!batch.failure().isEmpty()) {
+                        menu.showTitleMessage(Component.translatable(MESSAGE + "import_failed", batch.failure()));
+                    }
+                    if (!batch.models().isEmpty()) {
+                        confirm(minecraft, screen, menu, sessionId, target, batch, 0);
+                    }
+                }
+            }, minecraft);
+        } catch (IOException | BlueprintException | RuntimeException exception) {
+            menu.showTitleMessage(Component.translatable(MESSAGE + "open_folder_failed").append(" " + exception.getMessage()));
         }
     }
 
-    private static void scan(Player player, @Nullable UploadContext context) {
-        if (context == null) return;
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(context.root)) {
-            int visited = 0;
-            for (Path candidate : stream) {
-                if (++visited > MAX_SCANNED_FILES) break;
-                String filename = candidate.getFileName().toString();
+    static Batch scan(Path root, Set<String> known, int remaining) {
+        int limit = Math.min(remaining, MoldingBlueprintUploadPacket.BATCH_SIZE);
+        List<Candidate> models = new ArrayList<>();
+        String failure = "";
+        try (var files = Files.newDirectoryStream(root)) {
+            for (Path path : files) {
+                String filename = path.getFileName().toString();
                 String lower = filename.toLowerCase(Locale.ROOT);
-                if (!lower.endsWith(".json") && !lower.endsWith(".bbmodel")) continue;
-                Path path = candidate.toAbsolutePath().normalize();
-                if (!path.getParent().equals(context.root.toAbsolutePath().normalize())
-                    || Files.isSymbolicLink(path)
+                if ((!lower.endsWith(".json") && !lower.endsWith(".bbmodel"))
                     || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
                     continue;
                 }
-                FileStamp stamp = stamp(path);
-                if (MANAGED_EXPORT.matcher(lower).matches()) {
-                    continue;
+                try {
+                    if (Files.size(path) > MoldingBlueprintCodec.MAX_TEXT_BYTES) {
+                        throw new IOException("File exceeds 1 MiB");
+                    }
+                    var preview = MoldingBlueprintImporter.inspect(filename, Files.readString(path, StandardCharsets.UTF_8));
+                    var translation = preview.suggestedTranslation();
+                    var model = MoldingBlueprintImporter.translated(preview, translation);
+                    String hash = MoldingBlueprint.contentHash(model);
+                    if (known.contains(hash)) {
+                        continue;
+                    }
+                    MoldingBlueprintImporter.validateImportedModel(model);
+                    if (models.size() >= limit) {
+                        return new Batch(List.copyOf(models), failure, true);
+                    }
+                    known.add(hash);
+                    models.add(new Candidate(filename, model, translation));
+                } catch (IOException | BlueprintException | RuntimeException exception) {
+                    failure = filename + " (" + exception.getMessage() + ")";
                 }
-                if (stamp.size < 1L || stamp.size > MoldingBlueprintCodec.MAX_TEXT_BYTES) {
-                    displayImportFailure(player, context.chamberPos, filename, "File exceeds the 1 MiB limit");
-                    continue;
-                }
-                if (stamp.equals(context.inFlight.get(path))) continue;
-                processCandidate(player, context, path, stamp);
-            }
-            if (context.listRefreshNeeded) {
-                context.listRefreshNeeded = false;
-                PacketDistributor.sendToServer(new MoldingBlueprintListRequestPacket(
-                    context.chamberPos,
-                    context.sessionId
-                ));
             }
         } catch (IOException exception) {
-            displayImportFailure(
-                player,
-                context.chamberPos,
-                context.root.getFileName().toString(),
-                exception.getMessage()
-            );
+            failure = root.getFileName() + " (" + exception.getMessage() + ")";
         }
+        return new Batch(List.copyOf(models), failure, false);
     }
 
-    private static void processCandidate(
-        Player player,
-        UploadContext context,
-        Path path,
-        FileStamp stamp
-    ) {
-        String filename = path.getFileName().toString();
-        try {
-            String text = Files.readString(path, StandardCharsets.UTF_8);
-            if (context.localAuthority && MoldingBlueprintCodec.parseObject(text).has("blueprint_format")) {
-                MoldingBlueprintCodec.decode(text);
-                context.listRefreshNeeded = true;
+    private static void confirm(Minecraft minecraft, PlasticMoldingChamberScreen screen, PlasticMoldingChamberMenu menu,
+                                UUID sessionId, String target, Batch batch, int first) {
+        var message = Component.translatable(MESSAGE + "import_destination", target);
+        int width = minecraft.getWindow().getGuiScaledWidth() - 50;
+        int last = first;
+        while (last < batch.models().size()) {
+            var line = batch.models().get(last).label();
+            var proposed = message.copy().append("\n").append(line);
+            if (last > first && minecraft.font.split(proposed, width).size() > 10) {
+                break;
+            }
+            message = proposed;
+            last++;
+        }
+        if (!batch.failure().isEmpty()) {
+            message.append("\n").append(Component.translatable(MESSAGE + "import_failed", batch.failure()));
+        }
+        if (batch.more()) {
+            message.append("\n").append(Component.translatable(MESSAGE + "import_more"));
+        }
+        int next = last;
+        minecraft.setScreen(new ConfirmScreen(accepted -> {
+            if (minecraft.player == null || minecraft.player.containerMenu != menu || !menu.sessionId().equals(sessionId)) {
                 return;
             }
-            MoldingBlueprintImporter.ImportPreview preview = MoldingBlueprintImporter.inspect(filename, text);
-            if (preview.translationRequired()) {
-                if (context.pending == null
-                    || !context.pending.path.equals(path)
-                    || !context.pending.stamp.equals(stamp)) {
-                    context.pending = new PendingImport(path, stamp, text, preview);
-                    MoldingVec3 suggestion = preview.suggestedTranslation();
-                    PlasticMoldingChamberMenu.showTitleMessage(
-                        player,
-                        context.chamberPos,
-                        Component.translatable(
-                            "message.anvilcraftplasticraft.molding.import_translation_prompt",
-                            filename,
-                            format(suggestion.x()),
-                            format(suggestion.y()),
-                            format(suggestion.z())
-                        )
-                    );
+            if (accepted && next < batch.models().size()) {
+                confirm(minecraft, screen, menu, sessionId, target, batch, next);
+                return;
+            }
+            minecraft.setScreen(screen);
+            if (accepted) {
+                PacketDistributor.sendToServer(new MoldingBlueprintUploadPacket(menu.chamberPos(), sessionId,
+                    batch.models().stream().map(Candidate::model).toList()));
+            }
+        }, Component.translatable(MESSAGE + "import_confirm"), message) {
+            private int ticks;
+
+            @Override
+            public void tick() {
+                super.tick();
+                if (minecraft.player == null || minecraft.player.containerMenu != menu) {
+                    minecraft.setScreen(null);
+                } else if (!menu.sessionId().equals(sessionId)) {
+                    minecraft.setScreen(screen);
+                } else if (menu.writable() && ++this.ticks % 20 == 0) {
+                    PacketDistributor.sendToServer(new MoldingHeartbeatPacket(menu.chamberPos(), sessionId, menu.revision()));
                 }
-                return;
             }
-            sendUpload(context, path, stamp, text, false, MoldingVec3.ZERO);
-        } catch (IOException | BlueprintException | RuntimeException exception) {
-            displayImportFailure(player, context.chamberPos, filename, exception.getMessage());
-        }
+        });
     }
 
-    private static void confirmPending(Player player, UploadContext context) {
-        PendingImport pending = context.pending;
-        if (pending == null) return;
-        try {
-            if (!Files.isRegularFile(pending.path, LinkOption.NOFOLLOW_LINKS)
-                || !pending.stamp.equals(stamp(pending.path))) {
-                context.pending = null;
-                return;
-            }
-            sendUpload(
-                context,
-                pending.path,
-                pending.stamp,
-                pending.text,
-                true,
-                pending.preview.suggestedTranslation()
-            );
-            context.pending = null;
-        } catch (IOException exception) {
-            context.pending = null;
-            displayImportFailure(
-                player,
-                context.chamberPos,
-                pending.path.getFileName().toString(),
-                exception.getMessage()
-            );
-        }
-    }
-
-    private static void sendUpload(
-        UploadContext context,
-        Path path,
-        FileStamp stamp,
-        String text,
-        boolean confirmed,
-        MoldingVec3 translation
-    ) {
-        context.inFlight.put(path, stamp);
-        PacketDistributor.sendToServer(new MoldingBlueprintUploadPacket(
-            context.chamberPos,
-            context.sessionId,
-            path.getFileName().toString(),
-            text,
-            confirmed,
-            translation.x(),
-            translation.y(),
-            translation.z(),
-            stamp.size,
-            stamp.modifiedAt
-        ));
-    }
-
-    private static void displayImportFailure(
-        Player player,
-        BlockPos chamberPos,
-        String filename,
-        @Nullable String detail
-    ) {
-        PlasticMoldingChamberMenu.showTitleMessage(
-            player,
-            chamberPos,
-            Component.translatable("message.anvilcraftplasticraft.molding.import_failed", filename)
-                .append(detail == null || detail.isBlank() ? "" : ": " + detail)
-        );
-    }
-
-    private static FileStamp stamp(Path path) throws IOException {
-        return new FileStamp(Files.size(path), Files.getLastModifiedTime(path, LinkOption.NOFOLLOW_LINKS).toMillis());
-    }
-
-    private static String format(double value) {
-        if (Math.abs(value - Math.rint(value)) < 1.0E-7D) return Long.toString(Math.round(value));
-        return String.format(Locale.ROOT, "%.3f", value);
-    }
-
-    private static Path clientExportRoot(Minecraft minecraft) throws IOException {
+    private static Path directory(Minecraft minecraft, String scope) throws IOException {
         Path game = minecraft.gameDirectory.toPath().toAbsolutePath().normalize();
         Path base = game.resolve(AnvilcraftPlasticraft.MOD_ID);
-        Path root = base.resolve("blueprints");
+        Path folders = base.resolve("blueprints");
+        Path root = folders.resolve(UUID.nameUUIDFromBytes(scope.getBytes(StandardCharsets.UTF_8)).toString());
         createCheckedDirectory(base);
+        createCheckedDirectory(folders);
         createCheckedDirectory(root);
         if (!root.toRealPath().startsWith(game.toRealPath())) {
             throw new IOException("Client blueprint directory escapes the game directory");
@@ -317,22 +218,17 @@ public final class MoldingBlueprintClientFiles {
         return root;
     }
 
-    private static Path checkedFile(Path root, String fileId) throws IOException {
-        if (!MoldingBlueprintLibrary.isSafeFileId(fileId)) throw new IOException("Unsafe blueprint filename");
-        Path path = root.resolve(fileId).toAbsolutePath().normalize();
-        if (!path.getParent().equals(root.toAbsolutePath().normalize()) || Files.isSymbolicLink(path)) {
-            throw new IOException("Blueprint path escapes its safe directory");
+    private static void export(Path root, String fileId, String text) throws IOException, BlueprintException {
+        if (!MoldingBlueprintLibrary.isSafeFileId(fileId)) {
+            throw new IOException("Unsafe blueprint filename");
         }
-        return path;
-    }
-
-    private static Path checkedUploadFile(Path root, String filename) throws IOException, BlueprintException {
-        MoldingBlueprintImporter.validateUploadFilename(filename);
-        Path path = root.resolve(filename).toAbsolutePath().normalize();
-        if (!path.getParent().equals(root.toAbsolutePath().normalize()) || Files.isSymbolicLink(path)) {
-            throw new IOException("Blueprint path escapes its safe directory");
+        var blueprint = MoldingBlueprintCodec.decode(text);
+        String stem = MoldingBlueprintLibrary.safeStem(MoldingBlueprintLibrary.displayName(fileId));
+        String name = stem + "-r" + blueprint.fileRevision() + "-" + blueprint.contentHash().substring(0, 12) + ".json";
+        Path path = root.resolve(name);
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+            writeReadOnly(path, text);
         }
-        return path;
     }
 
     private static void createCheckedDirectory(Path path) throws IOException {
@@ -366,32 +262,16 @@ public final class MoldingBlueprintClientFiles {
         }
     }
 
-    private static final class UploadContext {
-        private final Path root;
-        private final BlockPos chamberPos;
-        private final UUID sessionId;
-        private final boolean localAuthority;
-        private final Map<Path, FileStamp> inFlight = new HashMap<>();
-        private boolean listRefreshNeeded;
-        @Nullable
-        private PendingImport pending;
+    record Batch(List<Candidate> models, String failure, boolean more) {
+    }
 
-        private UploadContext(Path root, BlockPos chamberPos, UUID sessionId, boolean localAuthority) {
-            this.root = root;
-            this.chamberPos = chamberPos;
-            this.sessionId = sessionId;
-            this.localAuthority = localAuthority;
+    record Candidate(String filename, EditableMoldingModel model, MoldingVec3 translation) {
+        Component label() {
+            if (this.translation.equals(MoldingVec3.ZERO)) {
+                return Component.literal(this.filename);
+            }
+            return Component.translatable(MESSAGE + "import_translation_prompt", this.filename,
+                this.translation.x(), this.translation.y(), this.translation.z());
         }
-    }
-
-    private record FileStamp(long size, long modifiedAt) {
-    }
-
-    private record PendingImport(
-        Path path,
-        FileStamp stamp,
-        String text,
-        MoldingBlueprintImporter.ImportPreview preview
-    ) {
     }
 }

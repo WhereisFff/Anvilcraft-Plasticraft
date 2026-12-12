@@ -103,6 +103,10 @@ public record EditableMoldingModel(
         return Map.copyOf(result);
     }
 
+    public boolean hasDraft() {
+        return !this.elements.isEmpty() || !this.groups.isEmpty();
+    }
+
     public boolean isEmpty() {
         return this.elements.stream().noneMatch(MoldingElement::visible);
     }

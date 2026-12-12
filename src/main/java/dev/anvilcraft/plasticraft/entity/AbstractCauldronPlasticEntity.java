@@ -22,6 +22,7 @@ import dev.dubhe.anvilcraft.init.block.ModFluidTags;
 import dev.dubhe.anvilcraft.init.item.ModItemTags;
 import dev.dubhe.anvilcraft.item.AnvilHammerItem;
 import dev.dubhe.anvilcraft.util.AnvilUtil;
+import java.util.Objects;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -55,6 +56,7 @@ import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.FluidUtil;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
@@ -1108,8 +1110,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     }
 
     protected void removeOpposingOutlet(Direction outletDirection) {
-        BlockPos occupiedPos = BlockPos.containing(this.getBoundingBox().getCenter());
-        BlockPos targetPos = occupiedPos.relative(outletDirection);
+        BlockPos targetPos = this.outletTarget(outletDirection);
         Direction opposingDirection = outletDirection.getOpposite();
         for (PlasticCauldron cauldron : PlasticCauldrons.findIn(
             this.level(),
@@ -1134,8 +1135,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         Direction outletDirection = this.getOutletDirection();
         if (outletDirection == null || this.level().isClientSide || this.autoOutputting) return;
 
-        BlockPos occupiedPos = BlockPos.containing(this.getBoundingBox().getCenter());
-        List<IItemHandler> targets = this.getOutletTargets(occupiedPos.relative(outletDirection));
+        List<IItemHandler> targets = this.getOutletTargets(this.outletTarget(outletDirection));
         this.autoOutputting = true;
         try {
             if (targets == null || targets.isEmpty()) {
@@ -1176,14 +1176,25 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         if (cauldron != null) {
             return List.of(cauldron.getInputHandler());
         }
-        return ItemHandlerUtil.getTargetItemHandlerList(targetPos, null, this.level());
+        IItemHandler block = this.level().getCapability(Capabilities.ItemHandler.BLOCK, targetPos, null);
+        if (block != null) {
+            return List.of(block);
+        }
+        return this.level().getEntities(this, new AABB(targetPos), Entity::isAlive).stream()
+            .map(entity -> entity.getCapability(Capabilities.ItemHandler.ENTITY_AUTOMATION, null))
+            .filter(Objects::nonNull)
+            .toList();
+    }
+
+    private BlockPos outletTarget(Direction direction) {
+        // 从出口内侧所在格向外偏移，避免跨格锅把锅身所在格当成接收容器。
+        return BlockPos.containing(this.outletCenter(direction).relative(direction, -1.0E-6)).relative(direction);
     }
 
     private boolean isOutletBlocked(Direction outletDirection) {
-        BlockPos occupiedPos = BlockPos.containing(this.getBoundingBox().getCenter());
         return AnvilUtil.isOutletBlocked(
             this.level(),
-            occupiedPos.relative(outletDirection),
+            this.outletTarget(outletDirection),
             this.outletCenter(outletDirection),
             outletDirection
         );

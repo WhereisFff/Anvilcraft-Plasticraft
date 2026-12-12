@@ -20,6 +20,13 @@ import java.util.function.Supplier;
 public final class MoldedPlasticStorageHandle {
     private final Supplier<Optional<MoldedPlasticData>> data;
     private final Consumer<MoldedPlasticData> update;
+    private final boolean itemCarrier;
+
+    public MoldedPlasticStorageHandle(ItemStack stack) {
+        this.data = () -> MoldedPlasticData.get(stack);
+        this.update = data -> MoldedPlasticData.set(stack, data);
+        this.itemCarrier = true;
+    }
 
     public MoldedPlasticStorageHandle(
         Supplier<Optional<MoldedPlasticData>> data,
@@ -27,6 +34,7 @@ public final class MoldedPlasticStorageHandle {
     ) {
         this.data = data;
         this.update = update;
+        this.itemCarrier = false;
     }
 
     public Optional<MoldedPlasticData> data() {
@@ -43,9 +51,15 @@ public final class MoldedPlasticStorageHandle {
     }
 
     public List<FluidStack> fluids() {
-        return this.storage()
-            .map(MoldedPlasticStorage::fluids)
-            .orElseGet(() -> this.data.get().map(value -> value.contents().fluids()).orElse(List.of()));
+        MoldedPlasticData value = this.data.get().orElse(null);
+        if (value == null) {
+            return List.of();
+        }
+        List<FluidStack> snapshot = value.contents().fluids();
+        if (!snapshot.isEmpty() || value.summary().totalFluid() == 0) {
+            return snapshot;
+        }
+        return this.storage().map(MoldedPlasticStorage::fluids).orElse(List.of());
     }
 
     public ItemStack itemInSlot(int slot) {
@@ -77,7 +91,30 @@ public final class MoldedPlasticStorageHandle {
     public void setFluids(List<FluidStack> fluids) {
         Optional<MoldedPlasticData> current = this.data.get();
         if (current.isEmpty()) return;
+        if (this.itemCarrier) {
+            // FluidUtil 在模拟时也会写入物品副本，只有副本自身可以接收这次流体变更。
+            MoldedPlasticData data = current.orElseThrow();
+            var items = this.items();
+            this.update.accept(data.withStorageId(items.isEmpty() ? Optional.empty() : data.storageId())
+                .withContents(new MoldedPlasticContents(List.of(), fluids, data.contents().trayComponents()))
+                .withSummary(items.isEmpty() && fluids.isEmpty() ? MoldedPlasticContentSummary.EMPTY
+                    : MoldedPlasticContentSummary.create(data.finalType(), data.capacity(), items, fluids)));
+            return;
+        }
         this.commit(current.orElseThrow(), this.items(), fluids);
+    }
+
+    /** 仅在实体真正交出储罐时移除仓储，查询掉落、创造拾取和物流预检都不改变原件。 */
+    public static MoldedPlasticData detachTank(MoldedPlasticData tank) {
+        if (tank.storageId().isEmpty() || !MoldingProductTypes.isTank(tank.finalType())) {
+            return tank;
+        }
+        var store = PlasticraftStorages.tryGet().orElseThrow();
+        UUID id = tank.storageId().orElseThrow();
+        var fluids = store.get(id).map(MoldedPlasticStorage::fluids).orElseGet(() -> tank.contents().fluids());
+        var detached = tank.withStorageId(Optional.empty()).withContents(new MoldedPlasticContents(List.of(), fluids));
+        store.remove(id);
+        return detached;
     }
 
     public MoldedPlasticContentSummary summary() {
@@ -167,37 +204,25 @@ public final class MoldedPlasticStorageHandle {
             )));
             return;
         }
-        boolean empty = items.isEmpty() && fluids.isEmpty();
+        List<FluidStack> storedFluids = itemCarrier ? List.of() : fluids;
+        boolean empty = items.isEmpty() && storedFluids.isEmpty();
         UUID id = current.storageId().orElseGet(UUID::randomUUID);
+        boolean includeFluids = itemCarrier || !current.limitOverride();
+        MoldedPlasticData updated = current
+            .withStorageId(empty ? Optional.empty() : Optional.of(id))
+            .withSummary(items.isEmpty() && fluids.isEmpty() ? MoldedPlasticContentSummary.EMPTY
+                : MoldedPlasticContentSummary.create(current.finalType(), current.capacity(), items, fluids))
+            .withContents(new MoldedPlasticContents(
+                List.of(), includeFluids ? fluids : List.of(), current.contents().trayComponents()
+            ));
         if (empty) {
             store.orElseThrow().remove(id);
-            this.update.accept(current
-                .withStorageId(Optional.empty())
-                .withSummary(MoldedPlasticContentSummary.EMPTY)
-                .withContents(new MoldedPlasticContents(
-                    List.of(),
-                    List.of(),
-                    current.contents().trayComponents()
-                )));
-            return;
+        } else {
+            MoldedPlasticStorage storage = store.orElseThrow().getOrCreate(id);
+            storage.setItems(items);
+            storage.setFluids(storedFluids);
+            store.orElseThrow().markDirty();
         }
-        MoldedPlasticStorage storage = store.orElseThrow().getOrCreate(id);
-        storage.setItems(items);
-        storage.setFluids(fluids);
-        store.orElseThrow().markDirty();
-        boolean renderFluids = MoldingProductTypes.holdsFluids(current.finalType()) && !current.limitOverride();
-        this.update.accept(current
-            .withStorageId(Optional.of(id))
-            .withSummary(MoldedPlasticContentSummary.create(
-                current.finalType(),
-                current.capacity(),
-                items,
-                fluids
-            ))
-            .withContents(new MoldedPlasticContents(
-                List.of(),
-                renderFluids ? fluids : List.of(),
-                current.contents().trayComponents()
-            )));
+        this.update.accept(updated);
     }
 }

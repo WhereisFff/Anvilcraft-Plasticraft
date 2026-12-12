@@ -896,6 +896,24 @@ public final class MoldedPlasticAnvilGameTests {
     }
 
     @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x7x9", floor = true)
+    @TestHolder(description = "跨格大型锅从外壁向相邻箱子出料，不会将产物送回自身")
+    static void largeCauldronOutletReachesBeyondWall(ExtendedGameTestHelper helper) {
+        var pot = createCauldronProduct(helper, new BlockPos(4, 2, 4), 2, 41, 8, MoldingProductTypes.LARGE_CAULDRON_ID);
+        var pos = BlockPos.containing(pot.getBoundingBox().getCenter()).east(2);
+        helper.getLevel().setBlockAndUpdate(pos, Blocks.CHEST.defaultBlockState());
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.moveTo(pot.position().add(0, 0, -2));
+        player.setItemInHand(InteractionHand.MAIN_HAND, ModItems.ANVIL_HAMMER.asStack());
+        check(pot.plasticraft$useAnvilHammer(player, InteractionHand.MAIN_HAND, Direction.EAST).consumesAction()
+            && pot.getOutletDirection() == Direction.EAST, "无法开启东出口");
+        check(pot.insertRecipeOutput(new ItemStack(Items.DIAMOND, 3)).isEmpty(), "大型锅无法接收产物");
+        check(helper.getLevel().getBlockEntity(pos) instanceof Container chest && countContainerItem(chest, Items.DIAMOND) == 3,
+            "外壁旁的箱子未收到大型锅的全部产物");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "9x6x7", floor = true)
     @TestHolder(description = "Molded cauldron outlets, ignition, fluid contents and orientation survive entity persistence")
     static void moldedCauldronOutletAndPersistence(ExtendedGameTestHelper helper) {

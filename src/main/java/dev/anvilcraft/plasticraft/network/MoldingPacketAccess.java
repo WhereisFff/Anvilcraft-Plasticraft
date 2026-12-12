@@ -21,8 +21,8 @@ final class MoldingPacketAccess {
         if (!(player.containerMenu instanceof PlasticMoldingChamberMenu menu)
             || !menu.chamberPos().equals(pos)
             || !menu.sessionId().equals(sessionId)
-            || player.distanceToSqr(pos.getCenter()) > 64.0D
-            || !player.level().isLoaded(pos)) {
+            || !player.level().isLoaded(pos)
+            || !menu.stillValid(player)) {
             return null;
         }
         return player.level().getBlockEntity(pos) instanceof PlasticMoldingChamberBlockEntity chamber

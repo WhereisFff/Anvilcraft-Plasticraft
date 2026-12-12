@@ -2,13 +2,18 @@ package dev.anvilcraft.plasticraft.molding.imprint;
 
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile.Area;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
+import net.neoforged.neoforge.attachment.AttachmentHolder;
+import net.neoforged.neoforge.network.connection.ConnectionType;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -23,6 +28,45 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ImprintCoverageTest {
+    @Test
+    void denseChunkSyncPreservesUnchangedTilesAndRemovesOldOnes() {
+        int[] pixels = new int[16 * 16];
+        for (int i = 0; i < pixels.length; i++) {
+            pixels[i] = (i % 16 + i / 16) % 2 == 0 ? -1 : 0xff000000;
+        }
+        var ink = ImprintTile.rectangles(new ImprintPattern(16, 16, pixels));
+        var tiles = new ArrayList<ImprintTile>();
+        for (int layer = 0; layer < 5; layer++) {
+            for (int x = 0; x < 15; x++) {
+                for (int z = 0; z < 15; z++) {
+                    tiles.add(ImprintTileSamples.tile(new BlockPos(x, layer * 3, z), Direction.UP, true, PlasticMaterial.UNIVERSAL, ink));
+                }
+            }
+        }
+        var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY, ConnectionType.NEOFORGE);
+        var holder = new AttachmentHolder() {};
+        try {
+            var initial = new ImprintedSurfaces(tiles);
+            ImprintedSurfaces.SYNC.write(buf, initial, true);
+            var client = ImprintedSurfaces.SYNC.read(holder, buf, null);
+            assertNotNull(client);
+            assertEquals(tiles.size(), client.section(0).size());
+            var removed = tiles.removeFirst();
+            var kept = client.tilesAt(tiles.getFirst().pos()).getFirst();
+            var replacement = ImprintTileSamples.tile(new BlockPos(15, 0, 15), Direction.UP, true, PlasticMaterial.UNIVERSAL, ink);
+            tiles.add(replacement);
+            var updated = new ImprintedSurfaces(tiles, initial);
+            ImprintedSurfaces.SYNC.write(buf, updated, false);
+            var changed = ImprintedSurfaces.SYNC.read(holder, buf, client);
+            assertNotNull(changed);
+            assertTrue(changed.tilesAt(removed.pos()).isEmpty());
+            assertSame(kept, changed.tilesAt(kept.pos()).getFirst());
+            assertEquals(ink, changed.tilesAt(replacement.pos()).getFirst().areas());
+        } finally {
+            buf.release();
+        }
+    }
+
     @Test
     void colorsMergeAtExactFractionalBoundaries() {
         double seam = 3.141592653589793;

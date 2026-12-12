@@ -52,7 +52,13 @@ public record MoldingImprintResultPacket(BlockPos chamberPos, UUID sessionId, lo
     public void handleOnClient(Player player) {
         if (player.containerMenu instanceof PlasticMoldingChamberMenu menu && menu.isForChamber(this.chamberPos)
             && menu.sessionId().equals(this.sessionId)) {
-            menu.applyImprint(this.revision, this.pattern, this.wallpaper);
+            if (this.revision < menu.revision()) {
+                return;
+            }
+            if (this.revision > menu.revision() + 1 || !this.reason.isEmpty() && this.revision != menu.revision()) {
+                PacketDistributor.sendToServer(new MoldingProjectionRequestPacket(this.chamberPos, menu.revision()));
+            }
+            menu.applyImprintResponse(this.revision, this.pattern, this.wallpaper);
             if (!this.reason.isEmpty()) {
                 menu.showTitleMessage(Component.translatable("message.anvilcraftplasticraft.molding." + this.reason));
             }

@@ -44,7 +44,7 @@ public final class MoldingBlueprintService {
             MoldingBlueprintLibrary.rollbackNew(server, stored);
             throw new BlueprintException("disk_write_failed", exception.getMessage(), exception);
         }
-        return new OperationResult(stored.fileId(), stored.blueprint().fileRevision());
+        return new OperationResult(stored.fileId(), stored.fileToken());
     }
 
     public static OperationResult transferImprint(ServerPlayer player, PlasticMoldingChamberBlockEntity chamber, UUID sessionId,
@@ -93,14 +93,13 @@ public final class MoldingBlueprintService {
         if (server == null) throw failure("server_unavailable", "Server is unavailable");
         MoldingBlueprint blueprint = MoldingBlueprintLibrary.read(server, fileId, fileRevision);
         boolean alreadyStored = MoldingBlueprintDisk.read(currentDisk)
-            .filter(existing -> existing.name().equals(blueprint.name())
-                && existing.modelHash().equals(blueprint.modelHash()))
+            .filter(existing -> existing.model().equals(blueprint.model()))
             .isPresent();
         verifyDisk(currentDisk, expectedDiskToken, overwriteConfirmed || alreadyStored);
         ItemStack replacement = MoldingBlueprintDisk.writeCopy(currentDisk, blueprint);
         chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.DISK_SLOT, replacement);
         chamber.inventory().setChanged();
-        return new OperationResult(fileId, blueprint.fileRevision());
+        return new OperationResult(fileId, fileRevision);
     }
 
     public static OperationResult loadDiskModel(
@@ -125,7 +124,7 @@ public final class MoldingBlueprintService {
         if (chamber.batchFluidAmount() != 0) {
             throw failure("drain_batch_first", "Drain the molding region before loading a disk");
         }
-        boolean hasDraft = !chamber.model().isEmpty();
+        boolean hasDraft = chamber.model().hasDraft();
         if (hasDraft && !draftOverwriteConfirmed) {
             throw failure("confirm_model_overwrite", "Loading this disk will replace the current draft");
         }

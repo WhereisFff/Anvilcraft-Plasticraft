@@ -3,7 +3,7 @@ package dev.anvilcraft.plasticraft.molding.bake;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 
 import java.util.BitSet;
-import java.util.List;
+import java.util.Set;
 
 /** 为储存容器选择反向绕序 cube 的空腔或壁语义。 */
 public final class MoldingNegativeCavityAnalyzer {
@@ -29,32 +29,46 @@ public final class MoldingNegativeCavityAnalyzer {
         BakedMoldingModel baked,
         CavityKind kind
     ) {
-        MoldingVolumeMask currentVolume = baked.volumeMask();
-        MoldingFunctionalAnalysis current = baked.functionalAnalysis();
-        List<MoldingVolumeMask> negativeMasks = MoldingModelBaker.negativeVolumeMasks(model);
-        for (MoldingVolumeMask negativeMask : negativeMasks) {
-            if (!currentVolume.copyBits().intersects(negativeMask.copyBits())) continue;
-            MoldingVolumeMask candidateVolume = subtract(currentVolume, negativeMask);
-            MoldingFunctionalAnalysis candidate = MoldingShellAnalyzer.analyze(
-                candidateVolume,
-                baked.barrierFaces()
-            );
-            if (!kind.expands(current, candidate)) continue;
-            currentVolume = candidateVolume;
-            current = preserveOtherShapes(candidate, baked.functionalAnalysis());
+        if (baked.budgetExceeded()) {
+            return baked.functionalAnalysis();
         }
-        return current;
+        return analyze(model, baked.volumeMask(), baked.barrierFaces(), baked.functionalAnalysis(), kind);
     }
 
-    private static MoldingVolumeMask subtract(MoldingVolumeMask source, MoldingVolumeMask removal) {
-        BitSet cells = source.copyBits();
-        cells.andNot(removal.copyBits());
-        return MoldingVolumeMask.fromLongArray(
-            source.sizeX(),
-            source.sizeY(),
-            source.sizeZ(),
-            cells.toLongArray()
-        );
+    /** 欠料时先裁切实体和薄面，再以同一组减材候选检查剩余容器能否保持功能。 */
+    public static MoldingFunctionalAnalysis analyzeClipped(
+        EditableMoldingModel model,
+        MoldingVolumeMask volume,
+        Set<MoldingBarrierFace> barriers,
+        boolean cauldron
+    ) {
+        return analyze(model, volume, barriers, MoldingShellAnalyzer.analyze(volume, barriers),
+            cauldron ? CavityKind.CAULDRON : CavityKind.SEALED);
+    }
+
+    private static MoldingFunctionalAnalysis analyze(
+        EditableMoldingModel model,
+        MoldingVolumeMask currentVolume,
+        Set<MoldingBarrierFace> barriers,
+        MoldingFunctionalAnalysis original,
+        CavityKind kind
+    ) {
+        MoldingFunctionalAnalysis current = original;
+        var negativeMasks = MoldingModelBaker.negativeVolumeMasks(model).iterator();
+        while (negativeMasks.hasNext()) {
+            MoldingVolumeMask negativeMask = negativeMasks.next();
+            if (!currentVolume.intersects(negativeMask)) {
+                continue;
+            }
+            MoldingVolumeMask candidateVolume = currentVolume.without(negativeMask);
+            MoldingFunctionalAnalysis candidate = MoldingShellAnalyzer.analyze(candidateVolume, barriers);
+            if (!kind.expands(current, candidate)) {
+                continue;
+            }
+            currentVolume = candidateVolume;
+            current = preserveOtherShapes(candidate, original);
+        }
+        return current;
     }
 
     private static MoldingFunctionalAnalysis preserveOtherShapes(

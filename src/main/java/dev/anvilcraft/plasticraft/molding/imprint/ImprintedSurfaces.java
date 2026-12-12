@@ -44,16 +44,37 @@ public final class ImprintedSurfaces {
     public static final ImprintedSurfaces EMPTY = new ImprintedSurfaces(List.of());
     public static final Codec<ImprintedSurfaces> CODEC = ImprintTile.CODEC.listOf()
         .xmap(ImprintedSurfaces::new, data -> data.tiles);
-    private static final StreamCodec<ByteBuf, List<ImprintTile>> NETWORK = ByteBufCodecs.fromCodec(ImprintTile.CODEC.listOf());
+    // NeoForge 负责拆分大包，每个裁片分别使用有界 NBT 解码，避免把整个区块记入同一份读取限额。
+    private static final StreamCodec<ByteBuf, List<ImprintTile>> NETWORK = ByteBufCodecs.fromCodec(ImprintTile.CODEC)
+        .apply(ByteBufCodecs.list());
     public static final AttachmentSyncHandler<ImprintedSurfaces> SYNC = new AttachmentSyncHandler<>() {
         @Override
         public void write(RegistryFriendlyByteBuf buf, ImprintedSurfaces data, boolean initialSync) {
-            NETWORK.encode(buf, data.tiles);
+            boolean delta = !initialSync && !data.changedPositions.isEmpty();
+            buf.writeBoolean(delta);
+            if (delta) {
+                buf.writeCollection(data.changedPositions, (out, pos) -> out.writeBlockPos(pos));
+                NETWORK.encode(buf, data.changedPositions.stream().flatMap(pos -> data.tilesAt(pos).stream()).toList());
+            } else {
+                NETWORK.encode(buf, data.tiles);
+            }
         }
 
         @Override
         public ImprintedSurfaces read(IAttachmentHolder holder, RegistryFriendlyByteBuf buf, @Nullable ImprintedSurfaces old) {
-            var decoded = NETWORK.decode(buf);
+            boolean delta = buf.readBoolean();
+            Set<BlockPos> replaced = delta ? new HashSet<>(buf.readList(input -> input.readBlockPos())) : Set.of();
+            List<ImprintTile> decoded = NETWORK.decode(buf);
+            if (delta && old != null) {
+                List<ImprintTile> merged = new ArrayList<>(old.tiles.size());
+                for (ImprintTile tile : old.tiles) {
+                    if (!replaced.contains(tile.pos)) {
+                        merged.add(tile);
+                    }
+                }
+                merged.addAll(decoded);
+                decoded = merged;
+            }
             ImprintedSurfaces data = new ImprintedSurfaces(old == null ? decoded : old.reuseTiles(decoded));
             if (holder instanceof LevelChunk chunk) {
                 data.invalidateMesh(chunk.getLevel(), old);
@@ -66,9 +87,23 @@ public final class ImprintedSurfaces {
     private final Map<BlockPos, VoxelShape> collision = new ConcurrentHashMap<>();
     private final Map<Integer, List<ImprintTile>> sections;
 
+    private final Set<BlockPos> changedPositions;
+
     ImprintedSurfaces(List<ImprintTile> tiles) {
+        this(tiles, null);
+    }
+
+    ImprintedSurfaces(List<ImprintTile> tiles, @Nullable ImprintedSurfaces previous) {
         this.tiles = List.copyOf(tiles);
         this.at = this.tiles.stream().collect(Collectors.groupingBy(tile -> tile.pos, Collectors.toUnmodifiableList()));
+        if (previous == null) {
+            this.changedPositions = Set.of();
+        } else {
+            Set<BlockPos> changed = new HashSet<>(previous.at.keySet());
+            changed.addAll(this.at.keySet());
+            changed.removeIf(pos -> previous.tilesAt(pos).equals(this.tilesAt(pos)));
+            this.changedPositions = Set.copyOf(changed);
+        }
         this.sections = this.tiles.stream().filter(tile -> tile.depth <= 1 && !tile.areas().isEmpty())
             .collect(Collectors.groupingBy(tile -> SectionPos.blockToSectionCoord(tile.pos.getY()), Collectors.toUnmodifiableList()));
     }
@@ -159,6 +194,16 @@ public final class ImprintedSurfaces {
     }
 
     boolean overlaps(BlockPos pos, Direction face, double depth, List<Area> placed) {
+        VoxelShape existing = this.collisionAt(pos);
+        if (!existing.isEmpty()) {
+            for (Area area : ImprintTile.coverageOf(placed)) {
+                Vec3 a = ImprintTile.point(face, area.x(), area.y(), Math.max(0, depth - ImprintTile.THICKNESS));
+                Vec3 b = ImprintTile.point(face, area.endX(), area.endY(), Math.min(1, depth));
+                if (Shapes.joinIsNotEmpty(existing, Shapes.create(new AABB(a, b)), BooleanOp.AND)) {
+                    return true;
+                }
+            }
+        }
         for (ImprintTile tile : this.tilesAt(pos)) {
             if (tile.matchesPlane(face, depth) && Area.anyOverlap(placed, tile.coverageAreas())) {
                 return true;
@@ -484,7 +529,8 @@ public final class ImprintedSurfaces {
             chunk.setData(PlasticraftAttachments.IMPRINTED_SURFACES, EMPTY);
             chunk.removeData(PlasticraftAttachments.IMPRINTED_SURFACES);
         } else {
-            chunk.setData(PlasticraftAttachments.IMPRINTED_SURFACES, new ImprintedSurfaces(tiles));
+            var previous = chunk.getExistingDataOrNull(PlasticraftAttachments.IMPRINTED_SURFACES.get());
+            chunk.setData(PlasticraftAttachments.IMPRINTED_SURFACES, new ImprintedSurfaces(tiles, previous));
         }
         chunk.setUnsaved(true);
     }

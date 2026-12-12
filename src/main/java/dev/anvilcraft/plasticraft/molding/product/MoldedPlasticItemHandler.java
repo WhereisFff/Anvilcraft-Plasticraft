@@ -26,6 +26,12 @@ public final class MoldedPlasticItemHandler implements IItemHandler {
     private final Runnable onOutputChanged;
     private final BooleanSupplier dispose;
 
+    public MoldedPlasticItemHandler(ItemStack stack) {
+        this.handle = new MoldedPlasticStorageHandle(stack);
+        this.onOutputChanged = () -> {};
+        this.dispose = () -> false;
+    }
+
     public MoldedPlasticItemHandler(
         Supplier<Optional<MoldedPlasticData>> data,
         Consumer<MoldedPlasticData> update

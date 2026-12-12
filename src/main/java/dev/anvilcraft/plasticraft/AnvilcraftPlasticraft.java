@@ -193,10 +193,7 @@ public final class AnvilcraftPlasticraft {
                 .filter(data -> stack.getCount() == 1
                     && (MoldingProductTypes.isCrate(data.finalType())
                         || MoldingProductTypes.isCauldron(data.finalType())))
-                .map(data -> new MoldedPlasticItemHandler(
-                    () -> MoldedPlasticData.get(stack),
-                    replacement -> MoldedPlasticData.set(stack, replacement)
-                ))
+                .map(data -> new MoldedPlasticItemHandler(stack))
                 .orElse(null),
             plasticProducts
         );
@@ -204,17 +201,13 @@ public final class AnvilcraftPlasticraft {
             Capabilities.FluidHandler.ITEM,
             (stack, ignored) -> MoldedPlasticData.get(stack)
                 .filter(data -> stack.getCount() == 1 && MoldingProductTypes.holdsFluids(data.finalType()))
-                .map(data -> new MoldedPlasticFluidHandler(
-                    () -> MoldedPlasticData.get(stack),
-                    replacement -> MoldedPlasticData.set(stack, replacement),
-                    () -> stack
-                ))
+                .map(data -> new MoldedPlasticFluidHandler(stack))
                 .orElse(null),
             plasticProducts
         );
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        NetworkRegistrar.register(event.registrar("4"), MOD_ID);
+        NetworkRegistrar.register(event.registrar("5"), MOD_ID);
     }
 }

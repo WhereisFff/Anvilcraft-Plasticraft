@@ -91,7 +91,8 @@ public final class ImprintPlacement {
             return null;
         }
         var hit = new BlockHitResult(context.getClickLocation(), context.getClickedFace(), anchor, context.isInside());
-        if (level.getBlockState(anchor).isAir() && !ImprintedSurfaces.hitWallpaper(level, hit)) {
+        boolean onWallpaper = ImprintedSurfaces.hitWallpaper(level, hit);
+        if (onWallpaper ? item.wallpaper() : level.getBlockState(anchor).isAir()) {
             return null;
         }
         Frame frame = frame(context, pattern);
@@ -119,9 +120,14 @@ public final class ImprintPlacement {
             if (placed.isEmpty()) {
                 continue;
             }
-            ImprintedSurfaces existing = ImprintedSurfaces.get(level, pos);
-            if (item.wallpaper() && existing != null && existing.overlaps(pos, frame.face, frame.depth, placed)) {
-                return null;
+            if (item.wallpaper()) {
+                if (overlaps(level, pos, frame.face, frame.depth, placed)) {
+                    return null;
+                }
+                if (frame.depth < ImprintTile.THICKNESS
+                    && overlaps(level, pos.relative(frame.face.getOpposite()), frame.face, frame.depth + 1, placed)) {
+                    return null;
+                }
             }
             pieces.put(pos, placed);
         }
@@ -131,6 +137,11 @@ public final class ImprintPlacement {
         // 图案中心可以透明。空锚片使宿主被拆除时仍能找到跨格部分。
         pieces.putIfAbsent(anchor, List.of());
         return new Layout(frame, item.wallpaper(), pieces);
+    }
+
+    private static boolean overlaps(Level level, BlockPos pos, Direction face, double depth, List<Area> placed) {
+        ImprintedSurfaces existing = ImprintedSurfaces.get(level, pos);
+        return existing != null && existing.overlaps(pos, face, depth, placed);
     }
 
     static Map<BlockPos, List<Area>> split(Frame frame, List<Area> image) {

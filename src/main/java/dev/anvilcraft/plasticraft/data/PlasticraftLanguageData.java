@@ -573,13 +573,21 @@ public final class PlasticraftLanguageData {
         );
         provider.add("message.anvilcraftplasticraft.molding.open_folder_failed", "Unable to open the model folder; path copied");
         provider.add("message.anvilcraftplasticraft.molding.import_failed", "Unable to import %s");
+        provider.add("message.anvilcraftplasticraft.molding.import_confirm", "Import these models?");
         provider.add(
-            "message.anvilcraftplasticraft.molding.delete_imported_source_failed",
-            "Imported %s, but could not delete its source file"
+            "message.anvilcraftplasticraft.molding.import_destination",
+            "Share models with %s? Source files stay on this device."
+        );
+        provider.add("message.anvilcraftplasticraft.molding.import_translation_prompt", "%1$s (move %2$s, %3$s, %4$s)");
+        provider.add("message.anvilcraftplasticraft.molding.import_more", "Refresh again to import more files.");
+        provider.add("message.anvilcraftplasticraft.molding.paste_limit", "Pasting exceeds the model's element or group limit");
+        provider.add(
+            "message.anvilcraftplasticraft.molding.imprint_rejected_copy",
+            "Imprint draft not saved. A copy was kept in the texture folder as %s"
         );
         provider.add(
-            "message.anvilcraftplasticraft.molding.import_translation_prompt",
-            "%1$s needs translation (%2$s, %3$s, %4$s); refresh again to confirm import"
+            "message.anvilcraftplasticraft.molding.imprint_rejected_clipboard",
+            "Failed to save the draft. Press Ctrl+V to paste the copy from the imprint clipboard."
         );
         provider.add("message.anvilcraftplasticraft.molding.missing_disk", "Place a Structure Disk in the disk slot");
         provider.add("message.anvilcraftplasticraft.molding.stale_disk", "The Structure Disk changed before the operation completed");

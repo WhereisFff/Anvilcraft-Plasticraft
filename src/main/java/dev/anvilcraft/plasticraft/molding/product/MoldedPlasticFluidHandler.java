@@ -26,6 +26,11 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
     private final Supplier<ItemStack> container;
     private final IFluidHandler bottomAccess = new BottomLayerView();
 
+    public MoldedPlasticFluidHandler(ItemStack stack) {
+        this.handle = new MoldedPlasticStorageHandle(stack);
+        this.container = () -> stack;
+    }
+
     public MoldedPlasticFluidHandler(
         Supplier<Optional<MoldedPlasticData>> data,
         Consumer<MoldedPlasticData> update
@@ -53,9 +58,13 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
             .filter(value -> MoldingProductTypes.holdsFluids(value.finalType()))
             .map(value -> {
                 PlasticCauldronLayout layout = PlasticCauldronLayout.of(value.finalType());
-                return layout == null
-                    ? Math.max(1, this.handle.fluids().size())
-                    : layout.fluidLayers();
+                if (layout != null) {
+                    return layout.fluidLayers();
+                }
+                List<FluidStack> fluids = this.handle.fluids();
+                boolean hasRoom = fluids.size() < MoldedPlasticContents.MAX_STORED_FLUIDS
+                    && fluids.stream().mapToLong(FluidStack::getAmount).sum() < value.capacity() * 1000L;
+                return Math.max(1, fluids.size() + (hasRoom ? 1 : 0));
             })
             .orElse(0);
     }
@@ -171,10 +180,7 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
 
     @Override
     public boolean isFluidValid(int tank, FluidStack stack) {
-        if (stack == null || stack.isEmpty() || tank < 0 || tank >= this.getTanks()) return false;
-        List<FluidStack> fluids = this.handle.fluids();
-        return fluids.stream().anyMatch(stored -> FluidStack.isSameFluidSameComponents(stored, stack))
-            || fluids.size() < this.getTanks();
+        return stack != null && !stack.isEmpty() && tank >= 0 && tank < this.getTanks();
     }
 
     public void discardFluids() {
@@ -206,6 +212,9 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
         }
         int accepted;
         if (layout == null) {
+            if (match < 0 && fluids.size() >= MoldedPlasticContents.MAX_STORED_FLUIDS) {
+                return 0;
+            }
             // 储罐保持原有的共享总容量；每种流体可以占一个有序层。
             int totalCapacity = Math.multiplyExact(value.capacity(), 1000);
             long total = fluids.stream().mapToLong(FluidStack::getAmount).sum();

@@ -88,8 +88,8 @@ public record MoldingBlueprintLibraryPacket(
                 }
                 case OPEN -> sendOpen(serverPlayer, true);
                 case REFRESH -> {
-                    sendOpen(serverPlayer, false);
                     MoldingBlueprintListPacket.send(serverPlayer, this.chamberPos, "");
+                    sendOpen(serverPlayer, false);
                 }
                 case DELETE -> {
                     MoldingBlueprintLibrary.delete(serverPlayer, this.fileId, this.fileRevision);
@@ -122,7 +122,7 @@ public record MoldingBlueprintLibraryPacket(
                 this.sessionId,
                 this.fileId,
                 text,
-                server.isSingleplayer(),
+                MoldingBlueprintLibrary.worldId(server),
                 openFolder
             )
         );

@@ -11,6 +11,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.entity.player.Player;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 /** 把一个已确认语义命令增量应用到世界投影。 */
 public record MoldingProjectionDeltaPacket(
@@ -44,12 +45,18 @@ public record MoldingProjectionDeltaPacket(
 
     @Override
     public void handleOnClient(Player player) {
+        boolean missing = false;
+        long revision = 0;
         if (player.level().getBlockEntity(this.chamberPos) instanceof PlasticMoldingChamberBlockEntity chamber) {
-            chamber.applyClientDelta(this.baseRevision, this.newRevision, this.command);
+            revision = chamber.revision();
+            missing = revision < this.newRevision && !chamber.applyClientDelta(this.baseRevision, this.newRevision, this.command);
         }
-        if (player.containerMenu instanceof PlasticMoldingChamberMenu menu
-            && menu.chamberPos().equals(this.chamberPos)) {
-            menu.applyDelta(this.baseRevision, this.newRevision, this.command);
+        if (player.containerMenu instanceof PlasticMoldingChamberMenu menu && menu.isForChamber(this.chamberPos)
+            && menu.revision() < this.newRevision && !menu.applyDelta(this.baseRevision, this.newRevision, this.command)) {
+            missing = true;
+        }
+        if (missing) {
+            PacketDistributor.sendToServer(new MoldingProjectionRequestPacket(this.chamberPos, revision));
         }
     }
 }

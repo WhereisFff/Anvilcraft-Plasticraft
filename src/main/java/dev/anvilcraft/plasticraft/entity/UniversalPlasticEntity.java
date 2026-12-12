@@ -47,12 +47,14 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.stats.Stats;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
@@ -133,6 +135,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     private AABB cachedCauldronCavity;
     private PlasticEntityGeometry cachedCauldronEntryGeometry;
     private VoxelShape cachedCauldronEntryOpening;
+    private long printingReleaseTime;
     private Runnable moldedContentsChanged = () -> {
     };
     private MoldedTrayRedstoneRuntimeManager trayRuntimes;
@@ -412,8 +415,8 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
             if (player.isSpectator()) {
                 return InteractionResult.PASS;
             }
-            if (player instanceof ServerPlayer serverPlayer) {
-                MoldedPlasticCrateAccess.open(serverPlayer, this, null);
+            if (player instanceof ServerPlayer serverPlayer && MoldedPlasticCrateAccess.open(serverPlayer, this, null) == 0) {
+                return InteractionResult.FAIL;
             }
             return InteractionResult.sidedSuccess(this.level().isClientSide);
         }
@@ -643,6 +646,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     protected void addAdditionalSaveData(CompoundTag tag) {
         if (!this.level().isClientSide && this.trayRuntimes != null) this.trayRuntimes.persist();
         super.addAdditionalSaveData(tag);
+        if (this.printingReleaseTime > 0) {
+            tag.putLong("PrintingReleaseTime", this.printingReleaseTime);
+        }
         if (!this.level().isClientSide) {
             this.getMoldedData().ifPresent(data -> {
                 tag.put("DisplayItems", this.createDisplayItemsTag(data, this.registryAccess()));
@@ -654,6 +660,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     @Override
     protected void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
+        this.printingReleaseTime = tag.getLong("PrintingReleaseTime");
         if (this.level().isClientSide && tag.contains("DisplayItems", Tag.TAG_COMPOUND)) {
             CompoundTag displayItems = tag.getCompound("DisplayItems");
             this.entityData.set(DISPLAY_ITEMS, displayItems);
@@ -666,8 +673,24 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         }
     }
 
+    // 成品与控制器可能分属不同区块，成品也要能独立解除开门期间的悬停。
+    public void holdForPrinting(int duration) {
+        this.printingReleaseTime = this.level().getGameTime() + duration;
+        this.setNoGravity(true);
+    }
+
+    public void releaseFromPrinter() {
+        if (this.printingReleaseTime > 0) {
+            this.printingReleaseTime = 0;
+            this.setNoGravity(false);
+        }
+    }
+
     @Override
     public void tick() {
+        if (this.printingReleaseTime > 0 && this.level().getGameTime() >= this.printingReleaseTime) {
+            this.releaseFromPrinter();
+        }
         PlasticHeatDamage.hurtFromSupport(this);
         if (this.isRemoved()) return;
         super.tick();
@@ -826,8 +849,20 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         return Optional.of(new MoldedTrayCell(x, z));
     }
 
+    private void detachTank() {
+        this.getMoldedData().filter(data -> data.storageId().isPresent() && MoldingProductTypes.isTank(data.finalType()))
+            .ifPresent(data -> this.replaceMoldedData(MoldedPlasticStorageHandle.detachTank(data)));
+    }
+
+    @Override
+    protected void onBeforeDestroy(ServerLevel level, DamageSource source) {
+        this.detachTank();
+        super.onBeforeDestroy(level, source);
+    }
+
     @Override
     protected void prepareAnvilHammerPickup(Player player) {
+        this.detachTank();
         if (this.isMoldedTray()) this.getMoldedTrayRuntimes().flush();
         if (!this.isMoldedCauldron()) return;
         for (ItemStack stack : this.extractAllStacks()) {

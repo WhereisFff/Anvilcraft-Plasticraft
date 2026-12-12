@@ -36,6 +36,7 @@ public final class MoldingEditorController {
     private MoldingTool tool = MoldingTool.MOVE;
     private List<MoldingElement> clipboardElements = List.of();
     private List<MoldingGroup> clipboardGroups = List.of();
+    private Set<UUID> copiedGroupIds = Set.of();
     @Nullable
     private MoldingDragTransaction dragTransaction;
     @Nullable
@@ -261,8 +262,7 @@ public final class MoldingEditorController {
         return true;
     }
 
-    public boolean deleteSelection() {
-        List<UUID> elementIds = editableSelectedElements().stream().map(MoldingElement::id).toList();
+    private Set<UUID> removableGroupIds() {
         Set<UUID> groupIds = selectedGroupClosure();
         Map<UUID, MoldingGroup> groups = this.model.groupMap();
         Set<UUID> protectedGroups = new HashSet<>();
@@ -276,6 +276,12 @@ public final class MoldingEditorController {
             }
         }
         groupIds.removeAll(protectedGroups);
+        return groupIds;
+    }
+
+    public boolean deleteSelection() {
+        List<UUID> elementIds = editableSelectedElements().stream().map(MoldingElement::id).toList();
+        Set<UUID> groupIds = removableGroupIds();
         List<MoldingCommand> commands = new ArrayList<>();
         if (!elementIds.isEmpty()) commands.add(new MoldingCommand.RemoveElements(elementIds));
         this.model.groups().stream()
@@ -302,14 +308,16 @@ public final class MoldingEditorController {
     }
 
     public void copySelection() {
-        Set<UUID> contentGroupIds = selectedGroupClosure();
+        copyObjects(selectedElements(), selectedGroupClosure());
+    }
+
+    private void copyObjects(List<MoldingElement> elements, Set<UUID> contentGroupIds) {
+        this.clipboardElements = elements;
+        this.copiedGroupIds = contentGroupIds;
         Set<UUID> requiredGroupIds = new HashSet<>(contentGroupIds);
         Map<UUID, MoldingGroup> groups = this.model.groupMap();
-        for (MoldingElement element : this.model.elements()) {
-            if (this.selection.contains(element.id())
-                || element.groupId().filter(contentGroupIds::contains).isPresent()) {
-                addGroupAncestors(requiredGroupIds, element.groupId(), groups);
-            }
+        for (MoldingElement element : elements) {
+            addGroupAncestors(requiredGroupIds, element.groupId(), groups);
         }
         for (UUID groupId : contentGroupIds) {
             MoldingGroup group = groups.get(groupId);
@@ -319,40 +327,76 @@ public final class MoldingEditorController {
             .filter(group -> requiredGroupIds.contains(group.id()))
             .sorted((first, second) -> Integer.compare(groupDepth(first), groupDepth(second)))
             .toList();
-        this.clipboardElements = this.model.elements().stream()
-            .filter(element -> this.selection.contains(element.id())
-                || element.groupId().filter(contentGroupIds::contains).isPresent())
-            .toList();
     }
 
     public boolean cutSelection() {
-        this.copySelection();
+        if (!canSubmit()) {
+            return false;
+        }
+        // 只剪切可删除的成员，保留的祖先组原位复用，粘贴所需配额不超过剪切释放的配额。
+        List<MoldingElement> elements = editableSelectedElements();
+        Set<UUID> groups = removableGroupIds();
+        if (elements.isEmpty() && groups.isEmpty()) {
+            return false;
+        }
+        copyObjects(elements, groups);
         return this.deleteSelection();
     }
 
     public boolean duplicateSelection() {
         List<MoldingElement> previousElements = this.clipboardElements;
         List<MoldingGroup> previousGroups = this.clipboardGroups;
+        Set<UUID> previousGroupIds = this.copiedGroupIds;
         try {
             this.copySelection();
             return this.paste();
         } finally {
             this.clipboardElements = previousElements;
             this.clipboardGroups = previousGroups;
+            this.copiedGroupIds = previousGroupIds;
         }
     }
 
+    private Set<UUID> reusableAncestors() {
+        Map<UUID, MoldingGroup> groups = this.model.groupMap();
+        Set<UUID> reusable = new HashSet<>();
+        for (MoldingGroup group : this.clipboardGroups) {
+            if (!this.copiedGroupIds.contains(group.id()) && !group.locked() && group.equals(groups.get(group.id()))
+                && (group.parentId().isEmpty() || reusable.contains(group.parentId().orElseThrow()))) {
+                reusable.add(group.id());
+            }
+        }
+        return reusable;
+    }
+
+    public boolean clipboardFits() {
+        return clipboardFits(reusableAncestors().size());
+    }
+
+    private boolean clipboardFits(int reusedGroups) {
+        return this.model.elements().size() + this.clipboardElements.size() <= EditableMoldingModel.MAX_ELEMENTS
+            && this.model.groups().size() + this.clipboardGroups.size() - reusedGroups <= EditableMoldingModel.MAX_GROUPS;
+    }
+
     public boolean paste() {
-        if (this.clipboardElements.isEmpty() && this.clipboardGroups.isEmpty()) return false;
+        Set<UUID> reusable = reusableAncestors();
+        if ((this.clipboardElements.isEmpty() && this.clipboardGroups.isEmpty()) || !clipboardFits(reusable.size())) {
+            return false;
+        }
         Map<UUID, UUID> replacements = new HashMap<>();
-        this.clipboardGroups.forEach(group -> replacements.put(group.id(), UUID.randomUUID()));
+        for (MoldingGroup group : this.clipboardGroups) {
+            replacements.put(group.id(), reusable.contains(group.id()) ? group.id() : UUID.randomUUID());
+        }
         this.clipboardElements.forEach(element -> replacements.put(element.id(), UUID.randomUUID()));
         List<MoldingCommand> commands = new ArrayList<>();
         for (MoldingGroup group : this.clipboardGroups) {
+            if (reusable.contains(group.id())) {
+                continue;
+            }
             commands.add(new MoldingCommand.AddGroup(new MoldingGroup(
                 replacements.get(group.id()),
                 group.name(),
-                group.parentId().map(replacements::get).map(Optional::of).orElse(Optional.empty()),
+                group.parentId().map(replacements::get),
                 group.transform(),
                 group.visible(),
                 false
@@ -365,7 +409,7 @@ public final class MoldingEditorController {
             commands.add(new MoldingCommand.AddElement(new MoldingElement(
                 id,
                 element.name(),
-                element.groupId().map(replacements::get).map(Optional::of).orElse(Optional.empty()),
+                element.groupId().map(replacements::get),
                 element.from(),
                 element.to(),
                 element.transform(),

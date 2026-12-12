@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.molding.type;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.molding.bake.BakedMoldingModel;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingAnvilShapeAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingCauldronShapeAnalysis;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingCauldronShapeAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingFunctionalAnalysis;
@@ -160,7 +161,7 @@ public final class MoldingProductTypes {
         return baked.functionalAnalysis();
     }
 
-    private static boolean usesNegativeCavitySemantics(ResourceLocation id) {
+    static boolean usesNegativeCavitySemantics(ResourceLocation id) {
         return CRATE_ID.equals(id) || TANK_ID.equals(id) || isCauldron(id);
     }
 
@@ -278,6 +279,15 @@ public final class MoldingProductTypes {
     }
 
     private record AnvilType() implements MoldingProductType {
+        @Override
+        public MoldingTypeValidation validate(EditableMoldingModel model, BakedMoldingModel baked) {
+            MoldingFunctionalAnalysis analysis = baked.functionalAnalysis();
+            if (!isAnvil(model.requestedType())) {
+                analysis = analysis.withAnvilShape(MoldingAnvilShapeAnalyzer.analyze(model, baked.volumeMask()));
+            }
+            return this.validate(analysis);
+        }
+
         @Override
         public ResourceLocation id() {
             return ANVIL_ID;

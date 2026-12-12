@@ -51,7 +51,7 @@ public final class MoldingBlueprintImporter {
         EditableMoldingModel model;
         String sourceFormat;
         if (root.has("blueprint_format")) {
-            model = MoldingBlueprintCodec.decode(text).model();
+            model = MoldingBlueprintCodec.decode(root).model();
             sourceFormat = "plasticraft";
         } else if (filename.toLowerCase(Locale.ROOT).endsWith(".bbmodel") || looksLikeBlockbench(root)) {
             model = importBlockbench(filename, root);
@@ -76,16 +76,24 @@ public final class MoldingBlueprintImporter {
                     + format(suggestion.y()) + ", " + format(suggestion.z())
             );
         }
+        EditableMoldingModel result = translated(preview, translation);
+        validateImportedModel(result);
+        return result;
+    }
+
+    public static EditableMoldingModel translated(ImportPreview preview, MoldingVec3 translation) {
         MoldingVec3 applied = preview.translationRequired() ? translation : MoldingVec3.ZERO;
-        EditableMoldingModel result = applied.equals(MoldingVec3.ZERO)
-            ? preview.model()
-            : translate(preview.model(), applied);
-        if (!preview.fitsChamber()) return result;
+        return applied.equals(MoldingVec3.ZERO) ? preview.model() : translate(preview.model(), applied);
+    }
+
+    public static void validateImportedModel(EditableMoldingModel model) throws BlueprintException {
         try {
-            MoldingModelBaker.bake(result);
-            return result;
+            MoldingModelBaker.validateWorkspaceBudget(model);
         } catch (IllegalArgumentException exception) {
-            throw new BlueprintException("import_translation_invalid", exception.getMessage(), exception);
+            throw new BlueprintException("invalid_model", exception.getMessage(), exception);
+        }
+        if (inspectBounds(model, "plasticraft").translationRequired()) {
+            throw new BlueprintException("import_translation_invalid", "Translated model is outside the workspace");
         }
     }
 
@@ -218,6 +226,19 @@ public final class MoldingBlueprintImporter {
             }
             MoldingVec3 from = importedVector(value, "from");
             MoldingVec3 to = importedVector(value, "to");
+            if (optionalBoolean(value, "rescale", false)) {
+                throw new BlueprintException("unsupported_element", "Blockbench cube uses unsupported rotation rescale");
+            }
+            if (value.has("inflate")) {
+                double amount = requiredNumber(value, "inflate");
+                MoldingVec3 expansion = new MoldingVec3(
+                    to.x() < from.x() ? -amount : amount,
+                    to.y() < from.y() ? -amount : amount,
+                    to.z() < from.z() ? -amount : amount
+                );
+                from = from.subtract(expansion);
+                to = to.add(expansion);
+            }
             MoldingVec3 origin = value.has("origin")
                 ? importedVector(value, "origin")
                 : from.add(to).scale(0.5D);

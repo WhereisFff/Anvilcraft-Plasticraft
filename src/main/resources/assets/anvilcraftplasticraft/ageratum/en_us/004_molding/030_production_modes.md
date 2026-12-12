@@ -21,7 +21,7 @@ The platform, chamber and giant anvil are never consumed, so hammer away. 3D Pri
 - **Redstone control**: the default; while unlocked, one redstone rising edge starts one cycle. A sustained signal does not repeat, and the next cycle waits for another edge
 - **Single**: manually locks one cycle, then returns to editing after the product completes and ignores redstone. Casting still needs your impact; Printing completes automatically when its batch is full
 
-The 3D Printing Component selects the forming method independently of these production modes. Change a mode mid-cycle and the change only applies to the next cycle
+The forming method is fixed when the cycle starts. Finish or unlock a casting cycle before installing a component. Clear the work area before installing a printer. Changing production mode during processing or discharge immediately changes whether another cycle will start.
 
 ## Inputs and outputs
 
@@ -29,7 +29,7 @@ The chamber's top and bottom expose one bidirectional fluid interface, which is 
 
 External melt enters staging first, then moves into the casting batch or printing component once the model, structure, lock and power are all ready
 
-A successful Casting cycle consumes only its forming batch and returns the mold's clay to the filter slot; any overflow drops into the forming region. Unlocking manually also returns molded clay to the filter slot first. 3D Printing never reserves or consumes clay
+Casting consumes the current batch of melt and drops the recovered clay balls in the forming region. Every two seconds the chamber collects clay balls from the region and its one-block perimeter, subject to the slot and staging limits. Manual unlocking returns clay to the slot first and drops any overflow. 3D printing uses no clay.
 
 A player, dropped item or other entity in the region parks the cycle in a blocked state rather than burning resources, and it resumes on its own once the region is clear. Missing clay, melt or power behaves the same way, and completed progress is kept either way
 

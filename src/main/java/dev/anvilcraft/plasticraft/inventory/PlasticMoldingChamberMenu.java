@@ -65,6 +65,7 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
     private ImprintPattern imprintPattern;
     private boolean imprintWallpaper;
     private long imprintSnapshotGeneration;
+    private long imprintResponseGeneration;
     private boolean imprintPaletteReady;
     private int predictedPigments;
     private final int[] initialResourceEffectPulses = {-1, -1};
@@ -203,6 +204,15 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
         this.imprintPattern = pattern;
         this.imprintWallpaper = wallpaper;
         this.imprintSnapshotGeneration++;
+    }
+
+    public void applyImprintResponse(long revision, ImprintPattern pattern, boolean wallpaper) {
+        this.applyImprint(revision, pattern, wallpaper);
+        this.imprintResponseGeneration++;
+    }
+
+    public long imprintResponseGeneration() {
+        return this.imprintResponseGeneration;
     }
 
     public String writerName() {
@@ -387,7 +397,9 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
     }
 
     public boolean modelEditable() {
-        return this.writable && this.machineState() == PlasticMoldingMachineState.EDITABLE;
+        return this.machineState() == PlasticMoldingMachineState.EDITABLE
+            && (this.chamber != null && this.player instanceof ServerPlayer serverPlayer
+                ? this.chamber.isWriter(serverPlayer, this.sessionId) : this.writable);
     }
 
     public void applySnapshot(MoldingSessionSnapshot snapshot) {
@@ -416,7 +428,10 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
 
     @Override
     public boolean stillValid(Player player) {
-        return player.level().getBlockState(this.chamberPos).is(PlasticraftBlocks.PLASTIC_MOLDING_CHAMBER.get())
+        return (this.chamber == null || !this.chamber.isRemoved()
+            && this.chamber.getLevel() == player.level()
+            && player.level().getBlockEntity(this.chamberPos) == this.chamber)
+            && player.level().getBlockState(this.chamberPos).is(PlasticraftBlocks.PLASTIC_MOLDING_CHAMBER.get())
             && player.distanceToSqr(this.chamberPos.getCenter()) <= 64.0D;
     }
 
@@ -457,6 +472,9 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
 
     @Override
     public void clicked(int slotIndex, int button, ClickType input, Player player) {
+        if (this.chamber != null && !this.stillValid(player)) {
+            return;
+        }
         if (slotIndex == PlasticMoldingChamberBlockEntity.DISK_SLOT && !this.getSlot(slotIndex).isActive()) {
             return;
         }
@@ -478,6 +496,9 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
 
     @Override
     public ItemStack quickMoveStack(Player player, int index) {
+        if (this.chamber != null && !this.stillValid(player)) {
+            return ItemStack.EMPTY;
+        }
         Slot slot = this.slots.get(index);
         if (!slot.hasItem()) {
             return ItemStack.EMPTY;
@@ -651,6 +672,15 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
         private ResourceSlot(Container container, int slot, int x, int y, int resourceIndex) {
             super(container, slot, x, y);
             this.resourceIndex = resourceIndex;
+        }
+
+        @Override
+        public ItemStack safeInsert(ItemStack stack, int increment) {
+            // 降低上限不会移除已有存货，原版负余量会反向增加光标堆叠。
+            if (this.getItem().getCount() >= this.getMaxStackSize(stack)) {
+                return stack;
+            }
+            return super.safeInsert(stack, increment);
         }
 
         @Override

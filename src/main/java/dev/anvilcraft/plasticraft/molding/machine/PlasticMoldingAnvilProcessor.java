@@ -116,7 +116,9 @@ public final class PlasticMoldingAnvilProcessor {
 
     private static void process(ServerLevel level, ChamberMatch match, OutputMode outputMode) {
         PlasticMoldingChamberBlockEntity chamber = match.chamber;
-        if (chamber.cycleFormingMode() == MoldingFormingMode.PRINTING) return;
+        if (chamber.cycleFormingMode() != MoldingFormingMode.CASTING || chamber.formingMode() != MoldingFormingMode.CASTING) {
+            return;
+        }
         MoldingProcessSnapshot preview = new MoldingProcessSnapshot(
             chamber.revision(),
             chamber.model(),
@@ -177,11 +179,17 @@ public final class PlasticMoldingAnvilProcessor {
     ) {
         Direction front = chamber.getBlockState().getValue(PlasticMoldingChamberBlock.FACING);
         ChamberMatch match = new ChamberMatch(chamber.getBlockPos(), front, chamber);
+        if (!PlasticMoldingChamberStructure.isComplete(level, match.controller, front)) {
+            chamber.waitForPrintingOutput();
+            return;
+        }
         PreparedOutput prepared;
         try {
             prepared = prepare(level, match, OutputMode.ENTITY, snapshot);
         } catch (RuntimeException exception) {
-            chamber.waitForPrintingOutput();
+            AnvilcraftPlasticraft.LOGGER.error("打印制品构造失败，成型舱 {}，模型 {}", match.controller,
+                snapshot.bakedModel().modelHash(), exception);
+            chamber.rejectPrintingOutput(snapshot);
             return;
         }
         if (!canOccupyPreparedOutput(prepared, snapshot.creativeOverride(), match)) {
@@ -205,11 +213,17 @@ public final class PlasticMoldingAnvilProcessor {
             .orElse(null);
         if (product == null) {
             spawned.forEach(Entity::discard);
+            chamber.rejectPrintingOutput(snapshot);
+            return;
+        }
+        if (!PlasticMoldingChamberStructure.isComplete(level, match.controller, front)) {
+            spawned.forEach(Entity::discard);
             chamber.waitForPrintingOutput();
             return;
         }
         if (!chamber.finishProcessing(snapshot, true)) {
             spawned.forEach(Entity::discard);
+            chamber.rejectPrintingOutput(snapshot);
             AnvilcraftPlasticraft.LOGGER.error(
                 "Unable to commit completed plastic printing transaction at {}",
                 chamber.getBlockPos()

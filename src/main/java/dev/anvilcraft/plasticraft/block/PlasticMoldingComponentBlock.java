@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.block;
 
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
+import dev.anvilcraft.plasticraft.molding.machine.MoldingFormingMode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
@@ -51,8 +52,14 @@ abstract class PlasticMoldingComponentBlock extends BaseEntityBlock {
 
     @Override
     public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
-        BlockState below = context.getLevel().getBlockState(context.getClickedPos().below());
-        return below.is(PlasticraftBlocks.PLASTIC_MOLDING_CHAMBER.get()) ? align(this.defaultBlockState(), below) : null;
+        BlockPos controller = context.getClickedPos().below();
+        MoldingFormingMode mode = this instanceof Plastic3DPrintingComponentBlock
+            ? MoldingFormingMode.PRINTING : MoldingFormingMode.IMPRINTING;
+        if (!(context.getLevel().getBlockEntity(controller) instanceof PlasticMoldingChamberBlockEntity chamber)
+            || !chamber.canInstallComponent(mode)) {
+            return null;
+        }
+        return align(this.defaultBlockState(), chamber.getBlockState());
     }
 
     @Override

@@ -77,6 +77,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
@@ -207,7 +208,11 @@ public final class PlasticMoldingChamberGameTests {
         menu.getSlot(PlasticMoldingChamberMenu.PLAYER_SLOT_START).set(bucket.copy());
         menu.quickMoveStack(player, PlasticMoldingChamberMenu.PLAYER_SLOT_START);
         check(ItemStack.matches(slot.getItem(), bucket.copyWithCount(2)), "快捷移动未将同色熔体桶合堆");
-        check(port.extractItem(1, 2, false).getCount() == 2, "水平物流未取出完整的同色熔体桶堆叠");
+        check(ItemStack.matches(port.extractItem(1, 2, true), bucket) && slot.getItem().getCount() == 2,
+            "预检抽取不可堆叠的熔体桶时超量或改变了库存");
+        check(ItemStack.matches(port.extractItem(1, 2, false), bucket)
+            && ItemStack.matches(port.extractItem(1, 2, false), bucket) && !slot.hasItem(),
+            "水平物流没有逐桶取完同色熔体桶");
         check(chamber.setResourceFilter(0, MoldingResourceFilter.NONE, chamber.revision()).accepted(), "左格未清除熔体过滤");
         var second = menu.getSlot(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2);
         check(second.safeInsert(bucket.copy()).isEmpty(), "右格未接收同色熔体桶");
@@ -215,6 +220,13 @@ public final class PlasticMoldingChamberGameTests {
         menu.quickMoveStack(player, PlasticMoldingChamberMenu.PLAYER_SLOT_START);
         check(!slot.hasItem() && ItemStack.matches(second.getItem(), bucket.copyWithCount(2)), "左格空闲时快捷投料未优先与右格合堆");
         check(slot.safeInsert(computer.copy()).isEmpty() && ItemStack.matches(slot.getItem(), computer), "清除过滤后未恢复手动投入超算");
+        helper.getLevel().removeBlock(chamber.getBlockPos(), false);
+        var buckets = helper.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(chamber.getBlockPos()).inflate(1),
+            drop -> drop.getItem().is(bucket.getItem()));
+        check(buckets.size() == 2 && buckets.stream().allMatch(drop -> ItemStack.matches(drop.getItem(), bucket)),
+            "拆机没有逐个掉落保留颜色的熔体桶");
+        placeChamber(helper, new BlockPos(4, 2, 2));
+        check(!menu.stillValid(player), "原位置更换成型舱后旧菜单仍指向已移除库存");
         player.discard();
         helper.succeed();
     }
@@ -705,7 +717,7 @@ public final class PlasticMoldingChamberGameTests {
         check(fullRestored.inventory().getItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getCount() == 250,
             "save/load truncated the 250-ball clay stack");
         checkClayMenuTransfers(helper, chamber);
-        chamber.clayItemHandler().extractItem(0, 250, false);
+        extractAllClay(chamber.clayItemHandler());
         check(chamber.setClayLimit(1, chamber.revision()).accepted(), "valid clay limit was rejected");
         ItemStack remainder = chamber.clayItemHandler().insertItem(
             0,
@@ -1213,6 +1225,18 @@ public final class PlasticMoldingChamberGameTests {
             "printing component did not enforce its exact 8192 mB capacity");
         check(component.consumeForPrinting(8192, IFluidHandler.FluidAction.EXECUTE).getAmount() == 8192,
             "printing component could not drain its full 8192 mB capacity");
+        var plane = EditableMoldingModel.empty().withElements(List.of(MoldingElement.cube(
+            "底部平面", new MoldingVec3(8, 1, 8), new MoldingVec3(40, 1, 40))));
+        check(chamber.replaceEditableModel(plane, chamber.revision()).accepted() && chamber.requestLock().accepted(),
+            "打印区底面不能锁定");
+        var plan = chamber.printingPlan();
+        check(plan.size() == 32 * 32, "底面生成了重复或缺失的打印位置");
+        for (int step = 0; step < plan.size(); step++) {
+            var pixel = plan.voxelAt(step);
+            check(pixel.x() >= 8 && pixel.x() < 40 && pixel.z() >= 8 && pixel.z() < 40 && pixel.y() == 1,
+                "打印头越过工作区边界 " + pixel);
+        }
+        check(chamber.unlock().accepted(), "打印底面解锁失败");
         EditableMoldingModel maximum = EditableMoldingModel.empty().withElements(List.of(MoldingElement.cube(
             "Maximum Printing Volume",
             new MoldingVec3(8.0D, 1.0D, 8.0D),
@@ -1379,6 +1403,20 @@ public final class PlasticMoldingChamberGameTests {
         chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.DISK_SLOT, originalDisk);
         ItemStack restoredDisk = chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.DISK_SLOT);
 
+        var originalElement = storedModel.elements().getFirst();
+        var changed = new MoldingElement(originalElement.id(), "已锁定", originalElement.groupId(), originalElement.from(),
+            originalElement.to(), originalElement.transform(), true, true);
+        var newModel = storedModel.withElements(List.of(changed));
+        var changedDisk = MoldingBlueprintDisk.writeCopy(
+            restoredDisk, embedded.revise(embedded.name(), newModel, System.currentTimeMillis())
+        );
+        chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.DISK_SLOT, changedDisk);
+        var overwrite = expectBlueprintFailure(() -> MoldingBlueprintService.writeSharedModelToDisk(
+            player, chamber, session.sessionId(), chamber.revision(), stored.selectedFileId(), stored.fileRevision(),
+            MoldingBlueprintDisk.stateToken(changedDisk), false
+        ));
+        check(overwrite.reason().equals("confirm_disk_overwrite"), "相同几何的共享模型无确认覆盖了不同的锁定和名称");
+        chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.DISK_SLOT, restoredDisk);
         ItemStack beforeStaleWrite = restoredDisk.copy();
         BlueprintException staleFile = expectBlueprintFailure(() ->
             MoldingBlueprintService.writeSharedModelToDisk(
@@ -1401,6 +1439,9 @@ public final class PlasticMoldingChamberGameTests {
         check(chamber.fluidHandler().fill(melt, IFluidHandler.FluidAction.EXECUTE) == 500,
             "staging tank rejected the disk-load preservation fluid");
         String diskToken = MoldingBlueprintDisk.stateToken(restoredDisk);
+        var hidden = new MoldingElement(originalElement.id(), originalElement.name(), originalElement.groupId(), originalElement.from(),
+            originalElement.to(), originalElement.transform(), false, false);
+        check(chamber.replaceEditableModel(storedModel.withElements(List.of(hidden)), chamber.revision()).accepted(), "隐藏草稿载入失败");
         BlueprintException confirmation = expectBlueprintFailure(() -> MoldingBlueprintService.loadDiskModel(
             player,
             chamber,
@@ -1838,9 +1879,9 @@ public final class PlasticMoldingChamberGameTests {
         MoldingBlueprintLibrary.StoredBlueprint currentFirst = firstFile;
         MoldingBlueprintLibrary.StoredBlueprint copy = null;
         try {
-            check(MoldingBlueprintLibrary.togglePin(owner, firstFile.fileId(), firstFile.blueprint().fileRevision()),
+            check(MoldingBlueprintLibrary.togglePin(owner, firstFile.fileId(), firstFile.fileToken()),
                 "first pin did not enter the pinned state");
-            check(MoldingBlueprintLibrary.togglePin(owner, secondFile.fileId(), secondFile.blueprint().fileRevision()),
+            check(MoldingBlueprintLibrary.togglePin(owner, secondFile.fileId(), secondFile.fileToken()),
                 "second pin did not enter the pinned state");
             List<MoldingBlueprintSummary> ownerList = MoldingBlueprintLibrary.list(owner);
             int firstIndex = summaryIndex(ownerList, firstFile.fileId());
@@ -1853,7 +1894,7 @@ public final class PlasticMoldingChamberGameTests {
                 .filter(summary -> summary.fileId().equals(firstId) || summary.fileId().equals(secondId))
                 .noneMatch(MoldingBlueprintSummary::pinned), "one player's pins changed another player's ordering");
 
-            long firstRevision = firstFile.blueprint().fileRevision();
+            long firstRevision = firstFile.fileToken();
             BlueprintException denied = expectBlueprintFailure(() -> MoldingBlueprintLibrary.delete(
                 reader,
                 firstId,
@@ -1861,7 +1902,11 @@ public final class PlasticMoldingChamberGameTests {
             ));
             check(denied.reason().equals("permission_denied"), "non-owner delete did not fail its permission check");
 
-            copy = MoldingBlueprintLibrary.copy(reader, firstFile.fileId(), firstFile.blueprint().fileRevision());
+            String originalFirstId = firstFile.fileId();
+            var imported = MoldingBlueprintLibrary.importModels(owner, List.of(first.model(), first.model()));
+            check(imported.selectedFileId().equals(originalFirstId) && imported.summaries().size() == ownerList.size(),
+                "重复导入同一模型未复用原共享蓝图");
+            copy = MoldingBlueprintLibrary.copy(reader, firstFile.fileId(), firstFile.fileToken());
             check(copy.blueprint().ownerId().equals(reader.getUUID()), "shared copy retained the source owner");
             check(copy.blueprint().modelHash().equals(firstFile.blueprint().modelHash()), "shared copy changed model content");
             check(!copy.fileId().equals(firstFile.fileId()), "shared copy overwrote its source file");
@@ -1870,16 +1915,25 @@ public final class PlasticMoldingChamberGameTests {
             );
             check(unsafe.reason().equals("unsafe_filename"), "path traversal did not return a filename error");
 
-            String originalFirstId = firstFile.fileId();
             String renamedName = "Renamed Hat " + suffix;
             String renamedId = renamedName + ".json";
             MoldingBlueprintLibrary.StoredBlueprint renamed = MoldingBlueprintLibrary.rename(
                 owner,
                 firstFile.fileId(),
-                firstFile.blueprint().fileRevision(),
+                firstFile.fileToken(),
                 renamedName
             );
             currentFirst = renamed;
+            var replacement = MoldingBlueprintLibrary.saveNew(owner.getServer(), first);
+            try {
+                check(replacement.fileId().equals(firstId), "重建蓝图时未能复用已释放的文件名");
+                var stale = expectBlueprintFailure(() -> MoldingBlueprintLibrary.delete(owner, firstId, firstRevision));
+                check(stale.reason().equals("stale_file_revision"), "旧列表允许删除同名的新蓝图");
+                check(MoldingBlueprintLibrary.list(owner).stream().noneMatch(row -> row.fileId().equals(firstId) && row.pinned()),
+                    "重建同名蓝图继承了原文件的置顶");
+            } finally {
+                MoldingBlueprintLibrary.delete(owner, replacement.fileId(), replacement.fileToken());
+            }
             check(renamed.fileId().equals(renamedId), "rename did not preserve the safe filename: " + renamed.fileId());
             check(renamed.blueprint().name().equals(MoldingBlueprintLibrary.displayName(renamedId)),
                 "rename did not sync the blueprint name to the filename");
@@ -1895,47 +1949,44 @@ public final class PlasticMoldingChamberGameTests {
             BlueprintException deniedRename = expectBlueprintFailure(() -> MoldingBlueprintLibrary.rename(
                 reader,
                 renamed.fileId(),
-                renamed.blueprint().fileRevision(),
+                renamed.fileToken(),
                 "stolen-hat"
             ));
             check(deniedRename.reason().equals("permission_denied"), "non-owner rename did not fail its permission check");
             BlueprintException taken = expectBlueprintFailure(() -> MoldingBlueprintLibrary.rename(
                 owner,
                 secondFile.fileId(),
-                secondFile.blueprint().fileRevision(),
+                secondFile.fileToken(),
                 renamedName
             ));
             check(taken.reason().equals("blueprint_name_taken"), "conflicting rename did not report a taken filename");
 
             Path root = MoldingBlueprintLibrary.libraryRoot(owner.getServer());
+            Path exported = Files.createTempFile(root, "example-", ".json");
+            try {
+                Files.writeString(exported, MoldingBlueprintCodec.encode(first));
+                String exportedId = exported.getFileName().toString();
+                var summary = MoldingBlueprintLibrary.list(owner).stream()
+                    .filter(item -> item.fileId().equals(exportedId)).findFirst()
+                    .orElseThrow(() -> new GameTestAssertException("共享库未列出标准导出文件"));
+                var loaded = MoldingBlueprintLibrary.read(owner.getServer(), exportedId, summary.fileToken());
+                check(loaded.equals(first), "用列表标识读取标准导出文件后模型内容变更");
+            } finally {
+                Files.deleteIfExists(exported);
+            }
             String diskRenamedId = "disk-renamed-" + suffix + ".json";
             Files.move(root.resolve(renamed.fileId()), root.resolve(diskRenamedId), StandardCopyOption.ATOMIC_MOVE);
-            currentFirst = new MoldingBlueprintLibrary.StoredBlueprint(
-                diskRenamedId,
-                MoldingBlueprintLibrary.read(owner.getServer(), diskRenamedId, 0L)
-            );
+            currentFirst = new MoldingBlueprintLibrary.StoredBlueprint(diskRenamedId, renamed.documentId(), renamed.blueprint());
             check(MoldingBlueprintLibrary.list(owner).stream().anyMatch(summary -> summary.fileId().equals(diskRenamedId)),
                 "list did not pick up a filesystem rename");
             check(MoldingBlueprintLibrary.list(owner).stream().noneMatch(summary -> summary.fileId().equals(renamedId)),
                 "list still showed the old filename after a filesystem rename");
         } finally {
-            if (copy != null) MoldingBlueprintLibrary.delete(reader, copy.fileId(), copy.blueprint().fileRevision());
-            try {
-                MoldingBlueprintLibrary.togglePin(owner, currentFirst.fileId(), currentFirst.blueprint().fileRevision());
-            } catch (BlueprintException ignored) {
+            if (copy != null) {
+                MoldingBlueprintLibrary.delete(reader, copy.fileId(), copy.fileToken());
             }
-            try {
-                MoldingBlueprintLibrary.togglePin(owner, secondFile.fileId(), secondFile.blueprint().fileRevision());
-            } catch (BlueprintException ignored) {
-            }
-            try {
-                MoldingBlueprintLibrary.delete(owner, currentFirst.fileId(), currentFirst.blueprint().fileRevision());
-            } catch (BlueprintException ignored) {
-            }
-            try {
-                MoldingBlueprintLibrary.delete(owner, secondFile.fileId(), secondFile.blueprint().fileRevision());
-            } catch (BlueprintException ignored) {
-            }
+            MoldingBlueprintLibrary.delete(owner, currentFirst.fileId(), currentFirst.fileToken());
+            MoldingBlueprintLibrary.delete(owner, secondFile.fileId(), secondFile.fileToken());
             owner.discard();
             reader.discard();
         }
@@ -2235,7 +2286,7 @@ public final class PlasticMoldingChamberGameTests {
         check(fluids.fill(melt, IFluidHandler.FluidAction.SIMULATE) == 7000,
             "250 个粘土球未为熔体保留恰好 7000 mB 空间");
         check(chamber.stagingFluidAmount() == 0, "模拟填充熔体改变了暂存量");
-        items.extractItem(0, 250, false);
+        extractAllClay(items);
         check(fluids.fill(melt.copyWithAmount(7600), IFluidHandler.FluidAction.EXECUTE) == 7600, "移除粘土后暂存罐未恢复容量");
         check(items.insertItem(0, clay.copyWithCount(101), true).getCount() == 1,
             "7600 mB 熔体未将水平物流限制为 100 个粘土球");
@@ -2247,6 +2298,18 @@ public final class PlasticMoldingChamberGameTests {
             && slot.getItem().getCount() == 100, "菜单投料超过熔体留下的 400 mB 空间");
         player.discard();
         helper.succeed();
+    }
+
+    private static void extractAllClay(IItemHandler items) {
+        int initial = items.getStackInSlot(0).getCount();
+        int total = 0;
+        while (total < initial) {
+            ItemStack removed = items.extractItem(0, initial, false);
+            check(removed.is(Items.CLAY_BALL) && removed.getCount() <= removed.getMaxStackSize(),
+                "水平物流抽取粘土球时没有按物品上限拆分");
+            total += removed.getCount();
+        }
+        check(total == initial && items.getStackInSlot(0).isEmpty(), "水平物流未能完整抽出槽中的粘土球");
     }
 
     private static void checkClayMenuTransfers(ExtendedGameTestHelper helper, PlasticMoldingChamberBlockEntity chamber) {
@@ -2354,6 +2417,28 @@ public final class PlasticMoldingChamberGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "9x7x9", floor = true)
+    @TestHolder(description = "接管后旧压印菜单不再允许操作磁盘")
+    static void takeoverProtectsImprintDisk(ExtendedGameTestHelper helper) {
+        var chamber = placeChamber(helper, new BlockPos(4, 2, 2));
+        helper.getLevel().setBlockAndUpdate(chamber.getBlockPos().above(),
+            PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.getDefaultState());
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(chamber.getBlockPos().getCenter());
+        chamber.openMenu(player);
+        var menu = (PlasticMoldingChamberMenu) player.containerMenu;
+        var other = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        chamber.openSession(other, true);
+        menu.getSlot(PlasticMoldingChamberMenu.PLAYER_SLOT_START).set(ModItems.STRUCTURE_DISK.asStack());
+        menu.clicked(PlasticMoldingChamberMenu.PLAYER_SLOT_START, 0, ClickType.QUICK_MOVE, player);
+        check(chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.DISK_SLOT).isEmpty()
+            && menu.getSlot(PlasticMoldingChamberMenu.PLAYER_SLOT_START).hasItem(), "旧作者在被接管后仍能插入压印磁盘");
+        player.discard();
+        other.discard();
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x7x9", floor = true)
     @TestHolder(description = "资源槽上限约束手动、快捷和水平物流投料，重载保留过滤和超大堆叠")
     static void resourceLimitAndPersistence(ExtendedGameTestHelper helper) {
         var chamber = placeChamber(helper, new BlockPos(4, 2, 2));
@@ -2410,6 +2495,17 @@ public final class PlasticMoldingChamberGameTests {
         check(moved == item.getMaxStackSize() && slot.getItem().getCount() == 128 - moved,
             "数字键取料时未按原版单组上限拆出超算");
         check(slot.safeInsert(player.getInventory().getItem(0)).isEmpty(), "数字键取出的超算无法重新合堆");
+        check(chamber.setResourceLimit(0, 1, chamber.revision()).accepted(), "已有存货时不能下调资源上限");
+        menu.setCarried(item.copyWithCount(64));
+        menu.clicked(index, 0, ClickType.PICKUP, player);
+        check(slot.getItem().getCount() == 128 && menu.getCarried().getCount() == 64,
+            "下调资源上限后点击同种物品反向合堆");
+        menu.setCarried(ItemStack.EMPTY);
+        menu.getSlot(playerSlot).set(item.copyWithCount(64));
+        menu.quickMoveStack(player, playerSlot);
+        check(slot.getItem().getCount() == 128 && menu.getSlot(playerSlot).getItem().getCount() == 64,
+            "下调资源上限后快捷投料反向增加了背包堆叠");
+        check(chamber.setResourceLimit(0, 128, chamber.revision()).accepted(), "未恢复资源槽上限");
         var registries = helper.getLevel().registryAccess();
         var restored = new PlasticMoldingChamberBlockEntity(chamber.getBlockPos(), chamber.getBlockState());
         restored.loadWithComponents(chamber.saveWithoutMetadata(registries), registries);

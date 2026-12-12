@@ -8,21 +8,27 @@ public record BakedMoldingModel(
     int bakeVersion,
     MoldingVolumeMask volumeMask,
     Set<MoldingBarrierFace> barrierFaces,
-    int[] fillOrder,
     List<MoldingQuad> surfaceMesh,
     List<MoldingCollisionBox> collisionShape,
-    List<MoldingCavity> cavities,
     MoldingFunctionalAnalysis functionalAnalysis,
     MoldingAnalysis analysis,
-    String modelHash
+    String modelHash,
+    boolean budgetExceeded
 ) {
     public BakedMoldingModel {
         volumeMask = volumeMask.copy();
         barrierFaces = Set.copyOf(barrierFaces);
-        fillOrder = fillOrder.clone();
         surfaceMesh = List.copyOf(surfaceMesh);
         collisionShape = List.copyOf(collisionShape);
-        cavities = List.copyOf(cavities);
+    }
+
+    static BakedMoldingModel overBudget(String hash) {
+        MoldingVolumeMask empty = new MoldingVolumeMask();
+        return new BakedMoldingModel(
+            MoldingModelBaker.BAKE_VERSION, empty, Set.of(), List.of(), List.of(),
+            new MoldingFunctionalAnalysis(empty, 0, 0, 0, false),
+            new MoldingAnalysis(0, 0, 0, 0, 0, 0, false, 0, 0), hash, true
+        );
     }
 
     @Override
@@ -30,8 +36,26 @@ public record BakedMoldingModel(
         return this.volumeMask.copy();
     }
 
-    @Override
+    /** 只在调用方要求逐腔明细时展开，共享烘焙缓存仅保留合并掩码。 */
+    public List<MoldingCavity> cavities() {
+        return MoldingShellAnalyzer.cavities(this.volumeMask, this.barrierFaces, this.functionalAnalysis);
+    }
+
+    /** 估算三份占用掩码和几何对象，防止少数大模型占满缓存。 */
+    long estimatedBytes() {
+        return 1024L + this.volumeMask.cellCount() * 3L / 8 + this.barrierFaces.size() * 64L
+            + this.surfaceMesh.size() * 320L + this.collisionShape.size() * 48L;
+    }
+
     public int[] fillOrder() {
-        return this.fillOrder.clone();
+        return this.volumeMask.copyBits().stream().toArray();
+    }
+
+    MoldingVolumeMask firstCells(int count) {
+        return this.volumeMask.firstCells(count);
+    }
+
+    double cutHeight(double paidCells, double minimumY) {
+        return this.volumeMask.cutHeight(paidCells, minimumY);
     }
 }

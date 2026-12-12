@@ -14,6 +14,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.UUID;
@@ -129,6 +130,13 @@ public record MoldingBlueprintDiskPacket(
             }
         } else {
             PacketDistributor.sendToPlayer(serverPlayer, MoldingSessionSnapshotPacket.of(this.chamberPos, snapshot, ""));
+        }
+        if (accepted && this.action == MoldingBlueprintDiskAction.LOAD) {
+            PacketDistributor.sendToPlayersTrackingChunk(
+                serverPlayer.serverLevel(),
+                new ChunkPos(this.chamberPos),
+                new MoldingProjectionSnapshotPacket(this.chamberPos, snapshot.revision(), snapshot.model())
+            );
         }
         serverPlayer.containerMenu.broadcastChanges();
     }
