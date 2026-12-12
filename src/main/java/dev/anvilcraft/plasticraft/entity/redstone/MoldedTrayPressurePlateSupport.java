@@ -193,7 +193,7 @@ final class MoldedTrayPressurePlateSupport {
                         occupied++;
                     }
                 }
-                maximum = Math.max(maximum, occupied / (float) inventory.getContainerSize());
+                maximum = Math.max(maximum, occupied / (float) inventory.getNonEquipmentItems().size());
             }
             return Math.clamp((int) (maximum * 15.0F), 0, 15);
         }

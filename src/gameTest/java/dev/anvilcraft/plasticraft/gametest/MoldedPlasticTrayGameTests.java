@@ -9,6 +9,7 @@ import dev.anvilcraft.plasticraft.entity.redstone.MoldedTrayComponentLookup;
 import dev.anvilcraft.plasticraft.entity.redstone.MoldedTrayComponentSupport;
 import dev.anvilcraft.plasticraft.entity.redstone.MoldedTrayLightSource;
 import dev.anvilcraft.plasticraft.entity.redstone.MoldedTrayRedstoneNetwork;
+import dev.anvilcraft.plasticraft.init.PlasticraftMenuTypes;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
@@ -34,6 +35,7 @@ import dev.dubhe.anvilcraft.block.entity.ItemDetectorBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.PulseGeneratorBlockEntity;
 import dev.dubhe.anvilcraft.block.utility.redstone.AdvancedComparatorBlock;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
+import dev.dubhe.anvilcraft.inventory.ItemDetectorMenu;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -45,6 +47,8 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -754,6 +758,43 @@ public final class MoldedPlasticTrayGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "9x7x9", floor = true)
+    @TestHolder(description = "支架跨格后可按开窗时的元件快照构造菜单，拆除后旧菜单失效")
+    static void movingTrayMenuSurvivesRelocation(ExtendedGameTestHelper helper) {
+        CompoundTag data = new CompoundTag();
+        data.putInt("Range", 3);
+        data.putString("FilterMode", "ANY");
+        MoldedTrayComponent detector = new MoldedTrayComponent(
+            ModBlocks.ITEM_DETECTOR.asStack(), ModBlocks.ITEM_DETECTOR.getDefaultState(), data, 0, List.of()
+        );
+        UniversalPlasticEntity tray = createTray(
+            helper, new BlockPos(4, 2, 4), PlasticEntityOrientation.DEFAULT, detector, Vec3.ZERO
+        );
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(tray.position().add(2, 0, 0));
+        tray.getMoldedTrayRuntime().interact(player, InteractionHand.MAIN_HAND);
+        var menu = player.containerMenu;
+        helper.assertTrue(menu instanceof ItemDetectorMenu && menu.stillValid(player), "支架物品探测器未打开菜单");
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess(), ConnectionType.NEOFORGE);
+        try {
+            buffer.writeBlockPos(MoldedTrayRedstoneNetwork.componentPosition(tray, MoldedTrayCell.CENTER));
+            buffer.writeVarInt(tray.getId());
+            buffer.writeVarInt(MoldedTrayCell.CENTER.index());
+            MoldedTrayComponent.STREAM_CODEC.encode(buffer, trayComponent(tray));
+            tray.setPos(tray.position().add(1, 0, 0));
+            var copy = PlasticraftMenuTypes.TRAY_ITEM_DETECTOR.get().create(1, player.getInventory(), buffer);
+            helper.assertTrue(copy.getBlockEntity().getRange() == 3 && menu.stillValid(player), "支架移动后菜单未保留元件设置");
+            tray.plasticraft$clearTrayComponent();
+            helper.assertTrue(!menu.stillValid(player), "拆下元件后菜单仍可操作");
+            player.closeContainer();
+            helper.assertTrue(tray.plasticraft$getTrayBlockEntity() == null, "关闭菜单时恢复了已拆下的元件");
+        } finally {
+            buffer.release();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x7x9", floor = true)
     @TestHolder(description = "A range-one tray item detector scans only its first adjacent cell")
     static void itemDetectorRangeOne(ExtendedGameTestHelper helper) {
         CompoundTag detectorData = new CompoundTag();
@@ -784,11 +825,37 @@ public final class MoldedPlasticTrayGameTests {
         check(AABB.encapsulatingFullBlocks(first, first).equals(((ItemDetectorBlockEntity) blockEntity).shape()),
             "tray item detector displayed a range different from its scanned cells");
         check(detectorOutput(tray) == 0, "range-one detector scanned its second adjacent cell");
+        ItemDetectorBlockEntity mounted = (ItemDetectorBlockEntity) blockEntity;
+        mounted.setOutputMode(ItemDetectorBlockEntity.OutputMode.REVERSE);
+        tray.getMoldedTrayRuntime().tick();
+        check(detectorOutput(tray) == 15, "反向模式的物品探测器未对空范围输出信号");
+        mounted.setOutputMode(ItemDetectorBlockEntity.OutputMode.NORMAL);
+        var cart = EntityType.CHEST_MINECART.create(helper.getLevel(), EntitySpawnReason.COMMAND);
+        if (cart == null) {
+            helper.fail("未能创建箱子矿车");
+            return;
+        }
+        cart.setPos(first.getBottomCenter().add(0, 0.1, 0));
+        cart.setItem(0, new ItemStack(Items.DIAMOND, 64));
+        check(helper.getLevel().addFreshEntity(cart), "箱子矿车未加入世界");
+        tray.getMoldedTrayRuntime().tick();
+        check(detectorOutput(tray) == 15, "支架物品探测器未读取箱子矿车的物品");
+        cart.setPos(second.getCenter());
 
         outside.discard();
         spawnItem(helper, first);
         tray.getMoldedTrayRuntime().tick();
-        check(detectorOutput(tray) > 0, "range-one detector ignored its first adjacent cell");
+        check(detectorOutput(tray) == 1, "移走矿车后未按掉落物数量更新输出，当前信号为 " + detectorOutput(tray));
+        mounted.setOutputMode(ItemDetectorBlockEntity.OutputMode.INVERSE);
+        tray.getMoldedTrayRuntime().tick();
+        check(detectorOutput(tray) == 14, "物品探测器没有对实际输出强度取反");
+        mounted.setOutputMode(ItemDetectorBlockEntity.OutputMode.NORMAL);
+        mounted.setFilter(0, new ItemStack(Items.EMERALD));
+        tray.getMoldedTrayRuntime().tick();
+        check(detectorOutput(tray) == 0, "物品探测器匹配了过滤器以外的掉落物");
+        mounted.setFilter(0, new ItemStack(Items.DIAMOND));
+        tray.getMoldedTrayRuntime().tick();
+        check(detectorOutput(tray) == 1, "物品探测器跳过了符合过滤条件的掉落物");
         helper.succeed();
     }
 
@@ -1122,6 +1189,31 @@ public final class MoldedPlasticTrayGameTests {
             .thenExecute(() -> check(!trayComponent(tray).state().getValue(BlockStateProperties.POWERED),
                 "tray repeater did not end its preserved short pulse"))
             .thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x8x11", floor = true)
+    @TestHolder(description = "支架上的中继器能接收同一支架上持续零刻的脉冲")
+    static void adjacentRepeaterReceivesInstantPulse(ExtendedGameTestHelper helper) {
+        MoldedTrayCell receiver = new MoldedTrayCell(1, 2);
+        MoldedTrayComponent repeater = new MoldedTrayComponent(
+            new ItemStack(Blocks.REPEATER),
+            Blocks.REPEATER.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH),
+            new CompoundTag(), 0, List.of()
+        );
+        MoldedPlasticContents contents = MoldedPlasticContents.EMPTY
+            .withTrayComponent(MoldedTrayCell.CENTER, Optional.of(pulseGenerator(1, 0)))
+            .withTrayComponent(receiver, Optional.of(repeater));
+        MoldedPlasticData data = manufactureTray(trayModel(List.of(cube("支架", 0, 0, 0, 48, 4, 48)))).withContents(contents);
+        UniversalPlasticEntity tray = createTray(helper, new BlockPos(5, 3, 5), PlasticEntityOrientation.DEFAULT, Vec3.ZERO, data);
+        BlockPos lamp = MoldedTrayRedstoneNetwork.adjacentCell(tray, receiver, Direction.SOUTH);
+        helper.getLevel().setBlockAndUpdate(lamp, Blocks.REDSTONE_LAMP.defaultBlockState());
+        tray.getMoldedTrayRuntimes().tick();
+        helper.getLevel().setBlockAndUpdate(
+            MoldedTrayRedstoneNetwork.adjacentCell(tray, Direction.NORTH), Blocks.REDSTONE_BLOCK.defaultBlockState()
+        );
+        helper.succeedWhen(() -> helper.assertTrue(helper.getLevel().getBlockState(lamp).getValue(BlockStateProperties.LIT),
+            "持续零刻的脉冲未通过相邻中继器点亮红石灯"));
     }
 
     @GameTest(timeoutTicks = 20)
@@ -1809,6 +1901,20 @@ public final class MoldedPlasticTrayGameTests {
         check(!trayComponent(tray).state().getValue(BlockStateProperties.POWERED),
             "mounted stone pressure plate did not release after its normal delay");
 
+        tray.plasticraft$replaceTrayComponent(new MoldedTrayComponent(
+            ModBlocks.BRASS_PRESSURE_PLATE.asStack(), ModBlocks.BRASS_PRESSURE_PLATE.getDefaultState(),
+            new CompoundTag(), 0, List.of()
+        ));
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.setPos(stand.position());
+        for (int slot = 0; slot < player.getInventory().getNonEquipmentItems().size(); slot++) {
+            player.getInventory().setItem(slot, new ItemStack(Items.STONE));
+        }
+        check(helper.getLevel().addFreshEntity(player), "未能放置满背包的玩家");
+        tray.getMoldedTrayRuntime().tick();
+        check(trayComponent(tray).state().getValue(BlockStateProperties.POWER) == 15, "黄铜压力板未对满背包输出满强度");
+        player.discard();
+
         CompoundTag copperData = new CompoundTag();
         copperData.putInt("tick", 0);
         copperData.putInt("NeedTick", 10);
@@ -1887,6 +1993,17 @@ public final class MoldedPlasticTrayGameTests {
         check(MoldedTrayRedstoneNetwork.weakSignal(helper.getLevel(), output, Direction.NORTH) == 15,
             "mounted advanced comparator did not publish its directional output");
         BlockEntity expectedBlockEntity = tray.plasticraft$getTrayBlockEntity();
+        AdvancedComparatorBlockEntity advanced = (AdvancedComparatorBlockEntity) expectedBlockEntity;
+        advanced.setHighOutput(7);
+        advanced.setLowOutput(3);
+        tray.getMoldedTrayRuntime().tick();
+        check(MoldedTrayRedstoneNetwork.weakSignal(helper.getLevel(), output, Direction.NORTH) == 7,
+            "输入保持不变时支架高级比较器未发布新设定的高电平强度");
+        helper.getLevel().setBlockAndUpdate(input, Blocks.AIR.defaultBlockState());
+        tray.getMoldedTrayRuntime().tick();
+        check(MoldedTrayRedstoneNetwork.weakSignal(helper.getLevel(), output, Direction.NORTH) == 3,
+            "支架高级比较器未发布非零的低电平强度");
+        advanced.setLowOutput(0);
         tray.setPos(tray.position().add(1.1D, 0.0D, 0.0D));
         BlockEntity blockEntity = MoldedTrayComponentLookup.find(
             helper.getLevel(),

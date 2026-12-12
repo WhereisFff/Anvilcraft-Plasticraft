@@ -14,7 +14,7 @@
   "material": "#c:dyes/red",
   "result": {
     "components": {
-      "minecraft:base_color": "red"
+      "!minecraft:base_color": {}
     },
     "id": "anvilcraft:big_red_button"
   }

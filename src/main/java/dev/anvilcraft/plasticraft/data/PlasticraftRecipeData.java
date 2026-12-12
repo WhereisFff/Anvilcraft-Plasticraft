@@ -88,7 +88,13 @@ public final class PlasticraftRecipeData {
             .remove(PlasticraftDataComponents.MOUNTED_BLOCK.get())
             .remove(PlasticraftDataComponents.PLASTIC_BUTTON_CAP.get()).build(), button);
         for (DyeColor color : DyeColor.values()) {
-            var result = new ItemStackTemplate(button, DataComponentPatch.builder().set(DataComponents.BASE_COLOR, color).build());
+            var patch = DataComponentPatch.builder();
+            if (color == DyeColor.RED) {
+                patch.remove(DataComponents.BASE_COLOR);
+            } else {
+                patch.set(DataComponents.BASE_COLOR, color);
+            }
+            var result = new ItemStackTemplate(button, patch.build());
             TransmuteRecipeBuilder.transmute(RecipeCategory.REDSTONE, plainButton,
                     Ingredient.of(provider.getItems().getOrThrow(color.getTag())), result)
                 .group("anvilcraft:big_red_button")

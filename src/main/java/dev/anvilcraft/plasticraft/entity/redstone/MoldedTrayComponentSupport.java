@@ -210,6 +210,8 @@ public final class MoldedTrayComponentSupport {
         tag.remove("OutputSignal");
         CompoundTag extraData = tag.getCompoundOrEmpty("ExtraData");
         extraData.remove("InputSignal");
+        extraData.remove("PublishedOutput");
+        extraData.remove("ComparisonHigh");
         extraData.remove("Inputting");
         extraData.remove("State");
         extraData.remove("PhaseStartGameTime");

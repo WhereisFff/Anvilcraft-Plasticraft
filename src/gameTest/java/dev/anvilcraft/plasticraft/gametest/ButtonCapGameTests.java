@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.gametest;
 
+import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.button.ButtonCap;
 import dev.anvilcraft.plasticraft.button.ButtonCaps;
 import dev.anvilcraft.plasticraft.button.ButtonDisplayPower;
@@ -21,8 +22,10 @@ import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -30,6 +33,8 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.BlockItemStateProperties;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
@@ -74,6 +79,14 @@ public final class ButtonCapGameTests {
             helper.assertTrue(!ButtonCaps.isBare(stack) && stack.getOrDefault(DataComponents.BASE_COLOR, DyeColor.RED) == color,
                 color.getName() + "按钮恢复原装盖时改变了颜色");
         }
+        ItemStack blue = ModBlocks.BIG_RED_BUTTON.asStack();
+        blue.set(DataComponents.BASE_COLOR, DyeColor.BLUE);
+        var input = CraftingInput.of(2, 1, List.of(blue, new ItemStack(Items.RED_DYE)));
+        var red = (CraftingRecipe) helper.getLevel().recipeAccess()
+            .byKey(ResourceKey.create(Registries.RECIPE, AnvilcraftPlasticraft.of("dyeing/big_button/red")))
+            .orElseThrow().value();
+        helper.assertTrue(red.matches(input, helper.getLevel()) && ItemStack.isSameItemSameComponents(
+            red.assemble(input), ModBlocks.BIG_RED_BUTTON.asStack()), "染回红色后无法与原装按钮堆叠");
         var base = ModBlocks.BIG_RED_BUTTON.asStack();
         base.set(DataComponents.BASE_COLOR, DyeColor.BLUE);
         player.setItemInHand(hand, base);
