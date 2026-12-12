@@ -4,35 +4,27 @@ import dev.anvilcraft.lib.v2.network.packet.IPacket;
 import dev.anvilcraft.lib.v2.network.packet.IServerboundPacket;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.molding.blueprint.BlueprintException;
-import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprint;
-import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintCodec;
-import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintImporter;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintLibrary;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
-import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
+import dev.anvilcraft.plasticraft.molding.model.MoldingModelStreams;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.neoforged.neoforge.network.PacketDistributor;
 
-import java.util.Optional;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
-/** 仅接收白名单文本格式的有界上传载荷，不接收客户端路径。 */
+/** 只传玩家确认的可编辑模型，源文件、贴图和路径保留在客户端。 */
 public record MoldingBlueprintUploadPacket(
     BlockPos chamberPos,
     UUID sessionId,
-    String filename,
-    String text,
-    boolean translationConfirmed,
-    double translationX,
-    double translationY,
-    double translationZ,
-    long sourceSize,
-    long sourceModifiedAt
+    List<EditableMoldingModel> models
 ) implements IServerboundPacket {
+    public static final int BATCH_SIZE = 8;
     public static final Type<MoldingBlueprintUploadPacket> TYPE = IPacket.type(
         AnvilcraftPlasticraft.of("molding_blueprint_upload")
     );
@@ -40,28 +32,32 @@ public record MoldingBlueprintUploadPacket(
         (buffer, packet) -> {
             buffer.writeBlockPos(packet.chamberPos);
             buffer.writeUUID(packet.sessionId);
-            buffer.writeUtf(packet.filename, MoldingBlueprintImporter.MAX_UPLOAD_NAME_LENGTH);
-            buffer.writeUtf(packet.text, MoldingBlueprintCodec.MAX_TEXT_BYTES);
-            buffer.writeBoolean(packet.translationConfirmed);
-            buffer.writeDouble(packet.translationX);
-            buffer.writeDouble(packet.translationY);
-            buffer.writeDouble(packet.translationZ);
-            buffer.writeVarLong(packet.sourceSize);
-            buffer.writeVarLong(packet.sourceModifiedAt);
+            buffer.writeVarInt(packet.models.size());
+            for (var model : packet.models) {
+                MoldingModelStreams.writeModel(buffer, model);
+            }
         },
-        buffer -> new MoldingBlueprintUploadPacket(
-            buffer.readBlockPos(),
-            buffer.readUUID(),
-            buffer.readUtf(MoldingBlueprintImporter.MAX_UPLOAD_NAME_LENGTH),
-            buffer.readUtf(MoldingBlueprintCodec.MAX_TEXT_BYTES),
-            buffer.readBoolean(),
-            buffer.readDouble(),
-            buffer.readDouble(),
-            buffer.readDouble(),
-            buffer.readVarLong(),
-            buffer.readVarLong()
-        )
+        buffer -> {
+            BlockPos pos = buffer.readBlockPos();
+            UUID session = buffer.readUUID();
+            int count = buffer.readVarInt();
+            if (count <= 0 || count > BATCH_SIZE) {
+                throw new IllegalArgumentException("Invalid model upload count");
+            }
+            var models = new ArrayList<EditableMoldingModel>(count);
+            for (int index = 0; index < count; index++) {
+                models.add(MoldingModelStreams.readModel(buffer));
+            }
+            return new MoldingBlueprintUploadPacket(pos, session, models);
+        }
     );
+
+    public MoldingBlueprintUploadPacket {
+        models = List.copyOf(models);
+        if (models.isEmpty() || models.size() > BATCH_SIZE) {
+            throw new IllegalArgumentException("Invalid model upload count");
+        }
+    }
 
     @Override
     public Type<MoldingBlueprintUploadPacket> type() {
@@ -75,59 +71,13 @@ public record MoldingBlueprintUploadPacket(
             return;
         }
         try {
-            MoldingBlueprintImporter.ImportPreview preview = MoldingBlueprintImporter.inspect(this.filename, this.text);
-            EditableMoldingModel model = MoldingBlueprintImporter.finish(
-                preview,
-                this.translationConfirmed,
-                new MoldingVec3(this.translationX, this.translationY, this.translationZ)
-            );
-            MinecraftServer server = player.level().getServer();
-            if (server == null) throw new BlueprintException("server_unavailable", "Server is unavailable");
-            MoldingBlueprint blueprint = MoldingBlueprint.create(
-                model,
-                player.getUUID(),
-                player.getGameProfile().name(),
-                System.currentTimeMillis()
-            );
-            Optional<MoldingBlueprintLibrary.StoredBlueprint> existing = MoldingBlueprintLibrary.findOwnedModel(
-                server,
-                player.getUUID(),
-                blueprint.name(),
-                blueprint.modelHash()
-            );
-            MoldingBlueprintLibrary.StoredBlueprint stored = existing.isPresent()
-                ? existing.orElseThrow()
-                : MoldingBlueprintLibrary.saveNew(server, blueprint);
+            var result = MoldingBlueprintLibrary.importModels(serverPlayer, this.models);
+            PacketDistributor.sendToPlayer(serverPlayer,
+                new MoldingBlueprintListPacket(this.chamberPos, result.summaries(), result.selectedFileId()));
             MoldingBlueprintResultPacket.send(serverPlayer, this.chamberPos, "blueprint_uploaded", "");
-            MoldingBlueprintListPacket.send(serverPlayer, this.chamberPos, stored.fileId());
-            MoldingBlueprintUploadResultPacket.send(
-                serverPlayer,
-                this.chamberPos,
-                this.sessionId,
-                this.filename,
-                this.sourceSize,
-                this.sourceModifiedAt,
-                true
-            );
         } catch (BlueprintException | IllegalArgumentException exception) {
-            String reason = exception instanceof BlueprintException blueprintException
-                ? blueprintException.reason()
-                : "invalid_import";
-            MoldingBlueprintResultPacket.send(
-                serverPlayer,
-                this.chamberPos,
-                reason,
-                exception.getMessage()
-            );
-            MoldingBlueprintUploadResultPacket.send(
-                serverPlayer,
-                this.chamberPos,
-                this.sessionId,
-                this.filename,
-                this.sourceSize,
-                this.sourceModifiedAt,
-                false
-            );
+            String reason = exception instanceof BlueprintException failure ? failure.reason() : "invalid_import";
+            MoldingBlueprintResultPacket.send(serverPlayer, this.chamberPos, reason, exception.getMessage());
         }
     }
 }

@@ -386,7 +386,9 @@ public class BondedEntityBlockEntity extends BlockEntity
             && plasticEntity instanceof UniversalPlasticEntity crate
             && crate.getMoldedData().filter(data -> MoldingProductTypes.isCrate(data.finalType())).isPresent()) {
             if (player instanceof ServerPlayer serverPlayer) {
-                MoldedPlasticCrateAccess.open(serverPlayer, crate, this.getBlockPos());
+                if (MoldedPlasticCrateAccess.open(serverPlayer, crate, this.getBlockPos()) == 0) {
+                    return InteractionResult.FAIL;
+                }
                 this.captureCachedEntity(true);
             }
             return InteractionResult.SUCCESS;

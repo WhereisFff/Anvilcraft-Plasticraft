@@ -1361,6 +1361,51 @@ public final class PlasticMoldingProductionGameTests {
         helper.succeed();
     }
 
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x8x11", floor = true)
+    @TestHolder(description = "打印区域损坏时暂停扣料，修复后完成打印，开门期间拆机恢复重力")
+    static void interruptedPrintingDischarge(ExtendedGameTestHelper helper) {
+        var chamber = prepareAutomaticPrinter(helper, new BlockPos(5, 2, 3), MoldingProductionMode.SINGLE, 250);
+        check(chamber.requestLock().accepted(), "打印无法锁定");
+        tick(chamber, 3);
+        var center = chamber.getBlockPos().south(2).above();
+        int amount = chamber.batchFluidAmount();
+        int energy = chamber.energyStored();
+        helper.getLevel().setBlockAndUpdate(center, Blocks.STONE.defaultBlockState());
+        tick(chamber, 400);
+        check(chamber.waitReason() == MoldingWaitReason.STRUCTURE_INCOMPLETE && chamber.batchFluidAmount() == amount
+            && chamber.energyStored() == energy && productEntities(helper.getLevel(), new AABB(center)).isEmpty(),
+            "区域损坏时仍消耗熔体、电力或在障碍物内生成产品");
+        helper.getLevel().removeBlock(center, false);
+        waitForPrintingDischarge(chamber);
+        var bounds = PlasticMoldingChamberStructure.regionBounds(chamber.getBlockPos(), Direction.NORTH);
+        var product = onlyPlasticEntity(helper, bounds);
+        check(product.isNoGravity(), "未进入开门阶段");
+        helper.getLevel().destroyBlock(chamber.getBlockPos(), true);
+        check(!product.isNoGravity(), "开门期间拆机后产品仍然悬空");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x8x11", floor = true)
+    @TestHolder(description = "铸造期间禁止临时安装打印组件，恢复后正常落砧")
+    static void castingRejectsPrintingCabin(ExtendedGameTestHelper helper) {
+        var ready = prepareChamber(helper, new BlockPos(5, 2, 3), Direction.NORTH,
+            model("模型", cube("方块", 16, 16, 16, 17, 17, 17)), 108, MoldingProductionMode.SINGLE,
+            PlasticMoldingAnvilProcessor.OutputMode.ENTITY, DyeColor.WHITE);
+        var chamber = ready.chamber();
+        check(!chamber.canInstallComponent(MoldingFormingMode.PRINTING), "铸造期间仍允许安装打印组件");
+        var component = chamber.getBlockPos().above();
+        helper.getLevel().setBlockAndUpdate(component, PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.getDefaultState());
+        fireGiantAnvil(helper, ready.topCenter());
+        check(chamber.batchFluidAmount() == 250 && productEntities(helper.getLevel(), ready.bounds()).isEmpty(),
+            "铸造批次在临时装上的打印舱内出货");
+        helper.getLevel().removeBlock(component, false);
+        fireGiantAnvil(helper, ready.topCenter());
+        check(productEntities(helper.getLevel(), ready.bounds()).size() == 1, "移除打印组件后铸造无法继续");
+        helper.succeed();
+    }
+
     private static MoldedPlasticData fullData(EditableMoldingModel model, DyeColor color) {
         return fullData(model, color, PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get());
     }

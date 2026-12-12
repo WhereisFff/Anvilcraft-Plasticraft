@@ -67,6 +67,7 @@ import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
 import dev.dubhe.anvilcraft.saved.storage.Storages;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
@@ -96,6 +97,7 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.FluidUtil;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.fluids.capability.IFluidHandlerItem;
+import net.neoforged.neoforge.fluids.capability.templates.FluidTank;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.network.handling.ServerPayloadContext;
 import net.neoforged.neoforge.transfer.access.ItemAccess;
@@ -326,6 +328,8 @@ public final class MoldingProductGameTests {
             Direction.DOWN, extension, false);
         var edge = new BlockHitResult(extensionOrigin.add(0.75d, 1 - ImprintTile.THICKNESS / 2, 1),
             Direction.SOUTH, extension, false);
+        check(!useSheet(player, underside, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 1, 1, new int[]{-1}),
+            "墙纸延伸部分的背面允许重叠铺设第二张墙纸");
         check(useSheet(player, underside, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1})
             && useSheet(player, edge, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}),
             "墙纸的背面或薄边未承托裁切后的贴纸");
@@ -791,6 +795,19 @@ public final class MoldingProductGameTests {
     @EmptyTemplate(value = "3x3x3", floor = true)
     @TestHolder(description = "Cauldrons need a 144 square pixel opening and 8 pixel deep walls, and upgrade past 1600 square pixels")
     static void cauldronShapeBoundaries(ExtendedGameTestHelper helper) {
+        MoldingVolumeMask leakingFloor = squareCauldron(13, 8);
+        var cells = leakingFloor.copyBits();
+        cells.clear(leakingFloor.indexOf(CAULDRON_ORIGIN + 6, 0, CAULDRON_ORIGIN + 6));
+        check(!analyzeCauldron(MoldingVolumeMask.fromLongArray(cells.toLongArray())).valid(),
+            "底面中央漏一格的炼药锅仍能存放流体");
+        MoldingVolumeMask shallow = squareCauldron(12, 3);
+        fillBox(shallow, 32, 0, 32, 37, 12, 37);
+        var sealed = shallow.copyBits();
+        for (int y = 1; y < 11; y++) {
+            sealed.clear(shallow.indexOf(34, y, 34));
+        }
+        check(!analyzeCauldron(MoldingVolumeMask.fromLongArray(sealed.toLongArray())).valid(),
+            "无关密闭腔补足了浅锅的壁高");
         // 原版炼药锅内腔 12×12×12：开口 144 px²、深 12 px，正好压在开口与深度两条阈值上
         MoldingCauldronShapeAnalysis vanilla = analyzeCauldron(squareCauldron(12, 12));
         check(vanilla.valid(), "vanilla-shaped cauldron cavity was rejected: " + vanilla.reason());
@@ -961,6 +978,12 @@ public final class MoldingProductGameTests {
     @EmptyTemplate(value = "3x3x3", floor = true)
     @TestHolder(description = "Anvil type accepts the three-section profile, minimum base, projection/giant bounds, and reversed Ember outline")
     static void anvilShapeBoundaries(ExtendedGameTestHelper helper) {
+        MoldingVolumeMask split = new MoldingVolumeMask();
+        fillBox(split, 16, 0, 16, 32, 3, 32);
+        fillBox(split, 19, 3, 19, 20, 5, 20);
+        fillBox(split, 28, 4, 28, 29, 6, 29);
+        fillBox(split, 15, 6, 15, 33, 10, 33);
+        check(!MoldingAnvilShapeAnalyzer.analyze(split).valid(), "两根互不接触的立柱连接了砧底和砧面");
         MoldingAnvilShapeAnalysis valid = MoldingAnvilShapeAnalyzer.analyze(anvilMask(
             3,
             3,
@@ -1062,8 +1085,57 @@ public final class MoldingProductGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "3x3x3", floor = true)
+    @TestHolder(description = "铸造按逐层体积裁切，平移和边界旋转保留模具成本与成品形状")
+    static void castingGeometryAndCost(ExtendedGameTestHelper helper) {
+        var uneven = EditableMoldingModel.empty().withElements(List.of(
+            MoldingElement.cube("底座", vec(0, 0, 0), vec(40, 2, 40)),
+            MoldingElement.cube("立柱", vec(0, 2, 0), vec(1, 48, 1))
+        ));
+        MoldedPlasticData formed = fullData(uneven);
+        check(formed.collisionHulls().size() == 1
+            && Math.abs(formed.collisionHulls().getFirst().bounds().maximum().y() - 0.625) < 1e-7
+            && Math.abs(formed.surfaceBounds().maxY * 16 - 0.625) < 1e-7, "欠料铸造截面超过熔体支付体积");
+        var stepped = EditableMoldingModel.empty().withElements(List.of(
+            MoldingElement.cube("底脚", vec(0, 0.49, 0), vec(1, 1, 1)),
+            MoldingElement.cube("宽板", vec(0, 1, 0), vec(40, 3, 40))
+        ));
+        check(Math.abs(fullData(stepped).surfaceBounds().maxY * 16 - (1 + 999d / 1600)) < 1e-7,
+            "底脚高度偏移抬高了上层宽板的铸造截面");
+        var raised = EditableMoldingModel.empty().withElements(List.of(
+            MoldingElement.cube("垫高的底板", vec(0, 0.49, 0), vec(48, 2.49, 48))
+        ));
+        double top = fullData(raised).collisionHulls().getFirst().bounds().maximum().y();
+        check(Math.abs((top - 0.49) * 48 * 48 - 1000) < 1e-7, "非整数高度的底面使铸造截面偏移");
+        var cube = EditableMoldingModel.empty().withElements(List.of(
+            MoldingElement.cube("方块", vec(0, 0, 0), vec(16, 16, 16))
+        ));
+        var shifted = cube.withElements(List.of(MoldingElement.cube("偏移", vec(33, 0, 0), vec(49, 16, 16))));
+        check(MoldingModelBaker.bake(cube).analysis().clayBallRequirement()
+            == MoldingModelBaker.bake(shifted).analysis().clayBallRequirement(), "偏移模型改变了粘土用量");
+        var turned = cube.withElements(List.of(new MoldingElement(
+            UUID.randomUUID(), "旋转", Optional.empty(), vec(0, 0, 0), vec(16, 16, 16),
+            new MoldingTransform(MoldingVec3.ZERO, vec(0, 180, 0), MoldingVec3.ONE, vec(8, 8, 8)), true, false
+        )));
+        check(completeData(turned).surfaceBounds().equals(completeData(cube).surfaceBounds()),
+            "贴近边界的方块旋转半周后成品范围改变");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "3x3x3", floor = true)
     @TestHolder(description = "Partial molding revalidates functional types before manufacture")
     static void partialTypeDowngrade(ExtendedGameTestHelper helper) {
+        var negativePot = EditableMoldingModel.empty().withRequestedType(MoldingProductTypes.CAULDRON_ID)
+            .withElements(List.of(
+                MoldingElement.cube("外壳", vec(0, 0, 0), vec(16, 16, 16)),
+                MoldingElement.cube("反向开口", vec(15, 16, 15), vec(1, 1, 1))
+            ));
+        var clippedPot = MoldedPlasticData.manufacture(negativePot, MoldingModelBaker.bake(negativePot),
+            new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 768), 768);
+        check(MoldingProductTypes.CAULDRON_ID.equals(clippedPot.finalType())
+            && clippedPot.cavityMask().volume() == 14 * 11 * 14,
+            "欠料铸造未保留反向开口炼药锅在截面下的内腔");
+
         EditableMoldingModel model = largeModel(MoldingProductTypes.CRATE_ID);
         var baked = MoldingModelBaker.bake(model);
         MoldingProductPreview complete = MoldingProductPreview.evaluate(
@@ -1137,6 +1209,17 @@ public final class MoldingProductGameTests {
     @EmptyTemplate(value = "3x3x3", floor = true)
     @TestHolder(description = "Forced tanks retain fluid storage without rendering internal fluid geometry")
     static void forcedTankStoresFluidWithoutRendering(ExtendedGameTestHelper helper) {
+        for (int x : List.of(0, 47, 48)) {
+            var flat = EditableMoldingModel.empty().withRequestedType(MoldingProductTypes.TANK_ID)
+                .withElements(List.of(MoldingElement.cube("薄片", vec(x, 0, 0), vec(x, 16, 16))));
+            var forced = MoldingProductPreview.evaluate(flat, MoldingModelBaker.bake(flat), 250, true, false);
+            check(forced.capacity() == 1, "薄片储罐移至边界后丢失容量 " + x);
+        }
+        var solid = EditableMoldingModel.empty().withRequestedType(MoldingProductTypes.TANK_ID)
+            .withElements(List.of(MoldingElement.cube("实体", vec(0, 0, 0), vec(16, 16, 16))));
+        var partial = MoldingProductPreview.evaluate(solid, MoldingModelBaker.bake(solid), 250, true, false);
+        check(partial.capacity() == 23 && partial.formedVolume().volume() == 1000,
+            "强制储罐的完整容量或欠料制品体积错误");
         EditableMoldingModel model = new EditableMoldingModel(
             EditableMoldingModel.CURRENT_FORMAT_VERSION,
             "Forced solid tank",
@@ -1193,6 +1276,24 @@ public final class MoldingProductGameTests {
     @EmptyTemplate(value = "3x3x3", floor = true)
     @TestHolder(description = "Padding flood scan accepts sealed zero-thickness shells and rejects decorations")
     static void shellAndDecorationBoundaries(ExtendedGameTestHelper helper) {
+        MoldingFunctionalAnalysis thick = MoldingShellAnalyzer.analyze(hollowCube(8), Set.of());
+        MoldingVolumeMask divided = hollowCube(16);
+        fillBox(divided, 8, 1, 1, 9, 15, 15);
+        MoldingFunctionalAnalysis two = MoldingShellAnalyzer.analyze(divided, Set.of());
+        Set<MoldingBarrierFace> partition = new HashSet<>();
+        for (int y = 1; y < 15; y++) {
+            for (int z = 1; z < 15; z++) {
+                partition.add(new MoldingBarrierFace(MoldingFaceDirection.Axis.X, 8, y, z));
+            }
+        }
+        MoldingFunctionalAnalysis dividedBySheet = MoldingShellAnalyzer.analyze(hollowCube(16), partition);
+        for (var type : List.of(MoldingProductTypes.CRATE_ID, MoldingProductTypes.TANK_ID)) {
+            check(!MoldingProductTypes.validate(type, thick).valid(), "实体体积超过一半的容器仍通过校验 " + type);
+            check(MoldingProductTypes.validate(type, two).valid() && two.cavityVolume() == 2548,
+                "实心隔板分隔的两个内腔无法合计容量 " + type);
+            check(MoldingProductTypes.validate(type, dividedBySheet).valid() && dividedBySheet.cavityVolume() == 2744,
+                "零厚度隔板分隔的两个内腔无法合计容量 " + type);
+        }
         MoldingVolumeMask shell = hollowCube(10);
         MoldingFunctionalAnalysis analysis = MoldingShellAnalyzer.analyze(shell, Set.of());
         check(analysis.cavityVolume() == 512,
@@ -1257,6 +1358,21 @@ public final class MoldingProductGameTests {
         EditableMoldingModel tankModel = model(MoldingProductTypes.TANK_ID);
         MoldedPlasticData tankData = fullData(tankModel);
         check(!tankData.limitOverride(), "ordinary tank was marked as limit-overridden");
+        var layers = new ArrayList<FluidStack>();
+        for (int i = 0; i < MoldedPlasticContents.MAX_STORED_FLUIDS; i++) {
+            var layer = new FluidStack(Fluids.WATER, 1);
+            layer.set(DataComponents.CUSTOM_NAME, Component.literal("水层" + i));
+            layers.add(layer);
+        }
+        var sample = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
+        MoldedPlasticData.set(sample, tankData.withContents(new MoldedPlasticContents(List.of(), layers)));
+        var saturated = FluidUtil.getFluidHandler(sample).orElseThrow();
+        var extra = new FluidStack(Fluids.LAVA, 1);
+        check(saturated.fill(extra, IFluidHandler.FluidAction.SIMULATE) == 0
+            && saturated.fill(extra, IFluidHandler.FluidAction.EXECUTE) == 0
+            && saturated.fill(layers.getFirst(), IFluidHandler.FluidAction.EXECUTE) == 1
+            && saturated.getFluidInTank(0).getAmount() == 2 && saturated.getTanks() == layers.size(),
+            "流体条目达到上限后应允许追加原流体，拒绝新增流体");
         final MoldedPlasticData[] tank = {tankData};
         MoldedPlasticFluidHandler fluids = new MoldedPlasticFluidHandler(
             () -> Optional.of(tank[0]),
@@ -1264,6 +1380,10 @@ public final class MoldingProductGameTests {
         );
         check(fluids.fill(new FluidStack(Fluids.WATER, 1500), IFluidHandler.FluidAction.EXECUTE) == 1500,
             "tank did not accept the first fluid");
+        check(fluids.getTanks() == 2 && fluids.isFluidValid(0, new FluidStack(Fluids.LAVA, 100))
+            && fluids.isFluidValid(1, new FluidStack(Fluids.LAVA, 100))
+            && fluids.fill(new FluidStack(Fluids.LAVA, 100), IFluidHandler.FluidAction.SIMULATE) == 100,
+            "储罐未向管道暴露可加入新流体的空层");
         check(fluids.fill(new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 600), IFluidHandler.FluidAction.EXECUTE) == 500,
             "tank did not enforce shared capacity");
         check(tank[0].contents().fluids().size() == 2, "tank did not preserve fluid order");
@@ -1413,6 +1533,7 @@ public final class MoldingProductGameTests {
             ), "旧板条箱请求未失效");
             check(MoldedPlasticCrateAccess.resolve(player, replacementSource) != null, "新板条箱来源不可访问");
             crate.setPos(crate.position().add(12, 0, 0));
+            check(MoldedPlasticCrateAccess.open(player, crate, null) == 0, "玩家超距开启了板条箱");
             check(MoldedPlasticCrateAccess.resolve(player, replacementSource) == null, "远离玩家的板条箱仍可访问");
             crate.discard();
         }
@@ -1910,6 +2031,25 @@ public final class MoldingProductGameTests {
         check(fluids.fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE) == 1000,
             "stacking tank rejected a valid fluid");
         check(tank.getMaxStackSize() == 1, "non-empty molded tank remained stackable");
+        var original = FluidUtil.getFluidHandler(tank).orElseThrow();
+        int before = original.getFluidInTank(0).getAmount();
+        var external = new FluidTank(2000);
+        check(FluidUtil.tryEmptyContainer(tank, external, 1, null, false).isSuccess()
+            && original.getFluidInTank(0).getAmount() == before && external.isEmpty(),
+            "模拟排液改变了成型储罐或目标罐");
+        external.fill(new FluidStack(Fluids.WATER, 100), IFluidHandler.FluidAction.EXECUTE);
+        check(FluidUtil.tryFillContainer(tank, external, 1, null, false).isSuccess()
+            && original.getFluidInTank(0).getAmount() == before && external.getFluidAmount() == 100,
+            "模拟灌装改变了成型储罐或来源罐");
+        var fresh = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
+        MoldedPlasticData.set(fresh, tankData);
+        var filled = FluidUtil.tryFillContainer(fresh, external, 75, null, true);
+        check(filled.isSuccess() && external.getFluidAmount() == 25
+            && MoldedPlasticData.get(filled.getResult()).orElseThrow().storageId().isEmpty(),
+            "单件储罐未随物品携带实际灌入的流体");
+        var drained = FluidUtil.tryEmptyContainer(filled.getResult(), external, 75, null, true);
+        check(drained.isSuccess() && external.getFluidAmount() == 100
+            && ItemStack.isSameItemSameComponents(fresh, drained.getResult()), "排空的储罐无法重新与原始空罐合堆");
         checkWorldStorageTransactions(helper);
         helper.succeed();
     }
@@ -1979,11 +2119,54 @@ public final class MoldingProductGameTests {
         check(data.storageId().filter(id::equals).isPresent(), "事务改变了载体引用的仓储编号");
         check(stored.itemInSlot(slot).is(Items.IRON_INGOT) && stored.itemInSlot(slot).getCount() == iron,
             "世界仓储中的铁锭数量错误");
-        check(stored.fluids().size() == 1 && stored.fluids().getFirst().is(Fluids.WATER)
-            && stored.fluids().getFirst().getAmount() == water, "世界仓储中的水量错误");
+        var layers = data.contents().fluids();
+        check(stored.fluids().isEmpty() && layers.size() == 1 && layers.getFirst().is(Fluids.WATER)
+            && layers.getFirst().getAmount() == water, "流体应随物品事务更新，不能重复写入世界仓储");
         var summary = data.summary();
         check(summary.items().size() == 1 && summary.items().getFirst().count() == iron
             && summary.totalFluid() == water, "载体摘要与世界仓储内容不一致");
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "8x5x6", floor = true)
+    @TestHolder(description = "回收自由储罐和拆除黏合储罐时流体随物品移交，原仓储清空")
+    static void tankRecoveryTransfersFluids(ExtendedGameTestHelper helper) {
+        var data = fullData(model(MoldingProductTypes.TANK_ID));
+        var level = helper.getLevel();
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.setShiftKeyDown(true);
+        player.setItemInHand(InteractionHand.MAIN_HAND, PlasticraftItems.RESIN_ANVIL_HAMMER.asStack());
+        for (boolean bonded : List.of(false, true)) {
+            var pos = new BlockPos(bonded ? 5 : 2, 2, 2);
+            var absolute = helper.absolutePos(pos);
+            var tank = createProduct(helper, pos, data, PlasticMaterial.ENGINEERING, DyeColor.CYAN);
+            check(tank.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 350), IFluidHandler.FluidAction.EXECUTE) == 350,
+                "成型储罐未能灌入测试用水");
+            var storage = tank.getMoldedData().flatMap(MoldedPlasticData::storageId).orElseThrow();
+            ItemStack recovered = ItemStack.EMPTY;
+            if (bonded) {
+                check(BondedFallingBlocks.putPatch(level, absolute.below(), Direction.UP)
+                    && AdhesiveBondingService.bondEntityFromPatch(level, tank, absolute.below(), Direction.UP), "胶合储罐失败");
+                check(level.destroyBlock(absolute, true), "拆除黏合储罐失败");
+                for (var drop : level.getEntitiesOfClass(ItemEntity.class, new AABB(absolute).inflate(1))) {
+                    if (MoldedPlasticData.get(drop.getItem()).isPresent()) {
+                        recovered = drop.getItem();
+                    }
+                }
+            } else {
+                check(tank.interact(player, InteractionHand.MAIN_HAND).consumesAction(), "锤子回收储罐失败");
+                for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+                    var stack = player.getInventory().getItem(slot);
+                    if (MoldedPlasticData.get(stack).isPresent()) {
+                        recovered = stack;
+                    }
+                }
+            }
+            check(MoldedPlasticData.get(recovered).filter(value -> value.storageId().isEmpty()).isPresent()
+                && FluidUtil.getFluidHandler(recovered).orElseThrow().getFluidInTank(0).getAmount() == 350
+                && PlasticraftStorages.get(level.getServer()).get(storage).isEmpty(), "回收储罐丢失流体或残留仓储，黏合 " + bonded);
+        }
+        helper.succeed();
     }
 
     @GameTest(timeoutTicks = 20)

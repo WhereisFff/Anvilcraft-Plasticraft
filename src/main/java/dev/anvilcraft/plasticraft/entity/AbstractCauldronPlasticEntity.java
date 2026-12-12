@@ -1108,8 +1108,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     }
 
     protected void removeOpposingOutlet(Direction outletDirection) {
-        BlockPos occupiedPos = BlockPos.containing(this.getBoundingBox().getCenter());
-        BlockPos targetPos = occupiedPos.relative(outletDirection);
+        BlockPos targetPos = this.outletTarget(outletDirection);
         Direction opposingDirection = outletDirection.getOpposite();
         for (PlasticCauldron cauldron : PlasticCauldrons.findIn(
             this.level(),
@@ -1134,8 +1133,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         Direction outletDirection = this.getOutletDirection();
         if (outletDirection == null || this.level().isClientSide() || this.autoOutputting) return;
 
-        BlockPos occupiedPos = BlockPos.containing(this.getBoundingBox().getCenter());
-        List<ResourceHandler<ItemResource>> targets = this.getOutletTargets(occupiedPos.relative(outletDirection));
+        List<ResourceHandler<ItemResource>> targets = this.getOutletTargets(this.outletTarget(outletDirection));
         this.autoOutputting = true;
         try {
             if (targets == null || targets.isEmpty()) {
@@ -1168,11 +1166,15 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         return ItemHandlerUtil.getTargetItemHandlerList(targetPos, null, this.level());
     }
 
+    private BlockPos outletTarget(Direction direction) {
+        // 从出口内侧所在格向外偏移，避免跨格锅把锅身所在格当成接收容器。
+        return BlockPos.containing(this.outletCenter(direction).relative(direction, -1.0E-6)).relative(direction);
+    }
+
     private boolean isOutletBlocked(Direction outletDirection) {
-        BlockPos occupiedPos = BlockPos.containing(this.getBoundingBox().getCenter());
         return AnvilUtil.isOutletBlocked(
             this.level(),
-            occupiedPos.relative(outletDirection),
+            this.outletTarget(outletDirection),
             this.outletCenter(outletDirection),
             outletDirection
         );

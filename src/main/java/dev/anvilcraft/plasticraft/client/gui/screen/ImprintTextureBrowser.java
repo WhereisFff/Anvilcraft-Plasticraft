@@ -86,14 +86,16 @@ final class ImprintTextureBrowser {
         return name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg");
     }
 
-    void export(ImprintPattern pattern) {
+    boolean export(ImprintPattern pattern, String successKey) {
         try {
             Path file = writePng(directory, pattern);
             refresh(false);
-            message.accept(Component.translatable(PREFIX + "exported", file.getFileName().toString()));
+            message.accept(Component.translatable(successKey, file.getFileName().toString()));
+            return true;
         } catch (IOException exception) {
             AnvilcraftPlasticraft.LOGGER.warn("导出压印图到 {} 失败", directory, exception);
             message.accept(Component.translatable(PREFIX + "export_failed", exception.toString()));
+            return false;
         }
     }
 
@@ -117,7 +119,6 @@ final class ImprintTextureBrowser {
     }
 
     void load(Path file, Runnable ready) {
-        library.select(file);
         int token = ++request;
         loading = true;
         // 连续选择大图时串行解码，仅保留最后一次请求，限制 4K 像素缓冲区的并发占用。
@@ -144,6 +145,7 @@ final class ImprintTextureBrowser {
             }
             clear();
             registerPreview(loaded);
+            library.select(file);
             resetCrop();
             ready.run();
             return null;
@@ -205,8 +207,8 @@ final class ImprintTextureBrowser {
         selected = index;
         var texture = sprites.get(index);
         var sprite = texture.sprite();
-        if (oversized() && sprite != null && sprite.contents().isAnimated()) {
-            // 动画图集会继续播放，裁切时固定显示与取色相同的第一帧。
+        if (sprite != null && sprite.contents().isAnimated()) {
+            // 动画图集会继续播放，预览和裁切都固定使用导入时的首帧。
             NativeImage firstFrame = new NativeImage(texture.width(), texture.height(), false);
             for (int y = 0; y < texture.height(); y++) {
                 for (int x = 0; x < texture.width(); x++) {

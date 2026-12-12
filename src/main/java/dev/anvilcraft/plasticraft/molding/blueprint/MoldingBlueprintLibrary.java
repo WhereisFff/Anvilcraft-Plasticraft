@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -19,6 +20,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -26,7 +28,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -40,31 +41,40 @@ public final class MoldingBlueprintLibrary {
         "[\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M} ._-]{0,95}\\.json"
     );
     private static final String LIBRARY_DIRECTORY = "blueprints";
-    private static final String PREFERENCE_DIRECTORY = "blueprint_preferences";
+    private static final String PREFERENCE_DIRECTORY = "blueprint_pins";
 
     private MoldingBlueprintLibrary() {
     }
 
     public static List<MoldingBlueprintSummary> list(ServerPlayer player) throws BlueprintException {
-        MinecraftServer server = player.level().getServer();
-        if (server == null) throw new BlueprintException("server_unavailable", "Server is unavailable");
-        List<String> pins = readPins(server, player.getUUID());
-        Set<String> pinned = Set.copyOf(pins);
-        List<MoldingBlueprintSummary> summaries = new ArrayList<>();
-        Path root = libraryRoot(server);
+        MinecraftServer server = requireServer(player);
+        return summaries(entries(libraryRoot(server)), readPins(server, player.getUUID()));
+    }
+
+    private static List<MoldingBlueprintSummary> summaries(List<StoredBlueprint> entries, List<UUID> pins) {
+        Map<UUID, Integer> order = new HashMap<>();
+        for (int index = 0; index < pins.size(); index++) {
+            order.put(pins.get(index), index);
+        }
+        entries.sort(Comparator
+            .comparingInt((StoredBlueprint file) -> order.getOrDefault(file.documentId(), Integer.MAX_VALUE))
+            .thenComparing(file -> displayName(file.fileId()).toLowerCase(Locale.ROOT))
+            .thenComparing(StoredBlueprint::fileId));
+        return entries.stream().map(file -> MoldingBlueprintSummary.of(file, order.containsKey(file.documentId()))).toList();
+    }
+
+    private static List<StoredBlueprint> entries(Path root) throws BlueprintException {
+        List<StoredBlueprint> entries = new ArrayList<>();
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(root, "*.json")) {
-            int visited = 0;
             for (Path path : stream) {
-                String fileId = path.getFileName().toString();
-                if (!isSafeFileId(fileId)
-                    || Files.isSymbolicLink(path)
-                    || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+                if (!isSafeFileId(path.getFileName().toString()) || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
                     continue;
                 }
-                if (++visited > MAX_LIBRARY_FILES) break;
                 try {
-                    MoldingBlueprint blueprint = readPath(path);
-                    summaries.add(MoldingBlueprintSummary.of(fileId, blueprint, pinned.contains(fileId)));
+                    entries.add(readPath(path));
+                    if (entries.size() >= MAX_LIBRARY_FILES) {
+                        break;
+                    }
                 } catch (BlueprintException exception) {
                     AnvilcraftPlasticraft.LOGGER.warn("Skipping invalid shared blueprint {}: {}", path, exception.getMessage());
                 }
@@ -72,79 +82,89 @@ public final class MoldingBlueprintLibrary {
         } catch (IOException exception) {
             throw ioFailure("library_read_failed", root, exception);
         }
-
-        Map<String, Integer> pinOrder = new HashMap<>();
-        for (int index = 0; index < pins.size(); index++) pinOrder.putIfAbsent(pins.get(index), index);
-        summaries.sort(Comparator
-            .comparingInt((MoldingBlueprintSummary summary) -> pinOrder.getOrDefault(summary.fileId(), Integer.MAX_VALUE))
-            .thenComparing(summary -> displayName(summary.fileId()).toLowerCase(Locale.ROOT))
-            .thenComparing(MoldingBlueprintSummary::fileId));
-        return List.copyOf(summaries);
+        return entries;
     }
 
-    public static StoredBlueprint saveNew(MinecraftServer server, MoldingBlueprint blueprint)
-        throws BlueprintException {
+    public static StoredBlueprint saveNew(MinecraftServer server, MoldingBlueprint blueprint) throws BlueprintException {
         Path root = libraryRoot(server);
-        requireCapacity(root);
-        String fileId = uniqueFileId(root, blueprint.name());
-        Path path = resolveFile(root, fileId);
-        writeAtomic(path, MoldingBlueprintCodec.encode(blueprint), false);
-        return new StoredBlueprint(fileId, blueprint);
+        try {
+            MoldingModelBaker.validateWorkspaceBudget(blueprint.model());
+        } catch (IllegalArgumentException exception) {
+            throw new BlueprintException("invalid_model", exception.getMessage(), exception);
+        }
+        return saveNew(root, blueprint, entries(root).size());
     }
 
-    public static MoldingBlueprint read(MinecraftServer server, String fileId, long expectedRevision)
-        throws BlueprintException {
+    private static StoredBlueprint saveNew(Path root, MoldingBlueprint blueprint, int count) throws BlueprintException {
+        if (count >= MAX_LIBRARY_FILES) {
+            throw new BlueprintException("library_full", "Shared blueprint library contains 512 files");
+        }
+        String fileId = uniqueFileId(root, blueprint.name());
+        StoredBlueprint file = new StoredBlueprint(fileId, UUID.randomUUID(), blueprint);
+        writeAtomic(resolveFile(root, fileId), file.encode(), false);
+        return file;
+    }
+
+    public static ImportedModels importModels(ServerPlayer player, List<EditableMoldingModel> models) throws BlueprintException {
+        MinecraftServer server = requireServer(player);
+        Path root = libraryRoot(server);
+        List<UUID> pins = readPins(server, player.getUUID());
+        List<StoredBlueprint> entries = entries(root);
+        Map<EditableMoldingModel, String> owned = new HashMap<>();
+        for (StoredBlueprint file : entries) {
+            if (file.blueprint().ownerId().equals(player.getUUID())) {
+                owned.put(file.blueprint().model(), file.fileId());
+            }
+        }
+        int originalSize = entries.size();
+        String selected = "";
+        try {
+            for (var model : models) {
+                if (owned.containsKey(model)) {
+                    selected = owned.get(model);
+                    continue;
+                }
+                MoldingBlueprintImporter.validateImportedModel(model);
+                var blueprint = MoldingBlueprint.create(
+                    model, player.getUUID(), player.getGameProfile().name(), System.currentTimeMillis()
+                );
+                var file = saveNew(root, blueprint, entries.size());
+                entries.add(file);
+                selected = file.fileId();
+                owned.put(model, selected);
+            }
+        } catch (BlueprintException | IllegalArgumentException exception) {
+            for (var file : entries.subList(originalSize, entries.size())) {
+                rollbackNew(server, file);
+            }
+            throw exception;
+        }
+        return new ImportedModels(selected, summaries(entries, pins));
+    }
+
+    public static MoldingBlueprint read(MinecraftServer server, String fileId, long expectedToken) throws BlueprintException {
+        return readStored(server, fileId, expectedToken).blueprint();
+    }
+
+    private static StoredBlueprint readStored(MinecraftServer server, String fileId, long expectedToken) throws BlueprintException {
         Path path = resolveFile(libraryRoot(server), fileId);
         if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
             throw new BlueprintException("blueprint_missing", "Shared blueprint no longer exists");
         }
-        MoldingBlueprint blueprint = readPath(path);
-        if (expectedRevision > 0L && blueprint.fileRevision() != expectedRevision) {
+        StoredBlueprint file = readPath(path);
+        if (expectedToken != file.fileToken()) {
             throw new BlueprintException("stale_file_revision", "Shared blueprint was changed by another player");
         }
-        return blueprint;
-    }
-
-    public static Optional<StoredBlueprint> findOwnedModel(
-        MinecraftServer server,
-        UUID ownerId,
-        String name,
-        String modelHash
-    ) throws BlueprintException {
-        Path root = libraryRoot(server);
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(root, "*.json")) {
-            int visited = 0;
-            for (Path path : stream) {
-                String fileId = path.getFileName().toString();
-                if (!isSafeFileId(fileId)
-                    || Files.isSymbolicLink(path)
-                    || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-                    continue;
-                }
-                if (++visited > MAX_LIBRARY_FILES) break;
-                try {
-                    MoldingBlueprint blueprint = readPath(path);
-                    if (blueprint.ownerId().equals(ownerId)
-                        && blueprint.name().equals(name)
-                        && blueprint.modelHash().equals(modelHash)) {
-                        return Optional.of(new StoredBlueprint(fileId, blueprint));
-                    }
-                } catch (BlueprintException ignored) {
-                }
-            }
-            return Optional.empty();
-        } catch (IOException exception) {
-            throw ioFailure("library_read_failed", root, exception);
-        }
+        return file;
     }
 
     public static StoredBlueprint copy(
         ServerPlayer player,
         String fileId,
-        long expectedRevision
+        long expectedToken
     ) throws BlueprintException {
         MinecraftServer server = requireServer(player);
-        MoldingBlueprint source = read(server, fileId, expectedRevision);
+        MoldingBlueprint source = read(server, fileId, expectedToken);
         String copyName = uniqueDisplayName(server, source.name() + " Copy");
         MoldingBlueprint copy = source.copyFor(
             copyName,
@@ -158,18 +178,19 @@ public final class MoldingBlueprintLibrary {
     public static MoldingBlueprint overwrite(
         ServerPlayer player,
         String fileId,
-        long expectedRevision,
+        long expectedToken,
         EditableBlueprint replacement
     ) throws BlueprintException {
         MinecraftServer server = requireServer(player);
-        MoldingBlueprint current = read(server, fileId, expectedRevision);
+        StoredBlueprint source = readStored(server, fileId, expectedToken);
+        MoldingBlueprint current = source.blueprint();
         requireManagePermission(player, current);
         MoldingBlueprint revised = current.revise(
             replacement.name(),
             replacement.model(),
             System.currentTimeMillis()
         );
-        writeAtomic(resolveFile(libraryRoot(server), fileId), MoldingBlueprintCodec.encode(revised), true);
+        writeAtomic(resolveFile(libraryRoot(server), fileId), new StoredBlueprint(fileId, source.documentId(), revised).encode(), true);
         return revised;
     }
 
@@ -180,11 +201,12 @@ public final class MoldingBlueprintLibrary {
     public static StoredBlueprint rename(
         ServerPlayer player,
         String fileId,
-        long expectedRevision,
+        long expectedToken,
         String requestedName
     ) throws BlueprintException {
         MinecraftServer server = requireServer(player);
-        MoldingBlueprint current = read(server, fileId, expectedRevision);
+        StoredBlueprint source = readStored(server, fileId, expectedToken);
+        MoldingBlueprint current = source.blueprint();
         requireManagePermission(player, current);
         String stem = stripJsonSuffix(requestedName == null ? "" : requestedName.strip());
         if (stem.isBlank()) {
@@ -202,14 +224,15 @@ public final class MoldingBlueprintLibrary {
             throw new BlueprintException("blueprint_name_taken", "A shared model already uses that filename");
         }
         if (newFileId.equals(fileId) && current.name().equals(newName)) {
-            return new StoredBlueprint(fileId, current);
+            return source;
         }
         MoldingBlueprint revised = current.revise(newName, current.model(), System.currentTimeMillis());
+        StoredBlueprint renamed = new StoredBlueprint(newFileId, source.documentId(), revised);
         if (newFileId.equals(fileId)) {
-            writeAtomic(newPath, MoldingBlueprintCodec.encode(revised), true);
-            return new StoredBlueprint(fileId, revised);
+            writeAtomic(newPath, renamed.encode(), true);
+            return renamed;
         }
-        writeAtomic(newPath, MoldingBlueprintCodec.encode(revised), false);
+        writeAtomic(newPath, renamed.encode(), false);
         try {
             if (!Files.deleteIfExists(oldPath)) {
                 Files.deleteIfExists(newPath);
@@ -220,12 +243,12 @@ public final class MoldingBlueprintLibrary {
         } catch (IOException exception) {
             try {
                 Files.deleteIfExists(newPath);
-            } catch (IOException ignored) {
+            } catch (IOException rollback) {
+                exception.addSuppressed(rollback);
             }
             throw ioFailure("delete_failed", oldPath, exception);
         }
-        retargetPins(server, fileId, newFileId);
-        return new StoredBlueprint(newFileId, revised);
+        return renamed;
     }
 
     /** 列表和改名输入框显示的名称就是文件名去掉 {@code .json}。 */
@@ -253,35 +276,36 @@ public final class MoldingBlueprintLibrary {
         return name;
     }
 
-    private static void retargetPins(MinecraftServer server, String oldFileId, String newFileId)
-        throws BlueprintException {
-        if (oldFileId.equals(newFileId)) return;
-        Path root = ensureOwnedDirectory(server, PREFERENCE_DIRECTORY);
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(root, "*.json")) {
-            for (Path path : stream) {
-                String filename = path.getFileName().toString();
-                if (filename.length() != 41 || !filename.endsWith(".json")) continue;
-                UUID playerId;
-                try {
-                    playerId = UUID.fromString(filename.substring(0, filename.length() - 5));
-                } catch (IllegalArgumentException ignored) {
-                    continue;
+    private static void removePin(MinecraftServer server, UUID documentId) {
+        try {
+            Path root = ensureOwnedDirectory(server, PREFERENCE_DIRECTORY);
+            try (DirectoryStream<Path> stream = Files.newDirectoryStream(root, "*.json")) {
+                for (Path path : stream) {
+                    String filename = path.getFileName().toString();
+                    if (filename.length() != 41) {
+                        continue;
+                    }
+                    try {
+                        UUID playerId = UUID.fromString(filename.substring(0, 36));
+                        List<UUID> pins = new ArrayList<>(readPins(server, playerId));
+                        if (pins.remove(documentId)) {
+                            writePins(server, playerId, pins);
+                        }
+                    } catch (BlueprintException | IllegalArgumentException exception) {
+                        AnvilcraftPlasticraft.LOGGER.warn("Unable to clear blueprint pin {} in {}", documentId, path, exception);
+                    }
                 }
-                List<String> pins = new ArrayList<>(readPins(server, playerId));
-                int index = pins.indexOf(oldFileId);
-                if (index < 0) continue;
-                pins.set(index, newFileId);
-                writePins(server, playerId, pins);
             }
-        } catch (IOException exception) {
-            throw ioFailure("preferences_read_failed", root, exception);
+        } catch (IOException | BlueprintException exception) {
+            AnvilcraftPlasticraft.LOGGER.warn("Unable to clear pins for deleted blueprint {}", documentId, exception);
         }
     }
 
-    public static void delete(ServerPlayer player, String fileId, long expectedRevision)
+    public static void delete(ServerPlayer player, String fileId, long expectedToken)
         throws BlueprintException {
         MinecraftServer server = requireServer(player);
-        MoldingBlueprint current = read(server, fileId, expectedRevision);
+        StoredBlueprint source = readStored(server, fileId, expectedToken);
+        MoldingBlueprint current = source.blueprint();
         requireManagePermission(player, current);
         Path path = resolveFile(libraryRoot(server), fileId);
         try {
@@ -291,21 +315,19 @@ public final class MoldingBlueprintLibrary {
         } catch (IOException exception) {
             throw ioFailure("delete_failed", path, exception);
         }
+        removePin(server, source.documentId());
     }
 
     static void rollbackNew(MinecraftServer server, StoredBlueprint stored) {
         try {
             Path path = resolveFile(libraryRoot(server), stored.fileId());
             if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) return;
-            MoldingBlueprint current = readPath(path);
-            if (current.fileRevision() == stored.blueprint().fileRevision()
-                && current.modelHash().equals(stored.blueprint().modelHash())
-                && current.ownerId().equals(stored.blueprint().ownerId())) {
+            if (readPath(path).fileToken() == stored.fileToken()) {
                 Files.deleteIfExists(path);
             }
         } catch (BlueprintException | IOException exception) {
             AnvilcraftPlasticraft.LOGGER.error(
-                "Unable to roll back shared blueprint {} after a disk update failure",
+                "Unable to roll back shared blueprint {}",
                 stored.fileId(),
                 exception
             );
@@ -315,20 +337,37 @@ public final class MoldingBlueprintLibrary {
     public static boolean togglePin(
         ServerPlayer player,
         String fileId,
-        long expectedRevision
+        long expectedToken
     ) throws BlueprintException {
         MinecraftServer server = requireServer(player);
-        read(server, fileId, expectedRevision);
-        List<String> pins = new ArrayList<>(readPins(server, player.getUUID()));
-        boolean pinned;
-        if (pins.remove(fileId)) {
-            pinned = false;
-        } else {
-            pins.add(fileId);
-            pinned = true;
+        StoredBlueprint current = readStored(server, fileId, expectedToken);
+        List<UUID> pins = new ArrayList<>(readPins(server, player.getUUID()));
+        Set<UUID> active = new HashSet<>();
+        for (var file : entries(libraryRoot(server))) {
+            active.add(file.documentId());
+        }
+        pins.retainAll(active);
+        boolean pinned = !pins.remove(current.documentId());
+        if (pinned) {
+            pins.add(current.documentId());
         }
         writePins(server, player.getUUID(), pins);
         return pinned;
+    }
+
+    public static UUID worldId(MinecraftServer server) throws BlueprintException {
+        Path path = libraryRoot(server).resolve("world.id");
+        try {
+            if (Files.notExists(path, LinkOption.NOFOLLOW_LINKS)) {
+                writeAtomic(path, UUID.randomUUID().toString(), false);
+            }
+            if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || Files.size(path) != 36) {
+                throw new BlueprintException("invalid_blueprint", "Invalid blueprint world identifier");
+            }
+            return UUID.fromString(Files.readString(path, StandardCharsets.UTF_8));
+        } catch (IOException | IllegalArgumentException exception) {
+            throw new BlueprintException("library_read_failed", path.getFileName().toString(), exception);
+        }
     }
 
     public static Path libraryRoot(MinecraftServer server) throws BlueprintException {
@@ -378,13 +417,26 @@ public final class MoldingBlueprintLibrary {
         return value.substring(0, end);
     }
 
-    private static MoldingBlueprint readPath(Path path) throws BlueprintException {
+    private static StoredBlueprint readPath(Path path) throws BlueprintException {
         try {
-            long size = Files.size(path);
-            if (size < 1L || size > MoldingBlueprintCodec.MAX_TEXT_BYTES) {
+            var attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            if (!attributes.isRegularFile() || attributes.size() < 1L || attributes.size() > MoldingBlueprintCodec.MAX_TEXT_BYTES) {
                 throw new BlueprintException("file_too_large", "Shared blueprint has an invalid size");
             }
-            return MoldingBlueprintCodec.decode(Files.readString(path, StandardCharsets.UTF_8));
+            JsonObject root = MoldingBlueprintCodec.parseObject(Files.readString(path, StandardCharsets.UTF_8));
+            MoldingBlueprint blueprint = MoldingBlueprintCodec.decode(root);
+            UUID id;
+            if (root.has("document_id")) {
+                id = UUID.fromString(MoldingBlueprintCodec.string(root, "document_id").getAsString());
+            } else {
+                // 标准导出文件没有库内编号。文件名可变，用文件属性与蓝图内容区分同名的新文件。
+                String identity = attributes.fileKey() + ":" + attributes.creationTime() + ":" + blueprint.ownerId()
+                    + ":" + blueprint.createdAt() + ":" + blueprint.contentHash();
+                id = UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8));
+            }
+            return new StoredBlueprint(path.getFileName().toString(), id, blueprint);
+        } catch (IllegalArgumentException exception) {
+            throw new BlueprintException("invalid_blueprint", path.getFileName() + ": " + exception.getMessage(), exception);
         } catch (IOException exception) {
             throw ioFailure("blueprint_read_failed", path, exception);
         }
@@ -400,43 +452,10 @@ public final class MoldingBlueprintLibrary {
         throw new BlueprintException("library_full", "No non-conflicting blueprint filename is available");
     }
 
-    private static void requireCapacity(Path root) throws BlueprintException {
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(root, "*.json")) {
-            int count = 0;
-            for (Path path : stream) {
-                if (!isSafeFileId(path.getFileName().toString())
-                    || Files.isSymbolicLink(path)
-                    || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-                    continue;
-                }
-                if (++count >= MAX_LIBRARY_FILES) {
-                    throw new BlueprintException("library_full", "Shared blueprint library contains 512 files");
-                }
-            }
-        } catch (IOException exception) {
-            throw ioFailure("library_read_failed", root, exception);
-        }
-    }
-
     private static String uniqueDisplayName(MinecraftServer server, String preferred) throws BlueprintException {
         Set<String> names = new HashSet<>();
-        Path root = libraryRoot(server);
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(root, "*.json")) {
-            int visited = 0;
-            for (Path path : stream) {
-                if (!isSafeFileId(path.getFileName().toString())
-                    || Files.isSymbolicLink(path)
-                    || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-                    continue;
-                }
-                if (++visited > MAX_LIBRARY_FILES) break;
-                try {
-                    names.add(readPath(path).name().toLowerCase(Locale.ROOT));
-                } catch (BlueprintException ignored) {
-                }
-            }
-        } catch (IOException exception) {
-            throw ioFailure("library_read_failed", root, exception);
+        for (var file : entries(libraryRoot(server))) {
+            names.add(file.blueprint().name().toLowerCase(Locale.ROOT));
         }
         String base = preferred.length() > 58 ? preferred.substring(0, 58) : preferred;
         for (int suffix = 1; suffix <= MAX_LIBRARY_FILES + 1; suffix++) {
@@ -528,13 +547,14 @@ public final class MoldingBlueprintLibrary {
             if (temporary != null) {
                 try {
                     Files.deleteIfExists(temporary);
-                } catch (IOException ignored) {
+                } catch (IOException exception) {
+                    AnvilcraftPlasticraft.LOGGER.warn("Failed to delete temporary blueprint {}", temporary, exception);
                 }
             }
         }
     }
 
-    private static List<String> readPins(MinecraftServer server, UUID playerId) throws BlueprintException {
+    private static List<UUID> readPins(MinecraftServer server, UUID playerId) throws BlueprintException {
         Path path = preferencePath(server, playerId);
         if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return List.of();
         if (Files.isSymbolicLink(path) || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
@@ -545,29 +565,36 @@ public final class MoldingBlueprintLibrary {
                 throw new BlueprintException("preferences_too_large", "Blueprint preferences exceed 64 KiB");
             }
             JsonObject root = MoldingBlueprintCodec.parseObject(Files.readString(path, StandardCharsets.UTF_8));
-            if (!root.has("version") || root.get("version").getAsInt() != 1) return List.of();
-            JsonArray values = root.has("pins") ? root.getAsJsonArray("pins") : new JsonArray();
-            List<String> pins = new ArrayList<>();
-            Set<String> seen = new HashSet<>();
+            JsonArray values = root.getAsJsonArray("pins");
+            if (values == null || values.size() > MAX_LIBRARY_FILES) {
+                throw new BlueprintException("preferences_read_failed", "Invalid number of blueprint pins");
+            }
+            List<UUID> pins = new ArrayList<>();
+            Set<UUID> seen = new HashSet<>();
             for (JsonElement value : values) {
-                if (pins.size() >= MAX_LIBRARY_FILES) break;
-                String fileId = value.getAsString();
-                if (isSafeFileId(fileId) && seen.add(fileId)) pins.add(fileId);
+                UUID id = UUID.fromString(value.getAsString());
+                if (seen.add(id)) {
+                    pins.add(id);
+                }
             }
             return List.copyOf(pins);
-        } catch (IOException | IllegalArgumentException exception) {
-            throw new BlueprintException("preferences_read_failed", exception.getMessage(), exception);
+        } catch (IOException | RuntimeException exception) {
+            throw new BlueprintException("preferences_read_failed", path.getFileName() + ": " + exception.getMessage(), exception);
         }
     }
 
-    private static void writePins(MinecraftServer server, UUID playerId, List<String> pins)
+    private static void writePins(MinecraftServer server, UUID playerId, List<UUID> pins)
         throws BlueprintException {
         JsonObject root = new JsonObject();
-        root.addProperty("version", 1);
+        root.addProperty("version", 2);
         JsonArray values = new JsonArray();
-        pins.stream().filter(MoldingBlueprintLibrary::isSafeFileId).limit(MAX_LIBRARY_FILES).forEach(values::add);
+        pins.forEach(id -> values.add(id.toString()));
         root.add("pins", values);
-        writeAtomic(preferencePath(server, playerId), root.toString() + "\n", true);
+        String text = root + "\n";
+        if (pins.size() > MAX_LIBRARY_FILES || text.getBytes(StandardCharsets.UTF_8).length > MAX_PREFERENCE_BYTES) {
+            throw new BlueprintException("preferences_too_large", "Too many blueprint pins");
+        }
+        writeAtomic(preferencePath(server, playerId), text, true);
     }
 
     private static Path preferencePath(MinecraftServer server, UUID playerId) throws BlueprintException {
@@ -596,7 +623,22 @@ public final class MoldingBlueprintLibrary {
         return new BlueprintException(reason, path.getFileName() + ": " + exception.getMessage(), exception);
     }
 
-    public record StoredBlueprint(String fileId, MoldingBlueprint blueprint) {
+    /** 文件名可重用，置顶按永久标识保存，操作令牌随版本变化。 */
+    public record StoredBlueprint(String fileId, UUID documentId, MoldingBlueprint blueprint) {
+        public long fileToken() {
+            String version = this.documentId + ":" + this.blueprint.fileRevision();
+            UUID token = UUID.nameUUIDFromBytes(version.getBytes(StandardCharsets.UTF_8));
+            return token.getMostSignificantBits() & Long.MAX_VALUE;
+        }
+
+        private String encode() {
+            JsonObject root = MoldingBlueprintCodec.encodeObject(this.blueprint);
+            root.addProperty("document_id", this.documentId.toString());
+            return MoldingBlueprintCodec.format(root);
+        }
+    }
+
+    public record ImportedModels(String selectedFileId, List<MoldingBlueprintSummary> summaries) {
     }
 
     public record EditableBlueprint(String name, EditableMoldingModel model) {

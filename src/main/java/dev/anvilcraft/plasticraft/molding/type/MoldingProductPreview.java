@@ -2,10 +2,12 @@ package dev.anvilcraft.plasticraft.molding.type;
 
 import dev.anvilcraft.plasticraft.molding.bake.BakedMoldingModel;
 import dev.anvilcraft.plasticraft.molding.bake.ManufacturedMoldingGeometry;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingAnvilShapeAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingBarrierFace;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingCauldronShapeAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingFunctionalAnalysis;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingNegativeCavityAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingShellAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingTrayShapeAnalyzer;
@@ -76,35 +78,45 @@ public record MoldingProductPreview(
             bakedVolume.cellCount(),
             Math.max(0L, (long) meltMillibuckets * 4L)
         );
-        MoldingVolumeMask formedVolume = creativeOverride
-            ? bakedVolume
-            : MoldingModelBaker.createPaidVolumeMask(bakedVolume, baked.fillOrder(), maximumCells);
         int requiredCells = baked.analysis().volume();
-        double formedProportion = requiredCells == 0
-            ? 1.0D
-            : Math.min(1.0D, formedVolume.volume() / (double) requiredCells);
-        ManufacturedMoldingGeometry geometry = MoldingModelBaker.createManufacturedGeometry(
-            model,
-            formedProportion
-        );
-        Set<MoldingBarrierFace> barriers =
-            MoldingModelBaker.barrierFacesFromZeroThickness(
-                geometry.surfaceMesh().stream().filter(MoldingQuad::doubleSided).toList()
-        );
-        MoldingFunctionalAnalysis analysis = typeOverride || creativeOverride
-            ? maximumCaseAnalysis(baked, bakedVolume, geometry)
-            : MoldingShellAnalyzer.analyze(formedVolume, barriers).withSurfaceShapes(
-                MoldingTrayShapeAnalyzer.analyze(formedVolume, geometry.surfaceMesh()),
+        boolean fullyFormed = creativeOverride || maximumCells >= requiredCells;
+        MoldingVolumeMask formedVolume = fullyFormed
+            ? bakedVolume
+            : MoldingModelBaker.createPaidVolumeMask(baked, maximumCells);
+        boolean forced = typeOverride || creativeOverride;
+        MoldingFunctionalAnalysis analysis;
+        if (forced) {
+            analysis = maximumCaseAnalysis(baked, bakedVolume, MoldingModelBaker.createManufacturedGeometry(model, 1d));
+        } else if (fullyFormed) {
+            analysis = MoldingProductTypes.functionalAnalysis(model.requestedType(), model, baked);
+        } else {
+            double proportion = maximumCells / (double) requiredCells;
+            ManufacturedMoldingGeometry geometry = MoldingModelBaker.createManufacturedGeometry(model, proportion);
+            double cutY = geometry.collisionHulls().stream()
+                .mapToDouble(hull -> hull.bounds().maximum().y())
+                .max()
+                .orElse(0);
+            MoldingVolumeMask clipped = bakedVolume.below(cutY);
+            Set<MoldingBarrierFace> barriers = MoldingModelBaker.barrierFacesFromZeroThickness(
+                geometry.surfaceMesh().stream().filter(MoldingQuad::doubleSided).toList(), clipped
+            );
+            analysis = MoldingProductTypes.usesNegativeCavitySemantics(model.requestedType())
+                ? MoldingNegativeCavityAnalyzer.analyzeClipped(
+                    model, clipped, barriers, MoldingProductTypes.isCauldron(model.requestedType())
+                )
+                : MoldingShellAnalyzer.analyze(clipped, barriers);
+            analysis = analysis.withSurfaceShapes(
+                MoldingTrayShapeAnalyzer.analyze(clipped, geometry.surfaceMesh()),
                 !geometry.surfaceMesh().isEmpty() && baked.functionalAnalysis().bottleCapFits()
             );
-        boolean fullyFormed = formedProportion >= 1.0D - 1.0E-7D;
-        if (fullyFormed && !typeOverride && !creativeOverride) {
-            analysis = MoldingProductTypes.functionalAnalysis(model.requestedType(), model, baked);
+            if (MoldingProductTypes.isAnvil(model.requestedType())) {
+                analysis = analysis.withAnvilShape(MoldingAnvilShapeAnalyzer.analyze(model, clipped));
+            }
         }
-        MoldingTypeValidation validation = fullyFormed
+        MoldingTypeValidation validation = !forced && fullyFormed
+            && !MoldingProductTypes.usesNegativeCavitySemantics(model.requestedType())
             ? MoldingProductTypes.validate(model.requestedType(), model, baked)
             : MoldingProductTypes.validate(model.requestedType(), analysis);
-        boolean forced = typeOverride || creativeOverride;
         boolean retainsFunction = validation.valid()
             && (fullyFormed || !MoldingProductTypes.isTray(model.requestedType()));
         Identifier resolvedType = forced || retainsFunction
@@ -173,9 +185,18 @@ public record MoldingProductPreview(
         maxX = Math.clamp(maxX, minX, dimensions.sizeX());
         maxY = Math.clamp(maxY, minY, dimensions.sizeY());
         maxZ = Math.clamp(maxZ, minZ, dimensions.sizeZ());
-        if (maxX == minX) maxX = Math.min(dimensions.sizeX(), minX + 1);
-        if (maxY == minY) maxY = Math.min(dimensions.sizeY(), minY + 1);
-        if (maxZ == minZ) maxZ = Math.min(dimensions.sizeZ(), minZ + 1);
+        if (maxX == minX) {
+            minX = Math.min(minX, dimensions.sizeX() - 1);
+            maxX = minX + 1;
+        }
+        if (maxY == minY) {
+            minY = Math.min(minY, dimensions.sizeY() - 1);
+            maxY = minY + 1;
+        }
+        if (maxZ == minZ) {
+            minZ = Math.min(minZ, dimensions.sizeZ() - 1);
+            maxZ = minZ + 1;
+        }
         MoldingVolumeMask maximumCavity = MoldingVolumeMask.filledBox(
             dimensions.sizeX(),
             dimensions.sizeY(),

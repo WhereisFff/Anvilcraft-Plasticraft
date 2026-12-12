@@ -4,6 +4,10 @@ import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelHasher;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.UUID;
 
 /** 磁盘与共享文件共同使用的版本化蓝图记录。 */
@@ -76,6 +80,20 @@ public record MoldingBlueprint(
             MoldingModelBaker.BAKE_VERSION,
             MoldingModelHasher.hash(namedModel, MoldingModelBaker.BAKE_VERSION)
         );
+    }
+
+    public String contentHash() {
+        return contentHash(this.model);
+    }
+
+    // 编辑属性和排列顺序都会改变磁盘内容，几何烘焙缓存无需区分这些差异。
+    public static String contentHash(EditableMoldingModel model) {
+        try {
+            byte[] bytes = MoldingBlueprintCodec.encodeModel(model).toString().getBytes(StandardCharsets.UTF_8);
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
     }
 
     public MoldingBlueprint copyFor(String newName, UUID newOwnerId, String newOwnerName, long time) {

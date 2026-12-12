@@ -23,6 +23,14 @@ public final class MoldingBlueprintCodec {
     }
 
     public static String encode(MoldingBlueprint blueprint) {
+        return format(encodeObject(blueprint));
+    }
+
+    static String format(JsonObject root) {
+        return GSON.toJson(root) + "\n";
+    }
+
+    static JsonObject encodeObject(MoldingBlueprint blueprint) {
         JsonObject root = new JsonObject();
         root.addProperty("blueprint_format", blueprint.formatVersion());
         root.addProperty("file_revision", blueprint.fileRevision());
@@ -48,32 +56,39 @@ public final class MoldingBlueprintCodec {
         root.addProperty("updated_at", blueprint.updatedAt());
         root.addProperty("bake_version", blueprint.bakeVersion());
         root.addProperty("model_hash", blueprint.modelHash());
-        root.add("model", EditableMoldingModel.CODEC.encodeStart(JsonOps.INSTANCE, blueprint.model())
-            .getOrThrow(message -> new IllegalArgumentException("Unable to encode blueprint model: " + message)));
-        return GSON.toJson(root) + "\n";
+        root.add("model", encodeModel(blueprint.model()));
+        return root;
+    }
+
+    static JsonElement encodeModel(EditableMoldingModel model) {
+        return EditableMoldingModel.CODEC.encodeStart(JsonOps.INSTANCE, model)
+            .getOrThrow(message -> new IllegalArgumentException("Unable to encode blueprint model: " + message));
     }
 
     public static MoldingBlueprint decode(String text) throws BlueprintException {
-        JsonObject root = parseObject(text);
+        return decode(parseObject(text));
+    }
+
+    static MoldingBlueprint decode(JsonObject root) throws BlueprintException {
         try {
-            int format = required(root, "blueprint_format").getAsInt();
-            long revision = required(root, "file_revision").getAsLong();
-            String name = required(root, "name").getAsString();
+            int format = number(root, "blueprint_format").getAsInt();
+            long revision = number(root, "file_revision").getAsLong();
+            String name = string(root, "name").getAsString();
             JsonObject owner = required(root, "owner").getAsJsonObject();
-            UUID ownerId = UUID.fromString(required(owner, "uuid").getAsString());
-            String ownerName = required(owner, "name").getAsString();
+            UUID ownerId = UUID.fromString(string(owner, "uuid").getAsString());
+            String ownerName = string(owner, "name").getAsString();
             JsonObject workspace = required(root, "workspace").getAsJsonObject();
-            String coordinates = required(workspace, "coordinate_system").getAsString();
-            if (required(workspace, "units_per_block").getAsInt() != 16) {
+            String coordinates = string(workspace, "coordinate_system").getAsString();
+            if (number(workspace, "units_per_block").getAsInt() != 16) {
                 throw new IllegalArgumentException("Unsupported blueprint unit scale");
             }
             validateWorkspaceSize(required(workspace, "size").getAsJsonArray());
-            long created = required(root, "created_at").getAsLong();
-            long updated = required(root, "updated_at").getAsLong();
-            int bakeVersion = required(root, "bake_version").getAsInt();
-            String hash = required(root, "model_hash").getAsString();
+            long created = number(root, "created_at").getAsLong();
+            long updated = number(root, "updated_at").getAsLong();
+            int bakeVersion = number(root, "bake_version").getAsInt();
+            String hash = string(root, "model_hash").getAsString();
             EditableMoldingModel model = decodeModel(required(root, "model"));
-            String typeSuggestion = required(root, "type_suggestion").getAsString();
+            String typeSuggestion = string(root, "type_suggestion").getAsString();
             if (!model.requestedType().toString().equals(typeSuggestion)) {
                 throw new IllegalArgumentException("Blueprint type suggestion does not match its model");
             }
@@ -90,7 +105,7 @@ public final class MoldingBlueprintCodec {
                 bakeVersion,
                 hash
             );
-        } catch (IllegalArgumentException | IllegalStateException exception) {
+        } catch (RuntimeException exception) {
             throw new BlueprintException("invalid_blueprint", exception.getMessage(), exception);
         }
     }
@@ -110,7 +125,7 @@ public final class MoldingBlueprintCodec {
         try {
             return EditableMoldingModel.CODEC.parse(JsonOps.INSTANCE, element)
                 .getOrThrow(message -> new IllegalArgumentException("Unable to decode blueprint model: " + message));
-        } catch (IllegalArgumentException exception) {
+        } catch (RuntimeException exception) {
             throw new BlueprintException("invalid_model", exception.getMessage(), exception);
         }
     }
@@ -144,6 +159,22 @@ public final class MoldingBlueprintCodec {
         if (quoted || depth != 0) throw new BlueprintException("invalid_json", "Incomplete JSON text");
     }
 
+    private static JsonElement number(JsonObject object, String key) {
+        var value = required(object, key);
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+            throw new IllegalArgumentException("Expected a number for " + key);
+        }
+        return value;
+    }
+
+    static JsonElement string(JsonObject object, String key) {
+        var value = required(object, key);
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+            throw new IllegalArgumentException("Expected a string for " + key);
+        }
+        return value;
+    }
+
     private static JsonElement required(JsonObject object, String key) {
         JsonElement value = object.get(key);
         if (value == null || value.isJsonNull()) throw new IllegalArgumentException("Missing blueprint field " + key);
@@ -152,6 +183,7 @@ public final class MoldingBlueprintCodec {
 
     private static void validateWorkspaceSize(JsonArray size) {
         if (size.size() != 3
+            || !size.get(0).isJsonPrimitive() || !size.get(1).isJsonPrimitive() || !size.get(2).isJsonPrimitive()
             || size.get(0).getAsInt() != 48
             || size.get(1).getAsInt() != 48
             || size.get(2).getAsInt() != 48) {

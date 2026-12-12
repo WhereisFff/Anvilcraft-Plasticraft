@@ -767,11 +767,10 @@ public final class MoldingSceneBuilder {
         int color,
         @Nullable MoldingAmbientOcclusion lighting
     ) {
-        List<Vector3d> vertices = MoldingModelBaker.transformedVertices(model, element).stream()
-            .map(MoldingSceneBuilder::vector)
-            .toList();
+        List<MoldingVec3> transformed = MoldingModelBaker.transformedVertices(model, element);
+        List<Vector3d> vertices = transformed.stream().map(MoldingSceneBuilder::vector).toList();
         if (element.hasVolume()) {
-            boolean inward = hasInwardWinding(element);
+            boolean inward = MoldingModelBaker.hasNegativeOrientation(transformed);
             Vector3d center = new Vector3d();
             vertices.forEach(center::add);
             center.div(vertices.size());
@@ -789,14 +788,6 @@ public final class MoldingSceneBuilder {
             // 零厚度面两侧独立采样并通过背面剔除选择可见侧，遮挡侧不能借用开放侧的亮度。
             addLitSurface(mesh, vertices.get(3), vertices.get(2), vertices.get(1), vertices.get(0), color, lighting);
         }
-    }
-
-    private static boolean hasInwardWinding(MoldingElement element) {
-        int negativeAxes = 0;
-        if (element.to().x() < element.from().x()) negativeAxes++;
-        if (element.to().y() < element.from().y()) negativeAxes++;
-        if (element.to().z() < element.from().z()) negativeAxes++;
-        return (negativeAxes & 1) != 0;
     }
 
     private static void addDirectedSurface(

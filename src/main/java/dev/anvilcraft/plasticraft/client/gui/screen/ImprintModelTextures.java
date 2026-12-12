@@ -123,8 +123,11 @@ final class ImprintModelTextures {
         Identifier id = sprite.contents().name();
         if (!id.equals(MissingTextureAtlasSprite.getLocation()) && sprite.contents().width() <= ImprintTextureBrowser.MAX_IMAGE
             && sprite.contents().height() <= ImprintTextureBrowser.MAX_IMAGE) {
-            sprites.computeIfAbsent(id, key -> new Texture(key, sprite.contents().width(), sprite.contents().height(),
-                sprite, (x, y) -> sprite.getPixelRGBA(0, x, y)));
+            sprites.computeIfAbsent(id, key -> {
+                int firstFrame = sprite.contents().getUniqueFrames().getInt(0);
+                return new Texture(key, sprite.contents().width(), sprite.contents().height(),
+                    sprite, (x, y) -> sprite.getPixelRGBA(firstFrame, x, y));
+            });
         }
     }
 

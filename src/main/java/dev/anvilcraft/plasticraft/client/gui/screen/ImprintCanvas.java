@@ -20,7 +20,7 @@ import java.util.List;
 
 final class ImprintCanvas {
     static final int SIZE = ImprintPattern.SIZE;
-    static final int MIN_ERASER_RADIUS = 1;
+    static final int MIN_ERASER_RADIUS = 0;
     static final int MAX_ERASER_RADIUS = SIZE / 2;
     private static final EditorMemory MEMORY = new EditorMemory();
     private final PlasticMoldingChamberMenu menu;
@@ -30,9 +30,11 @@ final class ImprintCanvas {
     private boolean wallpaper;
     private boolean dirty;
     private long generation;
+    private long responseGeneration;
     private ImprintPattern authoritative = ImprintPattern.EMPTY;
     private boolean authoritativeWallpaper;
     private @Nullable ImprintPattern submitted;
+    private @Nullable ImprintPattern rejectedDraft;
     private @Nullable Runnable syncedAction;
     private boolean submittedWallpaper;
     private @Nullable Tool tool;
@@ -58,8 +60,21 @@ final class ImprintCanvas {
         resetDrawing();
     }
 
+    @Nullable ImprintPattern takeRejectedDraft() {
+        ImprintPattern draft = this.rejectedDraft;
+        this.rejectedDraft = null;
+        return draft;
+    }
+
     private void resetDrawing() {
+        if (busy() || hasFloating()) {
+            ImprintPattern draft = new ImprintPattern(SIZE, SIZE, displayPixels());
+            if (!draft.equals(this.menu.imprintPattern()) || this.wallpaper != this.menu.imprintWallpaper()) {
+                this.rejectedDraft = draft;
+            }
+        }
         this.generation = this.menu.imprintSnapshotGeneration();
+        this.responseGeneration = this.menu.imprintResponseGeneration();
         this.authoritative = this.menu.imprintPattern();
         this.authoritativeWallpaper = this.menu.imprintWallpaper();
         this.pixels = expand(this.authoritative);
@@ -83,14 +98,20 @@ final class ImprintCanvas {
             this.generation = this.menu.imprintSnapshotGeneration();
             ImprintPattern server = this.menu.imprintPattern();
             boolean serverWallpaper = this.menu.imprintWallpaper();
-            ImprintPattern expected = this.submitted == null ? this.authoritative : this.submitted;
-            boolean expectedWallpaper = this.submitted == null ? this.authoritativeWallpaper : this.submittedWallpaper;
-            if (!expected.equals(server) || expectedWallpaper != serverWallpaper || !this.menu.modelEditable()) {
-                resetDrawing();
+            boolean response = this.responseGeneration != this.menu.imprintResponseGeneration();
+            this.responseGeneration = this.menu.imprintResponseGeneration();
+            // 资源槽等操作也会回传原画布，旧快照不能取消尚未得到压印响应的笔画。
+            if (response || !server.equals(this.authoritative) || serverWallpaper != this.authoritativeWallpaper
+                || !this.menu.modelEditable()) {
+                if (this.submitted == null || !this.submitted.equals(server) || this.submittedWallpaper != serverWallpaper
+                    || !this.menu.modelEditable()) {
+                    resetDrawing();
+                } else {
+                    this.authoritative = server;
+                    this.authoritativeWallpaper = serverWallpaper;
+                    this.submitted = null;
+                }
             }
-            this.authoritative = server;
-            this.authoritativeWallpaper = serverWallpaper;
-            this.submitted = null;
         }
         validateColors();
         if (this.dirty && this.submitted == null && this.strokeStart == null && this.menu.modelEditable()) {
@@ -470,18 +491,21 @@ final class ImprintCanvas {
         this.selection.all();
     }
 
-    private void paint(int x, int y) {
-        if (this.tool == Tool.ERASER) {
-            int radius = MEMORY.eraserRadius / 2;
-            for (int py = Math.max(0, y - radius); py <= Math.min(SIZE - 1, y + radius); py++) {
-                for (int px = Math.max(0, x - radius); px <= Math.min(SIZE - 1, x + radius); px++) {
-                    int dx = px - x;
-                    int dy = py - y;
-                    if (4 * (dx * dx + dy * dy) <= MEMORY.eraserRadius * MEMORY.eraserRadius && this.selection.contains(px, py)) {
-                        this.pixels[py * SIZE + px] = 0;
-                    }
+    static void eraseCircle(int[] pixels, ImprintSelection selection, int x, int y, int radius) {
+        for (int py = Math.max(0, y - radius); py <= Math.min(SIZE - 1, y + radius); py++) {
+            for (int px = Math.max(0, x - radius); px <= Math.min(SIZE - 1, x + radius); px++) {
+                int dx = px - x;
+                int dy = py - y;
+                if (dx * dx + dy * dy <= radius * radius && selection.contains(px, py)) {
+                    pixels[py * SIZE + px] = 0;
                 }
             }
+        }
+    }
+
+    private void paint(int x, int y) {
+        if (this.tool == Tool.ERASER) {
+            eraseCircle(this.pixels, this.selection, x, y, MEMORY.eraserRadius);
         } else if (this.selection.contains(x, y)) {
             int index = y * SIZE + x;
             int ink = color();
@@ -577,11 +601,15 @@ final class ImprintCanvas {
         recordChange(previous);
     }
 
-    private void recordChange(int[] previous) {
-        if (this.undo.size() == 32) {
-            this.undo.removeFirst();
+    private static void pushHistory(ArrayDeque<int[]> history, int[] pixels) {
+        while (history.size() >= 32) {
+            history.removeFirst();
         }
-        this.undo.addLast(previous);
+        history.addLast(pixels);
+    }
+
+    private void recordChange(int[] previous) {
+        pushHistory(this.undo, previous);
         this.redo.clear();
         this.dirty = true;
         synchronize();
@@ -594,18 +622,24 @@ final class ImprintCanvas {
     void undo(boolean forward) {
         if (this.floating != null && !forward) {
             this.redo.clear();
-            this.redo.addLast(this.floating.preview);
+            pushHistory(this.redo, this.floating.preview);
             cancelFloating();
             return;
         }
         commitFloating();
         ArrayDeque<int[]> source = forward ? this.redo : this.undo;
         if (!source.isEmpty()) {
-            (forward ? this.undo : this.redo).addLast(this.pixels);
+            pushHistory(forward ? this.undo : this.redo, this.pixels);
             this.pixels = source.removeLast();
             this.dirty = true;
             synchronize();
         }
+    }
+
+    void copyDraft(ImprintPattern draft) {
+        BitSet mask = new BitSet(SIZE * SIZE);
+        mask.set(0, SIZE * SIZE);
+        MEMORY.clipboard = new Clipboard(draft, mask, 0, 0);
     }
 
     boolean canPaste() {
@@ -651,25 +685,19 @@ final class ImprintCanvas {
             return;
         }
         copy();
-        FloatingSelection layer = this.floating;
-        int[] previous;
-        if (layer != null) {
-            previous = layer.undoSnapshot;
-            this.pixels = layer.baseCanvas.clone();
-            this.floating = null;
-            this.movingSelection = false;
-        } else {
-            previous = this.pixels.clone();
-            clearSelectedPixels(this.pixels);
-        }
+        eraseSelection();
         this.selection.clear();
-        recordChange(previous);
     }
 
     void eraseSelection() {
-        boolean fullyOutside = hasFloating() && !this.selection.active();
-        commitFloating();
-        if (fullyOutside) {
+        if (this.floating != null) {
+            // 移动时底图已挖去源选区，粘贴时底图完整保留，透明孔洞下的颜色无需重算。
+            FloatingSelection layer = this.floating;
+            this.pixels = layer.baseCanvas;
+            this.floating = null;
+            this.movingSelection = false;
+            this.selection.clear();
+            changed(layer.undoSnapshot);
             return;
         }
         int[] previous = this.pixels.clone();

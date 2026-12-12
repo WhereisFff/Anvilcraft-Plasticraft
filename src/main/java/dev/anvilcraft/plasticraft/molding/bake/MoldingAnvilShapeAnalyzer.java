@@ -4,6 +4,7 @@ import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
 import dev.anvilcraft.plasticraft.molding.model.MoldingGroup;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
+import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -106,84 +107,92 @@ public final class MoldingAnvilShapeAnalyzer {
             MIN_GIANT_BOTTOM_DEPTH
         );
 
-        for (int y = minimumY; y < maximumYExclusive; y++) {
-            if (layer(volume, y).isEmpty()) {
-                return MoldingAnvilShapeAnalysis.invalid("anvil_segments_disconnected");
-            }
-        }
-        for (int y = minimumY + 1; y < maximumYExclusive; y++) {
-            BitSet overlap = layer(volume, y - 1);
-            overlap.and(layer(volume, y));
-            if (overlap.isEmpty()) {
-                return MoldingAnvilShapeAnalysis.invalid("anvil_segments_disconnected");
-            }
+        // 相邻层分别有重叠时仍可能是两根断开的立柱。只接受从底部能到达的制品。
+        if (!connected(volume, cells)) {
+            return MoldingAnvilShapeAnalysis.invalid("anvil_segments_disconnected");
         }
 
-        boolean sawBottomThickness = false;
-        boolean sawMiddleThickness = false;
+        int layerSize = volume.sizeX() * volume.sizeZ();
+        BitSet[] layers = new BitSet[maximumYExclusive];
+        int[] topAreas = new int[maximumYExclusive];
+        BitSet top = new BitSet(layerSize);
+        for (int y = maximumY; y >= minimumY; y--) {
+            layers[y] = cells.get(y * layerSize, (y + 1) * layerSize);
+            top.or(layers[y]);
+            topAreas[y] = top.cardinality();
+        }
         boolean sawNeck = false;
-        boolean sawTop = false;
+        // 固定底段后，延长中段只会扩大中部投影并缩小顶部投影，不能使失败的分段重新合格。
         for (int bottomEnd = minimumY + MIN_BOTTOM_THICKNESS;
              bottomEnd <= maximumYExclusive - MIN_MIDDLE_THICKNESS - MIN_TOP_THICKNESS;
              bottomEnd++) {
             int bottomThickness = bottomEnd - minimumY;
-            BitSet bottomProjection = union(volume, minimumY, bottomEnd);
-            Bounds base = bounds(bottomProjection, volume.sizeZ());
-            if (base == null) continue;
-            sawBottomThickness = true;
-            for (int middleEnd = bottomEnd + MIN_MIDDLE_THICKNESS;
-                 middleEnd <= maximumYExclusive - MIN_TOP_THICKNESS;
-                 middleEnd++) {
-                int middleThickness = middleEnd - bottomEnd;
-                int topThickness = maximumYExclusive - middleEnd;
-                if (topThickness < MIN_TOP_THICKNESS || topThickness <= bottomThickness) continue;
-                sawMiddleThickness = true;
+            int middleEnd = bottomEnd + MIN_MIDDLE_THICKNESS;
+            int topThickness = maximumYExclusive - middleEnd;
+            if (topThickness <= bottomThickness) {
+                break;
+            }
+            BitSet middle = new BitSet(layerSize);
+            for (int y = bottomEnd; y < middleEnd; y++) {
+                middle.or(layers[y]);
+            }
+            Bounds middleBounds = bounds(middle, volume.sizeZ());
+            if (middleBounds == null || !strictlyInsideProjection(middle, bottomLayer, middleBounds, bottomBounds)) {
+                continue;
+            }
+            sawNeck = true;
+            int topArea = topAreas[middleEnd];
+            if (topArea + MAX_TOP_AREA_DEFICIT < bottomLayer.cardinality()) {
+                break;
+            }
+            return new MoldingAnvilShapeAnalysis(
+                true,
+                giant,
+                "",
+                minimumY,
+                maximumYExclusive,
+                totalThickness,
+                bottomThickness,
+                MIN_MIDDLE_THICKNESS,
+                topThickness,
+                bottomLayer.cardinality(),
+                middle.cardinality(),
+                topArea,
+                bottomBounds.width(),
+                bottomBounds.depth(),
+                middleBounds.width(),
+                middleBounds.depth()
+            );
+        }
+        return MoldingAnvilShapeAnalysis.invalid(sawNeck ? "anvil_top_not_wide" : "anvil_neck_not_narrow");
+    }
 
-                BitSet middleProjection = union(volume, bottomEnd, middleEnd);
-                Bounds middleBounds = bounds(middleProjection, volume.sizeZ());
-                if (middleBounds == null
-                    || !strictlyInside(middleBounds, bottomBounds)
-                    || !strictlyInsideProjection(
-                        middleProjection,
-                        bottomLayer,
-                        middleBounds,
-                        bottomBounds
-                    )) {
-                    continue;
+    private static boolean connected(MoldingVolumeMask volume, BitSet cells) {
+        BitSet remaining = (BitSet) cells.clone();
+        IntArrayFIFOQueue queue = new IntArrayFIFOQueue();
+        int start = remaining.nextSetBit(0);
+        queue.enqueue(start);
+        remaining.clear(start);
+        MoldingFaceDirection[] directions = MoldingFaceDirection.values();
+        while (!queue.isEmpty()) {
+            int cell = queue.dequeueInt();
+            int x = volume.xOf(cell);
+            int y = volume.yOf(cell);
+            int z = volume.zOf(cell);
+            for (MoldingFaceDirection direction : directions) {
+                int nx = x + direction.stepX();
+                int ny = y + direction.stepY();
+                int nz = z + direction.stepZ();
+                if (volume.containsCoordinate(nx, ny, nz)) {
+                    int next = volume.indexOf(nx, ny, nz);
+                    if (remaining.get(next)) {
+                        remaining.clear(next);
+                        queue.enqueue(next);
+                    }
                 }
-                sawNeck = true;
-
-                BitSet topProjection = union(volume, middleEnd, maximumYExclusive);
-                int topArea = topProjection.cardinality();
-                if (topArea + MAX_TOP_AREA_DEFICIT < bottomLayer.cardinality()) continue;
-                sawTop = true;
-
-                return new MoldingAnvilShapeAnalysis(
-                    true,
-                    giant,
-                    "",
-                    minimumY,
-                    maximumYExclusive,
-                    totalThickness,
-                    bottomThickness,
-                    middleThickness,
-                    topThickness,
-                    bottomLayer.cardinality(),
-                    middleProjection.cardinality(),
-                    topArea,
-                    bottomBounds.width(),
-                    bottomBounds.depth(),
-                    middleBounds.width(),
-                    middleBounds.depth()
-                );
             }
         }
-
-        if (!sawBottomThickness) return MoldingAnvilShapeAnalysis.invalid("anvil_bottom_too_thin");
-        if (!sawMiddleThickness) return MoldingAnvilShapeAnalysis.invalid("anvil_middle_too_thin");
-        if (!sawNeck) return MoldingAnvilShapeAnalysis.invalid("anvil_neck_not_narrow");
-        if (!sawTop) return MoldingAnvilShapeAnalysis.invalid("anvil_top_not_wide");
-        return MoldingAnvilShapeAnalysis.invalid("anvil_segments_invalid");
+        return remaining.isEmpty();
     }
 
     private static boolean hasMinimumNegativeBottom(EditableMoldingModel model) {
@@ -255,12 +264,6 @@ public final class MoldingAnvilShapeAnalyzer {
                 if (volume.get(x, y, z)) result.set(x * volume.sizeZ() + z);
             }
         }
-        return result;
-    }
-
-    private static BitSet union(MoldingVolumeMask volume, int minimumY, int maximumYExclusive) {
-        BitSet result = new BitSet(volume.sizeX() * volume.sizeZ());
-        for (int y = minimumY; y < maximumYExclusive; y++) result.or(layer(volume, y));
         return result;
     }
 
@@ -341,13 +344,6 @@ public final class MoldingAnvilShapeAnalyzer {
         BitSet remaining = (BitSet) layer.clone();
         remaining.andNot(visited);
         return remaining.isEmpty();
-    }
-
-    private static boolean strictlyInside(Bounds inner, Bounds outer) {
-        return inner.minX > outer.minX
-            && inner.maxX < outer.maxX
-            && inner.minZ > outer.minZ
-            && inner.maxZ < outer.maxZ;
     }
 
     private static Bounds bounds(BitSet projection, int sizeZ) {

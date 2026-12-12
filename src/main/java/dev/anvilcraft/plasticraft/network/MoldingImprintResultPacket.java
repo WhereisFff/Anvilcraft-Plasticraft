@@ -12,6 +12,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.UUID;
@@ -52,7 +53,13 @@ public record MoldingImprintResultPacket(BlockPos chamberPos, UUID sessionId, lo
     public void handleOnClient(Player player) {
         if (player.containerMenu instanceof PlasticMoldingChamberMenu menu && menu.isForChamber(this.chamberPos)
             && menu.sessionId().equals(this.sessionId)) {
-            menu.applyImprint(this.revision, this.pattern, this.wallpaper);
+            if (this.revision < menu.revision()) {
+                return;
+            }
+            if (this.revision > menu.revision() + 1 || !this.reason.isEmpty() && this.revision != menu.revision()) {
+                ClientPacketDistributor.sendToServer(new MoldingProjectionRequestPacket(this.chamberPos, menu.revision()));
+            }
+            menu.applyImprintResponse(this.revision, this.pattern, this.wallpaper);
             if (!this.reason.isEmpty()) {
                 menu.showTitleMessage(Component.translatable("message.anvilcraftplasticraft.molding." + this.reason));
             }

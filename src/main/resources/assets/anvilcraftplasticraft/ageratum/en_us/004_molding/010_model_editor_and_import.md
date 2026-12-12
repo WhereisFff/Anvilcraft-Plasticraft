@@ -72,7 +72,7 @@ The world stores up to 512 shared `.json` models below `anvilcraftplasticraft/bl
 
 ## Importing model files
 
-Open the model folder from Model Management, drop in a Minecraft Java `.json` or Blockbench `.bbmodel` file no larger than 1MiB, then refresh the model list. Cubes, groups, pivots and supported rotations come across; textures, animations and display transforms are omitted, and non-Cube geometry that cannot be converted is rejected
+Hold `Shift` and click the folder button to open the `imports/` directory for this server and world. If a blueprint is selected, a copy is exported to the adjacent `exports/` directory. Put Minecraft Java `.json` or Blockbench `.bbmodel` files up to 1 MiB each in the import directory. Refresh, review the destination, files and translations, then confirm. Refresh again to process additional batches of up to eight models. Source files stay on this device. Only model data is shared, including cubes, groups, pivots, inflation and supported rotations. Textures, animations and display transforms are omitted.
 
 An imported model outside the forming range is not scaled down to fit; its source dimensions are retained and it can be saved, loaded and edited, but it cannot be locked. A model that fits the range but sits outside the workspace is first offered a whole-model translation and imported after you confirm it
 

@@ -65,9 +65,13 @@ public final class MoldedPlasticFluidHandler implements MoldedFluidLayers, IFlui
             .filter(value -> MoldingProductTypes.holdsFluids(value.finalType()))
             .map(value -> {
                 PlasticCauldronLayout layout = PlasticCauldronLayout.of(value.finalType());
-                return layout == null
-                    ? Math.max(1, this.handle.fluids().size())
-                    : layout.fluidLayers();
+                if (layout != null) {
+                    return layout.fluidLayers();
+                }
+                List<FluidStack> fluids = this.handle.fluids();
+                boolean hasRoom = fluids.size() < MoldedPlasticContents.MAX_STORED_FLUIDS
+                    && fluids.stream().mapToLong(FluidStack::getAmount).sum() < value.capacity() * 1000L;
+                return Math.max(1, fluids.size() + (hasRoom ? 1 : 0));
             })
             .orElse(0);
     }
@@ -123,7 +127,13 @@ public final class MoldedPlasticFluidHandler implements MoldedFluidLayers, IFlui
 
     @Override
     public boolean isFluidValid(int tank, FluidStack stack) {
-        if (stack == null || stack.isEmpty() || tank < 0 || tank >= this.getTanks()) return false;
+        return stack != null && !stack.isEmpty() && tank >= 0 && tank < this.getTanks();
+    }
+
+    private boolean acceptsLayer(int tank, FluidStack stack) {
+        if (!this.isFluidValid(tank, stack)) {
+            return false;
+        }
         List<FluidStack> fluids = this.handle.fluids();
         if (tank < fluids.size()) {
             return FluidStack.isSameFluidSameComponents(fluids.get(tank), stack);
@@ -138,7 +148,7 @@ public final class MoldedPlasticFluidHandler implements MoldedFluidLayers, IFlui
     @Override
     public int insert(int index, FluidResource resource, int amount, TransactionContext tx) {
         TransferPreconditions.checkNonEmptyNonNegative(resource, amount);
-        if (!this.isFluidValid(index, resource.toStack(1))) {
+        if (!this.acceptsLayer(index, resource.toStack(1))) {
             return 0;
         }
         return this.insert(resource, amount, false, tx);
@@ -242,10 +252,10 @@ public final class MoldedPlasticFluidHandler implements MoldedFluidLayers, IFlui
         }
 
         private int layer(int index) {
-            if (this.bottom) {
+            List<FluidStack> fluids = MoldedPlasticFluidHandler.this.handle.fluids();
+            if (this.bottom || index >= fluids.size()) {
                 return index;
             }
-            List<FluidStack> fluids = MoldedPlasticFluidHandler.this.handle.fluids();
             long sum = 0;
             for (int layer = 0; layer < fluids.size(); layer++) {
                 sum += fluids.get(layer).getAmount();
@@ -273,14 +283,7 @@ public final class MoldedPlasticFluidHandler implements MoldedFluidLayers, IFlui
 
         @Override
         public boolean isFluidValid(int index, FluidStack resource) {
-            if (index < 0 || index >= this.getTanks() || resource.isEmpty()) {
-                return false;
-            }
-            int physical = this.layer(index);
-            if (MoldedPlasticFluidHandler.this.handle.fluids().isEmpty()) {
-                return index == 0;
-            }
-            return physical >= 0 && MoldedPlasticFluidHandler.this.isFluidValid(physical, resource);
+            return MoldedPlasticFluidHandler.this.isFluidValid(index, resource);
         }
 
         @Override

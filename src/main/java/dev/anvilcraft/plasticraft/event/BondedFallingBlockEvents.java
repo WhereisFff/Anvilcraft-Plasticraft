@@ -2,6 +2,9 @@ package dev.anvilcraft.plasticraft.event;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
+import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticStorageHandle;
 import dev.dubhe.anvilcraft.block.workstation.GiantAnvilBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -10,6 +13,7 @@ import net.minecraft.world.level.block.FallingBlock;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.level.BlockDropsEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
@@ -20,6 +24,22 @@ import java.util.List;
 @EventBusSubscriber(modid = AnvilcraftPlasticraft.MOD_ID)
 public final class BondedFallingBlockEvents {
     private BondedFallingBlockEvents() {
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void dropBondedTank(BlockDropsEvent event) {
+        if (event.isCanceled() || !(event.getBlockEntity() instanceof BondedEntityBlockEntity bonded)) {
+            return;
+        }
+        var source = MoldedPlasticData.get(bonded.getStoredDropStack()).flatMap(MoldedPlasticData::storageId);
+        if (source.isEmpty()) {
+            return;
+        }
+        for (var drop : event.getDrops()) {
+            var stack = drop.getItem();
+            MoldedPlasticData.get(stack).filter(data -> data.storageId().equals(source)).ifPresent(data ->
+                MoldedPlasticData.set(stack, MoldedPlasticStorageHandle.detachTank(data)));
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

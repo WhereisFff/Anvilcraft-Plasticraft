@@ -40,10 +40,14 @@ public final class MoldedPlasticCrateAccess {
     private MoldedPlasticCrateAccess() {
     }
 
+    private static boolean canReach(ServerPlayer player, UniversalPlasticEntity entity) {
+        return !player.isSpectator() && player.level() == entity.level() && !entity.isRemoved()
+            && entity.getBoundingBox().distanceToSqr(player.getEyePosition()) <= 64;
+    }
+
     public static long open(ServerPlayer player, UniversalPlasticEntity entity, @Nullable BlockPos bondedPos) {
-        if (player.isSpectator() || player.level() != entity.level()
-            || player.position().distanceToSqr(entity.getBoundingBox().getCenter()) > 64) {
-            throw new IllegalArgumentException("Player cannot access this plastic crate");
+        if (!canReach(player, entity)) {
+            return 0;
         }
         MoldedPlasticCrateStorage storage = entity.getMoldedItemHandler().crateStorage(true).orElseThrow();
         long source = new BlockPos(-33_554_432, -2_048, nextSource++ & 0x1FFFFFF).asLong();
@@ -80,9 +84,8 @@ public final class MoldedPlasticCrateAccess {
             return null;
         }
         MoldedPlasticData data = entity.getMoldedData().orElse(null);
-        if (entity.isRemoved() || data == null || !MoldingProductTypes.isCrate(data.finalType())
-            || !data.storageId().filter(session.storageId()::equals).isPresent()
-            || player.position().distanceToSqr(entity.getBoundingBox().getCenter()) > 64) {
+        if (!canReach(player, entity) || data == null || !MoldingProductTypes.isCrate(data.finalType())
+            || !data.storageId().filter(session.storageId()::equals).isPresent()) {
             return null;
         }
         return new Source(entity, session.storageId());

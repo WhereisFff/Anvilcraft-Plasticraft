@@ -12,7 +12,6 @@ import dev.anvilcraft.plasticraft.inventory.PlasticMoldingChamberMenu;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.bake.BakedMoldingModel;
-import dev.anvilcraft.plasticraft.molding.bake.ManufacturedMoldingGeometry;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintDisk;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintCycle;
@@ -37,7 +36,7 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingCommand;
 import dev.anvilcraft.plasticraft.molding.model.MoldingModelBounds;
 import dev.anvilcraft.plasticraft.molding.model.MoldingModelPersistence;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
-import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticSurfaceAdapter;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.session.MoldingSessionSnapshot;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductPreview;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
@@ -550,11 +549,18 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     }
 
     public boolean hasEnclosedFormingRegion() {
-        return this.printingComponentPresent();
+        return this.activeFormingMode() == MoldingFormingMode.PRINTING && this.printingComponentPresent();
     }
 
     public boolean hasImprintPlatformRegion() {
-        return this.imprintingComponentPresent();
+        return this.activeFormingMode() == MoldingFormingMode.IMPRINTING && this.imprintingComponentPresent();
+    }
+
+    public boolean canInstallComponent(MoldingFormingMode mode) {
+        if (this.printingDischargeOpen || this.isLocked() && this.cycleFormingMode != mode) {
+            return false;
+        }
+        return mode != MoldingFormingMode.PRINTING || !(this.level instanceof ServerLevel) || this.regionIsClear();
     }
 
     /** 出料只对当前这件塑料制品放开成型区碰撞，舱顶和其他实体仍站得住。 */
@@ -865,7 +871,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
                 if (MoldingProductTypes.isImprint(next.requestedType())) {
                     return EditOutcome.rejected("type_requires_imprinting", this);
                 }
-                MoldingModelBaker.bake(next);
+                if (MoldingModelBaker.bake(next).budgetExceeded()) {
+                    return EditOutcome.rejected("model_too_complex", this);
+                }
                 pushHistory(this.undoHistory, this.model);
                 this.redoHistory.clear();
             }
@@ -910,6 +918,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         if (this.formingMode() == MoldingFormingMode.IMPRINTING || MoldingProductTypes.isImprint(this.model.requestedType())) {
             return MachineOutcome.rejected("not_editable");
         }
+        if (this.bakedModel.budgetExceeded()) {
+            return MachineOutcome.rejected("model_too_complex");
+        }
         if (this.bakedModel.analysis().empty()) return MachineOutcome.rejected("empty_model");
         boolean creativeOverride = this.findResourceSlot(MoldingResourceFilter.CREATIVE_GENERATOR) >= 0;
         int alloySlot = this.findResourceSlot(MoldingResourceFilter.MULTIPHASE_TRANSCENDIUM);
@@ -931,11 +942,11 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
             return MachineOutcome.rejected("type_" + typeValidation.reason());
         }
         try {
-            ManufacturedMoldingGeometry fullShape = MoldingModelBaker.createManufacturedGeometry(
-                this.model,
-                1.0D
+            MoldedPlasticData product = MoldedPlasticData.manufacture(
+                this.model, this.bakedModel, this.stagingFluid(), this.batchFluidCapacity(), typeOverride, creativeOverride
             );
-            MoldedPlasticSurfaceAdapter.adapt(fullShape.surfaceMesh());
+            product.plasticSurfaces();
+            product.geometry();
         } catch (RuntimeException exception) {
             AnvilcraftPlasticraft.LOGGER.debug(
                 "Rejected over-complex molding model at {}",
@@ -1325,7 +1336,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         if (this.moldedClayBalls != 0) return MachineOutcome.rejected("reserved_clay");
         if (this.formingFluidAmount() != 0) return MachineOutcome.rejected("drain_batch_first");
         try {
-            MoldingModelBaker.bake(replacement);
+            if (MoldingModelBaker.bake(replacement).budgetExceeded()) {
+                return MachineOutcome.rejected("model_too_complex");
+            }
             this.undoHistory.clear();
             this.redoHistory.clear();
             this.applyModel(replacement, true);
@@ -1337,7 +1350,8 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     }
 
     public Optional<MoldingProcessSnapshot> beginProcessing() {
-        if (this.cycleFormingMode != MoldingFormingMode.CASTING || MoldingProductTypes.requiresPrinting(this.model.requestedType())) {
+        if (this.cycleFormingMode != MoldingFormingMode.CASTING || this.formingMode() != MoldingFormingMode.CASTING
+            || MoldingProductTypes.requiresPrinting(this.model.requestedType())) {
             return Optional.empty();
         }
         return this.beginProcessingTransaction();
@@ -1391,6 +1405,14 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
 
     public Optional<MoldingProcessSnapshot> activeProcessingSnapshot() {
         return Optional.ofNullable(this.processingSnapshot);
+    }
+
+    public void rejectPrintingOutput(MoldingProcessSnapshot snapshot) {
+        if (this.abortProcessing(snapshot)) {
+            this.printingProgress = 0;
+            this.setWaitReason(MoldingWaitReason.INVALID_MODEL);
+            this.syncProductionState(false);
+        }
     }
 
     public void waitForPrintingOutput() {
@@ -1640,7 +1662,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         this.printingDischargeProductId = product.getUUID();
         this.setPrintingDischargeOpen(true);
         this.setPrintingDoorState(MoldingPrintingDoorState.OPENING);
-        product.setNoGravity(true);
+        product.holdForPrinting(this.printingDoorDuration);
         this.setWaitReason(MoldingWaitReason.PRINTING_OUTPUT_PENDING);
         return true;
     }
@@ -1715,7 +1737,19 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
 
     public void dropContents() {
         if (this.level == null || this.level.isClientSide()) return;
-        Containers.dropContents(this.level, this.worldPosition, this.inventory);
+        if (this.printingDischargeOpen && this.level instanceof ServerLevel server) {
+            UniversalPlasticEntity product = this.findPrintingDischargeProduct(server);
+            if (product != null) {
+                product.releaseFromPrinter();
+            }
+        }
+        for (int slot = 0; slot < this.inventory.getContainerSize(); slot++) {
+            ItemStack stack = this.inventory.getItem(slot);
+            while (!stack.isEmpty()) {
+                Containers.dropItemStack(this.level, this.worldPosition.getX(), this.worldPosition.getY(), this.worldPosition.getZ(),
+                    stack.split(stack.getMaxStackSize()));
+            }
+        }
         this.inventory.clearContent();
         this.dropClayInRegion(this.moldedClayBalls);
         this.moldedClayBalls = 0;
@@ -1855,7 +1889,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         if (this.printingDoorState == MoldingPrintingDoorState.OPENING) {
             if (!this.printingDoorAnimationComplete()) return true;
             UniversalPlasticEntity product = this.findPrintingDischargeProduct(serverLevel);
-            if (product != null) product.setNoGravity(false);
+            if (product != null) {
+                product.releaseFromPrinter();
+            }
             this.setPrintingDoorState(MoldingPrintingDoorState.OPEN);
             return true;
         }
@@ -1874,6 +1910,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
             return true;
         }
         UniversalPlasticEntity product = this.findPrintingDischargeProduct(serverLevel);
+        if (product == null && !this.regionEntitiesLoaded(serverLevel)) {
+            return true;
+        }
         if (product != null && product.isAlive() && this.isInsideFormingRegion(product)) return true;
         this.setPrintingDoorState(MoldingPrintingDoorState.CLOSING);
         return true;
@@ -1881,15 +1920,20 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
 
     private @Nullable UniversalPlasticEntity findPrintingDischargeProduct(ServerLevel level) {
         if (this.printingDischargeProductId == null) return null;
-        AABB searchBounds = PlasticMoldingChamberStructure.regionBounds(
-            this.worldPosition,
-            this.getBlockState().getValue(PlasticMoldingChamberBlock.FACING)
-        ).inflate(1.0D);
-        return level.getEntitiesOfClass(
-            UniversalPlasticEntity.class,
-            searchBounds,
-            product -> product.isAlive() && product.getUUID().equals(this.printingDischargeProductId)
-        ).stream().findFirst().orElse(null);
+        return level.getEntity(this.printingDischargeProductId) instanceof UniversalPlasticEntity product
+            && product.isAlive() ? product : null;
+    }
+
+    private boolean regionEntitiesLoaded(ServerLevel server) {
+        BlockPos center = this.worldPosition.relative(this.getBlockState().getValue(PlasticMoldingChamberBlock.FACING).getOpposite(), 2);
+        for (int x = (center.getX() - 1) >> 4; x <= (center.getX() + 1) >> 4; x++) {
+            for (int z = (center.getZ() - 1) >> 4; z <= (center.getZ() + 1) >> 4; z++) {
+                if (!server.areEntitiesLoaded(ChunkPos.pack(x, z))) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private boolean isInsideFormingRegion(UniversalPlasticEntity product) {
@@ -2058,6 +2102,23 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     }
 
     private void tickMachine() {
+        if (this.isLocked() && this.machineState != PlasticMoldingMachineState.WAITING_NEXT_CYCLE) {
+            if (this.cycleFormingMode == MoldingFormingMode.CASTING && this.formingMode() != MoldingFormingMode.CASTING) {
+                this.setWaitReason(MoldingWaitReason.STRUCTURE_INCOMPLETE);
+                return;
+            }
+            if (this.cycleFormingMode == MoldingFormingMode.PRINTING) {
+                if (this.waitReason == MoldingWaitReason.INVALID_MODEL || this.stopInterruptedPrinting()) {
+                    return;
+                }
+                if (this.level == null || !PlasticMoldingChamberStructure.isComplete(
+                    this.level, this.worldPosition, this.getBlockState().getValue(PlasticMoldingChamberBlock.FACING)
+                )) {
+                    this.setWaitReason(MoldingWaitReason.STRUCTURE_INCOMPLETE);
+                    return;
+                }
+            }
+        }
         switch (this.machineState) {
             case EDITABLE -> {
             }
@@ -2067,7 +2128,14 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
                 }
                 if (this.imprintCycle != null) {
                     this.tickImprint(serverLevel, this.imprintCycle);
-                } else if (this.isPrintingProcess() && !this.stopInterruptedPrinting()) {
+                } else if (this.isPrintingProcess()) {
+                    if (!this.regionIsClear()) {
+                        this.setWaitReason(MoldingWaitReason.REGION_BLOCKED);
+                        return;
+                    }
+                    if (this.waitReason == MoldingWaitReason.REGION_BLOCKED || this.waitReason == MoldingWaitReason.STRUCTURE_INCOMPLETE) {
+                        this.setWaitReason(MoldingWaitReason.PROCESSING);
+                    }
                     PlasticMoldingAnvilProcessor.tickPrinting(serverLevel, this);
                 }
             }
@@ -2656,7 +2724,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         };
     }
 
-    private boolean isWriter(ServerPlayer player, UUID sessionId) {
+    public boolean isWriter(ServerPlayer player, UUID sessionId) {
         this.expireLease(player.level().getGameTime());
         return this.writerPlayerId != null
             && this.writerSessionId != null

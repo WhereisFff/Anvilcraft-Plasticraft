@@ -74,7 +74,6 @@ import dev.anvilcraft.plasticraft.network.MoldingBlueprintRenamePacket;
 import dev.anvilcraft.plasticraft.network.MoldingEditPacket;
 import dev.anvilcraft.plasticraft.network.MoldingHeartbeatPacket;
 import dev.anvilcraft.plasticraft.network.MoldingMachinePacket;
-import dev.anvilcraft.plasticraft.network.MoldingReleasePacket;
 import dev.anvilcraft.plasticraft.network.MoldingTakeoverPacket;
 import dev.dubhe.anvilcraft.client.support.RenderSupport;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
@@ -179,6 +178,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private static final GuiRect[] RESOURCE_FRAMES = {
         new GuiRect(40, 178, 20, 20), new GuiRect(62, 178, 20, 20)
     };
+    private static final int CLAY_LIMIT_INDEX = RESOURCE_FRAMES.length;
     private static final Identifier CLAY_TEXTURE = Identifier.withDefaultNamespace("block/clay");
     private static final GuiRect ENERGY_BAR_RECT = new GuiRect(8, 1, 18, 11);
     private static final int[] EMPTY_FE_STRIPE = {0xFF3D0000, 0xFF480000, 0xFF520000, 0xFF490000, 0xFF400000};
@@ -261,7 +261,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private static final Identifier ERASER_SLIDER = widget("eraser_radius_slider.png");
     private static final FontDescription STORAGE_DIGITS = new FontDescription.Resource(Identifier.fromNamespaceAndPath("anvilcraft", "small"));
 
-    private final MoldingViewportBackend viewportBackend = new MoldingViewportRenderer();
+    private MoldingViewportBackend viewportBackend = new MoldingViewportRenderer();
     private final MoldingCamera camera = new MoldingCamera();
     private final MoldingEditorController editor;
     private final ImprintCanvas canvas;
@@ -325,7 +325,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private int typeScrollRow;
     private int blueprintScrollRow;
     private long seenBlueprintListGeneration = -1L;
-    private String selectedBlueprintFileId = "";
+    private @Nullable MoldingBlueprintSummary blueprintSelection;
     private long dynamicSceneRevision;
     @Nullable
     private EditorSceneMesh cachedScene;
@@ -367,14 +367,14 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     @Nullable
     private EditBox blueprintRenameField;
     private String renamingBlueprintFileId = "";
-    private long renamingBlueprintRevision;
+    private long renamingBlueprintToken;
     private boolean contextMenuOpen;
     private @Nullable MoldingResourceFilterMenu resourceFilterMenu;
     private int handledResourceButton = -1;
     private int filterMenuSlot;
-    private final int[] requestedResourceLimit = new int[2];
-    private final int[] sentResourceLimit = new int[2];
-    private final long[] resourceLimitRevision = new long[2];
+    private final int[] requestedResourceLimit = new int[CLAY_LIMIT_INDEX + 1];
+    private final int[] sentResourceLimit = new int[CLAY_LIMIT_INDEX + 1];
+    private final long[] resourceLimitRevision = new long[CLAY_LIMIT_INDEX + 1];
     private int contextMenuX;
     private int contextMenuY;
     private int cameraDragButton = -1;
@@ -390,10 +390,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     @Nullable
     private MoldingBlueprintSummary pressedBlueprint;
     private @Nullable Path pressedTextureFile;
-    private boolean lockConfirmation;
-    private int lockClayRequirement;
+    private @Nullable LockConfirmation lockConfirmation;
     @Nullable
     private DiskConfirmation diskConfirmation;
+    private ItemStack cachedDisk = ItemStack.EMPTY;
+    private Optional<MoldingBlueprint> cachedDiskModel = Optional.empty();
     private double elementScrollbarGrabOffset;
     private double typeScrollbarGrabOffset;
     private double blueprintScrollbarGrabOffset;
@@ -449,6 +450,16 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     }
 
     @Override
+    public void added() {
+        super.added();
+        // 配方页返回时复用同一个界面，之前的 GPU 资源已经释放。
+        if (this.removed) {
+            this.viewportBackend = new MoldingViewportRenderer();
+            this.removed = false;
+        }
+    }
+
+    @Override
     protected void init() {
         String typeQuery = this.leftSearch == null ? "" : this.leftSearch.getValue();
         String blueprintQuery = this.rightSearch == null ? "" : this.rightSearch.getValue();
@@ -469,7 +480,13 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         this.leftSearch.setResponder(ignored -> this.typeScrollRow = 0);
         this.rightSearch = createOverlaySearchBox(imprinting()
             ? ImprintTextureBrowser.PREFIX + "search" : "screen.anvilcraftplasticraft.molding.search_json");
-        this.rightSearch.setResponder(ignored -> this.blueprintScrollRow = 0);
+        this.rightSearch.setResponder(ignored -> {
+            this.blueprintScrollRow = 0;
+            if (!imprinting() && selectedBlueprint().isEmpty()) {
+                this.blueprintSelection = null;
+                this.diskConfirmation = null;
+            }
+        });
         this.leftSearch.setValue(typeQuery);
         this.rightSearch.setValue(blueprintQuery);
         this.outlinerSearch = createSearchBox(Component.translatable("screen.anvilcraftplasticraft.molding.workspace.search"));
@@ -793,6 +810,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         if (this.resourceFilterMenu != null && !this.resourceFilterMenu.available(this.menu)) {
             this.resourceFilterMenu = null;
         }
+        if (this.lockConfirmation != null && (!this.menu.modelEditable() || !this.lockConfirmation.equals(currentLockTerms()))) {
+            cancelLockConfirmation();
+        }
         if (!this.minecraft.isWindowActive()) {
             this.modeRoller.cancelDrag();
             cancelLockConfirmation();
@@ -847,6 +867,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 updateLayout();
             }
         }
+        recoverRejectedDraft();
         this.modeRoller.synchronize();
         synchronizeResourceLimit();
         if (this.closeAfterSync && !hasRequestedResourceLimit() && !this.modeRoller.hasUnsentMode()
@@ -1295,18 +1316,16 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             && scrollY != 0.0D
             && this.menu.writable()) {
             int step = Minecraft.getInstance().hasShiftDown() ? 5 : 1;
+            int limit = displayedResourceLimit(CLAY_LIMIT_INDEX);
             int next = Math.clamp(
-                this.menu.clayLimit() + (int) Math.signum(scrollY) * step,
+                limit + (int) Math.signum(scrollY) * step,
                 PlasticMoldingChamberBlockEntity.CLAY_LIMIT_MIN,
                 PlasticMoldingChamberBlockEntity.CLAY_LIMIT_MAX
             );
-            if (next != this.menu.clayLimit()) {
-                this.canvas.afterSync(() -> {
-                    sendMachinePacket(this.menu, MoldingMachineAction.SET_CLAY_LIMIT, next);
-                    if (this.menu.writable() && next != this.menu.clayLimit()) {
-                        playScrollTick();
-                    }
-                });
+            if (next != limit) {
+                this.requestedResourceLimit[CLAY_LIMIT_INDEX] = next;
+                synchronizeResourceLimit();
+                playScrollTick();
             }
             return true;
         }
@@ -1323,15 +1342,24 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     }
 
     private boolean hasRequestedResourceLimit() {
-        return this.requestedResourceLimit[0] != 0 || this.requestedResourceLimit[1] != 0;
+        for (int requested : this.requestedResourceLimit) {
+            if (requested != 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private int displayedResourceLimit(int index) {
-        return this.requestedResourceLimit[index] == 0 ? this.menu.resourceLimit(index) : this.requestedResourceLimit[index];
+        return this.requestedResourceLimit[index] == 0 ? actualResourceLimit(index) : this.requestedResourceLimit[index];
+    }
+
+    private int actualResourceLimit(int index) {
+        return index == CLAY_LIMIT_INDEX ? this.menu.clayLimit() : this.menu.resourceLimit(index);
     }
 
     private void synchronizeResourceLimit() {
-        for (int index = 0; index < RESOURCE_FRAMES.length; index++) {
+        for (int index = 0; index < this.requestedResourceLimit.length; index++) {
             synchronizeResourceLimit(index);
             if (this.sentResourceLimit[index] != 0) {
                 break;
@@ -1348,7 +1376,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             this.sentResourceLimit[index] = 0;
             return;
         }
-        int actual = this.menu.resourceLimit(index);
+        int actual = actualResourceLimit(index);
         if (!this.canvas.readyForMachineAction()
             || this.sentResourceLimit[index] != 0 && actual != this.sentResourceLimit[index]
             && this.resourceLimitRevision[index] == this.menu.revision()) {
@@ -1362,7 +1390,8 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         // 等上一档得到确认，再发送滚轮累积的目标值，避免连续滚动丢失步数。
         this.sentResourceLimit[index] = this.requestedResourceLimit[index];
         this.resourceLimitRevision[index] = this.menu.revision();
-        MoldingMachineAction action = index == 0 ? MoldingMachineAction.SET_RESOURCE_LIMIT : MoldingMachineAction.SET_RESOURCE_LIMIT_2;
+        MoldingMachineAction action = index == CLAY_LIMIT_INDEX ? MoldingMachineAction.SET_CLAY_LIMIT
+            : index == 0 ? MoldingMachineAction.SET_RESOURCE_LIMIT : MoldingMachineAction.SET_RESOURCE_LIMIT_2;
         sendMachineAction(action, this.sentResourceLimit[index]);
     }
 
@@ -1636,17 +1665,39 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             || mouseY >= this.topPos + LOGICAL_HEIGHT;
     }
 
+    private boolean recoverRejectedDraft() {
+        ImprintPattern draft = this.canvas.takeRejectedDraft();
+        if (draft == null) {
+            return false;
+        }
+        this.closeAfterSync = false;
+        cancelLockConfirmation();
+        if (!this.textures.export(draft, "message.anvilcraftplasticraft.molding.imprint_rejected_copy")) {
+            this.canvas.copyDraft(draft);
+            this.menu.showTitleMessage(Component.translatable("message.anvilcraftplasticraft.molding.imprint_rejected_clipboard"));
+        }
+        return true;
+    }
+
     @Override
     public void onClose() {
-        if (imprinting() && !imprintReadOnly()) {
+        if (this.seenImprinting && !imprinting()) {
+            this.canvas.reset();
+        }
+        if (imprinting()) {
             this.imprintTools.cancel();
-            this.canvas.finish();
-            this.canvas.commitFloating();
-            this.canvas.synchronize();
-            if (this.canvas.busy() || this.textures.loading()) {
-                this.closeAfterSync = true;
-                return;
+            if (!imprintReadOnly()) {
+                this.canvas.finish();
+                this.canvas.commitFloating();
             }
+            this.canvas.synchronize();
+        }
+        if (recoverRejectedDraft()) {
+            return;
+        }
+        if (imprinting() && !imprintReadOnly() && (this.canvas.busy() || this.textures.loading())) {
+            this.closeAfterSync = true;
+            return;
         }
         this.modeRoller.synchronize();
         if (this.modeRoller.hasUnsentMode() || hasRequestedResourceLimit()) {
@@ -1662,13 +1713,6 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             return;
         }
         this.removed = true;
-        if (this.minecraft != null && this.minecraft.getConnection() != null) {
-            ClientPacketDistributor.sendToServer(new MoldingReleasePacket(
-                this.menu.chamberPos(),
-                this.menu.sessionId(),
-                this.editor.authoritativeRevision()
-            ));
-        }
         this.viewportBackend.close();
         this.textures.clear();
         this.colorPanel.close();
@@ -2829,7 +2873,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         boolean pressed = enabled && isChamberControlPressed(ChamberControl.OPERATE, rect, mouseX, mouseY);
         boolean editable = this.menu.machineState() == PlasticMoldingMachineState.EDITABLE;
         boolean oversized = editable && !modelFitsCurrentWorkspace() && !creativeOverrideActive();
-        int stateFrame = !editable ? 2 : oversized ? 0 : this.lockConfirmation ? 1 : 0;
+        int stateFrame = !editable ? 2 : oversized ? 0 : this.lockConfirmation != null ? 1 : 0;
         int interactionFrame = pressed ? 2 : hovered && enabled ? 1 : 0;
         this.operateButton.render(graphics, this.leftPos + rect.x, this.topPos + rect.y, stateFrame * 3 + interactionFrame);
         if (!enabled) {
@@ -2864,18 +2908,18 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             } else {
                 String tooltipKey = !editable
                     ? "screen.anvilcraftplasticraft.molding.unlock"
-                    : this.lockConfirmation
+                    : this.lockConfirmation != null
                         ? "screen.anvilcraftplasticraft.molding.lock_confirm"
                         : "screen.anvilcraftplasticraft.molding.lock";
                 lines.add(Component.translatable(tooltipKey));
             }
-            if (editable && this.lockConfirmation && typeValidation.isEmpty()
+            if (editable && this.lockConfirmation != null && typeValidation.isEmpty()
                 && modelFitsCurrentWorkspace()
                 && this.menu.formingMode() == MoldingFormingMode.CASTING) {
                 lines.add(Component.translatable(
                     "screen.anvilcraftplasticraft.molding.clay_lock_status",
                     this.menu.getSlot(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getItem().getCount(),
-                    this.lockClayRequirement
+                    currentClayRequirement()
                 ));
             }
             this.hoveredControlTooltip = List.copyOf(lines);
@@ -2959,7 +3003,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 capacity - clayVolume
             ));
             lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.clay_balls",
-                clayCount, this.menu.clayLimit(), clayVolume));
+                clayCount, displayedResourceLimit(CLAY_LIMIT_INDEX), clayVolume));
             boolean printing = displayedFormingMode() == MoldingFormingMode.PRINTING;
             if (!printing && this.menu.requiredClayBalls() > 0) {
                 lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.molded_clay",
@@ -3212,7 +3256,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         }
         ItemStack disk = diskStack();
         boolean hasDisk = MoldingBlueprintDisk.isStructureDisk(disk);
-        boolean hasBlueprint = MoldingBlueprintDisk.read(disk).isPresent();
+        boolean hasBlueprint = diskModel(disk).isPresent();
         drawThreeFrameAtlas(
             graphics,
             load,
@@ -3367,6 +3411,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private void renderBlueprintOverlay(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         List<MoldingBlueprintSummary> filtered = filteredBlueprints();
         clampBlueprintScroll(filtered.size());
+        if (this.blueprintRenameField.isVisible()) {
+            positionBlueprintRenameField();
+        }
         int visibleRows = Math.min(
             BLUEPRINT_VISIBLE_ROWS,
             Math.max(0, filtered.size() - this.blueprintScrollRow)
@@ -3375,7 +3422,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             GuiRect entry = blueprintEntryRect(row);
             int index = this.blueprintScrollRow + row;
             MoldingBlueprintSummary summary = filtered.get(index);
-            boolean selected = summary.fileId().equals(this.selectedBlueprintFileId);
+            boolean selected = isSelectedBlueprint(summary);
             boolean renaming = summary.fileId().equals(this.renamingBlueprintFileId)
                 && this.blueprintRenameField != null
                 && this.blueprintRenameField.isVisible();
@@ -3892,7 +3939,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 openBlueprintRename(summary);
                 return true;
             }
-            this.selectedBlueprintFileId = summary.fileId();
+            this.blueprintSelection = summary;
             writeSelectedBlueprintToDisk(summary);
             return true;
         }
@@ -3935,7 +3982,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             return;
         }
         var action = imprinting() ? MoldingBlueprintDiskAction.LOAD_IMPRINT : MoldingBlueprintDiskAction.LOAD;
-        if (imprinting() ? !MoldingBlueprintDisk.hasImprint(disk) : MoldingBlueprintDisk.read(disk).isEmpty()) {
+        if (imprinting() ? !MoldingBlueprintDisk.hasImprint(disk) : diskModel(disk).isEmpty()) {
             return;
         }
         String token = MoldingBlueprintDisk.stateToken(disk);
@@ -3945,7 +3992,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             sendDiskAction(action, "", 0L, token, false);
             return;
         }
-        boolean hasDraft = imprinting() ? this.canvas.hasInk() : !this.menu.model().isEmpty();
+        boolean hasDraft = imprinting() ? this.canvas.hasInk() : this.menu.model().hasDraft();
         if (hasDraft && !confirmationMatches(action, "", token)) {
             this.diskConfirmation = new DiskConfirmation(
                 action,
@@ -3965,7 +4012,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         }
         ItemStack disk = diskStack();
         if (imprinting() && (disk.isEmpty() || shiftDown)) {
-            this.textures.export(this.menu.imprintPattern());
+            this.textures.export(this.menu.imprintPattern(), ImprintTextureBrowser.PREFIX + "exported");
             return;
         }
         if (!MoldingBlueprintDisk.isStructureDisk(disk)) return;
@@ -3992,15 +4039,16 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             return;
         }
         String token = MoldingBlueprintDisk.stateToken(disk);
-        MoldingBlueprint existing = MoldingBlueprintDisk.read(disk).orElse(null);
+        MoldingBlueprint existing = diskModel(disk).orElse(null);
         boolean different = !token.isEmpty()
             && (existing == null
-                || !existing.modelHash().equals(summary.modelHash())
+                || !existing.contentHash().equals(summary.contentHash())
                 || !existing.name().equals(summary.name()));
-        if (different && !confirmationMatches(MoldingBlueprintDiskAction.WRITE_SHARED, summary.fileId(), token)) {
+        String fileKey = summary.fileId() + "#" + summary.fileToken();
+        if (different && !confirmationMatches(MoldingBlueprintDiskAction.WRITE_SHARED, fileKey, token)) {
             this.diskConfirmation = new DiskConfirmation(
                 MoldingBlueprintDiskAction.WRITE_SHARED,
-                summary.fileId(),
+                fileKey,
                 token,
                 this.menu.revision()
             );
@@ -4008,16 +4056,16 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 existing == null
                     ? Component.translatable("screen.anvilcraftplasticraft.molding.disk.other_data").getString()
                     : existing.name(),
-                existing == null ? null : existing.model(),
+                existing == null ? "?" : existing.contentHash().substring(0, 8),
                 summary.displayName(),
-                summary.modelHash()
+                summary.contentHash()
             );
             return;
         }
         sendDiskAction(
             MoldingBlueprintDiskAction.WRITE_SHARED,
             summary.fileId(),
-            summary.fileRevision(),
+            summary.fileToken(),
             token,
             different
         );
@@ -4053,7 +4101,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             this.menu.revision(),
             action,
             summary.fileId(),
-            summary.fileRevision()
+            summary.fileToken()
         ));
     }
 
@@ -4064,7 +4112,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             this.menu.revision(),
             MoldingBlueprintLibraryAction.OPEN,
             summary == null ? "" : summary.fileId(),
-            summary == null ? 0L : summary.fileRevision()
+            summary == null ? 0L : summary.fileToken()
         ));
     }
 
@@ -4152,10 +4200,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             case DISK_LOAD -> imprinting() ? this.menu.modelEditable() && !this.canvas.busy()
                 && (this.textures.hasPreview() ? allImprintPigments() && !this.textures.blocksPrint()
                     : MoldingBlueprintDisk.hasImprint(diskStack()))
-                : MoldingBlueprintDisk.read(diskStack()).isPresent();
+                : diskModel(diskStack()).isPresent();
             case DISK_STORE -> imprinting() ? this.menu.modelEditable() && !this.canvas.busy() && this.canvas.hasInk()
                 && !this.textures.blocksPrint() : MoldingBlueprintDisk.isStructureDisk(diskStack());
-            case BLUEPRINT_PIN, BLUEPRINT_COPY, BLUEPRINT_DELETE -> imprinting() ? selectedTextureFile() != null : summary != null;
+            case BLUEPRINT_PIN, BLUEPRINT_COPY, BLUEPRINT_DELETE -> imprinting() ? selectedTextureFile() != null
+                : summary != null && selectedBlueprint().filter(summary::equals).isPresent();
         };
     }
 
@@ -4173,9 +4222,12 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         };
     }
 
+    private LockConfirmation currentLockTerms() {
+        return new LockConfirmation(this.menu.revision(), this.menu.formingMode(), creativeOverrideActive(), typeOverrideActive());
+    }
+
     private void cancelLockConfirmation() {
-        this.lockConfirmation = false;
-        this.lockClayRequirement = 0;
+        this.lockConfirmation = null;
         if (this.pressedChamberControl == ChamberControl.OPERATE) {
             this.pressedChamberControl = null;
         }
@@ -4187,11 +4239,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         }
         switch (control) {
             case OPERATE -> {
-                if (this.menu.machineState() == PlasticMoldingMachineState.EDITABLE
-                    && !this.lockConfirmation) {
-                    this.lockConfirmation = true;
-                    this.lockClayRequirement = currentClayRequirement();
+                LockConfirmation terms = currentLockTerms();
+                if (this.menu.machineState() == PlasticMoldingMachineState.EDITABLE && !terms.equals(this.lockConfirmation)) {
+                    this.lockConfirmation = terms;
                 } else {
+                    this.lockConfirmation = null;
                     sendMachineAction(MoldingMachineAction.TOGGLE_LOCK, 0);
                 }
             }
@@ -4474,6 +4526,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                     syncElementSelectionAnchor();
                     ensurePrimaryVisible();
                     refreshNumericFields();
+                } else if (!this.editor.clipboardFits()) {
+                    this.editorFeedback = "message.anvilcraftplasticraft.molding.paste_limit";
+                    this.editorFeedbackTicks = 80;
                 }
             }
         }
@@ -5047,7 +5102,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         if (this.blueprintRenameField == null) return;
         closeRename();
         this.renamingBlueprintFileId = summary.fileId();
-        this.renamingBlueprintRevision = summary.fileRevision();
+        this.renamingBlueprintToken = summary.fileToken();
         this.blueprintRenameField.setValue(summary.displayName());
         this.blueprintRenameField.setVisible(true);
         positionBlueprintRenameField();
@@ -5062,18 +5117,23 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         for (int row = 0; row < BLUEPRINT_VISIBLE_ROWS; row++) {
             int index = this.blueprintScrollRow + row;
             if (index >= filtered.size()) break;
-            if (!filtered.get(index).fileId().equals(this.renamingBlueprintFileId)) continue;
+            MoldingBlueprintSummary rowModel = filtered.get(index);
+            if (!rowModel.fileId().equals(this.renamingBlueprintFileId) || rowModel.fileToken() != this.renamingBlueprintToken) {
+                continue;
+            }
             GuiRect entry = blueprintEntryRect(row);
             this.blueprintRenameField.setX(this.leftPos + entry.x + 2);
             this.blueprintRenameField.setY(this.topPos + entry.y + 2);
             return;
         }
+        closeBlueprintRename();
     }
 
     private void commitBlueprintRename() {
+        positionBlueprintRenameField();
         if (this.blueprintRenameField == null || !this.blueprintRenameField.isVisible()) return;
         String fileId = this.renamingBlueprintFileId;
-        long revision = this.renamingBlueprintRevision;
+        long fileToken = this.renamingBlueprintToken;
         String requested = this.blueprintRenameField.getValue().strip();
         closeBlueprintRename();
         if (fileId.isEmpty() || requested.isEmpty()) return;
@@ -5088,14 +5148,14 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             this.menu.sessionId(),
             this.menu.revision(),
             fileId,
-            revision,
+            fileToken,
             requested
         ));
     }
 
     private void closeBlueprintRename() {
         this.renamingBlueprintFileId = "";
-        this.renamingBlueprintRevision = 0L;
+        this.renamingBlueprintToken = 0L;
         if (this.blueprintRenameField == null) return;
         clearFieldFocus(this.blueprintRenameField);
         this.blueprintRenameField.setVisible(false);
@@ -5122,8 +5182,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         this.editor.syncAuthoritative(this.menu.model(), this.menu.revision(), editable);
         cancelEditorGesture();
         if (!editable) {
-            this.lockConfirmation = false;
-            this.lockClayRequirement = 0;
+            cancelLockConfirmation();
             closeRename();
         }
         refreshNumericFields();
@@ -5142,17 +5201,16 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         if (this.seenBlueprintListGeneration == this.menu.blueprintListGeneration()) return;
         this.seenBlueprintListGeneration = this.menu.blueprintListGeneration();
         String requestedSelection = this.menu.selectedBlueprintFileId();
-        if (!requestedSelection.isEmpty()) this.selectedBlueprintFileId = requestedSelection;
-        boolean selectionStillExists = this.menu.blueprints().stream()
-            .anyMatch(summary -> summary.fileId().equals(this.selectedBlueprintFileId));
-        if (!selectionStillExists) this.selectedBlueprintFileId = "";
+        List<MoldingBlueprintSummary> filtered = filteredBlueprints();
+        this.blueprintSelection = filtered.stream()
+            .filter(summary -> requestedSelection.isEmpty() ? isSelectedBlueprint(summary) : summary.fileId().equals(requestedSelection))
+            .findFirst().orElse(null);
         if (!this.renamingBlueprintFileId.isEmpty()
             && this.menu.blueprints().stream()
                 .noneMatch(summary -> summary.fileId().equals(this.renamingBlueprintFileId))) {
             closeBlueprintRename();
         }
         this.diskConfirmation = null;
-        List<MoldingBlueprintSummary> filtered = filteredBlueprints();
         clampBlueprintScroll(filtered.size());
         if (!requestedSelection.isEmpty()) ensureSelectedBlueprintVisible(filtered);
     }
@@ -5168,15 +5226,21 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             .toList();
     }
 
+    private boolean isSelectedBlueprint(MoldingBlueprintSummary summary) {
+        return this.blueprintSelection != null && summary.fileToken() == this.blueprintSelection.fileToken()
+            && summary.fileId().equals(this.blueprintSelection.fileId());
+    }
+
     private Optional<MoldingBlueprintSummary> selectedBlueprint() {
-        return this.menu.blueprints().stream()
-            .filter(summary -> summary.fileId().equals(this.selectedBlueprintFileId))
-            .findFirst();
+        return this.blueprintSelection == null ? Optional.empty()
+            : filteredBlueprints().stream().filter(this::isSelectedBlueprint).findFirst();
     }
 
     private void ensureSelectedBlueprintVisible(List<MoldingBlueprintSummary> filtered) {
         for (int index = 0; index < filtered.size(); index++) {
-            if (!filtered.get(index).fileId().equals(this.selectedBlueprintFileId)) continue;
+            if (!isSelectedBlueprint(filtered.get(index))) {
+                continue;
+            }
             if (index < this.blueprintScrollRow) this.blueprintScrollRow = index;
             else if (index >= this.blueprintScrollRow + BLUEPRINT_VISIBLE_ROWS) {
                 this.blueprintScrollRow = index - BLUEPRINT_VISIBLE_ROWS + 1;
@@ -5336,6 +5400,10 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             }
         }
         this.cachedTypeValidationModel = model;
+        if (baked.budgetExceeded()) {
+            this.cachedTypeValidation = Optional.of(MoldingTypeValidation.invalid("model_too_complex"));
+            return this.cachedTypeValidation;
+        }
         this.cachedTypeValidation = Optional.of(MoldingProductTypes.validate(
             model.requestedType(),
             model,
@@ -5387,10 +5455,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     }
 
     private boolean lockConstraintsSatisfied() {
-        if (missingPrintingComponent()) return false;
-        if (!modelFitsCurrentWorkspace() && !creativeOverrideActive()) return false;
+        if (missingPrintingComponent() || !modelFitsCurrentWorkspace() && !creativeOverrideActive()) {
+            return false;
+        }
         return currentTypeValidation()
-            .map(validation -> validation.valid() || typeOverrideActive())
+            .map(validation -> validation.valid() || !validation.reason().equals("model_too_complex") && typeOverrideActive())
             .orElse(false);
     }
 
@@ -5409,13 +5478,22 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         return List.of(
             Component.translatable("screen.anvilcraftplasticraft.molding.type_invalid")
                 .withStyle(ChatFormatting.RED),
-            Component.translatable("message.anvilcraftplasticraft.molding.type_" + validation.reason())
+            Component.translatable("message.anvilcraftplasticraft.molding."
+                + (validation.reason().equals("model_too_complex") ? validation.reason() : "type_" + validation.reason()))
                 .withStyle(ChatFormatting.RED)
         );
     }
 
     private ItemStack diskStack() {
         return this.menu.getSlot(PlasticMoldingChamberBlockEntity.DISK_SLOT).getItem();
+    }
+
+    private Optional<MoldingBlueprint> diskModel(ItemStack disk) {
+        if (!ItemStack.isSameItemSameComponents(this.cachedDisk, disk)) {
+            this.cachedDisk = disk.copy();
+            this.cachedDiskModel = MoldingBlueprintDisk.read(disk);
+        }
+        return this.cachedDiskModel;
     }
 
     private boolean confirmationMatches(
@@ -5432,13 +5510,10 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
 
     private void displayOverwriteMessage(
         String oldName,
-        @Nullable EditableMoldingModel oldModel,
+        String oldHash,
         String newName,
         String newHash
     ) {
-        String oldHash = oldModel == null
-            ? "?"
-            : MoldingModelBaker.bake(oldModel).modelHash().substring(0, 8);
         this.menu.showTitleMessage(Component.translatable(
             "message.anvilcraftplasticraft.molding.confirm_blueprint_overwrite",
             oldName,
@@ -6196,6 +6271,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     }
 
     private record NumericField(MoldingNumericProperty property, MoldingAxis axis, EditBox box) {
+    }
+
+    private record LockConfirmation(long revision, MoldingFormingMode formingMode, boolean creative, boolean typeOverride) {
     }
 
     private record DiskConfirmation(

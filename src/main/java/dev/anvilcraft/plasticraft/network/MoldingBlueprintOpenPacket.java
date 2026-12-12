@@ -13,13 +13,13 @@ import net.minecraft.world.entity.player.Player;
 
 import java.util.UUID;
 
-/** 本地世界只定位权威文件，远程服务器则下发只读规范副本。 */
+/** 客户端按连接目标和世界标识隔离导入目录，选中模型单独导出。 */
 public record MoldingBlueprintOpenPacket(
     BlockPos chamberPos,
     UUID sessionId,
     String fileId,
     String text,
-    boolean localAuthority,
+    UUID worldId,
     boolean openFolder
 ) implements IClientboundPacket {
     public static final Type<MoldingBlueprintOpenPacket> TYPE = IPacket.type(
@@ -31,7 +31,7 @@ public record MoldingBlueprintOpenPacket(
             buffer.writeUUID(packet.sessionId);
             buffer.writeUtf(packet.fileId, MoldingBlueprintSummary.MAX_FILE_ID_LENGTH);
             buffer.writeUtf(packet.text, MoldingBlueprintCodec.MAX_TEXT_BYTES);
-            buffer.writeBoolean(packet.localAuthority);
+            buffer.writeUUID(packet.worldId);
             buffer.writeBoolean(packet.openFolder);
         },
         buffer -> new MoldingBlueprintOpenPacket(
@@ -39,7 +39,7 @@ public record MoldingBlueprintOpenPacket(
             buffer.readUUID(),
             buffer.readUtf(MoldingBlueprintSummary.MAX_FILE_ID_LENGTH),
             buffer.readUtf(MoldingBlueprintCodec.MAX_TEXT_BYTES),
-            buffer.readBoolean(),
+            buffer.readUUID(),
             buffer.readBoolean()
         )
     );
@@ -57,7 +57,7 @@ public record MoldingBlueprintOpenPacket(
             this.sessionId,
             this.fileId,
             this.text,
-            this.localAuthority,
+            this.worldId,
             this.openFolder
         );
     }
