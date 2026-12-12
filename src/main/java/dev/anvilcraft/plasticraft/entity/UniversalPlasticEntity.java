@@ -1041,6 +1041,10 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         }
     }
 
+    public boolean isLargeRecipeOutput(Object source) {
+        return this.largeRecipeProcessing && this.processingOutput && this.largeRecipeInput != null && source == this.largeRecipeInput;
+    }
+
     public void selectLargeRecipeInput(int slot, boolean outputs) {
         this.processingOutput = outputs;
         this.largeRecipeInput = slot < 0 ? null : outputs

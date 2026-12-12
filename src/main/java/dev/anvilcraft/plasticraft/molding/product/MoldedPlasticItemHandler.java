@@ -349,12 +349,20 @@ public final class MoldedPlasticItemHandler implements MoldedItemSlots {
     private final class SlotView implements MoldedItemSlots {
         private final boolean outputs;
         private final int selected;
+        private final int reserved;
         private final boolean originalOutputs;
 
         private SlotView(boolean outputs, int selected, boolean originalOutputs) {
             this.outputs = outputs;
             this.selected = selected;
             this.originalOutputs = originalOutputs;
+            // 本组选中槽只暴露一个普通堆叠，避免最后一次多件配方超支。
+            if (!outputs && selected >= 0) {
+                ItemStack stack = MoldedPlasticItemHandler.this.getStackInSlot(this.slot(0));
+                this.reserved = Math.max(0, stack.getCount() - stack.getMaxStackSize());
+            } else {
+                this.reserved = 0;
+            }
         }
 
         private int slot(int index) {
@@ -374,7 +382,7 @@ public final class MoldedPlasticItemHandler implements MoldedItemSlots {
             int slot = this.slot(index);
             ItemStack current = MoldedPlasticItemHandler.this.getStackInSlot(slot);
             if (!this.originalOutputs) {
-                return current;
+                return index == 0 && this.reserved > 0 ? current.copyWithCount(current.getCount() - this.reserved) : current;
             }
             ItemStack original = MoldedPlasticItemHandler.this.recipeOutputs.get(slot);
             return ItemStack.isSameItemSameComponents(original, current)

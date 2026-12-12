@@ -5,7 +5,6 @@ import dev.anvilcraft.lib.v2.util.predicate.BlockStatePredicate;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.entity.EngineeringPlasticEntity;
-import dev.anvilcraft.plasticraft.entity.HeatResistantPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.MoldedLargeCauldronInteraction;
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticAnvilAbilities;
 import dev.anvilcraft.plasticraft.entity.PlasticCauldronWorkBlockFinder;
@@ -25,6 +24,7 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.recipe.CauldronImpactRecipeProcessor;
+import dev.dubhe.anvilcraft.AnvilCraft;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
 import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
@@ -553,6 +553,121 @@ public final class MoldedPlasticAnvilGameTests {
         check(bonded.interact(player, InteractionHand.MAIN_HAND, new BlockHitResult(fixedCenter, Direction.UP, bondedPos, false)).consumesAction(), "bonded floor did not accept an output extraction click");
         check(player.getMainHandItem().is(Items.DIAMOND) && player.getMainHandItem().getCount() == 3, "bonded floor click lost output items");
         player.discard();
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "27x9x9", floor = true)
+    @TestHolder(description = "五种大型塑料锅混合和固液冷却都从实际扣量的熔体层取色")
+    static void largeCauldronColorsFollowConsumption(ExtendedGameTestHelper helper) {
+        PlasticMaterial[] materials = PlasticMaterial.values();
+        for (int index = 0; index < materials.length; index++) {
+            PlasticMaterial material = materials[index];
+            BlockPos pos = new BlockPos(3 + index * 5, 2, 4);
+            UniversalPlasticEntity pot = createCauldronProduct(
+                helper, pos, 2, 41, 8, MoldingProductTypes.LARGE_CAULDRON_ID, false, material
+            );
+            var items = pot.getMoldedItemHandler();
+            var fluids = pot.getMoldedFluidHandler();
+            FluidStack bottom = dyedMelt(material, DyeColor.BLUE, 500);
+            for (int mode = 0; mode < 3; mode++) {
+                boolean mixing = mode == 0;
+                PlasticMaterial source = mode == 2 ? materials[(index + 1) % materials.length] : material;
+                FluidStack red = dyedMelt(source, DyeColor.RED, 1000);
+                fluids.setFluids(mixing ? List.of(bottom, red, new FluidStack(Fluids.WATER, 1000)) : List.of(bottom, red));
+                items.setStackInSlot(0, ItemStack.EMPTY);
+                if (!mixing) {
+                    items.setStackInSlot(32, new ItemStack(Items.ICE));
+                }
+                var anvil = createGiantProduct(helper, pos.above(4));
+                CauldronImpactRecipeProcessor.process(helper.getLevel(), anvil, pot);
+                anvil.discard();
+                String phase = material.key() + (mixing ? "加水" : "加冰") + source.key();
+                var result = items.getStackInSlot(0);
+                check(result.is(source.granule()) && result.getCount() == 16 && PlasticMeltColor.get(result) == DyeColor.RED,
+                    phase + "未按消耗的红色层造粒");
+                check(fluids.copyFluids().size() == 1 && FluidStack.matches(fluids.getBottomFluid(), bottom)
+                    && items.getStackInSlot(32).isEmpty(), phase + "扣错液层或冷却原料");
+            }
+        }
+        helper.succeed();
+    }
+
+    private static FluidStack dyedMelt(PlasticMaterial material, DyeColor color, int amount) {
+        var melt = new FluidStack(material.melt(), amount);
+        PlasticMeltColor.set(melt, color);
+        return melt;
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x9x9", floor = true)
+    @TestHolder(description = "大锅原位染色保留燃料层序，合并后超容量时不耗染料")
+    static void largeCauldronDyePreservesLayers(ExtendedGameTestHelper helper) {
+        var pot = createCauldronProduct(helper, new BlockPos(5, 2, 4), 2, 41, 8, MoldingProductTypes.LARGE_CAULDRON_ID);
+        var bottom = dyedMelt(PlasticMaterial.UNIVERSAL, DyeColor.BLUE, 1000);
+        var fuel = new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 1000);
+        var fluids = pot.getMoldedFluidHandler();
+        var items = pot.getMoldedItemHandler();
+        fluids.setFluids(List.of(bottom, fuel));
+        pot.anvilcraft$setIgnited(true);
+        items.setStackInSlot(32, new ItemStack(Items.RED_DYE, 2));
+        CauldronImpactRecipeProcessor.process(helper.getLevel(), createGiantProduct(helper, new BlockPos(3, 6, 4)), pot);
+        pot.plasticraft$tickBonded();
+        check(PlasticMeltColor.get(fluids.getBottomFluid()) == DyeColor.RED && FluidStack.matches(fuel, pot.plasticraft$ignitionFluid())
+            && pot.anvilcraft$isIgnited(), "底层染色改变了顶部燃料或熄灭了火焰");
+        check(items.getStackInSlot(32).getCount() == 1, "熔体已染成红色后继续扣除红色染料");
+        var full = dyedMelt(PlasticMaterial.UNIVERSAL, DyeColor.RED, fluids.getTankCapacity(0));
+        fluids.setFluids(List.of(bottom, full));
+        items.setStackInSlot(32, new ItemStack(Items.RED_DYE));
+        CauldronImpactRecipeProcessor.process(helper.getLevel(), createGiantProduct(helper, new BlockPos(7, 6, 4)), pot);
+        check(items.getStackInSlot(32).is(Items.RED_DYE) && FluidStack.matches(bottom, fluids.getFluidInTank(0))
+            && FluidStack.matches(full, fluids.getFluidInTank(1)), "合并目标已满仍消耗了染料或移动了熔体");
+        fluids.setFluids(List.of(dyedMelt(PlasticMaterial.UNIVERSAL, DyeColor.RED, 500), bottom));
+        CauldronImpactRecipeProcessor.process(helper.getLevel(), createGiantProduct(helper, new BlockPos(5, 6, 4)), pot);
+        check(items.getStackInSlot(32).isEmpty() && fluids.copyFluids().size() == 1
+            && FluidStack.matches(dyedMelt(PlasticMaterial.UNIVERSAL, DyeColor.RED, 1500), fluids.getBottomFluid()),
+            "目标颜色已存在时未选择异色层或合并数量错误");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "15x9x9", floor = true)
+    @TestHolder(description = "压缩和液态魔咒加工都在下一次消耗超出单组预算时停止")
+    static void largeCauldronGroupStopsBeforeOverspend(ExtendedGameTestHelper helper) {
+        int oldLimit = AnvilCraft.CONFIG.machines.largeCauldronMaxProcessEfficiency;
+        try {
+            AnvilCraft.CONFIG.machines.largeCauldronMaxProcessEfficiency = 1;
+            var anvil = createGiantProduct(helper, new BlockPos(7, 6, 4));
+            var pot = createCauldronProduct(helper, new BlockPos(4, 2, 4), 2, 41, 8, MoldingProductTypes.LARGE_CAULDRON_ID);
+            pot.getMoldedItemHandler().setStackInSlot(32, new ItemStack(Items.BAMBOO, 72));
+            CauldronImpactRecipeProcessor.process(helper.getLevel(), anvil, pot);
+            check(pot.getMoldedItemHandler().getStackInSlot(32).getCount() == 9
+                && pot.getMoldedItemHandler().getStackInSlot(0).getCount() == 7, "单组竹子压缩越过普通堆叠预算");
+            var magic = createCauldronProduct(helper, new BlockPos(10, 2, 4), 2, 41, 8, MoldingProductTypes.LARGE_CAULDRON_ID);
+            magic.getMoldedItemHandler().setStackInSlot(32, new ItemStack(Items.LAPIS_LAZULI, 66));
+            magic.getMoldedFluidHandler().setFluids(List.of(new FluidStack(ModFluids.EXP_FLUID.get(), 44000)));
+            CauldronImpactRecipeProcessor.process(helper.getLevel(), anvil, magic);
+            check(magic.getMoldedItemHandler().getStackInSlot(32).getCount() == 3, "单组液态魔咒加工消耗了超额青金石");
+        } finally {
+            AnvilCraft.CONFIG.machines.largeCauldronMaxProcessEfficiency = oldLimit;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x8x9", floor = true)
+    @TestHolder(description = "营火上的大锅可压缩旧产物，但不会把原料当成旧产物")
+    static void largeCauldronCompressesOnlyPriorOutputsOnCampfire(ExtendedGameTestHelper helper) {
+        BlockPos fire = new BlockPos(4, 2, 4);
+        helper.setBlock(fire, Blocks.CAMPFIRE);
+        var pot = createCauldronProduct(helper, fire.above(), 2, 41, 8, MoldingProductTypes.LARGE_CAULDRON_ID);
+        placeCauldronBottomOnWorkBlock(pot, helper.absolutePos(fire));
+        pot.insertRecipeOutput(new ItemStack(Items.BAMBOO, 9));
+        pot.getMoldedItemHandler().setStackInSlot(32, new ItemStack(Items.BAMBOO, 9));
+        var anvil = createGiantProduct(helper, fire.above(4));
+        CauldronImpactRecipeProcessor.process(helper.getLevel(), anvil, pot);
+        check(countItem(pot.getMoldedItemHandler(), Items.BAMBOO_BLOCK) == 1
+            && pot.getMoldedItemHandler().getStackInSlot(32).getCount() == 9, "有效工作方块没有正确区分原料和旧产物");
         helper.succeed();
     }
 
@@ -1114,6 +1229,14 @@ public final class MoldedPlasticAnvilGameTests {
         ExtendedGameTestHelper helper, BlockPos occupiedPos, int min, int interiorSize, int wallHeight,
         Identifier expectedType, boolean typeOverride, boolean heatResistant
     ) {
+        return createCauldronProduct(helper, occupiedPos, min, interiorSize, wallHeight, expectedType, typeOverride,
+            heatResistant ? PlasticMaterial.HEAT_RESISTANT : PlasticMaterial.UNIVERSAL);
+    }
+
+    private static UniversalPlasticEntity createCauldronProduct(
+        ExtendedGameTestHelper helper, BlockPos occupiedPos, int min, int interiorSize, int wallHeight,
+        Identifier expectedType, boolean typeOverride, PlasticMaterial material
+    ) {
         int outer = min + interiorSize + 2;
         int innerMin = min + 1;
         int innerMax = min + interiorSize + 1;
@@ -1133,9 +1256,7 @@ public final class MoldedPlasticAnvilGameTests {
         );
         var baked = MoldingModelBaker.bake(model);
         int melt = baked.analysis().minimumMeltMillibuckets();
-        Fluid meltFluid = heatResistant
-            ? PlasticraftFluids.HEAT_RESISTANT_PLASTIC_MELT.get()
-            : PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get();
+        Fluid meltFluid = material.melt();
         MoldedPlasticData data = MoldedPlasticData.manufacture(
             model,
             baked,
@@ -1145,9 +1266,14 @@ public final class MoldedPlasticAnvilGameTests {
         // 开口够大的模型出锅即为大型锅，因此这里断言最终类型而不是请求类型。
         check(expectedType.equals(data.finalType()),
             "molded cauldron became " + data.finalType() + " instead of " + expectedType);
-        UniversalPlasticEntity pot = heatResistant
-            ? createHeatResistantProduct(helper, occupiedPos, PlasticEntityOrientation.DEFAULT, data)
-            : createProduct(helper, occupiedPos, PlasticEntityOrientation.DEFAULT, data);
+        ItemStack stack = material.productStack(DyeColor.WHITE);
+        MoldedPlasticData.set(stack, data);
+        UniversalPlasticEntity pot = material.createEntity(
+            helper.getLevel(), Vec3.ZERO, material.displayState(DyeColor.WHITE), stack, PlasticEntityOrientation.DEFAULT
+        );
+        pot.setPos(pot.plasticraft$placementPosition(helper.absolutePos(occupiedPos), PlasticEntityOrientation.DEFAULT));
+        pot.setStartPos(pot.blockPosition());
+        check(helper.getLevel().addFreshEntity(pot), "未能放置" + material.key() + "炼药锅");
         pot.setNoGravity(true);
         check(pot.isMoldedCauldron(), "manufactured cauldron entity lost its cauldron behavior");
         return pot;
@@ -1260,29 +1386,6 @@ public final class MoldedPlasticAnvilGameTests {
         entity.setPos(position);
         entity.setStartPos(entity.blockPosition());
         check(helper.getLevel().addFreshEntity(entity), "failed to add engineering molded product");
-        return entity;
-    }
-
-    private static HeatResistantPlasticEntity createHeatResistantProduct(
-        ExtendedGameTestHelper helper,
-        BlockPos occupiedPos,
-        PlasticEntityOrientation orientation,
-        MoldedPlasticData data
-    ) {
-        ItemStack stack = PlasticraftBlocks.HEAT_RESISTANT_PLASTIC.asStack();
-        MoldedPlasticData.set(stack, data);
-        HeatResistantPlasticEntity entity = new HeatResistantPlasticEntity(
-            PlasticraftEntities.HEAT_RESISTANT_PLASTIC.get(),
-            helper.getLevel(),
-            Vec3.ZERO,
-            PlasticraftBlocks.HEAT_RESISTANT_PLASTIC.get().defaultBlockState(),
-            stack,
-            orientation
-        );
-        Vec3 position = entity.plasticraft$placementPosition(helper.absolutePos(occupiedPos), orientation);
-        entity.setPos(position);
-        entity.setStartPos(entity.blockPosition());
-        check(helper.getLevel().addFreshEntity(entity), "failed to add heat resistant molded plastic product");
         return entity;
     }
 

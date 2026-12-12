@@ -7,10 +7,12 @@ import dev.anvilcraft.plasticraft.block.UniversalPlasticMeltCauldronBlock;
 import dev.anvilcraft.plasticraft.entity.PlasticCauldron;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
 import dev.dubhe.anvilcraft.api.fluid.network.FluidContainerLookup;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -52,6 +54,76 @@ public final class PlasticMeltRecipeColor {
             state.scheduled = true;
             context.afterCommit(() -> apply(context, state));
         }
+    }
+
+    static void captureLayer(InWorldRecipeContext context, FluidStack melt) {
+        state(context).sourceColor = PlasticMeltColor.get(melt);
+    }
+
+    static @Nullable DyeColor dye(InWorldRecipeContext context) {
+        return state(context).dyeColor;
+    }
+
+    static boolean recolorLayer(List<FluidStack> fluids, int layer, DyeColor color) {
+        FluidStack stored = fluids.get(layer);
+        if (!PlasticMaterial.isMelt(stored)) {
+            return false;
+        }
+        if (PlasticMeltColor.get(stored) == color) {
+            // 同色层不能重复消耗染料，仍可合并另一层同材质的熔体。
+            int other = 0;
+            while (other < fluids.size()
+                && (!fluids.get(other).is(stored.getFluid()) || PlasticMeltColor.get(fluids.get(other)) == color)) {
+                other++;
+            }
+            if (other == fluids.size()) {
+                return false;
+            }
+            layer = other;
+            stored = fluids.get(layer);
+        }
+        FluidStack colored = stored.copy();
+        PlasticMeltColor.set(colored, color);
+        for (int index = 0; index < fluids.size(); index++) {
+            if (index == layer || !FluidStack.isSameFluidSameComponents(fluids.get(index), colored)) {
+                continue;
+            }
+            long total = (long) fluids.get(index).getAmount() + colored.getAmount();
+            if (total > LargeCauldronFluidHandler.tankCapacity()) {
+                return false;
+            }
+            colored.setAmount((int) total);
+            fluids.set(index, FluidStack.EMPTY);
+            break;
+        }
+        fluids.set(layer, colored);
+        return true;
+    }
+
+    /** 对照提交前后的液层，取真正参与反应的那一份熔体的颜色。 */
+    public static ItemStack mixedOutput(ItemStack result, List<FluidStack> before, List<FluidStack> after) {
+        ItemStack output = result.copy();
+        var material = PlasticMaterial.fromGranule(output).orElse(null);
+        if (material == null || !material.supportsDyeing()) {
+            return output;
+        }
+        for (FluidStack source : before) {
+            if (!source.is(material.melt())) {
+                continue;
+            }
+            int retained = 0;
+            for (FluidStack remaining : after) {
+                if (FluidStack.isSameFluidSameComponents(remaining, source)) {
+                    retained = remaining.getAmount();
+                    break;
+                }
+            }
+            if (retained < source.getAmount()) {
+                PlasticMeltColor.set(output, PlasticMeltColor.get(source));
+                break;
+            }
+        }
+        return output;
     }
 
     public static void captureDye(InWorldRecipeContext context, DyeColor color) {
@@ -160,7 +232,7 @@ public final class PlasticMeltRecipeColor {
     private static final class State {
         private BlockPos cauldronPos;
         private DyeColor sourceColor = DyeColor.WHITE;
-        private DyeColor dyeColor;
+        private @Nullable DyeColor dyeColor;
         private PlasticMaterial material;
         private boolean hasMelt;
         private boolean scheduled;

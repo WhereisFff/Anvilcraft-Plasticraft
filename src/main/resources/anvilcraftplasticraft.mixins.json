@@ -63,6 +63,7 @@
     "PlasticWorldChangeMixin",
     "PlasticItemTransferMixin",
     "PlasticCauldronRecipeMixin",
+    "RecipeOutputTrackerMixin",
     "CrateStorageCodecMixin",
     "PlasticCrateSearchMixin",
     "PlasticCrateStorageAccessMixin",
