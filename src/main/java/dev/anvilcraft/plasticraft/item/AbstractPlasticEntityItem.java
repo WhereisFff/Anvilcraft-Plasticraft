@@ -4,6 +4,7 @@ import dev.anvilcraft.plasticraft.api.item.EntityFacePlaceableItem;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
+import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticStorageHandle;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.sounds.SoundEvent;
@@ -147,6 +148,9 @@ public abstract class AbstractPlasticEntityItem<E extends AbstractPlasticEntity>
         Vec3 provisionalPosition = Vec3.atBottomCenterOf(occupiedPos);
 
         ItemStack entityStack = this.prepareEntityStack(stack.copyWithCount(1), orientation);
+        if (!level.isClientSide && player != null && player.isCreative()) {
+            MoldedPlasticStorageHandle.copyCauldronForPlacement(entityStack);
+        }
         PlasticItemData.setMaterial(entityStack, this.materialKey());
         if (!this.supportsDyeing()) {
             PlasticItemData.clearColor(entityStack);

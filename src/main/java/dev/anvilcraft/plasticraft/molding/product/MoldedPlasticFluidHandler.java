@@ -2,7 +2,6 @@ package dev.anvilcraft.plasticraft.molding.product;
 
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticStorageHandle;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
-import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
@@ -24,7 +23,8 @@ import java.util.function.Supplier;
 public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
     private final MoldedPlasticStorageHandle handle;
     private final Supplier<ItemStack> container;
-    private final IFluidHandler bottomAccess = new BottomLayerView();
+    private final IFluidHandler bottomAccess = new LayeredAccess(true, 0);
+    private final IFluidHandler topAccess = new LayeredAccess(false, Integer.MAX_VALUE);
 
     public MoldedPlasticFluidHandler(ItemStack stack) {
         this.handle = new MoldedPlasticStorageHandle(stack);
@@ -43,7 +43,11 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
         Consumer<MoldedPlasticData> update,
         Supplier<ItemStack> container
     ) {
-        this.handle = new MoldedPlasticStorageHandle(data, update);
+        this(new MoldedPlasticStorageHandle(data, update), container);
+    }
+
+    public MoldedPlasticFluidHandler(MoldedPlasticStorageHandle handle, Supplier<ItemStack> container) {
+        this.handle = handle;
         this.container = container;
     }
 
@@ -81,12 +85,11 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
     }
 
     public IFluidHandler topAccess() {
-        // 顶部视图始终从当前最高层抽取，不缓存可配置的总容量。
-        return new LayeredAccess(Integer.MAX_VALUE);
+        return this.topAccess;
     }
 
     public IFluidHandler sideAccess(int accessibleAmount) {
-        return new LayeredAccess(accessibleAmount);
+        return new LayeredAccess(false, Math.max(1, accessibleAmount));
     }
 
     public List<FluidStack> copyFluids() {
@@ -100,66 +103,6 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
             data.withContents(new MoldedPlasticContents(List.of(), compact, data.contents().trayComponents()));
             this.handle.setFluids(compact);
         });
-    }
-
-    /** 视图每次读取最新仓储，复用本体按点击高度选层及向下查找的规则。 */
-    private final class LayeredAccess implements IFluidHandler {
-        private final int accessibleAmount;
-
-        private LayeredAccess(int accessibleAmount) {
-            this.accessibleAmount = accessibleAmount;
-        }
-
-        private LargeCauldronFluidHandler snapshot() {
-            LargeCauldronFluidHandler handler = new LargeCauldronFluidHandler(() -> {});
-            handler.setFluids(MoldedPlasticFluidHandler.this.handle.fluids());
-            return handler;
-        }
-
-        private IFluidHandler view(LargeCauldronFluidHandler handler) {
-            return handler.sideAccess(this.accessibleAmount);
-        }
-
-        @Override
-        public int getTanks() {
-            return MoldedPlasticFluidHandler.this.getTanks();
-        }
-
-        @Override
-        public FluidStack getFluidInTank(int tank) {
-            return this.view(this.snapshot()).getFluidInTank(tank);
-        }
-
-        @Override
-        public int getTankCapacity(int tank) {
-            return MoldedPlasticFluidHandler.this.getTankCapacity(tank);
-        }
-
-        @Override
-        public boolean isFluidValid(int tank, FluidStack stack) {
-            return MoldedPlasticFluidHandler.this.isFluidValid(tank, stack);
-        }
-
-        @Override
-        public int fill(FluidStack resource, FluidAction action) {
-            return MoldedPlasticFluidHandler.this.fill(resource, action);
-        }
-
-        @Override
-        public FluidStack drain(FluidStack resource, FluidAction action) {
-            LargeCauldronFluidHandler handler = this.snapshot();
-            FluidStack result = this.view(handler).drain(resource, action);
-            if (action.execute() && !result.isEmpty()) MoldedPlasticFluidHandler.this.setFluids(handler.copyFluids());
-            return result;
-        }
-
-        @Override
-        public FluidStack drain(int amount, FluidAction action) {
-            LargeCauldronFluidHandler handler = this.snapshot();
-            FluidStack result = this.view(handler).drain(amount, action);
-            if (action.execute() && !result.isEmpty()) MoldedPlasticFluidHandler.this.setFluids(handler.copyFluids());
-            return result;
-        }
     }
 
     @Override
@@ -180,7 +123,12 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
 
     @Override
     public boolean isFluidValid(int tank, FluidStack stack) {
-        return stack != null && !stack.isEmpty() && tank >= 0 && tank < this.getTanks();
+        int tanks = this.getTanks();
+        if (stack == null || stack.isEmpty() || tank < 0 || tank >= tanks) {
+            return false;
+        }
+        var fluids = this.handle.fluids();
+        return fluids.size() < tanks || fluids.stream().anyMatch(stored -> FluidStack.isSameFluidSameComponents(stored, stack));
     }
 
     public void discardFluids() {
@@ -245,38 +193,29 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
 
     @Override
     public FluidStack drain(FluidStack resource, FluidAction action) {
-        if (resource == null || resource.isEmpty()) return FluidStack.EMPTY;
-        List<FluidStack> fluids = this.handle.fluids();
-        for (int index = fluids.size() - 1; index >= 0; index--) {
-            FluidStack stored = fluids.get(index);
-            if (!FluidStack.isSameFluidSameComponents(stored, resource)) continue;
-            return this.drainIndex(index, Math.min(resource.getAmount(), stored.getAmount()), action);
-        }
-        return FluidStack.EMPTY;
+        return this.topAccess.drain(resource, action);
     }
 
     @Override
     public FluidStack drain(int amount, FluidAction action) {
-        if (amount <= 0) return FluidStack.EMPTY;
-        List<FluidStack> fluids = this.handle.fluids();
-        return fluids.isEmpty()
-            ? FluidStack.EMPTY
-            : this.drainIndex(fluids.size() - 1, Math.min(amount, fluids.getLast().getAmount()), action);
+        return this.topAccess.drain(amount, action);
     }
 
-    private FluidStack drainIndex(int index, int amount, FluidAction action) {
-        List<FluidStack> fluids = new ArrayList<>(this.handle.fluids());
+    private FluidStack drainLayer(List<FluidStack> fluids, int index, int amount, FluidAction action) {
         FluidStack stored = fluids.get(index);
-        FluidStack extracted = stored.copyWithAmount(amount);
+        int count = Math.min(amount, stored.getAmount());
         if (action.execute()) {
-            fluids.set(index, stored.copyWithAmount(stored.getAmount() - amount));
-            fluids.removeIf(FluidStack::isEmpty);
-            this.handle.setFluids(fluids);
+            List<FluidStack> remaining = new ArrayList<>(fluids);
+            if (count == stored.getAmount()) {
+                remaining.remove(index);
+            } else {
+                remaining.set(index, stored.copyWithAmount(stored.getAmount() - count));
+            }
+            this.handle.setFluids(remaining);
         }
-        return extracted;
+        return stored.copyWithAmount(count);
     }
 
-    /** 储罐共享整体容量，炼药锅按层均分。 */
     private static int layerCapacity(MoldedPlasticData data) {
         PlasticCauldronLayout layout = PlasticCauldronLayout.of(data.finalType());
         return layout == null
@@ -284,8 +223,32 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
             : layout.fluidLayerCapacity(data.capacity());
     }
 
-    /** 以底层优先顺序暴露分层流体能力，与大型炼药锅的 bottomAccess 保持一致。 */
-    private final class BottomLayerView implements IFluidHandler {
+    /** 点击高度限定可见的最高层，底部接口反向遍历，所有视图直接读取同一份内容。 */
+    private final class LayeredAccess implements IFluidHandler {
+        private final boolean bottom;
+        private final int height;
+
+        private LayeredAccess(boolean bottom, int height) {
+            this.bottom = bottom;
+            this.height = height;
+        }
+
+        private int firstLayer(List<FluidStack> fluids) {
+            if (this.bottom) {
+                return 0;
+            }
+            if (this.height != Integer.MAX_VALUE) {
+                long total = 0;
+                for (int layer = 0; layer < fluids.size(); layer++) {
+                    total += fluids.get(layer).getAmount();
+                    if (total >= this.height) {
+                        return layer;
+                    }
+                }
+            }
+            return fluids.size() - 1;
+        }
+
         @Override
         public int getTanks() {
             return MoldedPlasticFluidHandler.this.getTanks();
@@ -293,7 +256,9 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
 
         @Override
         public FluidStack getFluidInTank(int tank) {
-            return MoldedPlasticFluidHandler.this.getFluidInTank(tank);
+            var fluids = MoldedPlasticFluidHandler.this.handle.fluids();
+            int index = this.bottom ? tank : this.firstLayer(fluids) - tank;
+            return tank >= 0 && index >= 0 && index < fluids.size() ? fluids.get(index) : FluidStack.EMPTY;
         }
 
         @Override
@@ -308,21 +273,18 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
 
         @Override
         public int fill(FluidStack resource, FluidAction action) {
-            return MoldedPlasticFluidHandler.this.fillInternal(resource, action, true);
+            return MoldedPlasticFluidHandler.this.fillInternal(resource, action, this.bottom);
         }
 
         @Override
         public FluidStack drain(FluidStack resource, FluidAction action) {
-            if (resource == null || resource.isEmpty()) return FluidStack.EMPTY;
-            List<FluidStack> fluids = MoldedPlasticFluidHandler.this.handle.fluids();
-            for (int index = 0; index < fluids.size(); index++) {
-                FluidStack stored = fluids.get(index);
-                if (FluidStack.isSameFluidSameComponents(stored, resource)) {
-                    return MoldedPlasticFluidHandler.this.drainIndex(
-                        index,
-                        Math.min(resource.getAmount(), stored.getAmount()),
-                        action
-                    );
+            if (resource.isEmpty()) {
+                return FluidStack.EMPTY;
+            }
+            var fluids = MoldedPlasticFluidHandler.this.handle.fluids();
+            for (int index = this.firstLayer(fluids); index >= 0 && index < fluids.size(); index += this.bottom ? 1 : -1) {
+                if (FluidStack.isSameFluidSameComponents(fluids.get(index), resource)) {
+                    return MoldedPlasticFluidHandler.this.drainLayer(fluids, index, resource.getAmount(), action);
                 }
             }
             return FluidStack.EMPTY;
@@ -330,15 +292,11 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
 
         @Override
         public FluidStack drain(int amount, FluidAction action) {
-            if (amount <= 0) return FluidStack.EMPTY;
-            List<FluidStack> fluids = MoldedPlasticFluidHandler.this.handle.fluids();
-            if (fluids.isEmpty()) return FluidStack.EMPTY;
-            FluidStack bottom = fluids.getFirst();
-            return MoldedPlasticFluidHandler.this.drainIndex(
-                0,
-                Math.min(amount, bottom.getAmount()),
-                action
-            );
+            var fluids = MoldedPlasticFluidHandler.this.handle.fluids();
+            if (amount <= 0 || fluids.isEmpty()) {
+                return FluidStack.EMPTY;
+            }
+            return MoldedPlasticFluidHandler.this.drainLayer(fluids, this.firstLayer(fluids), amount, action);
         }
     }
 }

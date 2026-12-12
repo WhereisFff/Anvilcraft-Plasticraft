@@ -11,14 +11,13 @@ import net.neoforged.neoforge.fluids.FluidStack;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 
 /** 塑料储罐与炼药锅的权威内容，保留锅内配方所需的固定槽位。 */
 public final class MoldedPlasticStorage {
     private final UUID id;
-    private final TreeMap<Integer, ItemStack> items = new TreeMap<>();
+    private final TreeMap<Integer, MoldedPlasticContents.StoredItem> items = new TreeMap<>();
     private final List<FluidStack> fluids = new ArrayList<>();
 
     public MoldedPlasticStorage(UUID id) {
@@ -30,11 +29,7 @@ public final class MoldedPlasticStorage {
     }
 
     public List<MoldedPlasticContents.StoredItem> items() {
-        List<MoldedPlasticContents.StoredItem> result = new ArrayList<>(this.items.size());
-        for (Map.Entry<Integer, ItemStack> entry : this.items.entrySet()) {
-            result.add(new MoldedPlasticContents.StoredItem(entry.getKey(), entry.getValue()));
-        }
-        return result;
+        return List.copyOf(this.items.values());
     }
 
     public List<FluidStack> fluids() {
@@ -42,20 +37,23 @@ public final class MoldedPlasticStorage {
     }
 
     public ItemStack itemInSlot(int slot) {
-        ItemStack stack = this.items.get(slot);
-        return stack == null ? ItemStack.EMPTY : stack.copy();
+        var entry = this.items.get(slot);
+        return entry == null ? ItemStack.EMPTY : entry.stack();
     }
 
     public void setItems(List<MoldedPlasticContents.StoredItem> replacement) {
         this.items.clear();
         for (MoldedPlasticContents.StoredItem item : replacement) {
-            if (!item.stack().isEmpty()) this.items.put(item.slot(), item.stack().copy());
+            this.items.put(item.slot(), item);
         }
     }
 
     public void setItem(int slot, ItemStack stack) {
-        if (stack.isEmpty()) this.items.remove(slot);
-        else this.items.put(slot, stack.copy());
+        if (stack.isEmpty()) {
+            this.items.remove(slot);
+        } else {
+            this.items.put(slot, new MoldedPlasticContents.StoredItem(slot, stack));
+        }
     }
 
     public void setFluids(List<FluidStack> replacement) {
@@ -73,8 +71,8 @@ public final class MoldedPlasticStorage {
         CompoundTag tag = new CompoundTag();
         int size = this.items.isEmpty() ? 0 : this.items.lastKey() + 1;
         UnlimitedItemStacksResourceHandler handler = new UnlimitedItemStacksResourceHandler(size);
-        for (Map.Entry<Integer, ItemStack> entry : this.items.entrySet()) {
-            handler.insertItem(entry.getKey(), entry.getValue(), false);
+        for (var entry : this.items.values()) {
+            handler.insertItem(entry.slot(), entry.stack(), false);
         }
         tag.put("items", handler.serializeNBT(registries));
         ListTag fluidTags = new ListTag();
@@ -93,7 +91,7 @@ public final class MoldedPlasticStorage {
             handler.deserializeNBT(registries, tag.getCompound("items"));
             for (int slot = 0; slot < handler.size(); slot++) {
                 ItemStack stack = handler.getStackInSlot(slot);
-                if (!stack.isEmpty()) this.items.put(slot, stack);
+                this.setItem(slot, stack);
             }
         }
         if (tag.contains("fluids", Tag.TAG_LIST)) {

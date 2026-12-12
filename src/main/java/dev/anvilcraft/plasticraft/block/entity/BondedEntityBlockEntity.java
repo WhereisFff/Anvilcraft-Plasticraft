@@ -335,9 +335,13 @@ public class BondedEntityBlockEntity extends BlockEntity
         if (!this.initialized || !this.plastic || this.level == null) return null;
         if (this.renderEntity == null) {
             this.renderEntity = EntityType.loadEntityRecursive(this.entityTag.copy(), this.level, entity -> entity);
-        }
-        if (this.renderEntity instanceof UniversalPlasticEntity universal) {
-            universal.setMoldedContentsChangedListener(() -> this.captureCachedEntity(true));
+            if (this.renderEntity instanceof UniversalPlasticEntity universal) {
+                universal.setMoldedContentsChangedListener(() -> {
+                    if (this.renderEntity == universal) {
+                        this.captureCachedEntity(true);
+                    }
+                });
+            }
         }
         this.positionCachedEntity(this.renderEntity);
         if (this.renderEntity instanceof UniversalPlasticEntity universal) {
@@ -776,6 +780,15 @@ public class BondedEntityBlockEntity extends BlockEntity
         CompoundTag savedEntity = new CompoundTag();
         if (!this.renderEntity.save(savedEntity)) return;
         this.entityTag = savedEntity;
+        if (this.renderEntity instanceof UniversalPlasticEntity pot && pot.isMoldedCauldron()
+            && this.displayState == pot.getDisplayState() && this.orientation == pot.getOrientation().pack()) {
+            if (sync) {
+                this.setChanged();
+                BlockState state = this.getBlockState();
+                this.level.sendBlockUpdated(this.worldPosition, state, state, Block.UPDATE_CLIENTS);
+            }
+            return;
+        }
         this.clearBondedShapeCache();
         if (this.renderEntity instanceof AbstractPlasticEntity plasticEntity) {
             this.displayState = plasticEntity.getDisplayState();
