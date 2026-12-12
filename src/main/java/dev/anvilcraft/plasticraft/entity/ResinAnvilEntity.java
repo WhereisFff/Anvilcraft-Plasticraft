@@ -152,15 +152,21 @@ public class ResinAnvilEntity extends AbstractPlasticEntity implements ElasticCo
             : InteractionResult.FAIL;
     }
 
-    /** 在树脂开口上方释放已保存实体，并保留砧物品。 */
+    /** 释放时以开口外侧的包围盒中心定位，再换算为生物脚底坐标。 */
     private boolean releaseCapturedMob(Player player, Direction releaseFace) {
         ItemStack stored = this.getDropStack();
         Entity entity = HasMobBlockItem.getMobFromItem(this.level(), stored);
         if (!(entity instanceof Mob mob)) return false;
 
-        Vec3 center = this.getBoundingBox().getCenter();
-        double offset = 0.55D + Math.max(mob.getBbWidth(), mob.getBbHeight()) * 0.5D;
-        Vec3 target = center.add(Vec3.atLowerCornerOf(releaseFace.getUnitVec3i()).scale(offset));
+        AABB box = this.getBoundingBox();
+        double length = switch (releaseFace.getAxis()) {
+            case X -> box.getXsize() + mob.getBbWidth();
+            case Y -> box.getYsize() + mob.getBbHeight();
+            case Z -> box.getZsize() + mob.getBbWidth();
+        };
+        Vec3 center = box.getCenter().add(Vec3.atLowerCornerOf(releaseFace.getUnitVec3i()).scale(length / 2 + 0.05));
+        double feet = releaseFace.getAxis().isVertical() ? center.y - mob.getBbHeight() / 2 : box.minY + 0.05;
+        Vec3 target = new Vec3(center.x, feet, center.z);
         mob.snapTo(target.x, target.y, target.z, mob.getYRot(), mob.getXRot());
         mob.setDeltaMovement(Vec3.ZERO);
         if (!this.level().noCollision(mob, mob.getBoundingBox().inflate(0.02D))) return false;

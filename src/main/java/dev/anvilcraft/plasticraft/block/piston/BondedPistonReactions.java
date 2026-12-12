@@ -134,11 +134,39 @@ public final class BondedPistonReactions {
         @Nullable BlockState state,
         @Nullable Direction pushDirection
     ) {
-        BlockAdhesionState adhesion = matchingGroupedAdhesion(level, pos, state);
-        if (adhesion != null) return adhesion;
-        if (pushDirection == null) return null;
-        // 客户端活塞事件可能晚于胶粘附件包，此时粘合数据已经位于目标坐标。
-        return matchingGroupedAdhesion(level, pos.relative(pushDirection), state);
+        BlockAdhesionState current = matchingGroupedAdhesion(level, pos, state);
+        if (pushDirection == null) {
+            return current;
+        }
+        if (!level.isClientSide()) {
+            return PistonAdhesionController.hasShiftedAdhesion(level, pos, pushDirection)
+                ? matchingGroupedAdhesion(level, pos.relative(pushDirection), state) : current;
+        }
+        BlockPos destination = pos.relative(pushDirection);
+        BlockAdhesionState shifted = matchingGroupedAdhesion(level, destination, state);
+        if (shifted != null && precedesBlocks(level, destination, shifted, pushDirection)) {
+            return shifted;
+        }
+        return current != null && precedesBlocks(level, pos, current, pushDirection) ? null : current;
+    }
+
+    // 客户端可能先收到区块附件。原位和胶面对端都已匹配时，不能借用相邻方块的连接。
+    private static boolean precedesBlocks(Level level, BlockPos pos, BlockAdhesionState state, Direction pushDirection) {
+        if (!state.matches(level.getBlockState(pos))) {
+            return true;
+        }
+        for (Direction face : Direction.values()) {
+            if (!state.hasBlockBond(face)) {
+                continue;
+            }
+            BlockPos partner = pos.relative(face);
+            BlockAdhesionState other = matchingGroupedAdhesion(level, partner, null);
+            if (other != null && other.hasBlockBond(face.getOpposite()) && !other.matches(level.getBlockState(partner))
+                && other.matches(level.getBlockState(partner.relative(pushDirection.getOpposite())))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static @Nullable BlockAdhesionState matchingGroupedAdhesion(

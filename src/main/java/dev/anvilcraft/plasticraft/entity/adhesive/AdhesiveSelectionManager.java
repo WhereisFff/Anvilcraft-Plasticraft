@@ -72,7 +72,7 @@ public final class AdhesiveSelectionManager {
         UUID targetUuid = getSelectedUuid(player);
         if (targetUuid == null || !(player.level() instanceof ServerLevel serverLevel)) return null;
         Entity target = serverLevel.getEntity(targetUuid);
-        if (target == null || !target.isAlive()) {
+        if (target == null || !target.isAlive() || AdhesivePathPlanner.exceedsBreakDistance(player.distanceTo(target))) {
             clear(player);
             return null;
         }

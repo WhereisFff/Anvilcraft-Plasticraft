@@ -1014,7 +1014,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
             // 普通铁砧锤通过 DamageTypes.FALLING_ANVIL 伤害玩家目标，directEntity 为空；树脂锤
             // 的专用攻击事件仍使用 playerAttack，因此保留 directEntity==player 这一路径。
             && (source.is(DamageTypes.FALLING_ANVIL) || source.getDirectEntity() == player)) {
-            if (this.isRemoved() || this.isInvulnerableToBase(source)) {
+            if (!this.isAlive() || this.isInvulnerableToBase(source)) {
                 return false;
             }
             if (!this.level().isClientSide()) {

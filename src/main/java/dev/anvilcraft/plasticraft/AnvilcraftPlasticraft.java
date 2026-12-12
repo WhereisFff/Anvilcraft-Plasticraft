@@ -115,34 +115,34 @@ public final class AnvilcraftPlasticraft {
         event.registerEntity(
             Capabilities.Item.ENTITY,
             PlasticraftEntities.HARDEND_RESIN_CAULDRON.get(),
-            (cauldron, side) -> cauldron.getItemHandler()
+            (cauldron, side) -> cauldron.isAlive() ? cauldron.getItemHandler() : null
         );
         event.registerEntity(
             Capabilities.Item.ENTITY_AUTOMATION,
             PlasticraftEntities.HARDEND_RESIN_CAULDRON.get(),
-            (cauldron, side) -> cauldron.getItemHandler()
+            (cauldron, side) -> cauldron.isAlive() ? cauldron.getItemHandler() : null
         );
         event.registerEntity(
             Capabilities.Fluid.ENTITY,
             PlasticraftEntities.HARDEND_RESIN_CAULDRON.get(),
-            (cauldron, side) -> cauldron.getFluidHandler()
+            (cauldron, side) -> cauldron.isAlive() ? cauldron.getFluidHandler() : null
         );
         for (PlasticMaterial material : PlasticMaterial.values()) {
             event.registerEntity(
                 Capabilities.Item.ENTITY,
                 material.entityType(),
-                (plastic, side) -> plastic.getMoldedItemHandler().getSlots() > 0
+                (plastic, side) -> plastic.isAlive() && plastic.getMoldedItemHandler().getSlots() > 0
                     ? plastic.getMoldedItemHandler() : null
             );
             event.registerEntity(
                 Capabilities.Item.ENTITY_AUTOMATION,
                 material.entityType(),
-                (plastic, side) -> plastic.getAutomationItemHandler(side)
+                (plastic, side) -> plastic.isAlive() ? plastic.getAutomationItemHandler(side) : null
             );
             event.registerEntity(
                 Capabilities.Fluid.ENTITY,
                 material.entityType(),
-                (plastic, side) -> plastic.getAutomationFluidHandler(side)
+                (plastic, side) -> plastic.isAlive() ? plastic.getAutomationFluidHandler(side) : null
             );
         }
         event.registerBlockEntity(

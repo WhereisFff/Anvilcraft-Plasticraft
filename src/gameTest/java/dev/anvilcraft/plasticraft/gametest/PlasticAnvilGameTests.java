@@ -1601,10 +1601,17 @@ public final class PlasticAnvilGameTests {
     @EmptyTemplate(value = "9x8x9", floor = true)
     @TestHolder(description = "A captured mob can be placed inside a resin anvil, saved, loaded, and released")
     static void resinAnvilCapturedMobSurvivesAndReleases(ExtendedGameTestHelper helper) {
+        assertCapturedMobRelease(helper, new BlockPos(2, 1, 4), Direction.UP);
+        assertCapturedMobRelease(helper, new BlockPos(6, 6, 4), Direction.DOWN);
+        assertCapturedMobRelease(helper, new BlockPos(4, 2, 6), Direction.EAST);
+        helper.succeed();
+    }
+
+    private static void assertCapturedMobRelease(ExtendedGameTestHelper helper, BlockPos support, Direction face) {
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         ItemStack resinAnvil = PlasticraftBlocks.RESIN_ANVIL.asStack();
         player.setItemInHand(InteractionHand.MAIN_HAND, resinAnvil);
-        Entity capturedMob = helper.spawnWithNoFreeWill(EntityType.COW, new Vec3(2.5D, 1.0D, 2.5D));
+        Entity capturedMob = helper.spawnWithNoFreeWill(EntityType.COW, new Vec3(2.5, 2, 2.5));
         InteractionResult captureResult = resinAnvil.interactLivingEntity(
             player,
             (LivingEntity) capturedMob,
@@ -1615,13 +1622,12 @@ public final class PlasticAnvilGameTests {
         ItemStack capturedStack = findCapturedResinAnvil(player);
         check(!capturedStack.isEmpty(), "captured resin anvil was not returned to the player");
 
-        BlockPos support = new BlockPos(4, 1, 4);
         helper.setBlock(support, Blocks.STONE);
         player.setShiftKeyDown(true);
         player.setItemInHand(InteractionHand.MAIN_HAND, capturedStack);
         BlockHitResult hit = new BlockHitResult(
             helper.absolutePos(support).getCenter(),
-            Direction.UP,
+            face,
             helper.absolutePos(support),
             false
         );
@@ -1635,7 +1641,7 @@ public final class PlasticAnvilGameTests {
         check(placeResult.consumesAction(), "sneak-use did not place the captured resin anvil");
         ResinAnvilEntity placed = helper.getLevel().getEntitiesOfClass(
             ResinAnvilEntity.class,
-            new AABB(helper.absolutePos(support.above())).inflate(0.1D)
+            new AABB(helper.absolutePos(support.relative(face))).inflate(0.1D)
         ).stream().findFirst().orElseThrow(() -> new PlasticraftTestFailure("captured resin anvil entity was not placed"));
         check(placed.hasCapturedMob(), "placed resin anvil lost its captured mob");
 
@@ -1648,17 +1654,16 @@ public final class PlasticAnvilGameTests {
         player.setShiftKeyDown(false);
         player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         InteractionResult releaseResult = loaded.interact(player, InteractionHand.MAIN_HAND);
-        check(releaseResult.consumesAction(), "empty-hand use did not release the captured mob");
+        check(releaseResult.consumesAction(), "树脂铁砧无法沿开口释放生物，方向为 " + face);
         check(!loaded.hasCapturedMob(), "resin anvil retained the captured component after release");
         check(
             !helper.getLevel().getEntitiesOfClass(
                 Cow.class,
-                loaded.getBoundingBox().inflate(3.0D),
+                loaded.getBoundingBox().inflate(1.5),
                 Entity::isAlive
             ).isEmpty(),
-            "released cow was not added back to the world"
+            "释放的牛未出现在树脂铁砧开口外，方向为 " + face
         );
-        helper.succeed();
     }
 
     @GameTest(timeoutTicks = 20)

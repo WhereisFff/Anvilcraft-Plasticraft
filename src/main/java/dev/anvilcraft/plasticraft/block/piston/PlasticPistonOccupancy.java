@@ -234,7 +234,7 @@ public final class PlasticPistonOccupancy {
         return level.getEntitiesOfClass(
             AbstractPlasticEntity.class,
             cell,
-            entity -> !entity.isRemoved()
+            entity -> entity.isAlive()
                 && entity.getDisplayState().getBlock() instanceof AbstractPlasticEntityBlock<?>
                 && !isActiveDriverPosition(level, entity, pos)
                 && occupies(entity.plasticraft$getCollisionBox().shape(), pos)

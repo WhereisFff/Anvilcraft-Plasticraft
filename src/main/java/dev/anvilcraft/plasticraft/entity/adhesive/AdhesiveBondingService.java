@@ -1054,14 +1054,21 @@ public final class AdhesiveBondingService {
             + (int) Math.ceil(normalizedDistance * (MAX_TRANSIT_TICKS - MIN_TRANSIT_TICKS));
     }
 
+    /** 方块已经持有库存，旧实体只在方块更新送达前保留一帧显示。 */
+    public static boolean isBlockified(Entity entity) {
+        return (entity instanceof FallingBlockEntity || entity instanceof FallingGiantAnvilEntity)
+            && entity.level() instanceof ServerLevel && entity.getPersistentData().contains(TAG_BLOCKIFICATION_HANDOFF);
+    }
+
     private static boolean tickBlockificationHandoff(
         Entity entity,
         @Nullable AdhesiveTransit transit,
         boolean validateAndComplete
     ) {
-        if (entity.level().isClientSide()) return false;
+        if (!isBlockified(entity)) {
+            return false;
+        }
         CompoundTag persistentData = entity.getPersistentData();
-        if (!persistentData.contains(TAG_BLOCKIFICATION_HANDOFF)) return false;
 
         if (transit == null) {
             holdAtCurrentPosition(entity);
@@ -1091,10 +1098,20 @@ public final class AdhesiveBondingService {
         }
     }
 
-    public static void onEntityRemoved(Entity entity) {
-        onBlockified(entity);
-        entity.getPersistentData().remove(TAG_BLOCKIFICATION_HANDOFF);
-        if (entity.level() instanceof ServerLevel level && EntityBondManager.hasBonds(entity)) {
+    public static void onEntityRemoved(Entity entity, Entity.RemovalReason reason) {
+        if (!(entity.level() instanceof ServerLevel level)) {
+            return;
+        }
+        TRANSIT_VALIDATIONS.remove(entity);
+        if (!reason.shouldDestroy() && reason != Entity.RemovalReason.CHANGED_DIMENSION) {
+            return;
+        }
+        entity.removeData(PlasticraftAttachments.ADHESIVE_TRANSIT);
+        EntityAdhesion adhesion = entity.getExistingDataOrNull(PlasticraftAttachments.ENTITY_ADHESION.get());
+        if (adhesion != null) {
+            release(entity, adhesion);
+        }
+        if (EntityBondManager.hasBonds(entity)) {
             EntityBondManager.disconnectEntity(level, entity);
         }
     }

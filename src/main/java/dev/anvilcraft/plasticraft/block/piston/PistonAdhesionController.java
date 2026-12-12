@@ -68,6 +68,23 @@ public final class PistonAdhesionController {
         }
     }
 
+    /** 附件先于方块写入时，按本刻的源位置区分外观完全相同的相邻方块。 */
+    public static void recordAdhesionMove(Level level, List<BlockPos> sources, Direction direction) {
+        MovementIndex index = MOVEMENTS.computeIfAbsent(level, ignored -> new MovementIndex());
+        if (index.shiftTick != level.getGameTime()) {
+            index.shiftTick = level.getGameTime();
+            index.shifted.clear();
+        }
+        for (BlockPos pos : sources) {
+            index.shifted.put(pos.immutable(), direction);
+        }
+    }
+
+    static boolean hasShiftedAdhesion(Level level, BlockPos source, Direction direction) {
+        MovementIndex index = MOVEMENTS.get(level);
+        return index != null && index.shiftTick == level.getGameTime() && index.shifted.get(source) == direction;
+    }
+
     public static boolean isMovingPosition(Level level, BlockPos pos) {
         MovementIndex index = MOVEMENTS.get(level);
         if (index == null) return false;
@@ -249,6 +266,8 @@ public final class PistonAdhesionController {
     private static final class MovementIndex {
         private final Map<UUID, PistonMovement> byEntity = new HashMap<>();
         private final Map<BlockPos, Long> movingBlocks = new HashMap<>();
+        private final Map<BlockPos, Direction> shifted = new HashMap<>();
+        private long shiftTick = Long.MIN_VALUE;
 
         private void cleanup(long gameTime) {
             this.byEntity.values().removeIf(movement -> movement.expiresAt() < gameTime);

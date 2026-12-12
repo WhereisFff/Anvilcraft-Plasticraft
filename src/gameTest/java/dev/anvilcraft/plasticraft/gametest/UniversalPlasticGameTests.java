@@ -563,6 +563,22 @@ public final class UniversalPlasticGameTests {
     }
 
     @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "7x7x7", floor = true)
+    @TestHolder(description = "通用塑料不能放进下方栅栏伸出的碰撞区域")
+    static void itemPlacementChecksOverhangingFence(ExtendedGameTestHelper helper) {
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        ItemStack stack = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        BlockPos support = new BlockPos(3, 2, 3);
+        helper.setBlock(support, Blocks.OAK_FENCE);
+        BlockPos absolute = helper.absolutePos(support);
+        BlockHitResult hit = new BlockHitResult(absolute.getCenter().add(0, 0.5, 0), Direction.UP, absolute, false);
+        InteractionResult result = stack.useOn(new UseOnContext(helper.getLevel(), player, InteractionHand.MAIN_HAND, stack, hit));
+        check(!result.consumesAction() && stack.getCount() == 1, "栅栏上方放置发生碰撞却消耗了塑料");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
     @EmptyTemplate("9x9x9")
     @TestHolder(description = "Universal plastic item placement attaches its bottom to every clicked face")
     static void itemPlacementUsesEveryClickedFace(ExtendedGameTestHelper helper) {
