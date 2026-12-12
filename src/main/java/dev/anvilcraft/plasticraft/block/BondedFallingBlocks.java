@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.block;
 
+import dev.anvilcraft.plasticraft.block.piston.PistonAdhesionController;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
@@ -216,6 +217,9 @@ public final class BondedFallingBlocks {
             if (adhesion != null) adhesions.put(oldPos.immutable(), adhesion);
         }
 
+        if (!adhesions.isEmpty()) {
+            PistonAdhesionController.recordAdhesionMove(level, oldPositions, movementDirection);
+        }
         Map<LevelChunk, BondedFallingChunkData> changedChunks = new LinkedHashMap<>();
         for (BlockPos oldPos : oldPositions) {
             LevelChunk chunk = level.getChunkAt(oldPos);

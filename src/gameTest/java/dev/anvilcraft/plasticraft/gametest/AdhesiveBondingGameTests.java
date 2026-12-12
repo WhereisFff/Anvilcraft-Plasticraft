@@ -40,6 +40,7 @@ import dev.dubhe.anvilcraft.block.state.Cube3x3PartHalf;
 import dev.dubhe.anvilcraft.entity.FallingGiantAnvilEntity;
 import dev.dubhe.anvilcraft.entity.SlidingBlockEntity;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
+import dev.dubhe.anvilcraft.init.item.ModItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -779,6 +780,12 @@ public final class AdhesiveBondingGameTests {
                 movingBonds != null && movingBonds.linkAt(Direction.EAST) != null,
                 "pulled entity did not receive a bond on its clicked face"
             );
+            check(anchor.isNoGravity(), "保留支撑时锚点提前恢复重力");
+            helper.setBlock(support, Blocks.AIR);
+            AdhesiveBondingService.tickBondedEntity(anchor, true);
+            check(!anchor.hasData(PlasticraftAttachments.ENTITY_ADHESION), "支撑移除后锚点仍处于固定状态");
+            check(EntityBondManager.disconnectFace(helper.getLevel(), anchor, Direction.WEST), "实体粘合未解除");
+            check(!anchor.isNoGravity() && !moving.isNoGravity(), "实体粘合解除后未恢复原有重力");
             helper.succeed();
         });
     }
@@ -2560,6 +2567,12 @@ public final class AdhesiveBondingGameTests {
                 "fixed plastic block entity lost its orientation data"
             );
             check(!anvil.isRemoved(), "plastic anvil did not retain its blockification handoff frame");
+            player.setItemInHand(InteractionHand.MAIN_HAND, ModItems.ANVIL_HAMMER.asStack());
+            player.setShiftKeyDown(true);
+            check(player.canInteractWithEntity(anvil, 0), "交接测试中铁砧超出玩家的交互范围");
+            player.interactOn(anvil, InteractionHand.MAIN_HAND);
+            check(!anvil.isRemoved() && player.getInventory().countItem(PlasticraftBlocks.HARDEND_RESIN_ANVIL.asItem()) == 0,
+                "粘合方块生成后，原实体仍能被铁砧锤回收");
             check(
                 !anvil.hasData(PlasticraftAttachments.ADHESIVE_TRANSIT),
                 "plastic anvil retained adhesive transit after the fixed block appeared"
@@ -3680,6 +3693,11 @@ public final class AdhesiveBondingGameTests {
             "failed distant bonding consumed the resin bucket"
         );
         check(!zombie.hasData(PlasticraftAttachments.ADHESIVE_TRANSIT), "distant entity entered adhesive transit");
+        AdhesiveSelectionManager.select(player, zombie);
+        check(AdhesiveSelectionManager.resolveServerSelection(player) == zombie, "玩家尚在二十格内时提前取消选择");
+        player.setPos(zombie.position().add(21, 0, 0));
+        check(AdhesiveSelectionManager.resolveServerSelection(player) == null
+            && !AdhesiveSelectionManager.hasSelection(player), "玩家离开二十格后仍能保留选择");
         helper.succeed();
     }
 
@@ -3959,6 +3977,60 @@ public final class AdhesiveBondingGameTests {
         );
         assertBondedLeverIsPushable(helper, piston, support, lever, "after adhesive data moved");
         helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "8x7x7", floor = true)
+    @TestHolder(description = "活塞不会把相邻同种方块的胶面当作当前方块的胶面")
+    static void pistonDistinguishesAdjacentAdhesion(ExtendedGameTestHelper helper) {
+        BlockPos piston = new BlockPos(2, 2, 3);
+        BlockPos front = piston.east();
+        BlockPos rear = front.east();
+        helper.setBlock(front, Blocks.STONE);
+        helper.setBlock(rear, Blocks.STONE);
+        helper.setBlock(rear.above(), Blocks.OAK_PLANKS);
+        check(BondedFallingBlocks.connect(helper.getLevel(), helper.absolutePos(rear), helper.absolutePos(rear.above())),
+            "第二块石头未粘住木板");
+        helper.setBlock(front.above(), Blocks.OBSIDIAN);
+        PistonStructureResolver resolver = new PistonStructureResolver(
+            helper.getLevel(), helper.absolutePos(piston), Direction.EAST, true
+        );
+        check(resolver.resolve() && resolver.getToPush().contains(helper.absolutePos(rear.above())),
+            "未粘接的黑曜石阻止了活塞推动相邻的石头和木板");
+        helper.setBlock(front.above(), Blocks.AIR);
+        BondedFallingBlocks.disconnect(helper.getLevel(), helper.absolutePos(rear), Direction.UP);
+        helper.setBlock(rear.above(), Blocks.AIR);
+        helper.setBlock(front.above(), Blocks.OAK_PLANKS);
+        check(BondedFallingBlocks.connect(helper.getLevel(), helper.absolutePos(front), helper.absolutePos(front.above())),
+            "第一块石头未粘住木板");
+        BondedFallingBlocks.moveAll(helper.getLevel(), List.of(
+            helper.absolutePos(front), helper.absolutePos(rear), helper.absolutePos(front.above())
+        ), Direction.EAST);
+        PistonStructureResolver shifted = new PistonStructureResolver(
+            helper.getLevel(), helper.absolutePos(piston), Direction.EAST, true
+        );
+        check(shifted.resolve() && shifted.getToPush().contains(helper.absolutePos(front.above())),
+            "附件先行迁移时第一块石头遗失了木板");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 25)
+    @EmptyTemplate(value = "7x8x7", floor = true)
+    @TestHolder(description = "粘住的最后一个掉落物消失后沙子重新下落")
+    static void discardedItemReleasesSand(ExtendedGameTestHelper helper) {
+        BlockPos sand = new BlockPos(3, 4, 3);
+        helper.setBlock(sand.below(), Blocks.STONE);
+        helper.setBlock(sand, Blocks.SAND);
+        BlockPos absolute = helper.absolutePos(sand);
+        check(BondedFallingBlocks.putPatch(helper.getLevel(), absolute, Direction.UP), "沙子上方无法涂胶");
+        Vec3 pos = Vec3.atBottomCenterOf(absolute.above());
+        ItemEntity item = new ItemEntity(helper.getLevel(), pos.x, pos.y, pos.z, new ItemStack(Items.STONE));
+        check(helper.getLevel().addFreshEntity(item), "掉落物未加入世界");
+        SurfaceAdhesiveService.tickEntity(item);
+        check(BondedFallingBlocks.hasEntityBond(helper.getLevel(), absolute, Direction.UP), "沙子未粘住掉落物");
+        item.discard();
+        helper.setBlock(sand.below(), Blocks.AIR);
+        helper.succeedWhen(() -> check(!helper.getBlockState(sand).is(Blocks.SAND), "掉落物消失后沙子仍悬空"));
     }
 
     private static void assertBondedLeverIsPushable(

@@ -73,7 +73,7 @@ public final class EntityBondManager {
                 state.withLeader(leader, member.position().subtract(leader.position()))
             );
             if (member == leader) {
-                member.setNoGravity(state.originalNoGravity());
+                member.setNoGravity(state.originalNoGravity() || member.hasData(PlasticraftAttachments.ENTITY_ADHESION));
             } else {
                 member.setNoGravity(true);
                 member.setDeltaMovement(Vec3.ZERO);
@@ -200,7 +200,7 @@ public final class EntityBondManager {
             );
             member.setData(PlasticraftAttachments.ENTITY_BONDS, rebased);
             if (member == targetLeader) {
-                member.setNoGravity(rebased.originalNoGravity());
+                member.setNoGravity(rebased.originalNoGravity() || member.hasData(PlasticraftAttachments.ENTITY_ADHESION));
             } else {
                 member.setNoGravity(true);
                 member.setDeltaMovement(Vec3.ZERO);
@@ -493,7 +493,7 @@ public final class EntityBondManager {
     private static void restoreStandalone(Entity entity, EntityBondState state) {
         entity.removeData(PlasticraftAttachments.ADHESIVE_ELASTIC_MOTION);
         entity.removeData(PlasticraftAttachments.ENTITY_BONDS);
-        entity.setNoGravity(state.originalNoGravity());
+        entity.setNoGravity(state.originalNoGravity() || entity.hasData(PlasticraftAttachments.ENTITY_ADHESION));
         entity.setDeltaMovement(Vec3.ZERO);
         entity.fallDistance = 0.0F;
         entity.hasImpulse = true;
@@ -549,15 +549,15 @@ public final class EntityBondManager {
         boolean originalNoGravity
     ) {
         EntityBondState state = get(entity);
-        return state == null
-            ? new EntityBondState(
-                entity.getUUID(),
-                entity.getId(),
-                Vec3.ZERO,
-                originalNoGravity,
-                List.of(link)
-            )
-            : state.withLink(link);
+        if (state != null) {
+            return state.withLink(link);
+        }
+        // 已粘在支撑面上的实体临时关闭了重力，最后一条连接解除时需要恢复粘合前的值。
+        EntityAdhesion anchor = entity.getExistingDataOrNull(PlasticraftAttachments.ENTITY_ADHESION.get());
+        return new EntityBondState(
+            entity.getUUID(), entity.getId(), Vec3.ZERO,
+            anchor == null ? originalNoGravity : anchor.originalNoGravity(), List.of(link)
+        );
     }
 
     /** 沿胶接图从基准向外传播真实胶接面对齐点，消除旧坐标偏移留下的缝隙。 */

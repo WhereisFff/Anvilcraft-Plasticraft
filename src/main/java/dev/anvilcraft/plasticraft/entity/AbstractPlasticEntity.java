@@ -7,6 +7,7 @@ import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.piston.PlasticPistonOccupancy;
 import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
 import dev.anvilcraft.plasticraft.compat.sable.SablePlacement;
+import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveBondingService;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveFaces;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondManager;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondState;
@@ -2004,13 +2005,18 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     }
 
     @Override
+    public boolean isAlive() {
+        return super.isAlive() && !AdhesiveBondingService.isBlockified(this);
+    }
+
+    @Override
     public boolean isAttackable() {
-        return true;
+        return this.isAlive();
     }
 
     @Override
     public boolean isPickable() {
-        return !this.isRemoved();
+        return this.isAlive();
     }
 
     @Override
@@ -2173,6 +2179,9 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     @Override
     public final InteractionResult interact(Player player, InteractionHand hand) {
+        if (!this.isAlive()) {
+            return InteractionResult.FAIL;
+        }
         ItemStack stack = player.getItemInHand(hand);
         if (player.isShiftKeyDown()) {
             if (stack.getItem() instanceof AnvilHammerItem) {
@@ -2359,17 +2368,29 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             int maxX = Mth.floor(probe.maxX);
             int maxY = Mth.floor(probe.maxY);
             int maxZ = Mth.floor(probe.maxZ);
-            for (int x = minX; x <= maxX; x++) {
-                for (int y = minY; y <= maxY; y++) {
-                    for (int z = minZ; z <= maxZ; z++) {
+            // 栅栏、墙等邻格方块的碰撞体可以伸进目标格。
+            for (int x = minX - 1; x <= maxX + 1; x++) {
+                for (int y = minY - 1; y <= maxY + 1; y++) {
+                    for (int z = minZ - 1; z <= maxZ + 1; z++) {
                         cursor.set(x, y, z);
-                        if (ignoredBlocks.contains(cursor)) continue;
-                        if (!this.level().hasChunkAt(cursor)) return false;
+                        if (ignoredBlocks.contains(cursor)) {
+                            continue;
+                        }
+                        boolean adjacent = x < minX || x > maxX || y < minY || y > maxY || z < minZ || z > maxZ;
+                        if (!this.level().hasChunkAt(cursor)) {
+                            if (!adjacent) {
+                                return false;
+                            }
+                            continue;
+                        }
                         long key = cursor.asLong();
                         List<AABB> collision = blockCollisions.get(key);
                         if (collision == null) {
-                            collision = this.level().getBlockState(cursor)
-                                .getCollisionShape(this.level(), cursor, context)
+                            BlockState state = this.level().getBlockState(cursor);
+                            if (adjacent && !state.hasLargeCollisionShape() && !state.is(Blocks.MOVING_PISTON)) {
+                                continue;
+                            }
+                            collision = state.getCollisionShape(this.level(), cursor, context)
                                 .move(x, y, z)
                                 .toAabbs();
                             blockCollisions.put(key, collision);
@@ -2472,6 +2493,9 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     @Override
     public final InteractionResult interactAt(Player player, Vec3 location, InteractionHand hand) {
+        if (!this.isAlive()) {
+            return InteractionResult.FAIL;
+        }
         InteractionResult aimed = this.interactAtHit(player, location, hand);
         if (aimed != InteractionResult.PASS) {
             return aimed;
@@ -2557,7 +2581,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
-        if (this.isRemoved() || this.isInvulnerableTo(source)) {
+        if (!this.isAlive() || this.isInvulnerableTo(source)) {
             return false;
         }
         if (!(this.level() instanceof ServerLevel level)) {

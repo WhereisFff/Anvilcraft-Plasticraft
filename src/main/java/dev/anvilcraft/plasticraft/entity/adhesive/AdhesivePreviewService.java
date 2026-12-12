@@ -166,6 +166,9 @@ public final class AdhesivePreviewService {
     }
 
     public static void clear(Player player) {
+        if (!(player instanceof ServerPlayer)) {
+            return;
+        }
         PendingPreview pending = PREVIEWS.remove(player.getUUID());
         if (pending != null) pending.task.cancel();
     }

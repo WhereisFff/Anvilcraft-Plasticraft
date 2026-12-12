@@ -255,11 +255,12 @@ public final class AdhesiveSelectionClientHandler {
             startExitAnimation();
             return;
         }
-        updatePreview(minecraft, minecraft.level, player, selected);
-        if (previewBreakDistanceExceeded(minecraft, selected, player)) {
+        if (AdhesivePathPlanner.exceedsBreakDistance(player.distanceTo(selected))) {
             clearSelection(minecraft, player);
             displayRangeMessage(player, TOO_FAR_MESSAGE, "Too far away; selection disconnected");
+            return;
         }
+        updatePreview(minecraft, minecraft.level, player, selected);
     }
 
     private static void updatePreview(
@@ -823,15 +824,6 @@ public final class AdhesiveSelectionClientHandler {
             return previewPath(level, selected, player, support, supportFace);
         }
         return null;
-    }
-
-    private static boolean previewBreakDistanceExceeded(
-        Minecraft minecraft,
-        Entity selected,
-        LocalPlayer player
-    ) {
-        AdhesivePathPlanner.Plan preview = previewAtHit(minecraft, selected, player);
-        return preview != null && AdhesivePathPlanner.exceedsBreakDistance(preview.directDistance());
     }
 
     private static void clearSelection(Minecraft minecraft, LocalPlayer player) {

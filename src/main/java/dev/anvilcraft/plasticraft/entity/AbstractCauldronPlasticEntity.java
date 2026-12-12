@@ -1013,6 +1013,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
+        if (!this.isAlive()) {
+            return false;
+        }
         if (!this.plasticraft$isCauldron()) return super.hurt(source, amount);
         if (source.getEntity() instanceof Player player
             && player.getMainHandItem().getItem() instanceof AnvilHammerItem
