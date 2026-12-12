@@ -53,6 +53,7 @@
     "PistonMovingBlockEntityMixin",
     "PistonStructureResolverMixin",
     "PlasticCauldronRecipeMixin",
+    "RecipeOutputTrackerMixin",
     "PlasticWorldChangeMixin",
     "PlasticCrateSearchMixin",
     "PlasticCrateStorageAccessMixin",

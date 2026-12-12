@@ -264,12 +264,20 @@ public final class MoldedPlasticItemHandler implements IItemHandler {
     private final class RecipeView implements IItemHandlerModifiable {
         private final boolean outputs;
         private final int selected;
+        private final int reserved;
         private final @Nullable List<ItemStack> originalOutputs;
 
         private RecipeView(boolean outputs, int selected, @Nullable List<ItemStack> originalOutputs) {
             this.outputs = outputs;
             this.selected = selected;
             this.originalOutputs = originalOutputs;
+            // 本组选中槽只暴露一个普通堆叠，避免最后一次多件配方超支。
+            if (!outputs && selected >= 0) {
+                ItemStack stack = MoldedPlasticItemHandler.this.getStackInSlot(this.slot(0));
+                this.reserved = Math.max(0, stack.getCount() - stack.getMaxStackSize());
+            } else {
+                this.reserved = 0;
+            }
         }
 
         private int slot(int index) {
@@ -288,7 +296,9 @@ public final class MoldedPlasticItemHandler implements IItemHandler {
         public ItemStack getStackInSlot(int slot) {
             int mapped = this.slot(slot);
             ItemStack current = MoldedPlasticItemHandler.this.getStackInSlot(mapped);
-            if (this.originalOutputs == null) return current;
+            if (this.originalOutputs == null) {
+                return slot == 0 && this.reserved > 0 ? current.copyWithCount(current.getCount() - this.reserved) : current;
+            }
             ItemStack original = this.originalOutputs.get(mapped);
             return ItemStack.isSameItemSameComponents(original, current)
                 ? current.copyWithCount(Math.min(original.getCount(), current.getCount())) : ItemStack.EMPTY;
@@ -298,6 +308,10 @@ public final class MoldedPlasticItemHandler implements IItemHandler {
         public void setStackInSlot(int slot, ItemStack stack) {
             int mapped = this.slot(slot);
             if (this.originalOutputs == null) {
+                if (slot == 0 && this.reserved > 0) {
+                    ItemStack current = MoldedPlasticItemHandler.this.getStackInSlot(mapped);
+                    stack = current.copyWithCount(this.reserved + stack.getCount());
+                }
                 MoldedPlasticItemHandler.this.setStackInSlot(mapped, stack);
                 return;
             }
@@ -325,7 +339,8 @@ public final class MoldedPlasticItemHandler implements IItemHandler {
 
         @Override
         public ItemStack extractItem(int slot, int amount, boolean simulate) {
-            return MoldedPlasticItemHandler.this.extractItem(this.slot(slot), amount, simulate);
+            int available = Math.min(amount, this.getStackInSlot(slot).getCount());
+            return MoldedPlasticItemHandler.this.extractItem(this.slot(slot), available, simulate);
         }
     }
 

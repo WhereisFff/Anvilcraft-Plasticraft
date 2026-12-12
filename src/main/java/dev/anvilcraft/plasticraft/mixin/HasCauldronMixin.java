@@ -48,10 +48,13 @@ abstract class HasCauldronMixin {
 
     @Inject(method = "accept", at = @At("HEAD"), cancellable = true)
     private void plasticraft$captureMeltColor(InWorldRecipeContext context, CallbackInfo ci) {
-        PlasticMeltRecipeColor.captureCauldron(context, ((HasCauldron) (Object) this).offset());
-        if (MoldedLargeCauldronFluidRecipes.target(context, (HasCauldron) (Object) this) != null) {
-            MoldedLargeCauldronFluidRecipes.accept(context);
+        HasCauldron predicate = (HasCauldron) (Object) this;
+        UniversalPlasticEntity pot = MoldedLargeCauldronFluidRecipes.target(context, predicate);
+        if (pot != null) {
+            MoldedLargeCauldronFluidRecipes.accept(context, pot, predicate);
             ci.cancel();
+            return;
         }
+        PlasticMeltRecipeColor.captureCauldron(context, predicate.offset());
     }
 }
