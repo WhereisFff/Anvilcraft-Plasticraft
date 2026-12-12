@@ -262,7 +262,12 @@ public final class MoldedTrayRedstoneScheduler {
                     y,
                     chunk.getMinBlockZ() + localZ
                 );
-                if (this.actionsByPosition.containsKey(candidate)) continue;
+                // 区块重载后，已取消的原生计划刻可能仍占用这个位置。
+                if (this.actionsByPosition.containsKey(candidate)
+                    || level.getBlockTicks().hasScheduledTick(candidate, Blocks.STRUCTURE_VOID)
+                    || level.getBlockTicks().willTickThisTick(candidate, Blocks.STRUCTURE_VOID)) {
+                    continue;
+                }
                 this.nextSlots.put(chunkKey, slot + 1);
                 return candidate;
             }

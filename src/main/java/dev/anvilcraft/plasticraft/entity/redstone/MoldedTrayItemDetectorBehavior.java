@@ -1,17 +1,20 @@
 package dev.anvilcraft.plasticraft.entity.redstone;
 
 import dev.anvilcraft.plasticraft.molding.product.MoldedTrayComponent;
+import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
 import dev.dubhe.anvilcraft.block.entity.ItemDetectorBlockEntity;
+import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
+import dev.dubhe.anvilcraft.item.FilterItem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -19,7 +22,10 @@ import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** 支架上 AnvilCraft 物品探测器的范围、筛选、容器统计与模拟输出。 */
 final class MoldedTrayItemDetectorBehavior implements MoldedTrayRedstoneBehavior {
@@ -39,7 +45,7 @@ final class MoldedTrayItemDetectorBehavior implements MoldedTrayRedstoneBehavior
             facing,
             detector.getRange()
         );
-        int output = detectorOutput(level, detector, range);
+        int output = detector.getOutputMode().apply(detectorOutput(level, detector, range));
         boolean changed = output != runtime.detectorOutput();
         runtime.detectorOutput(output);
         boolean powered = output > 0;
@@ -93,36 +99,53 @@ final class MoldedTrayItemDetectorBehavior implements MoldedTrayRedstoneBehavior
         ItemDetectorBlockEntity detector,
         AABB range
     ) {
-        List<ItemEntity> entities = level.getEntitiesOfClass(
-            ItemEntity.class,
-            range,
-            entity -> !entity.getItem().isEmpty()
-        );
+        List<ItemStack> drops = new ArrayList<>();
+        List<IItemHandler> containers = new ArrayList<>();
+        for (Entity entity : level.getEntities((Entity) null, range, Entity::isAlive)) {
+            if (entity instanceof ItemEntity item) {
+                drops.add(item.getItem());
+            } else {
+                var inventory = entity.getCapability(Capabilities.ItemHandler.ENTITY_AUTOMATION, null);
+                if (inventory != null) {
+                    containers.add(inventory);
+                }
+            }
+        }
+        // 同一口大锅可能有多个部件落在探测范围内，每口锅只统计一次。
+        Set<LargeCauldronBlockEntity> cauldrons = new HashSet<>();
+        for (BlockPos pos : containedPositions(range)) {
+            BlockState state = level.getBlockState(pos);
+            if (state.getBlock() instanceof LargeCauldronBlock) {
+                var pot = LargeCauldronBlockEntity.getMain(level, pos, state);
+                if (pot != null && cauldrons.add(pot)) {
+                    containers.add(pot.getInputHandler());
+                    containers.add(pot.getOutputHandler());
+                }
+            } else {
+                var inventory = level.getCapability(Capabilities.ItemHandler.BLOCK, pos, null);
+                if (inventory != null) {
+                    containers.add(inventory);
+                }
+            }
+        }
         int minimum = 16;
-        boolean canOutput = true;
         boolean hasFilter = false;
         for (ItemStack filter : detector.getFilteredItems()) {
-            if (filter.isEmpty()) continue;
+            if (filter.isEmpty()) {
+                continue;
+            }
             hasFilter = true;
-            int count = 0;
-            for (ItemEntity entity : entities) {
-                if (entity.getItem().is(filter.getItem())) count += entity.getItem().getCount();
+            int signal = signalFor(drops, containers, filter);
+            if (signal > 0) {
+                minimum = Math.min(minimum, signal);
+            } else if (detector.getFilterMode() == ItemDetectorBlockEntity.Mode.ALL) {
+                return 0;
             }
-            for (BlockPos position : containedPositions(range)) {
-                count += countContainer(level, position, filter.getItem());
-            }
-            int signal = lerpOutput(count, filter.getCount());
-            if (signal > 0) minimum = Math.min(minimum, signal);
-            else if (detector.getFilterMode() == ItemDetectorBlockEntity.Mode.ALL) canOutput = false;
         }
         if (!hasFilter) {
-            int count = entities.stream().mapToInt(entity -> entity.getItem().getCount()).sum();
-            for (BlockPos position : containedPositions(range)) {
-                count += countContainer(level, position, null);
-            }
-            return lerpOutput(count, 1);
+            return signalFor(drops, containers, ItemStack.EMPTY);
         }
-        return canOutput && minimum <= 15 ? minimum : 0;
+        return minimum <= 15 ? minimum : 0;
     }
 
     private static Iterable<BlockPos> containedPositions(AABB range) {
@@ -136,19 +159,22 @@ final class MoldedTrayItemDetectorBehavior implements MoldedTrayRedstoneBehavior
         );
     }
 
-    private static int countContainer(ServerLevel level, BlockPos position, Item item) {
-        IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, position, null);
-        if (handler == null) return 0;
-        int count = 0;
-        for (int slot = 0; slot < handler.getSlots(); slot++) {
-            ItemStack stack = handler.getStackInSlot(slot);
-            if (!stack.isEmpty() && (item == null || stack.is(item))) count += stack.getCount();
+    private static int signalFor(List<ItemStack> drops, List<IItemHandler> containers, ItemStack filter) {
+        int target = Math.max(1, filter.getCount());
+        long count = 0;
+        for (ItemStack drop : drops) {
+            if (!drop.isEmpty() && FilterItem.filter(filter, drop)) {
+                count += drop.getCount();
+            }
         }
-        return count;
-    }
-
-    private static int lerpOutput(int count, int target) {
-        if (count < target) return 0;
-        return Math.min(15, 1 + (count - target) * 14 / (63 * Math.max(1, target)));
+        for (var handler : containers) {
+            for (int slot = 0; slot < handler.getSlots(); slot++) {
+                ItemStack stack = handler.getStackInSlot(slot);
+                if (!stack.isEmpty() && FilterItem.filter(filter, stack)) {
+                    count += stack.getCount();
+                }
+            }
+        }
+        return count < target ? 0 : (int) Math.min(15, 1 + (count - target) * 14 / (63L * target));
     }
 }

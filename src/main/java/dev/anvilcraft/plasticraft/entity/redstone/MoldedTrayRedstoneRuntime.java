@@ -1,6 +1,7 @@
 package dev.anvilcraft.plasticraft.entity.redstone;
 
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.init.PlasticraftMenuTypes;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTrayCell;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTrayComponent;
@@ -9,7 +10,6 @@ import dev.dubhe.anvilcraft.api.item.IDiskCloneable;
 import dev.dubhe.anvilcraft.block.entity.AdvancedComparatorBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.ItemDetectorBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.PulseGeneratorBlockEntity;
-import dev.dubhe.anvilcraft.init.ModMenuTypes;
 import dev.dubhe.anvilcraft.init.item.ModItems;
 import dev.dubhe.anvilcraft.inventory.AdvancedComparatorMenu;
 import dev.dubhe.anvilcraft.inventory.ItemDetectorMenu;
@@ -34,6 +34,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.SignalGetter;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.ticks.TickPriority;
 
@@ -191,48 +192,48 @@ public final class MoldedTrayRedstoneRuntime {
             public AbstractContainerMenu createMenu(int id, Inventory inventory, Player menuPlayer) {
                 if (menuEntity instanceof PulseGeneratorBlockEntity pulse) {
                     return new PulseGeneratorMenu(
-                        ModMenuTypes.PULSE_GENERATOR.get(), id, inventory, pulse
+                        PlasticraftMenuTypes.TRAY_PULSE_GENERATOR.get(), id, inventory, pulse
                     ) {
                         @Override
                         public boolean stillValid(Player candidate) {
-                            return MoldedTrayRedstoneRuntime.this.menuStillValid(candidate);
+                            return MoldedTrayRedstoneRuntime.this.menuStillValid(candidate, menuEntity);
                         }
 
                         @Override
                         public void removed(Player candidate) {
-                            MoldedTrayRedstoneRuntime.this.flush();
+                            MoldedTrayRedstoneRuntime.this.closeMenu(menuEntity);
                             super.removed(candidate);
                         }
                     };
                 }
                 if (menuEntity instanceof ItemDetectorBlockEntity detector) {
                     return new ItemDetectorMenu(
-                        ModMenuTypes.ITEM_DETECTOR.get(), id, inventory, detector
+                        PlasticraftMenuTypes.TRAY_ITEM_DETECTOR.get(), id, inventory, detector
                     ) {
                         @Override
                         public boolean stillValid(Player candidate) {
-                            return MoldedTrayRedstoneRuntime.this.menuStillValid(candidate);
+                            return MoldedTrayRedstoneRuntime.this.menuStillValid(candidate, menuEntity);
                         }
 
                         @Override
                         public void removed(Player candidate) {
-                            MoldedTrayRedstoneRuntime.this.flush();
+                            MoldedTrayRedstoneRuntime.this.closeMenu(menuEntity);
                             super.removed(candidate);
                         }
                     };
                 }
                 if (menuEntity instanceof AdvancedComparatorBlockEntity comparator) {
                     return new AdvancedComparatorMenu(
-                        ModMenuTypes.ADVANCED_COMPARATOR.get(), id, inventory, comparator
+                        PlasticraftMenuTypes.TRAY_ADVANCED_COMPARATOR.get(), id, inventory, comparator
                     ) {
                         @Override
                         public boolean stillValid(Player candidate) {
-                            return MoldedTrayRedstoneRuntime.this.menuStillValid(candidate);
+                            return MoldedTrayRedstoneRuntime.this.menuStillValid(candidate, menuEntity);
                         }
 
                         @Override
                         public void removed(Player candidate) {
-                            MoldedTrayRedstoneRuntime.this.flush();
+                            MoldedTrayRedstoneRuntime.this.closeMenu(menuEntity);
                             super.removed(candidate);
                         }
                     };
@@ -240,19 +241,12 @@ public final class MoldedTrayRedstoneRuntime {
                 return null;
             }
         };
-        if (menuEntity instanceof PulseGeneratorBlockEntity pulse) {
-            serverPlayer.openMenu(provider, buffer -> {
-                buffer.writeBlockPos(menuPosition);
-                buffer.writeNbt(pulse.constructDataNbt());
-            });
-        } else if (menuEntity instanceof AdvancedComparatorBlockEntity comparator) {
-            serverPlayer.openMenu(provider, buffer -> {
-                buffer.writeBlockPos(menuPosition);
-                buffer.writeNbt(comparator.constructDataNbt());
-            });
-        } else {
-            serverPlayer.openMenu(provider, buffer -> buffer.writeBlockPos(menuPosition));
-        }
+        serverPlayer.openMenu(provider, buffer -> {
+            buffer.writeBlockPos(menuPosition);
+            buffer.writeVarInt(this.host.getId());
+            buffer.writeVarInt(this.cell.index());
+            MoldedTrayComponent.STREAM_CODEC.encode(buffer, this.snapshot());
+        });
         return InteractionResult.CONSUME;
     }
 
@@ -459,11 +453,21 @@ public final class MoldedTrayRedstoneRuntime {
             .anyMatch(targetGroups::contains);
     }
 
-    private boolean menuStillValid(Player player) {
-        return !this.host.isRemoved()
-            && player.level() == this.host.level()
-            && player.distanceToSqr(this.host) <= 64.0D
-            && this.currentComponent() != null;
+    private boolean menuStillValid(Player player, BlockEntity expected) {
+        return player.level() == this.host.level()
+            && player.distanceToSqr(this.host) <= 64
+            && this.ownsMenu(expected);
+    }
+
+    private boolean ownsMenu(BlockEntity expected) {
+        return this.host.isAlive() && this.blockEntity == expected && this.loadedComponent != null
+            && sameConfiguration(this.loadedComponent, this.currentComponent());
+    }
+
+    private void closeMenu(BlockEntity expected) {
+        if (this.ownsMenu(expected)) {
+            this.flush();
+        }
     }
 
     private MoldedTrayComponent currentComponent() {
@@ -522,6 +526,24 @@ public final class MoldedTrayRedstoneRuntime {
         MoldedTrayComponent snapshot = this.snapshot();
         this.persistSnapshot(snapshot, true);
         MoldedTrayRedstoneNetwork.update(this.host, this.cell, snapshot);
+        // 持续零刻的脉冲会在宿主下一次更新前结束，同支架的接收端需在两个边沿立即采样。
+        if (this.blockEntity instanceof PulseGeneratorBlockEntity
+            && component.state().getValue(BlockStateProperties.POWERED) != snapshot.state().getValue(BlockStateProperties.POWERED)) {
+            Direction output = snapshot.state().getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite();
+            this.cell.relative(output).ifPresent(cell -> this.manager.runtime(cell).receivePulse());
+        }
+    }
+
+    private void receivePulse() {
+        MoldedTrayComponent component = this.currentComponent();
+        if (component == null || this.ticking) {
+            return;
+        }
+        var behavior = MoldedTrayRedstoneBehaviors.find(component.state());
+        if (behavior.isDiode() || behavior instanceof MoldedTrayPulseGeneratorBehavior
+            || behavior instanceof MoldedTrayAdvancedComparatorBehavior) {
+            this.tick();
+        }
     }
 
     private static boolean sameConfiguration(MoldedTrayComponent first, MoldedTrayComponent second) {

@@ -29,7 +29,11 @@ public final class ButtonDyeingRecipe extends ShapelessRecipe {
     }
 
     private static ItemStack dye(ItemStack stack, DyeColor color) {
-        stack.set(DataComponents.BASE_COLOR, color);
+        if (color == DyeColor.RED) {
+            stack.remove(DataComponents.BASE_COLOR);
+        } else {
+            stack.set(DataComponents.BASE_COLOR, color);
+        }
         return stack;
     }
 

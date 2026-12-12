@@ -69,13 +69,21 @@ public final class ButtonCapGameTests {
         for (DyeColor color : DyeColor.values()) {
             ItemStack stack = ModBlocks.BIG_RED_BUTTON.asStack();
             stack.set(DataComponents.CUSTOM_NAME, customName);
+            if (color == DyeColor.RED) {
+                stack.set(DataComponents.BASE_COLOR, DyeColor.BLUE);
+            }
             ItemStack dye = new ItemStack(DyeItem.byColor(color));
             var input = CraftingInput.of(2, 1, List.of(stack, dye));
             var recipe = level.getRecipeManager().getRecipeFor(RecipeType.CRAFTING, input, level).orElseThrow();
             check(recipe.value() instanceof ButtonDyeingRecipe, color.getName() + "未匹配按钮染色配方");
             stack = recipe.value().assemble(input, level.registryAccess());
-            check(stack.is(ModBlocks.BIG_RED_BUTTON.asItem()) && stack.get(DataComponents.BASE_COLOR) == color
+            check(stack.is(ModBlocks.BIG_RED_BUTTON.asItem()) && stack.getOrDefault(DataComponents.BASE_COLOR, DyeColor.RED) == color
                 && customName.equals(stack.get(DataComponents.CUSTOM_NAME)), color.getName() + "染色后颜色或自定义名称有误");
+            if (color == DyeColor.RED) {
+                ItemStack original = ModBlocks.BIG_RED_BUTTON.asStack();
+                original.set(DataComponents.CUSTOM_NAME, customName);
+                check(ItemStack.isSameItemSameComponents(original, stack), "染回红色后无法与同名原装按钮堆叠");
+            }
             player.setItemInHand(hand, stack);
             new SwitchButtonBasePacket(hand, color, false).handleOnServer(player);
             check(ButtonCaps.isBare(stack), color.getName() + "按钮拆盖后没有变为底座");

@@ -186,8 +186,12 @@ final class MoldedTrayPressurePlateSupport {
             for (Player player : entities(host, bounds, Player.class, MoldedTrayPressurePlateSupport::canTrigger)) {
                 Inventory inventory = player.getInventory();
                 int occupied = 0;
-                for (ItemStack stack : inventory.items) if (!stack.isEmpty()) occupied++;
-                maximum = Math.max(maximum, occupied / (float) inventory.getContainerSize());
+                for (ItemStack stack : inventory.items) {
+                    if (!stack.isEmpty()) {
+                        occupied++;
+                    }
+                }
+                maximum = Math.max(maximum, occupied / (float) inventory.items.size());
             }
             return Math.clamp((int) (maximum * 15.0F), 0, 15);
         }

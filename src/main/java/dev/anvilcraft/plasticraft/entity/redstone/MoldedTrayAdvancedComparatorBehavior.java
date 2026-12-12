@@ -57,9 +57,11 @@ final class MoldedTrayAdvancedComparatorBehavior implements MoldedTrayRedstoneBe
             }
         }
         changed |= comparator.getState() != previousState;
-        boolean powered = comparator.isOutputting();
+        int output = comparator.getTargetOutput();
+        changed |= comparator.getPublishedOutput() != output;
+        comparator.setPublishedOutput(output);
         BlockState updated = state
-            .setValue(AdvancedComparatorBlock.POWERED, powered)
+            .setValue(AdvancedComparatorBlock.POWERED, output > 0)
             .setValue(AdvancedComparatorBlock.INPUT, input > 0)
             .setValue(AdvancedComparatorBlock.POWER, Math.clamp(input, 0, 15))
             .setValue(AdvancedComparatorBlock.MODE, mode);
@@ -67,7 +69,9 @@ final class MoldedTrayAdvancedComparatorBehavior implements MoldedTrayRedstoneBe
             runtime.setState(updated);
             changed = true;
         }
-        if (changed) comparator.setChanged();
+        if (changed) {
+            comparator.setChanged();
+        }
         return changed;
     }
 
@@ -84,8 +88,10 @@ final class MoldedTrayAdvancedComparatorBehavior implements MoldedTrayRedstoneBe
     @Override
     public int weakSignal(MoldedTrayComponent component, Direction queryDirection) {
         BlockState state = component.state();
-        return state.getValue(BlockStateProperties.HORIZONTAL_FACING) == queryDirection
-            && state.getValue(BlockStateProperties.POWERED) ? 15 : 0;
+        if (state.getValue(BlockStateProperties.HORIZONTAL_FACING) != queryDirection || !state.getValue(BlockStateProperties.POWERED)) {
+            return 0;
+        }
+        return Math.clamp(component.blockEntityData().getCompound("ExtraData").getInt("PublishedOutput"), 0, 15);
     }
 
     @Override
