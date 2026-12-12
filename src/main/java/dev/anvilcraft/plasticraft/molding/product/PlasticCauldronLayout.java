@@ -73,10 +73,10 @@ public enum PlasticCauldronLayout {
         return this.slotLimit(slot, ItemStack.EMPTY);
     }
 
-    /** 输入槽按物品自身堆叠上限的整数倍放宽，输出槽只取物品堆叠上限，与本体大型锅一致。 */
+    /** 输入槽按物品自身堆叠上限放宽，输出槽同时遵守物品和容器的堆叠上限。 */
     public int slotLimit(int slot, ItemStack stack) {
         int base = stack.isEmpty() ? DEFAULT_STACK_LIMIT : stack.getMaxStackSize();
-        return this.isOutputSlot(slot) ? base : base * this.inputStackMultiplier();
+        return this.isOutputSlot(slot) ? Math.min(base, DEFAULT_STACK_LIMIT) : base * this.inputStackMultiplier();
     }
 
     public int fluidLayers() {

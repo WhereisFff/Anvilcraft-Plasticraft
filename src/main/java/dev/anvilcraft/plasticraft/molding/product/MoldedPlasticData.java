@@ -470,99 +470,37 @@ public record MoldedPlasticData(
         );
     }
 
-    public MoldedPlasticData withContents(MoldedPlasticContents replacement) {
-        if (this.contents.equals(replacement)) return this;
+    /** 物品、液层和摘要必须在同一次更新中对应同一个仓储。 */
+    public MoldedPlasticData withStorage(
+        Optional<UUID> id, MoldedPlasticContents stored, MoldedPlasticContentSummary contentSummary
+    ) {
         return new MoldedPlasticData(
-            this.formatVersion,
-            this.modelHash,
-            this.volumeMask,
-            this.cavityMask,
-            this.surfaceMesh,
-            this.material,
-            this.finalType,
-            this.capacity,
-            replacement,
-            this.name,
-            this.rotationPivot,
-            this.entityOrigin,
-            this.orientation,
-            this.collisionHulls,
-            this.limitOverride,
-            this.storageId,
-            this.summary
+            this.formatVersion, this.modelHash, this.volumeMask, this.cavityMask, this.surfaceMesh, this.material,
+            this.finalType, this.capacity, stored, this.name, this.rotationPivot, this.entityOrigin, this.orientation,
+            this.collisionHulls, this.limitOverride, id, contentSummary
         );
+    }
+
+    public MoldedPlasticData withContents(MoldedPlasticContents replacement) {
+        return this.contents.equals(replacement) ? this : this.withStorage(this.storageId, replacement, this.summary);
     }
 
     /** 返回保留制品形状与材料、清空所有可变存储状态的初始制品数据。 */
     public MoldedPlasticData withoutContents() {
-        if (this.contents.isEmpty() && this.storageId.isEmpty() && this.summary.isVacant()) return this;
-        return new MoldedPlasticData(
-            this.formatVersion,
-            this.modelHash,
-            this.volumeMask,
-            this.cavityMask,
-            this.surfaceMesh,
-            this.material,
-            this.finalType,
-            this.capacity,
-            MoldedPlasticContents.EMPTY,
-            this.name,
-            this.rotationPivot,
-            this.entityOrigin,
-            this.orientation,
-            this.collisionHulls,
-            this.limitOverride,
-            Optional.empty(),
-            MoldedPlasticContentSummary.EMPTY
-        );
+        if (this.contents.isEmpty() && this.storageId.isEmpty() && this.summary.isVacant()) {
+            return this;
+        }
+        return this.withStorage(Optional.empty(), MoldedPlasticContents.EMPTY, MoldedPlasticContentSummary.EMPTY);
     }
 
     public MoldedPlasticData withStorageId(Optional<UUID> replacement) {
         Optional<UUID> id = Objects.requireNonNull(replacement, "replacement");
-        if (this.storageId.equals(id)) return this;
-        return new MoldedPlasticData(
-            this.formatVersion,
-            this.modelHash,
-            this.volumeMask,
-            this.cavityMask,
-            this.surfaceMesh,
-            this.material,
-            this.finalType,
-            this.capacity,
-            this.contents,
-            this.name,
-            this.rotationPivot,
-            this.entityOrigin,
-            this.orientation,
-            this.collisionHulls,
-            this.limitOverride,
-            id,
-            this.summary
-        );
+        return this.storageId.equals(id) ? this : this.withStorage(id, this.contents, this.summary);
     }
 
     public MoldedPlasticData withSummary(MoldedPlasticContentSummary replacement) {
         MoldedPlasticContentSummary value = Objects.requireNonNull(replacement, "replacement");
-        if (this.summary.equals(value)) return this;
-        return new MoldedPlasticData(
-            this.formatVersion,
-            this.modelHash,
-            this.volumeMask,
-            this.cavityMask,
-            this.surfaceMesh,
-            this.material,
-            this.finalType,
-            this.capacity,
-            this.contents,
-            this.name,
-            this.rotationPivot,
-            this.entityOrigin,
-            this.orientation,
-            this.collisionHulls,
-            this.limitOverride,
-            this.storageId,
-            value
-        );
+        return this.summary.equals(value) ? this : this.withStorage(this.storageId, this.contents, value);
     }
 
     public boolean hasStoredContents() {

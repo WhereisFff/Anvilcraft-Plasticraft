@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-/** 托盘元件与储罐渲染用流体快照。板条箱物品不再随制品数据展开。 */
+/** 保存支架元件和流体快照，完整拾取的炼药锅另带独立的槽位内容。 */
 public record MoldedPlasticContents(
     List<StoredItem> items,
     List<FluidStack> fluids,
@@ -33,6 +33,8 @@ public record MoldedPlasticContents(
                 : DataResult.error(() -> "Too many molded tray component entries")
         );
     public static final Codec<MoldedPlasticContents> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+        StoredItem.CODEC.listOf(0, PlasticCauldronLayout.LARGE.totalSlots()).optionalFieldOf("items", List.of())
+            .forGetter(MoldedPlasticContents::items),
         FLUIDS_CODEC.optionalFieldOf("fluids", List.of()).forGetter(MoldedPlasticContents::fluids),
         TRAY_COMPONENTS_CODEC.optionalFieldOf("tray_components", List.of())
             .forGetter(MoldedPlasticContents::trayComponents),
@@ -62,10 +64,7 @@ public record MoldedPlasticContents(
         Objects.requireNonNull(items, "items");
         Objects.requireNonNull(fluids, "fluids");
         Objects.requireNonNull(trayComponents, "trayComponents");
-        items = items.stream()
-            .filter(item -> !item.stack().isEmpty())
-            .sorted(Comparator.comparingInt(StoredItem::slot))
-            .toList();
+        items = items.stream().sorted(Comparator.comparingInt(StoredItem::slot)).toList();
         fluids = fluids.stream().filter(fluid -> !fluid.isEmpty()).map(FluidStack::copy).toList();
         trayComponents = trayComponents.stream().sorted().toList();
         if (fluids.size() > MAX_STORED_FLUIDS || trayComponents.size() > MoldedTrayCell.CELL_COUNT) {
@@ -75,8 +74,7 @@ public record MoldedPlasticContents(
         for (StoredItem item : items) {
             if (item.slot() <= previousSlot) throw new IllegalArgumentException("Duplicate molded plastic item slot");
             // 分层锅输入槽允许多倍堆叠，这里只拦住上界，精确的按槽上限由 MoldedPlasticData 依类型布局校验
-            if (item.stack().getCount()
-                > item.stack().getMaxStackSize() * PlasticCauldronLayout.LARGE.inputStackMultiplier()) {
+            if (item.stack.getCount() > item.stack.getMaxStackSize() * PlasticCauldronLayout.LARGE.inputStackMultiplier()) {
                 throw new IllegalArgumentException("Molded plastic stored item exceeds its stack limit");
             }
             previousSlot = item.slot();
@@ -97,11 +95,6 @@ public record MoldedPlasticContents(
             }
             previousCell = placement.cell().index();
         }
-    }
-
-    @Override
-    public List<StoredItem> items() {
-        return this.items.stream().map(StoredItem::copy).toList();
     }
 
     @Override
@@ -160,16 +153,16 @@ public record MoldedPlasticContents(
         return Optional.empty();
     }
 
-    /** 格式 4 只保存中心单元件，读取后统一转换为格位列表。物品列表不再从制品 NBT 读取。 */
     private static MoldedPlasticContents decodePersistent(
+        List<StoredItem> items,
         List<FluidStack> fluids,
         List<MoldedTrayComponentPlacement> trayComponents,
         Optional<MoldedTrayComponent> legacyTrayComponent
     ) {
         if (!trayComponents.isEmpty() || legacyTrayComponent.isEmpty()) {
-            return new MoldedPlasticContents(List.of(), fluids, trayComponents);
+            return new MoldedPlasticContents(items, fluids, trayComponents);
         }
-        return new MoldedPlasticContents(List.of(), fluids, legacyTrayComponent);
+        return new MoldedPlasticContents(items, fluids, legacyTrayComponent);
     }
 
     /** 保留中心格辅助入口，供单格调用方使用。 */
@@ -204,6 +197,11 @@ public record MoldedPlasticContents(
     }
 
     public static void encode(RegistryFriendlyByteBuf buffer, MoldedPlasticContents contents) {
+        buffer.writeVarInt(contents.items.size());
+        for (StoredItem item : contents.items) {
+            buffer.writeVarInt(item.slot());
+            UnlimitedItemStack.STREAM_CODEC.encode(buffer, new UnlimitedItemStack(item.stack));
+        }
         buffer.writeVarInt(contents.fluids.size());
         for (FluidStack fluid : contents.fluids) FluidStack.STREAM_CODEC.encode(buffer, fluid);
         buffer.writeVarInt(contents.trayComponents.size());
@@ -213,6 +211,11 @@ public record MoldedPlasticContents(
     }
 
     public static MoldedPlasticContents decode(RegistryFriendlyByteBuf buffer) {
+        int itemCount = boundedCount(buffer, PlasticCauldronLayout.LARGE.totalSlots(), "cauldron items");
+        List<StoredItem> items = new ArrayList<>(itemCount);
+        for (int index = 0; index < itemCount; index++) {
+            items.add(new StoredItem(buffer.readVarInt(), UnlimitedItemStack.STREAM_CODEC.decode(buffer).toStack()));
+        }
         int fluidCount = boundedCount(buffer, MAX_STORED_FLUIDS, "molded plastic fluids");
         List<FluidStack> fluids = new ArrayList<>(fluidCount);
         for (int index = 0; index < fluidCount; index++) {
@@ -223,7 +226,7 @@ public record MoldedPlasticContents(
         for (int index = 0; index < trayComponentCount; index++) {
             trayComponents.add(MoldedTrayComponentPlacement.STREAM_CODEC.decode(buffer));
         }
-        return new MoldedPlasticContents(List.of(), fluids, trayComponents);
+        return new MoldedPlasticContents(items, fluids, trayComponents);
     }
 
     private static int boundedCount(RegistryFriendlyByteBuf buffer, int maximum, String name) {
@@ -250,10 +253,6 @@ public record MoldedPlasticContents(
         @Override
         public ItemStack stack() {
             return this.stack.copy();
-        }
-
-        private StoredItem copy() {
-            return new StoredItem(this.slot, this.stack);
         }
     }
 }

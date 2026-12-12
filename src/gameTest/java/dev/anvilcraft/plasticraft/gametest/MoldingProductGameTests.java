@@ -14,6 +14,7 @@ import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
+import dev.anvilcraft.plasticraft.item.AbstractPlasticEntityItem;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
@@ -65,11 +66,13 @@ import dev.dubhe.anvilcraft.saved.setting.PlayerSettings;
 import dev.dubhe.anvilcraft.saved.storage.BaseStorage;
 import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
 import dev.dubhe.anvilcraft.saved.storage.Storages;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
@@ -96,6 +99,7 @@ import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.FluidUtil;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.network.connection.ConnectionType;
 import net.neoforged.neoforge.fluids.capability.IFluidHandlerItem;
 import net.neoforged.neoforge.fluids.capability.templates.FluidTank;
 import net.neoforged.neoforge.items.IItemHandler;
@@ -1710,6 +1714,11 @@ public final class MoldingProductGameTests {
             "large cauldron did not expose 32 output and 8 input slots: " + largeItems.getSlots());
         check(largeItems.getSlotLimit(0) == 64,
             "large cauldron output slot gained the input stack multiplier: " + largeItems.getSlotLimit(0));
+        ItemStack extended = new ItemStack(Items.DIRT, 99);
+        extended.set(DataComponents.MAX_STACK_SIZE, 99);
+        ItemStack rejected = largeItems.outputView().insertItem(0, extended, false);
+        check(largeItems.getStackInSlot(0).getCount() == 64 && rejected.getCount() == 35,
+            "定制堆叠物品突破了输出槽容量或遗失了余量");
         check(largeItems.getSlotLimit(32) == 576,
             "large cauldron input slot did not stack 9 times the vanilla limit: " + largeItems.getSlotLimit(32));
         ItemStack overflow = largeItems.insertItem(32, new ItemStack(Items.DIAMOND, 600), false);
@@ -1748,6 +1757,15 @@ public final class MoldingProductGameTests {
         check(largeFluids.fill(new FluidStack(PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get(), 1000),
             IFluidHandler.FluidAction.EXECUTE) == 0,
             "large cauldron accepted a ninth fluid layer");
+        check(!largeFluids.isFluidValid(0, new FluidStack(PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get(), 1000))
+            && largeFluids.isFluidValid(0, new FluidStack(layers.getLast(), 1000)), "已满八层时流体接口的预检与灌入行为不一致");
+        try (var tx = Transaction.openRoot()) {
+            var low = largeFluids.sideAccess(500);
+            var upper = FluidResource.of(layers.getLast());
+            check(low.insert(0, upper, 100, tx) == 100 && low.extract(0, upper, 100, tx) == 0,
+                "底层侧面未能补充上层已有流体，或越过点击高度抽取了上层流体");
+        }
+        check(largeFluids.getFluidInTank(7).getAmount() == 1000, "侧面补液事务取消后未恢复原液量");
         check(largeFluids.getBottomFluid().is(layers.getFirst()),
             "large cauldron changed its bottom layer");
         check(largeFluids.drain(500, IFluidHandler.FluidAction.EXECUTE).is(layers.getLast()),
@@ -1760,6 +1778,73 @@ public final class MoldingProductGameTests {
             "the bottom layer view drained the wrong amount: " + largeFluids.getFluidInTank(0).getAmount());
         check(handleFluids(large).size() == 8,
             "large cauldron lost a fluid layer in external storage: " + handleFluids(large).size());
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "13x8x9", floor = true)
+    @TestHolder(description = "大型锅完整拾取后通过物品存档与网络同步保留超量堆叠，重复放置的副本相互独立")
+    static void copiedLargeCauldronOwnsItsContents(ExtendedGameTestHelper helper) {
+        var data = completeData(cauldronModel(MoldingProductTypes.CAULDRON_ID, 2, 41, 8));
+        var source = createProduct(helper, new BlockPos(3, 2, 4), data, PlasticMaterial.UNIVERSAL, DyeColor.WHITE);
+        source.getMoldedItemHandler().insertItem(32, new ItemStack(Items.STICK, 576), false);
+        source.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE);
+        var ops = helper.getLevel().registryAccess().createSerializationContext(NbtOps.INSTANCE);
+        var encoded = ItemStack.CODEC.encodeStart(ops, source.getCompletePickResult()).getOrThrow();
+        ItemStack saved = ItemStack.CODEC.parse(ops, encoded).getOrThrow();
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess(), ConnectionType.NEOFORGE);
+        ItemStack copied;
+        try {
+            ItemStack.STREAM_CODEC.encode(buffer, saved);
+            copied = ItemStack.STREAM_CODEC.decode(buffer);
+        } finally {
+            buffer.release();
+        }
+        var clone = createProduct(helper, new BlockPos(9, 2, 4), copied, PlasticMaterial.UNIVERSAL, DyeColor.WHITE);
+        check(clone.getMoldedItemHandler().getStackInSlot(32).getCount() == 576, "大锅完整复制后超量堆叠被截断");
+        source.getMoldedFluidHandler().drain(1000, IFluidHandler.FluidAction.EXECUTE);
+        clone.getMoldedItemHandler().extractItem(32, 3, false);
+        check(clone.getMoldedItemHandler().getStackInSlot(32).getCount() == 573
+            && source.getMoldedItemHandler().getStackInSlot(32).getCount() == 576, "复制的大锅与原锅共享了物品槽");
+        check(source.getMoldedFluidHandler().getBottomFluid().isEmpty()
+            && clone.getMoldedFluidHandler().getBottomFluid().getAmount() == 1000, "复制的大锅与原锅互相覆盖流体");
+        ItemAccess carrier = ItemAccess.forStack(copied);
+        var inventory = PlasticraftTestData.items(carrier.getCapability(Capabilities.Item.ITEM));
+        check(inventory != null && inventory.extractItem(32, 1, false).getCount() == 1, "无法操作手持大锅的原料槽");
+        var held = carrier.getResource().toStack();
+        var item = (AbstractPlasticEntityItem<?>) held.getItem();
+        var player = helper.makeMockPlayer(GameType.CREATIVE);
+        BlockPos pos = helper.absolutePos(new BlockPos(6, 1, 4));
+        var hit = new BlockHitResult(pos.getCenter(), Direction.UP, pos, false);
+        var first = (UniversalPlasticEntity) item.createPlacementEntity(helper.getLevel(), player, held, hit);
+        var second = (UniversalPlasticEntity) item.createPlacementEntity(helper.getLevel(), player, held, hit);
+        if (first == null || second == null) {
+            helper.fail("创造玩家未能连续放置两口大锅");
+            return;
+        }
+        first.getMoldedItemHandler().extractItem(32, 1, false);
+        check(first.getMoldedItemHandler().getStackInSlot(32).getCount() == 574
+            && second.getMoldedItemHandler().getStackInSlot(32).getCount() == 575
+            && inventory.getStackInSlot(32).getCount() == 575, "手持大锅被自动化操作后重复放置又共享了库存");
+        clone.beginRecipeProcessing();
+        try {
+            try (var tx = Transaction.openRoot()) {
+                clone.getMoldedItemHandler().extract(32, ItemResource.of(Items.STICK), 5, tx);
+                check(clone.getMoldedItemHandler().getStackInSlot(32).getCount() == 568, "加工中的暂存扣量不可见");
+            }
+            check(clone.getMoldedItemHandler().getStackInSlot(32).getCount() == 573, "取消转移后未恢复加工中的库存");
+        } finally {
+            clone.finishRecipeProcessing();
+        }
+        clone.beginRecipeProcessing();
+        try (var tx = Transaction.openRoot()) {
+            try {
+                check(clone.getMoldedItemHandler().extract(32, ItemResource.of(Items.STICK), 4, tx) == 4, "大锅暂存取物失败");
+            } finally {
+                clone.finishRecipeProcessing();
+            }
+        }
+        check(clone.getMoldedItemHandler().getStackInSlot(32).getCount() == 573, "加工先结束时外层取消未撤销物品扣量");
         helper.succeed();
     }
 
@@ -1809,8 +1894,7 @@ public final class MoldingProductGameTests {
             "normal creative pick retained molded cauldron contents");
         check(MoldedPlasticCauldronState.get(initial).isEmpty(),
             "normal creative pick retained molded cauldron runtime state");
-        check(completeData.storageId().equals(source.getMoldedData().flatMap(MoldedPlasticData::storageId)),
-            "control creative pick did not retain molded cauldron storage");
+        check(completeData.storageId().isEmpty(), "完整复制的锅仍引用原锅仓储");
         check(MoldedPlasticCauldronState.get(complete).map(MoldedPlasticCauldronState::ignited).orElse(false),
             "control creative pick did not retain the ignited cauldron state");
 
@@ -1829,6 +1913,8 @@ public final class MoldingProductGameTests {
             "control creative pick did not restore molded cauldron fluid");
         check(restoredComplete.anvilcraft$isIgnited(),
             "control creative pick did not restore molded cauldron ignition");
+        restoredComplete.getMoldedItemHandler().extractItem(8, 1, false);
+        check(source.getMoldedItemHandler().getStackInSlot(8).getCount() == 3, "从复制的锅中取物改变了原锅库存");
 
         UniversalPlasticEntity restoredInitial = createProduct(
             helper,
