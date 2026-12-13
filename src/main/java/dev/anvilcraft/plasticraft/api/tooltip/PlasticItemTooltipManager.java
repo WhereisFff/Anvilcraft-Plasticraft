@@ -61,9 +61,9 @@ public final class PlasticItemTooltipManager {
             AnvilcraftPlasticraft.of("condenser_tower"),
             "A stackable 3x3x3 module that condenses vapor above a large cauldron",
             """
-                Each module stores 64 buckets and exposes four output-only ports
+                Each layer holds 64 B of gas and 64 B of liquid and has four output ports
                 Oil is separated into high-heat fuel, plastic oil, and crude-oil essence across the first three layers
-                Capping the top-center outlet makes a full module apply backpressure to the entire stack"""
+                A capped tower stops when a gas buffer is full and the next batch of condensate will not fit"""
         );
         registerNormal(
             AnvilcraftPlasticraft.of("plastic_3d_printing_component"),

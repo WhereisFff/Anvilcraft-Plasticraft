@@ -432,7 +432,7 @@ public final class PlasticraftLanguageData {
         );
         provider.add(
             "tooltip.anvilcraftplasticraft.molded_large_cauldron",
-            "Stores layered fluids and processes ingredients in batches with anvil impacts"
+            "Processes batches on impact and keeps differently colored melts in separate layers"
         );
         provider.add("tooltip.anvilcraftplasticraft.molded_anvil", "Does not break when falling%1$s");
         provider.add(

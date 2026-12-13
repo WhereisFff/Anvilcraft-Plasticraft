@@ -75,6 +75,10 @@ When both the engineering and heat-resistant conditions are met, the heat-resist
 
 ## Batches and dyeing
 
-A Large Cauldron uses the average actual heat output of the nine blocks in the 3x3 area directly beneath its floor and can process a full fluid layer at once. The engineering and elastic branches are exceptions: they read cold only from the center block
+AnvilCraft’s Large Cauldron averages the heat from the nine blocks beneath it. Engineering and elastic reactions check only the center block for cold. Large Plastic Cauldrons look for heat or cold under the model’s actual floor
+
+A large cauldron works on the first eligible layer from the bottom up and converts the entire layer. Removing heat, cooling or a catalyst pauses the reaction. Moving or bonding a plastic cauldron preserves its progress. Changing the input, color, amount or target product starts a new reaction
+
+The same melt can form separate layers of different colors. Water and ice produce granules in the color of the layer they consume. Dyeing keeps the melt in place and merges layers of matching material and color. The dye stays in the pot if the merged layer would overflow or no layer needs recoloring
 
 All five Plastic Melts can be dyed, and catalysis preserves the melt's amount and color. Clear Plastic products look like stained glass, and each color tints beacon beams passing through it exactly like the matching stained glass. Elastic Plastic instead has a translucent shell and core like a Resin Block and retains Resin Anvil bouncing
