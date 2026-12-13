@@ -604,6 +604,38 @@ public final class MoldedPlasticAnvilGameTests {
         return melt;
     }
 
+    @GameTest(timeoutTicks = 510)
+    @EmptyTemplate(value = "16x10x10", floor = true)
+    @TestHolder(description = "跳过缺少催化剂的下层，已开始反应时暂停保留进度")
+    static void largeCauldronSelectsActiveReaction(ExtendedGameTestHelper helper) {
+        var cell = new BlockPos(4, 2, 4);
+        var upper = createCauldronProduct(helper, cell, 2, 41, 16, MoldingProductTypes.LARGE_CAULDRON_ID);
+        var paused = createCauldronProduct(helper, cell.east(7), 2, 41, 16, MoldingProductTypes.LARGE_CAULDRON_ID);
+        var melt = dyedMelt(PlasticMaterial.UNIVERSAL, DyeColor.BLUE, 1000);
+        var oil = new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), 600);
+        for (var pot : List.of(upper, paused)) {
+            helper.getLevel().setBlockAndUpdate(pot.blockPosition().below(), Blocks.BLUE_ICE.defaultBlockState());
+            pot.getMoldedItemHandler().setStackInSlot(32, ModItems.RESIN.asStack());
+            pot.getMoldedFluidHandler().setFluids(List.of(melt, oil));
+        }
+        paused.getMoldedItemHandler().setStackInSlot(33, ModItems.ROYAL_STEEL_INGOT.asStack());
+        helper.startSequence()
+            .thenExecuteAfter(350, () -> paused.getMoldedItemHandler().setStackInSlot(33, ItemStack.EMPTY))
+            .thenExecuteAfter(70, () -> {
+                var fluids = upper.getMoldedFluidHandler();
+                helper.assertTrue(FluidStack.matches(fluids.getBottomFluid(), melt)
+                    && FluidStack.matches(fluids.getFluidInTank(1), new FluidStack(PlasticMaterial.ELASTIC.melt(), 600)),
+                    "无法反应的底层阻挡了上层塑料油催化");
+                paused.getMoldedItemHandler().setStackInSlot(33, ModItems.ROYAL_STEEL_INGOT.asStack());
+            })
+            .thenExecuteAfter(70, () -> {
+                var fluids = paused.getMoldedFluidHandler();
+                helper.assertTrue(FluidStack.matches(fluids.getBottomFluid(), dyedMelt(PlasticMaterial.ENGINEERING, DyeColor.BLUE, 1000))
+                    && FluidStack.matches(fluids.getFluidInTank(1), oil), "暂停时反应被另一层抢占，未能恢复此前进度");
+            })
+            .thenSucceed();
+    }
+
     @GameTest(timeoutTicks = 490)
     @EmptyTemplate(value = "16x10x10", floor = true)
     @TestHolder(description = "大型塑料锅粘合后延续催化且不移动燃料层，目标层满时保留原料并在腾空后完成")
