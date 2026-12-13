@@ -641,7 +641,7 @@ public final class MoldedPlasticTrayGameTests {
 
     @GameTest(timeoutTicks = 30)
     @EmptyTemplate(value = "13x8x9", floor = true)
-    @TestHolder(description = "Mounted emitting components keep their native block light through state and movement changes")
+    @TestHolder(description = "支架光源随元件状态和位置变化，移除后立即注销并等待世界光照更新")
     static void emittingComponentLightsWorld(ExtendedGameTestHelper helper) {
         MoldedTrayComponent litTorch = new MoldedTrayComponent(
             new ItemStack(Blocks.REDSTONE_TORCH),
@@ -662,39 +662,34 @@ public final class MoldedPlasticTrayGameTests {
         MoldedTrayLightSource.update(tray);
         BlockPos[] movedSource = new BlockPos[1];
         helper.startSequence()
-            .thenIdle(2)
+            .thenWaitUntil(() -> {
+                helper.assertTrue(level.getBrightness(LightLayer.BLOCK, source) == 7, "支架上的红石火把未提供原生亮度");
+                helper.assertTrue(level.getBrightness(LightLayer.BLOCK, source.east()) == 6, "火把光照没有传播到相邻格");
+            })
             .thenExecute(() -> {
-                check(level.getBrightness(LightLayer.BLOCK, source) == 7,
-                    "mounted redstone torch did not emit its native level-seven block light");
-                check(level.getBrightness(LightLayer.BLOCK, source.east()) == 6,
-                    "mounted redstone torch light did not propagate into the world");
-
                 tray.plasticraft$replaceTrayComponent(litTorch.withState(
                     litTorch.state().setValue(BlockStateProperties.LIT, false)
                 ));
                 MoldedTrayLightSource.update(tray);
+                helper.assertTrue(level.getBlockState(source).getLightEmission(level, source) == 0, "熄灭后光源仍在发光");
             })
-            .thenIdle(2)
+            .thenWaitUntil(() -> helper.assertTrue(level.getBrightness(LightLayer.BLOCK, source) == 0, "火把熄灭后世界仍有残留亮度"))
             .thenExecute(() -> {
-                check(level.getBrightness(LightLayer.BLOCK, source) == 0,
-                    "extinguished mounted redstone torch left world light behind");
-
                 tray.plasticraft$replaceTrayComponent(litTorch);
-                tray.setPos(tray.position().add(3.0D, 0.0D, 0.0D));
+                tray.setPos(tray.position().add(3, 0, 0));
                 movedSource[0] = MoldedTrayRedstoneNetwork.componentPosition(tray, MoldedTrayCell.CENTER);
                 MoldedTrayLightSource.update(tray);
+                helper.assertTrue(level.getBlockState(source).getLightEmission(level, source) == 0, "支架移动后旧光源仍在发光");
             })
-            .thenIdle(2)
+            .thenWaitUntil(() -> helper.assertTrue(level.getBrightness(LightLayer.BLOCK, movedSource[0]) == 7, "火把光照没有跟随支架"))
             .thenExecute(() -> {
-                check(level.getBlockState(source).getLightEmission(level, source) == 0,
-                    "moving the tray left its old component light source registered");
-                check(level.getBrightness(LightLayer.BLOCK, movedSource[0]) == 7,
-                    "mounted redstone torch light did not follow the tray");
                 tray.discard();
+                // 光源必须立即注销，光照引擎则可能在后续游戏刻才完成传播。
+                helper.assertTrue(level.getBlockState(movedSource[0]).getLightEmission(level, movedSource[0]) == 0,
+                    "移除支架后光源未立即注销");
             })
-            .thenIdle(2)
-            .thenExecute(() -> check(level.getBrightness(LightLayer.BLOCK, movedSource[0]) == 0,
-                "removing the tray left its component light source behind"))
+            .thenWaitUntil(() -> helper.assertTrue(level.getBrightness(LightLayer.BLOCK, movedSource[0]) == 0,
+                "移除支架后方块光照未消退"))
             .thenSucceed();
     }
 
@@ -1146,6 +1141,43 @@ public final class MoldedPlasticTrayGameTests {
             .thenIdle(1)
             .thenExecute(() -> check(trayComponent(tray).state().getValue(BlockStateProperties.POWERED),
                 "tray repeater did not complete its restarted delay"))
+            .thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "39x8x12", floor = true)
+    @TestHolder(description = "读档后的支架中继器避开旧计划刻，按原来的短延迟输出")
+    static void restoredRepeaterKeepsShortDelay(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var component = new MoldedTrayComponent(new ItemStack(Blocks.REPEATER),
+            Blocks.REPEATER.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH),
+            new CompoundTag(), 0, List.of());
+        var source = createTray(helper, new BlockPos(4, 3, 4), PlasticEntityOrientation.DEFAULT, component, Vec3.ZERO);
+        level.setBlockAndUpdate(MoldedTrayRedstoneNetwork.adjacentCell(source, Direction.NORTH), Blocks.REDSTONE_BLOCK.defaultBlockState());
+        source.getMoldedTrayRuntime().tick();
+        helper.assertTrue(scheduledTicks(source) == 2, "存档前短延迟未生效");
+        var saved = PlasticraftTestData.save(source);
+        source.discard();
+        var restored = new UniversalPlasticEntity(PlasticraftEntities.UNIVERSAL_PLASTIC.get(), level);
+        PlasticraftTestData.read(restored.registryAccess(), saved, restored::load);
+        restored.setPos(restored.position().add(16, 0, 0));
+        BlockPos pos = restored.blockPosition();
+        // 模拟新区块读入的原生长计划刻。其旧宿主已经不存在，调度器中没有对应记录。
+        var marker = new BlockPos(pos.getX() & ~15, level.getMinY(), pos.getZ() & ~15);
+        level.scheduleTick(marker, Blocks.STRUCTURE_VOID, 14);
+        BlockPos input = MoldedTrayRedstoneNetwork.adjacentCell(restored, Direction.NORTH);
+        level.setBlockAndUpdate(input, Blocks.REDSTONE_BLOCK.defaultBlockState());
+        helper.assertTrue(level.addFreshEntity(restored), "无法加载带计划刻的支架");
+        restored.getMoldedTrayRuntime().tick();
+        helper.startSequence()
+            .thenExecuteAfter(3, () -> {
+                helper.assertTrue(trayComponent(restored).state().getValue(BlockStateProperties.POWERED), "旧长延迟吞掉了短延迟");
+                level.setBlockAndUpdate(input, Blocks.AIR.defaultBlockState());
+            })
+            .thenExecuteAfter(4, () -> helper.assertTrue(!trayComponent(restored).state().getValue(BlockStateProperties.POWERED),
+                "撤销输入后中继器未按时关闭"))
+            .thenExecuteAfter(9, () -> helper.assertTrue(!trayComponent(restored).state().getValue(BlockStateProperties.POWERED),
+                "旧计划刻触发了已取消的输出"))
             .thenSucceed();
     }
 
