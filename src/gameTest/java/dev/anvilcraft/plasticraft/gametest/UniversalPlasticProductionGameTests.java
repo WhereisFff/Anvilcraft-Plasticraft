@@ -23,6 +23,7 @@ import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.init.item.ModItems;
 import dev.dubhe.anvilcraft.recipe.FluidMixingRecipe;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
@@ -38,11 +39,15 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import net.neoforged.neoforge.transfer.transaction.Transaction;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
@@ -271,6 +276,44 @@ public final class UniversalPlasticProductionGameTests {
         ItemStack result = recipe.getItemResults().getFirst();
         check(result.is(PlasticraftItems.UNIVERSAL_PLASTIC_GRANULE.get()), name + " recipe returns the wrong item");
         check(result.getCount() == GRANULES, name + " recipe returns the wrong granule count");
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "8x7x7", floor = true)
+    @TestHolder(description = "普通炼药锅注入和分次抽取五种有色熔体时保留颜色，模拟不改变实际液位")
+    static void coloredMeltCauldronTransfers(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = helper.absolutePos(new BlockPos(3, 2, 3));
+        for (var material : PlasticMaterial.values()) {
+            level.setBlockAndUpdate(pos, Blocks.CAULDRON.defaultBlockState());
+            var blue = new FluidStack(material.melt(), 1000);
+            PlasticMeltColor.set(blue, DyeColor.BLUE);
+            var empty = PlasticraftTestData.fluids(level.getCapability(Capabilities.Fluid.BLOCK, pos, Direction.DOWN));
+            helper.assertTrue(empty != null && empty.fill(blue, IFluidHandler.FluidAction.SIMULATE) == 1000
+                && level.getBlockState(pos).is(Blocks.CAULDRON), "模拟注入有色熔体改变了空锅");
+            helper.assertTrue(empty.fill(blue, IFluidHandler.FluidAction.EXECUTE) == 1000, material.key() + "未装入空锅");
+            var handler = PlasticraftTestData.fluids(level.getCapability(Capabilities.Fluid.BLOCK, pos, Direction.DOWN));
+            helper.assertTrue(handler != null && FluidStack.matches(handler.getFluidInTank(0), blue), "空锅注入熔体后丢色");
+            var top = level.getCapability(Capabilities.Fluid.BLOCK, pos, Direction.UP);
+            try (var tx = Transaction.openRoot()) {
+                helper.assertTrue(top != null && top.extract(FluidResource.of(blue), 250, tx) == 250, "顶部预扣失败");
+                var side = level.getCapability(Capabilities.Fluid.BLOCK, pos, Direction.NORTH);
+                helper.assertTrue(side != null && side.getAmountAsInt(0) == 750, "另一方向没有读取到本次暂存的液位");
+            }
+            helper.assertTrue(FluidStack.matches(handler.getFluidInTank(0), blue), "取消事务后熔体颜色或数量发生改变");
+            var red = blue.copyWithAmount(250);
+            PlasticMeltColor.set(red, DyeColor.RED);
+            helper.assertTrue(handler.drain(red, IFluidHandler.FluidAction.EXECUTE).isEmpty(), "管道按错误颜色抽出了熔体");
+            helper.assertTrue(FluidStack.matches(handler.drain(250, IFluidHandler.FluidAction.EXECUTE), blue.copyWithAmount(250))
+                && FluidStack.matches(handler.getFluidInTank(0), blue.copyWithAmount(750)), "部分抽取后输出或剩余熔体丢色");
+            helper.assertTrue(handler.fill(red, IFluidHandler.FluidAction.EXECUTE) == 0, "混入了另一种颜色的熔体");
+            helper.assertTrue(FluidStack.matches(handler.drain(blue, IFluidHandler.FluidAction.EXECUTE), blue.copyWithAmount(750))
+                && level.getBlockState(pos).is(Blocks.CAULDRON), "排空后熔体数量或锅状态错误");
+        }
+        var water = PlasticraftTestData.fluids(level.getCapability(Capabilities.Fluid.BLOCK, pos, Direction.DOWN));
+        helper.assertTrue(water != null && water.fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE) == 1000
+            && level.getBlockState(pos).is(Blocks.WATER_CAULDRON), "熔体接口妨碍了普通空锅装水");
+        helper.succeed();
     }
 
     private static void processLargeCauldron(LargeCauldronBlockEntity cauldron) {

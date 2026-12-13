@@ -12,6 +12,7 @@ import dev.anvilcraft.plasticraft.entity.MoldedLargeCauldronInteraction;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveInvisibilityService;
 import dev.anvilcraft.plasticraft.event.AnvilCraftApiBootstrap;
 import dev.anvilcraft.plasticraft.event.HighViscosityResinEvents;
+import dev.anvilcraft.plasticraft.fluid.LayeredCauldronFluids;
 import dev.anvilcraft.plasticraft.fluid.UniversalPlasticMeltBucketWrapper;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
@@ -40,6 +41,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -92,6 +94,8 @@ public final class AnvilcraftPlasticraft {
         NeoForge.EVENT_BUS.addListener(AnvilcraftPlasticraft::syncCustomRecipes);
         modEventBus.addListener(HighViscosityResinEvents::registerCauldronFluidContent);
         modEventBus.addListener(PlasticraftBlocks::registerDispenserBehavior);
+        // 通用锅接口只按液位读写，会覆盖塑料熔体色值并把已耗尽的燃料识别成一层。
+        modEventBus.addListener(EventPriority.HIGH, LayeredCauldronFluids::register);
         modEventBus.addListener(AnvilcraftPlasticraft::registerCapabilities);
         modEventBus.addListener(AnvilcraftPlasticraft::registerPayloads);
         LOGGER.info("Loading {}", MOD_NAME);
