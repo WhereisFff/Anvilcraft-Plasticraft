@@ -224,7 +224,7 @@ public class HighHeatFuelCauldronBlock extends Layered4LevelCauldronBlock implem
     protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
         BlockState heater = level.getBlockState(pos.below());
         if (state.getValue(IGNITED)
-            && state.getValue(LEVEL) == MAX_LEVEL
+            && !isSpent(level, pos)
             && heater.is(ModBlocks.HEATER)
             && !heater.getValue(HeaterBlock.OVERLOAD)
             && !PlasmaJetsBlock.trySpawn(pos.above(), level)) {

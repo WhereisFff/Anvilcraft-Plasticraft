@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.gametest;
 
+import dev.anvilcraft.plasticraft.recipe.EnhancedPlasmaJetBehavior;
 import dev.anvilcraft.plasticraft.recipe.EnhancedPlasmaJets;
 import dev.anvilcraft.plasticraft.recipe.PlasmaJetAddonFuels;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
@@ -42,6 +43,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.testframework.annotation.TestHolder;
@@ -176,6 +178,59 @@ public final class IgnitedFuelGameTests {
         check(chargeResult.consumesAction(), "large cauldron did not handle a fire charge");
         check(cauldron.isIgnited(), "fire charge did not ignite the large cauldron");
         check(fireCharge.isEmpty(), "large-cauldron ignition consumed the wrong number of fire charges");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "7x7x7", floor = true)
+    @TestHolder(description = "高热燃料耗尽后液位占位期间禁止抽取和补液，喷流移除后恢复空锅")
+    static void exhaustedLayerIsNotFuel(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos pot = helper.absolutePos(new BlockPos(3, 2, 3));
+        level.setBlockAndUpdate(pot, PlasticraftBlocks.HIGH_HEAT_FUEL_CAULDRON.get().fullFilled()
+            .setValue(HighHeatFuelCauldronBlock.IGNITED, true));
+        var cached = level.getCapability(Capabilities.FluidHandler.BLOCK, pot, Direction.DOWN);
+        helper.assertTrue(cached != null, "高热燃料锅无流体接口");
+        for (int i = 0; i < 4; i++) {
+            helper.assertTrue(HighHeatFuelCauldronBlock.consumeLayer(level, pot), "无法消耗燃料层");
+        }
+        helper.assertTrue(HighHeatFuelCauldronBlock.isSpent(level, pot), "最后一层消耗后未标记耗尽");
+        var current = level.getCapability(Capabilities.FluidHandler.BLOCK, pot, Direction.DOWN);
+        helper.assertTrue(current != null, "已耗尽锅的流体接口丢失");
+        for (var handler : List.of(cached, current)) {
+            helper.assertTrue(handler.getFluidInTank(0).isEmpty() && handler.drain(1000, IFluidHandler.FluidAction.SIMULATE).isEmpty()
+                && handler.drain(1000, IFluidHandler.FluidAction.EXECUTE).isEmpty(), "已扣除的最后一层仍能被管道提取");
+            var fuel = new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 250);
+            helper.assertTrue(handler.fill(fuel, IFluidHandler.FluidAction.SIMULATE) == 0
+                && handler.fill(fuel, IFluidHandler.FluidAction.EXECUTE) == 0, "喷流尚未结束时接受了补液");
+        }
+        HighHeatFuelCauldronBlock.clearSpent(level, pot);
+        helper.assertTrue(level.getBlockState(pot).is(Blocks.CAULDRON), "喷流结束后未恢复空锅");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x15x9", floor = true)
+    @TestHolder(description = "已点燃的高热燃料锅在喷流中断、恢复加热后使用剩余燃料重新启动")
+    static void enhancedJetResumesWithRemainingFuel(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos pot = helper.absolutePos(new BlockPos(4, 3, 4));
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            level.setBlockAndUpdate(pot.above().relative(side), Blocks.STONE.defaultBlockState());
+        }
+        level.setBlockAndUpdate(pot, PlasticraftBlocks.HIGH_HEAT_FUEL_CAULDRON.get().fullFilled()
+            .setValue(HighHeatFuelCauldronBlock.IGNITED, true));
+        BlockState heater = ModBlocks.HEATER.getDefaultState().setValue(HeaterBlock.OVERLOAD, false);
+        level.setBlockAndUpdate(pot.below(), heater);
+        level.getBlockState(pot).tick(level, pot, level.getRandom());
+        var jet = (PlasmaJetsBlockEntity) level.getBlockEntity(pot.above());
+        helper.assertTrue(jet != null, "满锅高热燃料未启动喷流");
+        EnhancedPlasmaJetBehavior.INSTANCE.onServerTickHead(jet, level);
+        level.removeBlock(pot.above(), false);
+        level.removeBlock(pot.below(), false);
+        level.setBlockAndUpdate(pot.below(), heater);
+        level.getBlockState(pot).tick(level, pot, level.getRandom());
+        helper.assertTrue(level.getBlockState(pot.above()).is(ModBlocks.PLASMA_JETS.get()), "剩余三层燃料未能重新启动喷流");
         helper.succeed();
     }
 
