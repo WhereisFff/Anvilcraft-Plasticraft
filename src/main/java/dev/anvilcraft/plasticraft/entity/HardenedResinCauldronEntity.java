@@ -400,11 +400,6 @@ public class HardenedResinCauldronEntity extends AbstractCauldronPlasticEntity {
         return this.output;
     }
 
-    @Override
-    protected void onCauldronContentsChanged() {
-        this.contentsChanged();
-    }
-
     /** 内壁内缩后按底层流体占比抬高上表面，得到锅内液体占据的世界盒。 */
     @Override
     protected AABB cauldronFluidArea() {

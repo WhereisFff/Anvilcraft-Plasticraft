@@ -1,9 +1,11 @@
 package dev.anvilcraft.plasticraft.gametest;
 
+import com.mojang.datafixers.util.Unit;
 import dev.anvilcraft.lib.v2.recipe.util.InWorldRecipeContext;
 import dev.anvilcraft.lib.v2.util.predicate.BlockStatePredicate;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
+import dev.anvilcraft.plasticraft.block.entity.UniversalPlasticMeltBlockEntity;
 import dev.anvilcraft.plasticraft.entity.EngineeringPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticAnvilAbilities;
 import dev.anvilcraft.plasticraft.entity.MoldedLargeCauldronInteraction;
@@ -30,11 +32,13 @@ import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.init.block.ModFluids;
+import dev.dubhe.anvilcraft.init.item.ModComponents;
 import dev.dubhe.anvilcraft.init.item.ModItems;
 import dev.dubhe.anvilcraft.item.AnvilHammerItem;
 import dev.dubhe.anvilcraft.recipe.anvil.predicate.block.HasAnvil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.nbt.CompoundTag;
@@ -49,6 +53,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -757,11 +762,122 @@ public final class MoldedPlasticAnvilGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "9x8x9", floor = true)
+    @TestHolder(description = "大型塑料锅允许用锹熄火、吸收液态经验和修补物品")
+    static void largeCauldronExperienceAndExtinguishing(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var pot = createCauldronProduct(helper, new BlockPos(4, 2, 4), 2, 41, 32, MoldingProductTypes.LARGE_CAULDRON_ID);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var fluids = pot.getMoldedFluidHandler();
+        var items = pot.getMoldedItemHandler();
+        fluids.setFluids(List.of(new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 1000)));
+        items.setStackInSlot(33, new ItemStack(Items.TORCH));
+        pot.anvilcraft$setIgnited(true);
+        var shovel = new ItemStack(Items.IRON_SHOVEL);
+        player.setItemInHand(InteractionHand.MAIN_HAND, shovel);
+        Vec3 center = MoldedLargeCauldronInteraction.inputPosition(pot, -1);
+        Vec3 local = MoldedLargeCauldronInteraction.localPoint(pot, center);
+        check(clickLarge(pot, player, local, local.add(0, 3, 0)).consumesAction(), "未能用锹熄灭大锅");
+        pot.plasticraft$tickBonded();
+        check(!pot.anvilcraft$isIgnited() && shovel.getDamageValue() == 1 && fluids.getBottomFluid().getAmount() == 1000,
+            "锹熄火后重燃、额外消耗燃料或锹耐久错误");
+        var copied = PlasticMaterial.UNIVERSAL.createEntity(level, pot.position(), pot.getDisplayState(),
+            pot.getCompletePickResult(), pot.getOrientation());
+        copied.plasticraft$tickBonded();
+        check(!copied.anvilcraft$isIgnited() && copied.getMoldedItemHandler().getStackInSlot(33).is(Items.TORCH),
+            "复制手动熄灭的锅后重新消耗了锅里的火把");
+        player.moveTo(center);
+        check(level.addFreshEntity(player), "经验测试玩家未加入世界");
+        fluids.setFluids(List.of(new FluidStack(ModFluids.EXP_FLUID.get(), 10000)));
+        int xp = player.totalExperience;
+        pot.plasticraft$tickBonded();
+        check(player.totalExperience - xp == 9 * AnvilCraft.CONFIG.world.expFluidXpPerBlock
+            && fluids.getBottomFluid().getAmount() == 1000, "玩家接触液态经验时获得的经验与剩余液量不符");
+        player.discard();
+        var tool = new ItemStack(Items.DIAMOND_PICKAXE);
+        tool.setDamageValue(20);
+        tool.enchant(level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.MENDING), 1);
+        items.setStackInSlot(32, tool);
+        pot.plasticraft$tickBonded();
+        check(items.getStackInSlot(32).getDamageValue() < 20 && fluids.getBottomFluid().getAmount() < 1000,
+            "经验修补未按实际修复量扣除液态经验");
+        int repair = AnvilCraft.CONFIG.equipment.fireReforgingRepairPerTick;
+        var reforged = new ItemStack(Items.DIAMOND_PICKAXE);
+        reforged.set(ModComponents.FIRE_REFORGING, Unit.INSTANCE);
+        reforged.setDamageValue(2 * repair);
+        items.setStackInSlot(32, reforged);
+        reforged.setDamageValue(repair);
+        items.setStackInSlot(33, reforged);
+        fluids.setFluids(List.of(new FluidStack(Fluids.LAVA, 1000)));
+        pot.plasticraft$tickBonded();
+        check(items.getStackInSlot(32).getDamageValue() == repair && items.getStackInSlot(33).getDamageValue() == 0,
+            "火炼工具合并时在同一刻被重复修补");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x9x11", floor = true)
+    @TestHolder(description = "粘合大锅的外壁可攀爬，物品与流体接口按实际接触格定位并随拆除失效")
+    static void bondedLargeCauldronExposesWallCells(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos cell = new BlockPos(5, 2, 5);
+        BlockPos anchor = helper.absolutePos(cell);
+        var source = createCauldronProduct(helper, cell, 2, 41, 40, MoldingProductTypes.LARGE_CAULDRON_ID);
+        var bounds = source.getBoundingBox();
+        helper.setBlock(cell, source.getDisplayState().setValue(AbstractPlasticEntityBlock.BONDED, true));
+        var bonded = (BondedEntityBlockEntity) level.getBlockEntity(anchor);
+        check(bonded != null && bonded.initialize(source, source.getDisplayState(), Direction.UP, PlasticEntityOrientation.DEFAULT, true),
+            "大锅无法粘合到地面");
+        source.discard();
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.moveTo(bounds.minX - player.getBbWidth() / 2, bounds.minY + 0.4, bounds.getCenter().z);
+        check(level.addFreshEntity(player) && player.onClimbable(), "粘合后跨格外壁不能攀爬");
+        var wall = BlockPos.containing(bounds.minX + 0.01, bounds.maxY - 0.1, bounds.getCenter().z);
+        var lower = new BlockPos(wall.getX(), anchor.getY(), wall.getZ());
+        var side = level.getCapability(Capabilities.ItemHandler.BLOCK, wall, Direction.WEST);
+        var bottom = level.getCapability(Capabilities.ItemHandler.BLOCK, lower, Direction.WEST);
+        var fluid = level.getCapability(Capabilities.FluidHandler.BLOCK, wall, Direction.WEST);
+        check(side != null && bottom != null && fluid != null, "跨格外壁未暴露自动化接口");
+        check(side.insertItem(0, new ItemStack(Items.DIAMOND, 2), false).isEmpty()
+            && side.extractItem(0, 1, false).is(Items.DIAMOND), "外壁上部没有选中对应原料槽");
+        var stored = (UniversalPlasticEntity) bonded.getOrCreateRenderEntity();
+        check(stored.getMoldedItemHandler().getStackInSlot(32).getCount() == 1, "西侧中间的外壁物品传输选错原料区");
+        var supply = createCauldronProduct(helper, cell.west(2).above(2), 17, 12, 12, MoldingProductTypes.CAULDRON_ID);
+        supply.setPos(supply.plasticraft$placementPosition(wall.west(), PlasticEntityOrientation.DEFAULT));
+        player.setItemInHand(InteractionHand.MAIN_HAND, ModItems.ANVIL_HAMMER.asStack());
+        check(supply.plasticraft$useAnvilHammer(player, InteractionHand.MAIN_HAND, Direction.EAST).consumesAction()
+            && supply.getOutletDirection() == Direction.EAST, "相邻锅未开启出料口");
+        check(supply.insertRecipeOutput(new ItemStack(Items.DIAMOND, 2)).isEmpty(), "相邻锅拒绝了要输出的物品");
+        check(stored.getMoldedItemHandler().getStackInSlot(32).getCount() == 3,
+            "相邻锅未按出料口方向向跨格侧壁输送原料，接收格 " + wall + "，来源 " + supply.getBoundingBox()
+                + "，来源剩余 " + supply.getMoldedItemHandler().getStackInSlot(0) + "，收到 " + stored.getSyncedItems());
+        stored.insertRecipeOutput(new ItemStack(Items.GOLD_INGOT));
+        check(bottom.extractItem(0, 1, false).is(Items.GOLD_INGOT), "下部侧壁没有输出产物");
+        check(fluid.fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE) == 1000
+            && stored.getMoldedFluidHandler().getBottomFluid().is(Fluids.WATER), "外壁流体未进入同一口锅");
+        check(level.getCapability(Capabilities.ItemHandler.BLOCK, wall.west(), Direction.WEST) == null,
+            "隔着空气仍能访问大锅");
+        level.removeBlock(anchor, false);
+        check(level.getCapability(Capabilities.ItemHandler.BLOCK, wall, Direction.WEST) == null, "移除锚点后外壁仍暴露接口");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x8x9", floor = true)
     @TestHolder(description = "Large plastic cauldrons absorb opening sources, extinguish entities in water and provide climbable walls")
     static void largeCauldronEnvironmentalBehavior(ExtendedGameTestHelper helper) {
         UniversalPlasticEntity pot = createCauldronProduct(helper, new BlockPos(4, 2, 4), 2, 41, 32, MoldingProductTypes.LARGE_CAULDRON_ID);
         AABB bounds = pot.getBoundingBox();
         BlockPos source = BlockPos.containing(bounds.getCenter().x, bounds.maxY, bounds.getCenter().z);
+        helper.getLevel().setBlock(source, PlasticraftBlocks.UNIVERSAL_PLASTIC_MELT.get().defaultBlockState(), Block.UPDATE_ALL);
+        var melt = (UniversalPlasticMeltBlockEntity) helper.getLevel().getBlockEntity(source);
+        check(melt != null, "锅口未生成熔体源");
+        melt.setColor(DyeColor.RED);
+        pot.getMoldedFluidHandler().setFluids(List.of(dyedMelt(PlasticMaterial.UNIVERSAL, DyeColor.WHITE, 64000)));
+        pot.plasticraft$tickBonded();
+        check(helper.getLevel().getFluidState(source).isEmpty() && FluidStack.matches(
+            pot.getMoldedFluidHandler().getFluidInTank(1), dyedMelt(PlasticMaterial.UNIVERSAL, DyeColor.RED, 1000)
+        ), "大锅吸收有色熔体源时丢色，或被满载的白色层阻挡");
+        pot.getMoldedFluidHandler().discardFluids();
         helper.getLevel().setBlock(source, Blocks.WATER.defaultBlockState(), Block.UPDATE_ALL);
         pot.plasticraft$tickBonded();
         check(helper.getLevel().getFluidState(source).isEmpty() && pot.getMoldedFluidHandler().getBottomFluid().getAmount() == 1000, "large pot failed to absorb its opening water source");
@@ -777,6 +893,17 @@ public final class MoldedPlasticAnvilGameTests {
         check(player.onClimbable(), "large plastic pot wall was not climbable");
         player.moveTo(floor.add(0, 0.3, 0));
         check(!player.onClimbable(), "large plastic pot allowed climbing in midair away from walls");
+        Player other = helper.makeMockPlayer(GameType.SURVIVAL);
+        other.moveTo(floor.add(0.5, 0, 0));
+        player.moveTo(floor.add(-0.5, 0, 0));
+        check(helper.getLevel().addFreshEntity(other), "未能添加第二位玩家");
+        player.igniteForSeconds(8);
+        other.igniteForSeconds(8);
+        pot.getMoldedFluidHandler().setFluids(List.of(new FluidStack(Fluids.WATER, 250)));
+        pot.plasticraft$tickBonded();
+        check(player.isOnFire() != other.isOnFire() && pot.getMoldedFluidHandler().getBottomFluid().isEmpty(),
+            "同一刻内重复使用已经耗尽的水灭火");
+        other.discard();
         player.discard();
         helper.succeed();
     }
