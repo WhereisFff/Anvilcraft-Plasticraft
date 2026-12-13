@@ -4,6 +4,7 @@ import dev.anvilcraft.lib.v2.recipe.cache.ItemResourceHandlerCache;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
+import dev.anvilcraft.plasticraft.entity.AbstractCauldronPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.HardenedResinAnvilEntity;
 import dev.anvilcraft.plasticraft.entity.MoldedLargeCauldronInteraction;
@@ -484,12 +485,19 @@ public class BondedEntityBlockEntity extends BlockEntity
         }
         PlasticCauldron cauldron = PlasticCauldrons.of(functionalEntity);
         if (cauldron == null) return;
+        var pot = functionalEntity instanceof AbstractCauldronPlasticEntity entity ? entity : null;
+        var progress = pot == null ? null : pot.getCatalysisProgress();
         cauldron.plasticraft$tickBonded();
         if (cauldron.plasticraft$wasBurnedByLava()) {
             serverLevel.removeBlock(this.worldPosition, false);
             return;
         }
-        if (cauldron.plasticraft$consumeBondedDataDirty()) this.captureCachedEntity(true);
+        if (cauldron.plasticraft$consumeBondedDataDirty()) {
+            this.captureCachedEntity(true);
+        } else if (pot != null && progress != pot.getCatalysisProgress()) {
+            // 进度有独立的限频同步，区块保存时再把实体写入快照。
+            serverLevel.blockEntityChanged(this.worldPosition);
+        }
     }
 
     public void processAnvilImpact(AbstractPlasticEntity anvil, Direction impactDirection) {

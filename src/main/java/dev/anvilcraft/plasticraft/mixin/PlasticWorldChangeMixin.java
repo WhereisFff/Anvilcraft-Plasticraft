@@ -4,7 +4,9 @@ import dev.anvilcraft.plasticraft.entity.physics.PlasticBlockEpoch;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticFaceSupport;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticRestIndex;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
+import dev.anvilcraft.plasticraft.recipe.PlasticOilCatalysis;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -44,6 +46,9 @@ abstract class PlasticWorldChangeMixin implements PlasticFaceSupport.Access {
         PlasticRestIndex.wakeAt((Level) (Object) this, pos);
         if (chunk != null && previous != current && chunk.getBlockState(pos) == current) {
             ImprintedSurfaces.hostChanged(chunk, pos, previous, current);
+            if (chunk.getLevel() instanceof ServerLevel server) {
+                PlasticOilCatalysis.hostChanged(server, pos, previous, current);
+            }
         }
     }
 }

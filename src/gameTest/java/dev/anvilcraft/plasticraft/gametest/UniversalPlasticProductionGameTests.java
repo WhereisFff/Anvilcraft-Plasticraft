@@ -11,6 +11,7 @@ import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import dev.anvilcraft.plasticraft.network.PlasticOilCatalysisSyncPacket;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
 import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
 import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
@@ -23,10 +24,12 @@ import dev.dubhe.anvilcraft.block.workstation.GiantAnvilBlock;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.init.item.ModItems;
 import dev.dubhe.anvilcraft.recipe.FluidMixingRecipe;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.FallingBlockEntity;
@@ -45,6 +48,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.network.connection.ConnectionType;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
@@ -56,6 +60,7 @@ import net.neoforged.testframework.gametest.GameTest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /** TODO-00 中保留塑料粒的生产路径及珠宝商交易回归测试。 */
 public final class UniversalPlasticProductionGameTests {
@@ -149,6 +154,129 @@ public final class UniversalPlasticProductionGameTests {
                 FluidStack result = PlasticraftTestData.fluids(cauldron.getFluidHandler()).getFluidInTank(0);
                 check(result.is(PlasticMaterial.ELASTIC.melt()) && result.getAmount() == 750,
                     "树脂锅自催化未生成等量弹性塑料熔体");
+            })
+            .thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 840)
+    @EmptyTemplate("10x6x8")
+    @TestHolder(description = "移动和读档保留原锅的催化进度，同址新锅和换量后的油必须独立催化")
+    static void resinCatalysisFollowsContainer(ExtendedGameTestHelper helper) {
+        BlockPos origin = new BlockPos(2, 2, 2);
+        BlockPos moved = origin.east(3);
+        BlockPos resized = origin.south(3);
+        for (BlockPos pos : List.of(origin, moved, resized)) {
+            helper.setBlock(pos.below(), Blocks.ICE);
+        }
+        var old = spawnCauldron(helper, origin);
+        var second = spawnCauldron(helper, resized);
+        var oil = new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), 750);
+        var secondTank = PlasticraftTestData.fluids(second.getFluidHandler());
+        helper.assertTrue(PlasticraftTestData.fluids(old.getFluidHandler()).fill(oil, IFluidHandler.FluidAction.EXECUTE) == 750
+            && secondTank.fill(oil, IFluidHandler.FluidAction.EXECUTE) == 750, "准备塑料油失败");
+        helper.runAfterDelay(350, () -> {
+            var progress = old.getCatalysisProgress();
+            helper.assertTrue(progress != null, "未记录实体锅反应进度");
+            var packet = new PlasticOilCatalysisSyncPacket(
+                old.blockPosition(), Optional.of(old.getUUID()), Optional.of(progress.reaction()),
+                0.875f, 0.0025f, helper.getLevel().getGameTime());
+            var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess(), ConnectionType.NEOFORGE);
+            try {
+                PlasticOilCatalysisSyncPacket.STREAM_CODEC.encode(buffer, packet);
+                var decoded = PlasticOilCatalysisSyncPacket.STREAM_CODEC.decode(buffer);
+                var reaction = decoded.reaction().orElseThrow();
+                helper.assertTrue(decoded.owner().equals(packet.owner()) && reaction.matches(0, oil) && !reaction.matches(1, oil)
+                    && reaction.result().is(PlasticMaterial.ELASTIC.melt()) && reaction.result().getAmount() == oil.getAmount()
+                    && decoded.progress() == packet.progress() && decoded.progressPerTick() == packet.progressPerTick()
+                    && !buffer.isReadable(),
+                    "催化同步包丢失锅标识、反应层、进度或实际产物");
+            } finally {
+                buffer.release();
+            }
+            var saved = PlasticraftTestData.save(old);
+            old.discard();
+            var loaded = new HardenedResinCauldronEntity(PlasticraftEntities.HARDEND_RESIN_CAULDRON.get(), helper.getLevel());
+            PlasticraftTestData.read(loaded.registryAccess(), saved, loaded::load);
+            loaded.setPos(loaded.position().add(3, 0, 0));
+            helper.assertTrue(helper.getLevel().addFreshEntity(loaded), "无法在移动后恢复原锅");
+            var fresh = spawnCauldron(helper, origin);
+            var freshTank = PlasticraftTestData.fluids(fresh.getFluidHandler());
+            helper.assertTrue(freshTank.fill(oil, IFluidHandler.FluidAction.EXECUTE) == 750, "新锅加入同量油失败");
+            helper.assertTrue(secondTank.drain(150, IFluidHandler.FluidAction.EXECUTE).getAmount() == 150, "修改另一锅的油量失败");
+            helper.startSequence()
+                .thenExecuteAfter(70, () -> {
+                    helper.assertTrue(FluidStack.matches(freshTank.getFluidInTank(0), oil), "新锅继承了旧锅的催化进度");
+                    helper.assertTrue(FluidStack.matches(secondTank.getFluidInTank(0), oil.copyWithAmount(600)), "更改油量后沿用了旧进度");
+                    var result = PlasticraftTestData.fluids(loaded.getFluidHandler()).getFluidInTank(0);
+                    helper.assertTrue(result.is(PlasticMaterial.ELASTIC.melt()) && result.getAmount() == 750, "原锅移动或读档时丢失催化进度");
+                })
+                .thenExecuteAfter(350, () -> {
+                    helper.assertTrue(freshTank.getFluidInTank(0).is(PlasticMaterial.ELASTIC.melt()), "新锅未能完成独立反应");
+                    var result = secondTank.getFluidInTank(0);
+                    helper.assertTrue(result.is(PlasticMaterial.ELASTIC.melt()) && result.getAmount() == 600, "更改油量后不能重新反应");
+                })
+                .thenSucceed();
+        });
+    }
+
+    @GameTest(timeoutTicks = 820)
+    @EmptyTemplate("5x6x5")
+    @TestHolder(description = "普通锅更换熔体颜色后独立催化，仍按新颜色产出")
+    static void catalysisChecksInputColor(ExtendedGameTestHelper helper) {
+        BlockPos pos = new BlockPos(2, 2, 2);
+        helper.setBlock(pos.below(), Blocks.ICE);
+        helper.setBlock(pos, universalMeltCauldron(DyeColor.CYAN));
+        spawnCatalyst(helper, pos, ModItems.ROYAL_STEEL_INGOT.asStack());
+        helper.startSequence()
+            .thenExecuteAfter(350, () -> helper.setBlock(pos, universalMeltCauldron(DyeColor.RED)))
+            .thenExecuteAfter(70, () -> helper.assertTrue(helper.getBlockState(pos).is(PlasticMaterial.UNIVERSAL.meltCauldron()),
+                "新颜色继承了原熔体的反应进度"))
+            .thenExecuteAfter(350, () -> {
+                var result = helper.getBlockState(pos);
+                helper.assertTrue(result.is(PlasticMaterial.ENGINEERING.meltCauldron())
+                    && result.getValue(UniversalPlasticMeltCauldronBlock.COLOR) == DyeColor.RED, "更换颜色后未按新原料完成反应");
+            })
+            .thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 865)
+    @EmptyTemplate("12x7x6")
+    @TestHolder(description = "普通锅拆换或切换产物后重新催化，暂时移走冷源仍保留进度")
+    static void catalysisDistinguishesReplacementFromPause(ExtendedGameTestHelper helper) {
+        var replaced = new BlockPos(2, 2, 2);
+        var paused = replaced.east(3);
+        var rerouted = replaced.east(6);
+        var original = universalMeltCauldron(DyeColor.BLUE);
+        for (var pos : List.of(replaced, paused)) {
+            helper.setBlock(pos.below(), Blocks.BLUE_ICE);
+            helper.setBlock(pos, original);
+            spawnCatalyst(helper, pos, ModItems.ROYAL_STEEL_INGOT.asStack());
+        }
+        helper.setBlock(rerouted.below(), Blocks.BLUE_ICE);
+        helper.setBlock(rerouted, PlasticraftBlocks.PLASTIC_OIL_CAULDRON.get().fullFilled());
+        spawnCatalyst(helper, rerouted, ModItems.RESIN.asStack());
+        spawnCatalyst(helper, rerouted, ModItems.ROYAL_STEEL_INGOT.asStack());
+        helper.startSequence()
+            .thenExecuteAfter(350, () -> {
+                helper.setBlock(replaced, Blocks.AIR);
+                helper.setBlock(replaced, original);
+                helper.setBlock(paused.below(), Blocks.STONE);
+                helper.setBlock(rerouted.below(), ModBlocks.BURNING_HEATER.getDefaultState());
+                var heater = (BurningHeaterBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(rerouted.below()));
+                helper.assertTrue(heater != null && IItemHandler.of(heater.getItemHandler())
+                    .insertItem(0, Items.LAVA_BUCKET.getDefaultInstance(), false).isEmpty(), "无法给加热器添加燃料");
+            })
+            .thenExecuteAfter(80, () -> {
+                helper.assertTrue(helper.getBlockState(replaced) == original, "同址新锅继承了旧反应");
+                helper.assertTrue(helper.getBlockState(paused) == original, "没有冷源时仍然推进催化");
+                helper.assertTrue(helper.getBlockState(rerouted).is(PlasticraftBlocks.PLASTIC_OIL_CAULDRON.get()), "切换路线后保留了旧进度");
+                helper.setBlock(paused.below(), Blocks.BLUE_ICE);
+            })
+            .thenExecuteAfter(70, () -> helper.assertTrue(helper.getBlockState(paused).is(PlasticMaterial.ENGINEERING.meltCauldron()),
+                "重新提供冷源后未继续原反应"))
+            .thenExecuteAfter(300, () -> {
+                helper.assertTrue(helper.getBlockState(replaced).is(PlasticMaterial.ENGINEERING.meltCauldron()), "新锅未完成独立反应");
+                helper.assertTrue(helper.getBlockState(rerouted).is(PlasticMaterial.UNIVERSAL.meltCauldron()), "改变路线后未产出通用熔体");
             })
             .thenSucceed();
     }

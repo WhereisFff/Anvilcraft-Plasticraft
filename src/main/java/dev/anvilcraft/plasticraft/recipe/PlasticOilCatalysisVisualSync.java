@@ -1,15 +1,20 @@
 package dev.anvilcraft.plasticraft.recipe;
 
 import dev.anvilcraft.plasticraft.network.PlasticOilCatalysisSyncPacket;
+import dev.anvilcraft.plasticraft.recipe.PlasticOilCatalysis.Progress;
+import dev.anvilcraft.plasticraft.recipe.PlasticOilCatalysis.Reaction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.WeakHashMap;
 
 /** 限流并分发塑料油催化的客户端视觉进度。 */
@@ -21,18 +26,19 @@ public final class PlasticOilCatalysisVisualSync {
     private static final float CORRECTION_EPSILON = 0.005F;
     private static final Map<ServerLevel, Map<Long, LastSync>> LAST_SYNCS = new WeakHashMap<>();
 
+    private static final Map<Entity, LastSync> ENTITY_SYNCS = new WeakHashMap<>();
+
     private PlasticOilCatalysisVisualSync() {
     }
 
-    public static void update(ServerLevel level, BlockPos pos, double work, double workPerTick) {
-        float progress = normalize(work);
+    static void update(ServerLevel level, BlockPos pos, @Nullable Entity owner, Progress state, double workPerTick) {
+        float progress = normalize(state.work());
         float rate = normalize(workPerTick);
-        if (progress <= 0.0F && rate <= 0.0F) return;
 
         long gameTime = level.getGameTime();
-        Map<Long, LastSync> levelSyncs = LAST_SYNCS.computeIfAbsent(level, ignored -> new HashMap<>());
-        long key = pos.asLong();
-        LastSync previous = levelSyncs.get(key);
+        LastSync previous = owner == null
+            ? LAST_SYNCS.getOrDefault(level, Map.of()).get(pos.asLong())
+            : ENTITY_SYNCS.get(owner);
         boolean shouldSend = previous == null;
         if (previous != null) {
             float expected = Mth.clamp(
@@ -44,57 +50,54 @@ public final class PlasticOilCatalysisVisualSync {
                 || Math.abs(expected - progress) > CORRECTION_EPSILON
                 || gameTime - previous.gameTime() >= syncInterval(rate);
         }
-        if (!shouldSend) return;
-
-        PlasticOilCatalysisSyncPacket packet = packet(
-            pos,
-            progress,
-            rate,
-            gameTime,
-            PlasticOilCatalysisSyncPacket.UPDATE
-        );
+        if (!shouldSend) {
+            return;
+        }
+        var packet = packet(pos, owner, state.reaction(), progress, rate, gameTime);
         PacketDistributor.sendToPlayersTrackingChunk(level, ChunkPos.containing(pos), packet);
-        levelSyncs.put(key, new LastSync(progress, rate, gameTime));
+        var sent = new LastSync(progress, rate, gameTime);
+        if (owner == null) {
+            LAST_SYNCS.computeIfAbsent(level, ignored -> new HashMap<>()).put(pos.asLong(), sent);
+        } else {
+            ENTITY_SYNCS.put(owner, sent);
+        }
     }
 
-    public static void complete(ServerLevel level, BlockPos pos) {
-        removeLastSync(level, pos);
+    static void complete(ServerLevel level, BlockPos pos, @Nullable Entity owner, Reaction reaction) {
+        removeLastSync(level, pos, owner);
         PacketDistributor.sendToPlayersTrackingChunk(
             level,
             ChunkPos.containing(pos),
-            packet(pos, 1.0F, 0.0F, level.getGameTime(), PlasticOilCatalysisSyncPacket.COMPLETE)
+            packet(pos, owner, reaction, 1, 0, level.getGameTime())
         );
     }
 
-    public static void clear(ServerLevel level, BlockPos pos) {
-        clear(level, pos, false);
-    }
-
-    public static void clear(ServerLevel level, BlockPos pos, boolean force) {
-        boolean tracked = removeLastSync(level, pos);
-        if (!tracked && !force) return;
+    static void clear(ServerLevel level, BlockPos pos, @Nullable Entity owner) {
+        removeLastSync(level, pos, owner);
         PacketDistributor.sendToPlayersTrackingChunk(
             level,
             ChunkPos.containing(pos),
-            packet(pos, 0.0F, 0.0F, level.getGameTime(), PlasticOilCatalysisSyncPacket.CLEAR)
+            packet(pos, owner, null, 0, 0, level.getGameTime())
         );
     }
 
-    public static void sendToPlayer(ServerLevel level, ServerPlayer player, BlockPos pos, double work) {
+    static void sendToPlayer(ServerLevel level, ServerPlayer player, BlockPos pos, Progress state) {
         PacketDistributor.sendToPlayer(
             player,
-            packet(pos, normalize(work), 0.0F, level.getGameTime(), PlasticOilCatalysisSyncPacket.UPDATE)
+            packet(pos, null, state.reaction(), normalize(state.work()), 0, level.getGameTime())
         );
     }
 
     private static PlasticOilCatalysisSyncPacket packet(
         BlockPos pos,
+        @Nullable Entity owner,
+        @Nullable Reaction reaction,
         float progress,
         float rate,
-        long gameTime,
-        int mode
+        long gameTime
     ) {
-        return new PlasticOilCatalysisSyncPacket(pos.immutable(), progress, rate, gameTime, mode);
+        return new PlasticOilCatalysisSyncPacket(pos.immutable(), Optional.ofNullable(owner).map(Entity::getUUID),
+            Optional.ofNullable(reaction), progress, rate, gameTime);
     }
 
     private static float normalize(double work) {
@@ -110,12 +113,18 @@ public final class PlasticOilCatalysisVisualSync {
         );
     }
 
-    private static boolean removeLastSync(ServerLevel level, BlockPos pos) {
+    private static void removeLastSync(ServerLevel level, BlockPos pos, @Nullable Entity owner) {
+        if (owner != null) {
+            ENTITY_SYNCS.remove(owner);
+            return;
+        }
         Map<Long, LastSync> levelSyncs = LAST_SYNCS.get(level);
-        if (levelSyncs == null) return false;
-        boolean removed = levelSyncs.remove(pos.asLong()) != null;
-        if (levelSyncs.isEmpty()) LAST_SYNCS.remove(level);
-        return removed;
+        if (levelSyncs != null) {
+            levelSyncs.remove(pos.asLong());
+            if (levelSyncs.isEmpty()) {
+                LAST_SYNCS.remove(level);
+            }
+        }
     }
 
     private record LastSync(float progress, float rate, long gameTime) {

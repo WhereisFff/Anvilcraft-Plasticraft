@@ -159,10 +159,7 @@ public final class AnvilCraftClientApiBootstrap {
                 + CAULDRON_CONTENT_HEIGHT * fluid.getAmount() / LargeCauldronFluidHandler.totalCapacity();
             if (isCatalyzingFluid(fluid)) {
                 PlasticOilCatalysisRenderer.renderContainerOverlay(
-                    cauldron.getLevel(),
-                    cauldron.getBlockPos(),
-                    partialTick,
-                    fluid,
+                    PlasticOilCatalysisRenderer.overlay(cauldron.getLevel(), cauldron.getBlockPos(), tank, fluid, partialTick),
                     CAULDRON_MIN_XZ,
                     layerMinY,
                     CAULDRON_MIN_XZ,
@@ -172,7 +169,8 @@ public final class AnvilCraftClientApiBootstrap {
                     buffers,
                     poseStack,
                     packedLight,
-                    true
+                    true,
+                    false
                 );
             }
             layerMinY = layerMaxY;
@@ -205,10 +203,7 @@ public final class AnvilCraftClientApiBootstrap {
             float fill = Math.min((float) fluid.getAmount() / tank.getFluidHandler().getCapacityAsInt(0, FluidResource.EMPTY), 1.0F);
             float surfaceY = TANK_WALL + (1.0F - 2.0F * TANK_WALL) * fill;
             PlasticOilCatalysisRenderer.renderContainerOverlay(
-                tank.getLevel(),
-                tank.getBlockPos(),
-                partialTick,
-                fluid,
+                PlasticOilCatalysisRenderer.overlay(tank.getLevel(), tank.getBlockPos(), 0, fluid, partialTick),
                 TANK_WALL,
                 TANK_WALL,
                 TANK_WALL,
@@ -218,7 +213,8 @@ public final class AnvilCraftClientApiBootstrap {
                 buffers,
                 poseStack,
                 packedLight,
-                true
+                true,
+                false
             );
         }
         if (!tank.isIgnited() || !fluid.is(PlasticraftFluids.HIGH_HEAT_FUEL.get())) return;

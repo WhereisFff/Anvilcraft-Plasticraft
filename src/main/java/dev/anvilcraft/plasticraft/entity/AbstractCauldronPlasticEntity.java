@@ -107,6 +107,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     private boolean refreshingIgnited;
     private boolean retryOutput;
     protected boolean bondedDataDirty;
+    private PlasticOilCatalysis.@Nullable Progress catalysisProgress;
     private boolean burnedByLava;
 
     private long lastRecipeImpactGameTime = Long.MIN_VALUE;
@@ -146,6 +147,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         if (outletSide != null) tag.putString("OutletSide", outletSide.getName());
         tag.putBoolean("Ignited", this.anvilcraft$isIgnited());
         tag.putBoolean("ManuallyExtinguished", this.entityData.get(MANUALLY_EXTINGUISHED));
+        if (this.catalysisProgress != null) {
+            tag.store("Catalysis", PlasticOilCatalysis.Progress.CODEC, this.catalysisProgress);
+        }
     }
 
     @Override
@@ -155,6 +159,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         try {
             super.readAdditionalSaveData(tag);
             if (!this.plasticraft$isCauldron()) return;
+            this.catalysisProgress = tag.read("Catalysis", PlasticOilCatalysis.Progress.CODEC).orElse(null);
             Direction outletSide = Direction.byName(tag.getStringOr("OutletSide", ""));
             this.setOutletLocalDirection(
                 outletSide != null && outletSide.getAxis().isHorizontal() ? outletSide : null
@@ -164,6 +169,14 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         } finally {
             this.restoringData = previousRestoring;
         }
+    }
+
+    public PlasticOilCatalysis.@Nullable Progress getCatalysisProgress() {
+        return this.catalysisProgress;
+    }
+
+    public void setCatalysisProgress(PlasticOilCatalysis.@Nullable Progress progress) {
+        this.catalysisProgress = progress;
     }
 
     @Override

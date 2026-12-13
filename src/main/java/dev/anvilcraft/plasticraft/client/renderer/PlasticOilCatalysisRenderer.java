@@ -8,8 +8,8 @@ import dev.anvilcraft.plasticraft.block.entity.UniversalPlasticMeltBlockEntity;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
-import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.network.PlasticOilCatalysisSyncPacket;
+import dev.anvilcraft.plasticraft.recipe.PlasticOilCatalysis.Reaction;
 import dev.dubhe.anvilcraft.client.support.FluidRenderHelper;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -19,6 +19,7 @@ import net.minecraft.client.renderer.Sheets;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.util.context.ContextKey;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -30,11 +31,13 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ExtractLevelRenderStateEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.fluids.FluidStack;
+import org.jspecify.annotations.Nullable;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /** 缓存催化进度，并在塑料油上叠加逐渐变得不透明的熔体纹理。 */
 @EventBusSubscriber(modid = AnvilcraftPlasticraft.MOD_ID, value = Dist.CLIENT)
@@ -46,122 +49,54 @@ public final class PlasticOilCatalysisRenderer {
     private static final float CAULDRON_MIN_XZ = 2.0F / 16.0F;
     private static final float CAULDRON_MAX_XZ = 14.0F / 16.0F;
     private static final Map<Long, VisualState> STATES = new HashMap<>();
+    private static final Map<UUID, VisualState> ENTITY_STATES = new HashMap<>();
     private static ClientLevel syncedLevel;
 
     private PlasticOilCatalysisRenderer() {
     }
 
-    public static void handleSync(
-        Level level,
-        BlockPos pos,
-        float progress,
-        float progressPerTick,
-        long serverGameTime,
-        int mode
-    ) {
-        if (!(level instanceof ClientLevel clientLevel)) return;
+    public static void handleSync(Level level, PlasticOilCatalysisSyncPacket packet) {
+        if (!(level instanceof ClientLevel clientLevel)) {
+            return;
+        }
         ensureLevel(clientLevel);
-        long key = pos.asLong();
-        switch (mode) {
-            case PlasticOilCatalysisSyncPacket.UPDATE -> STATES.put(
-                key,
-                new VisualState(
-                    Mth.clamp(progress, 0.0F, 1.0F),
-                    Math.max(0.0F, progressPerTick),
-                    serverGameTime,
-                    Long.MAX_VALUE
-                )
-            );
-            case PlasticOilCatalysisSyncPacket.COMPLETE -> STATES.put(
-                key,
-                new VisualState(1.0F, 0.0F, serverGameTime, clientLevel.getGameTime() + COMPLETE_HOLD_TICKS)
-            );
-            case PlasticOilCatalysisSyncPacket.CLEAR -> STATES.remove(key);
-            default -> {
-            }
+        if (packet.owner().isPresent()) {
+            updateState(ENTITY_STATES, packet.owner().get(), packet, clientLevel.getGameTime());
+        } else {
+            updateState(STATES, packet.pos().asLong(), packet, clientLevel.getGameTime());
         }
     }
 
-    public static float progress(Level level, BlockPos pos, float partialTick) {
-        if (level != syncedLevel) return 0.0F;
-        VisualState state = STATES.get(pos.asLong());
-        if (state == null || state.expired(level.getGameTime())) return 0.0F;
-        return state.progress(level.getGameTime(), partialTick);
+    private static <K> void updateState(Map<K, VisualState> states, K key, PlasticOilCatalysisSyncPacket packet, long time) {
+        if (packet.reaction().isEmpty()) {
+            states.remove(key);
+            return;
+        }
+        // 实体离开追踪范围时没有固定方块可检查。正常进度每 20 刻内至少同步一次。
+        long expiresAt = packet.owner().isPresent() ? time + 60 : Long.MAX_VALUE;
+        if (packet.progress() >= 1 && packet.progressPerTick() == 0) {
+            expiresAt = time + COMPLETE_HOLD_TICKS;
+        }
+        states.put(key, new VisualState(packet.reaction().get(), packet.progress(), packet.progressPerTick(),
+            packet.serverGameTime(), expiresAt));
     }
 
-    public static void renderContainerOverlay(
-        Level level,
-        BlockPos pos,
-        float partialTick,
-        FluidStack fluid,
-        float minX,
-        float minY,
-        float minZ,
-        float maxX,
-        float maxY,
-        float maxZ,
-        MultiBufferSource buffers,
-        PoseStack pose,
-        int packedLight,
-        boolean renderBottom
-    ) {
-        renderContainerOverlay(
-            level,
-            pos,
-            partialTick,
-            fluid,
-            minX,
-            minY,
-            minZ,
-            maxX,
-            maxY,
-            maxZ,
-            buffers,
-            pose,
-            packedLight,
-            renderBottom,
-            false
-        );
+    public static FluidStack overlay(Entity entity, int layer, FluidStack fluid, float partialTick) {
+        return overlay(entity.level(), ENTITY_STATES.get(entity.getUUID()), layer, fluid, partialTick);
     }
 
-    /**
-     * 在透明塑料实体的延迟半透明阶段使用不写深度的流体批次，避免催化覆层遮住锅壳后侧。
-     */
-    public static void renderContainerOverlay(
-        Level level,
-        BlockPos pos,
-        float partialTick,
-        FluidStack fluid,
-        float minX,
-        float minY,
-        float minZ,
-        float maxX,
-        float maxY,
-        float maxZ,
-        MultiBufferSource buffers,
-        PoseStack pose,
-        int packedLight,
-        boolean renderBottom,
-        boolean deferredTransparent
-    ) {
-        if (!isReactiveSource(fluid)) return;
-        float progress = progress(level, pos, partialTick);
-        if (progress <= 0.0F) return;
-        renderMeltBox(
-            progress,
-            fluid,
-            minX,
-            minY,
-            minZ,
-            maxX,
-            maxY,
-            maxZ,
-            buffers,
-            pose,
-            packedLight,
-            renderBottom,
-            deferredTransparent
-        );
+    public static FluidStack overlay(Level level, BlockPos pos, int layer, FluidStack fluid, float partialTick) {
+        return overlay(level, STATES.get(pos.asLong()), layer, fluid, partialTick);
+    }
+
+    private static FluidStack overlay(Level level, @Nullable VisualState state, int layer, FluidStack fluid, float partialTick) {
+        if (level != syncedLevel || state == null || state.expired(level.getGameTime()) || !state.reaction().matches(layer, fluid)) {
+            return FluidStack.EMPTY;
+        }
+        float progress = state.progress(level.getGameTime(), partialTick);
+        FluidStack overlay = state.reaction().result().copy();
+        UniversalPlasticMeltFluidExtension.setCatalysisOpacity(overlay, smoothStep(progress));
+        return overlay;
     }
 
     private static final ContextKey<PlasticRenderGeometry> GEOMETRY = new ContextKey<>(AnvilcraftPlasticraft.of("oil_catalysis"));
@@ -181,8 +116,6 @@ public final class PlasticOilCatalysisRenderer {
         for (long key : List.copyOf(STATES.keySet())) {
             BlockPos pos = BlockPos.of(key);
             if (!level.hasChunkAt(pos) || !event.getFrustum().isVisible(new AABB(pos))) continue;
-            float progress = progress(level, pos, partialTick);
-            if (progress <= 0.0F) continue;
 
             BlockState state = level.getBlockState(pos);
             boolean plasticOilCauldron = state.is(PlasticraftBlocks.PLASTIC_OIL_CAULDRON.get());
@@ -197,7 +130,7 @@ public final class PlasticOilCatalysisRenderer {
                 plasticOilCauldron || plasticOilSource
                     ? PlasticraftFluids.PLASTIC_OIL.get()
                     : PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(),
-                1_000
+                cauldron ? state.getValue(PlasticOilCauldronBlock.LEVEL) * 250 : 1_000
             );
             if (universalMeltCauldron) {
                 PlasticMeltColor.set(sourceFluid, state.getValue(UniversalPlasticMeltCauldronBlock.COLOR));
@@ -206,14 +139,17 @@ public final class PlasticOilCatalysisRenderer {
                 PlasticMeltColor.set(sourceFluid, melt.getColor());
             }
 
+            FluidStack overlay = overlay(level, pos, 0, sourceFluid, partialTick);
+            if (overlay.isEmpty()) {
+                continue;
+            }
             pose.pushPose();
             pose.translate(pos.getX(), pos.getY(), pos.getZ());
             int packedLight = LevelRenderer.getLightCoords(level, pos);
             if (cauldron) {
                 float surface = cauldronSurface(state.getValue(PlasticOilCauldronBlock.LEVEL));
-                renderMeltBox(
-                    progress,
-                    sourceFluid,
+                renderContainerOverlay(
+                    overlay,
                     CAULDRON_MIN_XZ,
                     surface - 0.001F,
                     CAULDRON_MIN_XZ,
@@ -228,9 +164,8 @@ public final class PlasticOilCatalysisRenderer {
                 );
             } else {
                 float surface = Math.min(0.999F, level.getFluidState(pos).getHeight(level, pos));
-                renderMeltBox(
-                    progress,
-                    sourceFluid,
+                renderContainerOverlay(
+                    overlay,
                     0.001F,
                     0.001F,
                     0.001F,
@@ -266,19 +201,22 @@ public final class PlasticOilCatalysisRenderer {
         ClientLevel level = Minecraft.getInstance().level;
         if (level != syncedLevel) {
             STATES.clear();
+            ENTITY_STATES.clear();
             syncedLevel = level;
         }
-        if (level == null || STATES.isEmpty()) return;
+        if (level == null || STATES.isEmpty() && ENTITY_STATES.isEmpty()) {
+            return;
+        }
         long gameTime = level.getGameTime();
+        ENTITY_STATES.values().removeIf(state -> state.expired(gameTime));
         STATES.entrySet().removeIf(entry -> {
             BlockPos pos = BlockPos.of(entry.getKey());
             return entry.getValue().expired(gameTime) || !level.hasChunkAt(pos);
         });
     }
 
-    private static void renderMeltBox(
-        float progress,
-        FluidStack source,
+    public static void renderContainerOverlay(
+        FluidStack overlay,
         float minX,
         float minY,
         float minZ,
@@ -291,16 +229,9 @@ public final class PlasticOilCatalysisRenderer {
         boolean renderBottom,
         boolean deferredTransparent
     ) {
-        float opacity = smoothStep(Mth.clamp(progress, 0.0F, 1.0F));
-        PlasticMaterial sourceMaterial = PlasticMaterial.fromMelt(source).orElse(PlasticMaterial.UNIVERSAL);
-        PlasticMaterial outputMaterial = source.is(PlasticraftFluids.PLASTIC_OIL.get())
-            ? PlasticMaterial.UNIVERSAL
-            : sourceMaterial == PlasticMaterial.UNIVERSAL
-                ? PlasticMaterial.ENGINEERING
-                : sourceMaterial;
-        FluidStack overlay = new FluidStack(outputMaterial.melt(), Math.max(1, source.getAmount()));
-        PlasticMeltColor.set(overlay, PlasticMeltColor.get(source));
-        UniversalPlasticMeltFluidExtension.setCatalysisOpacity(overlay, opacity);
+        if (overlay.isEmpty()) {
+            return;
+        }
         FluidRenderHelper.INSTANCE.renderFluidBox(
             FluidRenderOpacity.model(overlay).stillMaterial().sprite(), FluidResource.of(overlay),
             minX - BOX_OFFSET,
@@ -322,11 +253,6 @@ public final class PlasticOilCatalysisRenderer {
         return value * value * (3.0F - 2.0F * value);
     }
 
-    private static boolean isReactiveSource(FluidStack fluid) {
-        return fluid.is(PlasticraftFluids.PLASTIC_OIL.get())
-            || fluid.is(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get());
-    }
-
     private static float cauldronSurface(int level) {
         return switch (level) {
             case 1 -> 6.0F / 16.0F;
@@ -339,10 +265,11 @@ public final class PlasticOilCatalysisRenderer {
     private static void ensureLevel(ClientLevel level) {
         if (syncedLevel == level) return;
         STATES.clear();
+        ENTITY_STATES.clear();
         syncedLevel = level;
     }
 
-    private record VisualState(float progress, float rate, long serverGameTime, long expiresAt) {
+    private record VisualState(Reaction reaction, float progress, float rate, long serverGameTime, long expiresAt) {
         private float progress(long gameTime, float partialTick) {
             float predictionTicks = this.rate <= 0.0F
                 ? 0.0F

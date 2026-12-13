@@ -19,7 +19,6 @@ import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
@@ -102,10 +101,7 @@ public class HardenedResinCauldronRenderer extends PlasticEntityRenderer<Hardene
                 pose.last(), packedLight, true, false
             );
             PlasticOilCatalysisRenderer.renderContainerOverlay(
-                entity.level(),
-                BlockPos.containing(entity.getBoundingBox().getCenter()),
-                partialTick,
-                fluid,
+                PlasticOilCatalysisRenderer.overlay(entity, 0, fluid, partialTick),
                 innerMin,
                 fluidBottom,
                 innerMin,
@@ -115,7 +111,8 @@ public class HardenedResinCauldronRenderer extends PlasticEntityRenderer<Hardene
                 buffers,
                 pose,
                 packedLight,
-                true
+                true,
+                false
             );
             flush(buffers);
         }
