@@ -293,7 +293,10 @@ public final class PlasticOilCatalysis {
         double heat,
         boolean cold
     ) {
-        int layer = firstReactiveLayer(fluids);
+        Progress active = owner == null ? ProgressData.get(level).progress.get(pos.asLong()) : owner.getCatalysisProgress();
+        double oilRate = oilWorkPerTick(heat, cold, catalysts);
+        double meltRate = universalWorkPerTick(catalysts, heat, cold);
+        int layer = firstReactiveLayer(fluids, active, oilRate, meltRate);
         if (layer < 0) {
             clearProgress(level, pos, owner);
             return;
@@ -304,9 +307,7 @@ public final class PlasticOilCatalysis {
         PlasticMaterial outputMaterial = universal
             ? universalProduct(catalysts, heat, cold)
             : oilProduct(catalysts, cold);
-        double workPerTick = universal
-            ? universalWorkPerTick(catalysts, heat, cold)
-            : oilWorkPerTick(heat, cold, catalysts);
+        double workPerTick = universal ? meltRate : oilRate;
         advance(level, pos, owner, layer, input, outputMaterial, workPerTick, result -> transformFluid(fluids, layer, input, result));
     }
 
@@ -506,11 +507,24 @@ public final class PlasticOilCatalysis {
         }
     }
 
-    private static int firstReactiveLayer(ResourceHandler<FluidResource> handler) {
-        for (int tank = 0; tank < handler.size(); tank++) {
+    private static int firstReactiveLayer(
+        ResourceHandler<FluidResource> handler, @Nullable Progress active, double oilRate, double meltRate
+    ) {
+        int tanks = handler.size();
+        if (active != null) {
+            // 暂停时仍保留当前层，不能让其他原料覆盖这份反应的进度。
+            int layer = active.reaction().layer();
+            if (layer >= 0 && layer < tanks && active.reaction().matches(layer, FluidUtil.getStack(handler, layer))) {
+                return layer;
+            }
+        }
+        if (oilRate <= 0 && meltRate <= 0) {
+            return -1;
+        }
+        for (int tank = 0; tank < tanks; tank++) {
             FluidStack stored = FluidUtil.getStack(handler, tank);
-            if (stored.is(PlasticraftFluids.PLASTIC_OIL.get())
-                || stored.is(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get())) {
+            if (oilRate > 0 && stored.is(PlasticraftFluids.PLASTIC_OIL.get())
+                || meltRate > 0 && stored.is(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get())) {
                 return tank;
             }
         }
