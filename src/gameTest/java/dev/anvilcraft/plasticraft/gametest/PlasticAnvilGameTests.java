@@ -121,6 +121,7 @@ import net.minecraft.world.level.block.DispenserBlock;
 import net.minecraft.world.level.block.entity.DispenserBlockEntity;
 import net.minecraft.world.level.block.piston.PistonStructureResolver;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -2750,6 +2751,44 @@ public final class PlasticAnvilGameTests {
         floorTarget.discard();
         entityTarget.discard();
         player.discard();
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 25)
+    @EmptyTemplate(value = "10x7x8", floor = true)
+    @TestHolder(description = "相邻箱子腾出位置后，炼药锅继续输出上次未送出的物品")
+    static void outletResumesAfterChestHasRoom(ExtendedGameTestHelper helper) {
+        var pot = createPot(helper, new Vec3(3.5, 2, 3.5), PlasticEntityOrientation.DEFAULT);
+        pot.setNoGravity(true);
+        BlockPos target = new BlockPos(4, 2, 3);
+        helper.setBlock(target, Blocks.CHEST);
+        var chest = (Container) helper.getLevel().getBlockEntity(helper.absolutePos(target));
+        check(chest != null, "出料口旁边没有生成箱子");
+        for (int slot = 0; slot < chest.getContainerSize(); slot++) {
+            chest.setItem(slot, new ItemStack(Items.STONE, 64));
+        }
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.setItemInHand(InteractionHand.MAIN_HAND, ModItems.ANVIL_HAMMER.asStack());
+        pot.plasticraft$useAnvilHammer(player, InteractionHand.MAIN_HAND, Direction.EAST);
+        pot.insertRecipeOutput(new ItemStack(Items.DIAMOND, 3));
+        check(countItem(PlasticraftTestData.items(pot.getOutput()), Items.DIAMOND) == 3, "箱子满时产物丢失");
+        chest.setItem(0, ItemStack.EMPTY);
+        helper.succeedWhen(() -> helper.assertTrue(countItem(chest, Items.DIAMOND) == 3, "腾空的箱子未收到滞留的产物"));
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "8x7x8", floor = true)
+    @TestHolder(description = "侧放炼药锅被含水台阶挡住时不会破坏台阶")
+    static void spillPreservesWaterloggedBlock(ExtendedGameTestHelper helper) {
+        BlockPos target = new BlockPos(4, 2, 3);
+        helper.setBlock(target, Blocks.OAK_SLAB.defaultBlockState().setValue(BlockStateProperties.WATERLOGGED, true));
+        var pot = createPot(helper, new Vec3(3.5, 2, 3.5), new PlasticEntityOrientation(Direction.EAST, 0));
+        pot.setNoGravity(true);
+        var fluids = IFluidHandler.of(pot.getFluidHandler());
+        fluids.fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE);
+        pot.tick();
+        check(helper.getBlockState(target).is(Blocks.OAK_SLAB) && fluids.getFluidInTank(0).getAmount() == 1000,
+            "倾倒时破坏了含水台阶或扣除了被封住的水");
         helper.succeed();
     }
 

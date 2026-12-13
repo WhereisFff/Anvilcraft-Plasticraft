@@ -56,6 +56,7 @@ import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -111,6 +112,7 @@ public class BondedEntityBlockEntity extends BlockEntity
     private PlasticFaceSupport.@Nullable Registration faceSupport;
     private boolean releasing;
     private boolean unloading;
+    private @Nullable AABB cauldronPorts;
     private @Nullable VoxelShape bondedInteractionShape;
     private @Nullable VoxelShape bondedCollisionShape;
     private static final ResourceHandler<ItemResource> EMPTY_ITEM_HANDLER = EmptyResourceHandler.instance();
@@ -140,6 +142,33 @@ public class BondedEntityBlockEntity extends BlockEntity
             this.faceSupport.update(plastic, true);
         } else {
             this.clearFaceSupport(true);
+        }
+        this.updateCauldronPorts(this.renderEntity instanceof UniversalPlasticEntity pot && MoldedLargeCauldronInteraction.applies(pot)
+            ? pot.getBoundingBox() : null);
+    }
+
+    private void updateCauldronPorts(@Nullable AABB bounds) {
+        AABB previous = this.cauldronPorts;
+        this.cauldronPorts = bounds;
+        if (this.level instanceof ServerLevel level) {
+            if (previous != null) {
+                invalidatePorts(level, previous);
+            }
+            if (bounds != null && !bounds.equals(previous)) {
+                invalidatePorts(level, bounds);
+            }
+        }
+    }
+
+    // 轮换朝向时包围盒可能相同，但同一位置已指向另一个原料槽。
+    private static void invalidatePorts(ServerLevel level, AABB bounds) {
+        for (BlockPos pos : BlockPos.betweenClosed(
+            BlockPos.containing(bounds.minX, bounds.minY, bounds.minZ),
+            BlockPos.containing(bounds.maxX - 1.0E-6, bounds.maxY - 1.0E-6, bounds.maxZ - 1.0E-6)
+        )) {
+            if (level.hasChunkAt(pos)) {
+                level.invalidateCapabilities(pos.immutable());
+            }
         }
     }
 
@@ -172,6 +201,7 @@ public class BondedEntityBlockEntity extends BlockEntity
         }
         if (this.level != null) {
             BondedPlasticShapeIndex.remove(this.level, this.worldPosition);
+            this.updateCauldronPorts(null);
         }
         if (!this.releasing) {
             this.clearFaceSupport(!this.unloading);

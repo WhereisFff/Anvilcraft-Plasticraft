@@ -2,17 +2,24 @@ package dev.anvilcraft.plasticraft.entity;
 
 import dev.anvilcraft.plasticraft.block.IgnitedFluidEffects;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
+import dev.anvilcraft.plasticraft.block.entity.UniversalPlasticMeltBlockEntity;
+import dev.anvilcraft.plasticraft.entity.collision.BondedPlasticShapeIndex;
+import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.dubhe.anvilcraft.AnvilCraft;
 import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
+import dev.dubhe.anvilcraft.init.block.ModFluids;
+import dev.dubhe.anvilcraft.util.ExperienceMending;
 import dev.dubhe.anvilcraft.util.FireReforgingUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BucketPickup;
 import net.minecraft.world.level.block.CampfireBlock;
@@ -27,6 +34,7 @@ import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.fluids.capability.wrappers.BucketPickupHandlerWrapper;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /** 大型塑料锅的源流体吸收、分层接触效果和锅壁攀爬。 */
@@ -37,84 +45,202 @@ public final class MoldedLargeCauldronEnvironment {
     }
 
     public static void absorbSources(UniversalPlasticEntity pot) {
-        if (pot.getOrientation().attachmentFace() != Direction.UP) return;
+        if (pot.getOrientation().attachmentFace() != Direction.UP) {
+            return;
+        }
         AABB inside = pot.cauldronFluidArea(1);
+        Level level = pot.level();
+        var handler = pot.getMoldedFluidHandler();
         for (BlockPos pos : BlockPos.betweenClosed(
             BlockPos.containing(inside.minX + EPSILON, inside.maxY + EPSILON, inside.minZ + EPSILON),
             BlockPos.containing(inside.maxX - EPSILON, inside.maxY + EPSILON, inside.maxZ - EPSILON)
         )) {
-            if (!pot.level().hasChunkAt(pos)) continue;
-            FluidState fluid = pot.level().getFluidState(pos);
-            if (fluid.isEmpty() || !fluid.isSource()) continue;
-            if (!(pot.level().getBlockState(pos).getBlock() instanceof BucketPickup pickup)) continue;
-            @SuppressWarnings("DataFlowIssue") IFluidHandler source = new BucketPickupHandlerWrapper(null, pickup, pot.level(), pos);
-            FluidUtil.tryFluidTransfer(pot.getMoldedFluidHandler(), source, new FluidStack(fluid.getType(), FluidType.BUCKET_VOLUME), true);
+            if (!level.hasChunkAt(pos)) {
+                continue;
+            }
+            BlockState state = level.getBlockState(pos);
+            FluidState fluid = state.getFluidState();
+            if (fluid.isEmpty() || !fluid.isSource() || !(state.getBlock() instanceof BucketPickup pickup)) {
+                continue;
+            }
+            FluidStack bucket = new FluidStack(fluid.getType(), FluidType.BUCKET_VOLUME);
+            if (level.getBlockEntity(pos) instanceof UniversalPlasticMeltBlockEntity melt) {
+                // 默认取桶包装只保留流体类型，预检和执行都要带上源方块的颜色。
+                PlasticMeltColor.set(bucket, melt.getColor());
+                if (handler.fill(bucket, IFluidHandler.FluidAction.SIMULATE) == bucket.getAmount()
+                    && !pickup.pickupBlock(null, level, pos, state).isEmpty()) {
+                    handler.fill(bucket, IFluidHandler.FluidAction.EXECUTE);
+                }
+            } else {
+                IFluidHandler source = new BucketPickupHandlerWrapper(null, pickup, level, pos);
+                FluidUtil.tryFluidTransfer(handler, source, bucket, true);
+            }
         }
     }
 
     public static void tick(UniversalPlasticEntity pot) {
-        if (!(pot.level() instanceof ServerLevel level) || pot.getOrientation().attachmentFace() != Direction.UP) return;
-        List<FluidStack> fluids = pot.getMoldedFluidHandler().copyFluids();
-        int total = fluids.stream().mapToInt(FluidStack::getAmount).sum();
-        if (total > 0) {
-            AABB area = pot.cauldronFluidArea(total / (double) LargeCauldronFluidHandler.totalCapacity());
-            for (Entity entity : level.getEntities(pot, area, Entity::isAlive)) {
-                if (pot.anvilcraft$isIgnited()) {
-                    IgnitedFluidEffects.hurt(entity, level, pot.plasticraft$ignitionFluid());
-                    continue;
-                }
-                int below = 0;
-                boolean lava = false;
-                FluidStack extinguishing = FluidStack.EMPTY;
-                for (FluidStack fluid : fluids) {
-                    if (layerArea(pot, below, fluid.getAmount()).intersects(entity.getBoundingBox())) {
-                        lava |= fluid.is(Fluids.LAVA);
-                        if (extinguishing.isEmpty() && entity.canFluidExtinguish(fluid.getFluidType())) extinguishing = fluid;
-                    }
-                    below += fluid.getAmount();
-                }
-                if (lava) entity.lavaHurt();
-                if (!extinguishing.isEmpty() && entity.isOnFire()) {
-                    entity.clearFire();
-                    if (!(entity instanceof Player player && player.isCreative()) && entity.mayInteract(level, pot.blockPosition())) {
-                        pot.getMoldedFluidHandler().drain(extinguishing.copyWithAmount(250), IFluidHandler.FluidAction.EXECUTE);
-                    }
-                }
-            }
+        if (!(pot.level() instanceof ServerLevel level) || pot.getOrientation().attachmentFace() != Direction.UP) {
+            return;
         }
-        if (fluids.stream().anyMatch(fluid -> fluid.is(Fluids.LAVA))) {
-            int offset = pot.plasticraft$cauldronLayout().outputSlots();
-            for (int slot = 0; slot < pot.plasticraft$cauldronLayout().inputSlots(); slot++) {
-                ItemStack stack = pot.getMoldedItemHandler().getStackInSlot(offset + slot);
-                if (FireReforgingUtil.repair(stack, AnvilCraft.CONFIG.equipment.fireReforgingRepairPerTick, level, pot.blockPosition())) {
-                    pot.getMoldedItemHandler().setStackInSlot(offset + slot, stack);
-                }
-            }
+        List<FluidStack> fluids = pot.getMoldedFluidHandler().copyFluids();
+        if (!fluids.isEmpty()) {
+            applyFluidEffects(pot, level, fluids);
+            repairInputs(pot, level);
         }
         int campfireDamage = 0;
         for (BlockPos pos : PlasticCauldronWorkBlockFinder.findWorkBlockPositions(pot)) {
-            if (!level.hasChunkAt(pos)) continue;
+            if (!level.hasChunkAt(pos)) {
+                continue;
+            }
             BlockState state = level.getBlockState(pos);
-            if (CampfireBlock.isLitCampfire(state)) campfireDamage = Math.max(campfireDamage, state.is(Blocks.SOUL_CAMPFIRE) ? 2 : 1);
+            if (CampfireBlock.isLitCampfire(state)) {
+                campfireDamage = Math.max(campfireDamage, state.is(Blocks.SOUL_CAMPFIRE) ? 2 : 1);
+            }
         }
         if (campfireDamage > 0) {
             for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, pot.cauldronFluidArea(1))) {
-                if (!entity.fireImmune() && !entity.isSteppingCarefully()) entity.hurt(level.damageSources().inFire(), campfireDamage);
+                if (!entity.fireImmune() && !entity.isSteppingCarefully()) {
+                    entity.hurt(level.damageSources().inFire(), campfireDamage);
+                }
             }
         }
     }
 
-    private static AABB layerArea(UniversalPlasticEntity pot, int below, int amount) {
-        AABB top = pot.cauldronFluidArea((below + amount) / (double) LargeCauldronFluidHandler.totalCapacity());
-        double bottom = pot.cauldronFluidArea(below / (double) LargeCauldronFluidHandler.totalCapacity()).maxY;
-        return new AABB(top.minX, bottom, top.minZ, top.maxX, top.maxY, top.maxZ);
+    private static void applyFluidEffects(UniversalPlasticEntity pot, ServerLevel level, List<FluidStack> fluids) {
+        AABB cavity = pot.cauldronFluidArea(1);
+        AABB filled = layerArea(cavity, 0, fluids.stream().mapToInt(FluidStack::getAmount).sum());
+        for (Entity entity : level.getEntities(pot, filled, Entity::isAlive)) {
+            if (pot.anvilcraft$isIgnited()) {
+                IgnitedFluidEffects.hurt(entity, level, pot.plasticraft$ignitionFluid());
+                continue;
+            }
+            int below = 0;
+            boolean lava = false;
+            FluidStack water = FluidStack.EMPTY;
+            FluidStack experience = FluidStack.EMPTY;
+            for (FluidStack fluid : fluids) {
+                if (layerArea(cavity, below, fluid.getAmount()).intersects(entity.getBoundingBox())) {
+                    lava |= fluid.is(Fluids.LAVA);
+                    if (fluid.is(ModFluids.EXP_FLUID.get())) {
+                        experience = fluid;
+                    }
+                    if (water.isEmpty() && entity.canFluidExtinguish(fluid.getFluidType())) {
+                        water = fluid;
+                    }
+                }
+                below += fluid.getAmount();
+            }
+            if (lava) {
+                entity.lavaHurt();
+            }
+            if (!water.isEmpty() && entity.isOnFire()) {
+                if (entity instanceof Player player && player.isCreative()) {
+                    entity.clearFire();
+                } else if (entity.mayInteract(level, pot.blockPosition()) && water.getAmount() >= 250
+                    && consume(pot, water, 250) == 250) {
+                    entity.clearFire();
+                    fluids = pot.getMoldedFluidHandler().copyFluids();
+                }
+            } else if (!experience.isEmpty() && entity instanceof Player player) {
+                int buckets = Math.min(9, experience.getAmount() / FluidType.BUCKET_VOLUME);
+                if (buckets > 0) {
+                    int used = consume(pot, experience, buckets * FluidType.BUCKET_VOLUME);
+                    player.giveExperiencePoints(used / FluidType.BUCKET_VOLUME * AnvilCraft.CONFIG.world.expFluidXpPerBlock);
+                    fluids = pot.getMoldedFluidHandler().copyFluids();
+                }
+            } else if (!experience.isEmpty() && entity instanceof ItemEntity item) {
+                var stack = item.getItem().copy();
+                FluidStack layer = experience;
+                if (ExperienceMending.repair(stack, level, layer.getAmount(), amount -> consume(pot, layer, amount))) {
+                    item.setItem(stack);
+                    fluids = pot.getMoldedFluidHandler().copyFluids();
+                }
+            }
+        }
+    }
+
+    private static int consume(UniversalPlasticEntity pot, FluidStack layer, int amount) {
+        return pot.getMoldedFluidHandler().drain(layer.copyWithAmount(amount), IFluidHandler.FluidAction.EXECUTE).getAmount();
+    }
+
+    private static void repairInputs(UniversalPlasticEntity pot, ServerLevel level) {
+        boolean lava = false;
+        FluidStack experience = FluidStack.EMPTY;
+        for (var fluid : pot.getMoldedFluidHandler().copyFluids()) {
+            lava |= fluid.is(Fluids.LAVA);
+            if (fluid.is(ModFluids.EXP_FLUID.get())) {
+                experience = fluid;
+            }
+        }
+        if (!lava && experience.isEmpty()) {
+            return;
+        }
+        var items = pot.getMoldedItemHandler();
+        var layout = pot.plasticraft$cauldronLayout();
+        List<Integer> damaged = new ArrayList<>();
+        for (int slot = layout.outputSlots(); slot < layout.totalSlots(); slot++) {
+            if (items.getStackInSlot(slot).isDamaged()) {
+                damaged.add(slot);
+            }
+        }
+        // 修补后只会与损坏更少的工具合堆。先处理它们，防止合堆后同一件工具又被修一次。
+        damaged.sort(Comparator.comparingInt(slot -> items.getStackInSlot(slot).getDamageValue()));
+        for (int slot : damaged) {
+            ItemStack stack = items.getStackInSlot(slot);
+            boolean reforged = lava && FireReforgingUtil.repair(
+                stack, AnvilCraft.CONFIG.equipment.fireReforgingRepairPerTick, level, pot.blockPosition()
+            );
+            int[] cost = {0};
+            boolean mended = !experience.isEmpty() && ExperienceMending.repair(stack, level, experience.getAmount(), amount -> {
+                cost[0] = amount;
+                return amount;
+            });
+            if (!reforged && !mended) {
+                continue;
+            }
+            // 修补后同种同组件的工具必须合并，目标槽放不下时保留原物和经验。
+            int target = slot;
+            for (int other = layout.outputSlots(); other < layout.totalSlots(); other++) {
+                ItemStack existing = items.getStackInSlot(other);
+                if (other != slot && ItemStack.isSameItemSameComponents(existing, stack)) {
+                    stack.grow(existing.getCount());
+                    target = other;
+                    break;
+                }
+            }
+            if (stack.getCount() > layout.slotLimit(target, stack)) {
+                continue;
+            }
+            if (mended) {
+                int used = consume(pot, experience, cost[0]);
+                if (used != cost[0]) {
+                    throw new IllegalStateException("Experience layer changed during repair in cauldron " + pot.getUUID());
+                }
+                experience.shrink(used);
+            }
+            if (target != slot) {
+                items.setStackInSlot(slot, ItemStack.EMPTY);
+            }
+            items.setStackInSlot(target, stack);
+        }
+    }
+
+    private static AABB layerArea(AABB cavity, int below, int amount) {
+        double scale = cavity.getYsize() / LargeCauldronFluidHandler.totalCapacity();
+        return new AABB(cavity.minX, cavity.minY + below * scale, cavity.minZ,
+            cavity.maxX, cavity.minY + (below + amount) * scale, cavity.maxZ);
     }
 
     public static boolean insideMelt(UniversalPlasticEntity pot, Entity entity) {
-        if (pot.getOrientation().attachmentFace() != Direction.UP) return false;
+        if (pot.getOrientation().attachmentFace() != Direction.UP) {
+            return false;
+        }
         int below = 0;
+        AABB cavity = pot.cauldronFluidArea(1);
         for (FluidStack fluid : pot.getSyncedFluids()) {
-            if (PlasticMaterial.isMelt(fluid) && layerArea(pot, below, fluid.getAmount()).intersects(entity.getBoundingBox())) return true;
+            if (PlasticMaterial.isMelt(fluid) && layerArea(cavity, below, fluid.getAmount()).intersects(entity.getBoundingBox())) {
+                return true;
+            }
             below += fluid.getAmount();
         }
         return false;
@@ -127,12 +253,13 @@ public final class MoldedLargeCauldronEnvironment {
         List<UniversalPlasticEntity> pots = new ArrayList<>(entity.level().getEntitiesOfClass(
             UniversalPlasticEntity.class, search, MoldedLargeCauldronInteraction::applies
         ));
-        for (BlockPos pos : BlockPos.betweenClosed(BlockPos.containing(search.minX, search.minY, search.minZ),
-            BlockPos.containing(search.maxX, search.maxY, search.maxZ))) {
-            if (!entity.level().hasChunkAt(pos)) continue;
-            if (entity.level().getBlockEntity(pos) instanceof BondedEntityBlockEntity bonded
+        for (var entry : BondedPlasticShapeIndex.collisionEntries(entity.level(), search)) {
+            if (entry.travel() == null && entity.level().hasChunkAt(entry.anchor())
+                && entity.level().getBlockEntity(entry.anchor()) instanceof BondedEntityBlockEntity bonded
                 && bonded.getOrCreateRenderEntity() instanceof UniversalPlasticEntity pot
-                && MoldedLargeCauldronInteraction.applies(pot) && !pots.contains(pot)) pots.add(pot);
+                && MoldedLargeCauldronInteraction.applies(pot)) {
+                pots.add(pot);
+            }
         }
         for (UniversalPlasticEntity pot : pots) {
             if (pot.getOrientation().attachmentFace() != Direction.UP) continue;

@@ -1,11 +1,14 @@
 package dev.anvilcraft.plasticraft.entity;
 
+import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
+import dev.anvilcraft.plasticraft.entity.collision.BondedPlasticShapeIndex;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.PlasticCauldronLayout;
 import dev.dubhe.anvilcraft.api.fluid.FluidHandlerWrapper;
 import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
 import dev.dubhe.anvilcraft.api.itemhandler.ItemHandlerUtil;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
+import dev.dubhe.anvilcraft.util.CauldronIgnition;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
@@ -20,11 +23,15 @@ import net.minecraft.world.item.ItemUtils;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.access.ItemAccess;
@@ -46,6 +53,46 @@ public final class MoldedLargeCauldronInteraction {
     private static final double EPSILON = 1.0E-4;
 
     private MoldedLargeCauldronInteraction() {
+    }
+
+    public static void registerCapabilities(RegisterCapabilitiesEvent event) {
+        // 仅为空气或水中伸出的部件提供有方向的接口，其他方块继续使用自身的管道能力。
+        Block[] spaces = {Blocks.AIR, Blocks.CAVE_AIR, Blocks.VOID_AIR, Blocks.WATER};
+        event.registerBlock(Capabilities.Item.BLOCK, (level, pos, state, block, side) -> {
+            UniversalPlasticEntity pot = connectedPot(level, pos, side);
+            return pot == null || side == null ? null : itemAccess(pot, side, pos.getCenter().relative(side, 0.5));
+        }, spaces);
+        event.registerBlock(Capabilities.Fluid.BLOCK, (level, pos, state, block, side) -> {
+            UniversalPlasticEntity pot = connectedPot(level, pos, side);
+            return pot == null ? null : fluidAccess(pot, side);
+        }, spaces);
+    }
+
+    private static @Nullable UniversalPlasticEntity connectedPot(Level level, BlockPos pos, @Nullable Direction side) {
+        if (side == null) {
+            return null;
+        }
+        AABB cell = new AABB(pos).deflate(EPSILON);
+        UniversalPlasticEntity found = null;
+        for (var entry : BondedPlasticShapeIndex.extendedCollisionEntries(level, cell)) {
+            if (entry.travel() != null || !level.hasChunkAt(entry.anchor())
+                || !(level.getBlockEntity(entry.anchor()) instanceof BondedEntityBlockEntity bonded)
+                || bonded.isRemoved() || !(bonded.getOrCreateRenderEntity() instanceof UniversalPlasticEntity pot) || !applies(pot)) {
+                continue;
+            }
+            AABB bounds = entry.collisionBox().bounds();
+            if (bounds.intersects(new AABB(pos.relative(side)).deflate(EPSILON))) {
+                continue;
+            }
+            if (side != pot.getOrientation().attachmentFace() && entry.collisionBox().components().stream().noneMatch(cell::intersects)) {
+                continue;
+            }
+            if (found != null) {
+                return null;
+            }
+            found = pot;
+        }
+        return found;
     }
 
     public static boolean applies(UniversalPlasticEntity pot) {
@@ -104,7 +151,15 @@ public final class MoldedLargeCauldronInteraction {
         if (ray == null) return InteractionResult.PASS;
         Vec3 point = ray.getLocation();
         Direction face = ray.getDirection();
+        Vec3 worldHit = pot.plasticraft$getGeometry().worldPointAt(pot.position(), pot.getOrientation(), point);
         ItemStack held = player.getItemInHand(hand);
+        if (pot.anvilcraft$isIgnited() && CauldronIgnition.isShovel(held)) {
+            BlockPos pos = BlockPos.containing(worldHit.relative(pot.getOrientation().worldDirection(face), -EPSILON));
+            if (!player.getAbilities().mayBuild || !pot.level().mayInteract(player, pos)) {
+                return InteractionResult.FAIL;
+            }
+            return CauldronIgnition.useShovelToExtinguish(pot.level(), pos, player, hand, held, pot::extinguishWithShovel);
+        }
         AABB cavity = cavity(pot);
         double fraction = Math.clamp((point.y - cavity.minY) / cavity.getYsize(), 0.0, 1.0);
         ResourceHandler<FluidResource> fluids = pot.getMoldedFluidHandler().sideAccess(
@@ -118,7 +173,6 @@ public final class MoldedLargeCauldronInteraction {
             || held.getCapability(Capabilities.Fluid.ITEM, ItemAccess.forPlayerInteraction(player, hand)) != null) {
             return InteractionResult.SUCCESS;
         }
-        Vec3 worldHit = pot.plasticraft$getGeometry().worldPointAt(pot.position(), pot.getOrientation(), point);
         int slot = inputSlot(pot, worldHit);
         boolean forced = pot.getMoldedData().map(MoldedPlasticData::limitOverride).orElse(false);
         boolean floor = face == Direction.UP && (forced || Math.abs(point.y - cavity.minY) <= EPSILON);

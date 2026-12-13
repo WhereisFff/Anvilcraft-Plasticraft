@@ -8,6 +8,7 @@ import dev.anvilcraft.plasticraft.api.tooltip.PlasticItemTooltipManager;
 import dev.anvilcraft.plasticraft.block.entity.CondenserTowerBlockEntity;
 import dev.anvilcraft.plasticraft.config.PlasticraftClientConfig;
 import dev.anvilcraft.plasticraft.data.PlasticraftDatagen;
+import dev.anvilcraft.plasticraft.entity.MoldedLargeCauldronInteraction;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveInvisibilityService;
 import dev.anvilcraft.plasticraft.event.AnvilCraftApiBootstrap;
 import dev.anvilcraft.plasticraft.event.HighViscosityResinEvents;
@@ -112,6 +113,7 @@ public final class AnvilcraftPlasticraft {
     }
 
     private static void registerCapabilities(RegisterCapabilitiesEvent event) {
+        MoldedLargeCauldronInteraction.registerCapabilities(event);
         event.registerEntity(
             Capabilities.Item.ENTITY,
             PlasticraftEntities.HARDEND_RESIN_CAULDRON.get(),

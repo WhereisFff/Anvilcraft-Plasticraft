@@ -93,6 +93,10 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         EntityDataSerializers.BOOLEAN
     );
 
+    protected static final EntityDataAccessor<Boolean> MANUALLY_EXTINGUISHED = SynchedEntityData.defineId(
+        AbstractCauldronPlasticEntity.class, EntityDataSerializers.BOOLEAN
+    );
+
     private BlockPos fluidNetworkPos;
     private AbstractPlasticEntity activeRecipeContact;
     private final Set<@Nullable Entity> recipeImpactSources = new HashSet<>();
@@ -101,6 +105,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     protected boolean autoOutputting;
     protected boolean restoringData;
     private boolean refreshingIgnited;
+    private boolean retryOutput;
     protected boolean bondedDataDirty;
     private boolean burnedByLava;
 
@@ -129,7 +134,8 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(OUTLET_SIDE, -1)
-            .define(IGNITED, false);
+            .define(IGNITED, false)
+            .define(MANUALLY_EXTINGUISHED, false);
     }
 
     @Override
@@ -139,6 +145,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         Direction outletSide = this.getOutletLocalDirection();
         if (outletSide != null) tag.putString("OutletSide", outletSide.getName());
         tag.putBoolean("Ignited", this.anvilcraft$isIgnited());
+        tag.putBoolean("ManuallyExtinguished", this.entityData.get(MANUALLY_EXTINGUISHED));
     }
 
     @Override
@@ -153,6 +160,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
                 outletSide != null && outletSide.getAxis().isHorizontal() ? outletSide : null
             );
             this.anvilcraft$setIgnited(tag.getBooleanOr("Ignited", false) || tag.getBooleanOr("ignited", false));
+            this.entityData.set(MANUALLY_EXTINGUISHED, !this.anvilcraft$isIgnited() && tag.getBooleanOr("ManuallyExtinguished", false));
         } finally {
             this.restoringData = previousRestoring;
         }
@@ -168,9 +176,6 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
 
     /** 输出槽句柄，与 {@link #cauldronInputHandler()} 同源。 */
     protected abstract ResourceHandler<ItemResource> cauldronOutputHandler();
-
-    /** 槽位内容变更后的同步与落库回调。 */
-    protected abstract void onCauldronContentsChanged();
 
     /** 取出锅内全部物品，用于倒扣掉落与铁砧锤拾取。 */
     protected abstract List<ItemStack> extractAllStacks();
@@ -263,6 +268,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     protected void setOutletLocalDirection(@Nullable Direction direction) {
         int directionId = direction == null ? -1 : direction.get3DDataValue();
         this.entityData.set(OUTLET_SIDE, directionId);
+        this.retryOutput = direction != null;
         this.needsSync = true;
         this.hurtMarked = true;
         if (!this.restoringData) this.bondedDataDirty = true;
@@ -303,6 +309,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         }
         this.spillFluidIfNeeded();
         this.trySpawnPlasmaJets();
+        if (this.retryOutput && this.tickCount % 8 == 0) {
+            this.tryAutoOutputResults();
+        }
     }
 
     /**
@@ -315,6 +324,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         if (this.burnIfTouchingLava()) return;
         if (this.time < Integer.MAX_VALUE) this.time++;
         this.tickCount++;
+        this.stickEntitiesInPlasticMelt();
         this.tickFunctionalState();
     }
 
@@ -396,7 +406,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
 
     /** 与鱼缸一致，开口接触到燃烧中的实体时点燃可燃流体。 */
     private void tryIgniteFromOpeningContacts() {
-        if (this.anvilcraft$isIgnited() || !this.canIgniteFluid()) return;
+        if (this.entityData.get(MANUALLY_EXTINGUISHED) || this.anvilcraft$isIgnited() || !this.canIgniteFluid()) {
+            return;
+        }
         if (this.level().getEntitiesOfClass(
             Entity.class,
             this.openingContactArea(),
@@ -413,11 +425,23 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     @Override
     public void anvilcraft$setIgnited(boolean ignited) {
         boolean next = ignited && this.canIgniteFluid();
+        if (next) {
+            this.allowAutomaticIgnition();
+        }
         if (this.entityData.get(IGNITED) == next) return;
         this.entityData.set(IGNITED, next);
         this.needsSync = true;
         this.hurtMarked = true;
         if (!this.restoringData) this.bondedDataDirty = true;
+    }
+
+    void extinguishWithShovel() {
+        this.entityData.set(MANUALLY_EXTINGUISHED, true);
+        this.anvilcraft$setIgnited(false);
+    }
+
+    protected void allowAutomaticIgnition() {
+        this.entityData.set(MANUALLY_EXTINGUISHED, false);
     }
 
     protected boolean canIgniteFluid() {
@@ -433,7 +457,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
                 this.anvilcraft$setIgnited(false);
                 return;
             }
-            if (this.anvilcraft$isIgnited()) return;
+            if (this.entityData.get(MANUALLY_EXTINGUISHED) || this.anvilcraft$isIgnited()) {
+                return;
+            }
             for (ResourceHandler<ItemResource> handler : List.of(this.cauldronInputHandler(), this.cauldronOutputHandler())) {
                 if (handler == this.cauldronOutputHandler() && this instanceof UniversalPlasticEntity pot
                     && MoldedLargeCauldronInteraction.applies(pot)) continue;
@@ -651,33 +677,50 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     }
 
     protected void spillFluidIfNeeded() {
-        if (this.isMagnetized() || this.getOrientation().attachmentFace() == Direction.UP) return;
+        if (this.isMagnetized() || this.getOrientation().attachmentFace() == Direction.UP) {
+            return;
+        }
         FluidStack fluid = this.plasticraft$bottomFluid();
-        if (fluid.isEmpty()) return;
-        if (fluid.getAmount() < this.cauldronFluidCapacity()) {
-            IFluidHandler.of(this.plasticraft$bottomFluidAccess()).drain(fluid.getAmount(), IFluidHandler.FluidAction.EXECUTE);
+        if (fluid.isEmpty()) {
             return;
         }
         BlockPos target = this.openingTargetPosition();
+        if (this.isOpeningBlocked(target)) {
+            return;
+        }
         BlockState fluidState = fluid.getFluid().defaultFluidState().createLegacyBlock();
-        if (this.isOpeningBlocked(target)) return;
-        if (!fluidState.isAir()) {
-            this.level().setBlock(target, fluidState, Block.UPDATE_ALL);
+        if (fluid.getAmount() >= this.cauldronFluidCapacity() && !fluidState.isAir()) {
+            if (!this.level().getBlockState(target).equals(fluidState) && !this.level().setBlock(target, fluidState, Block.UPDATE_ALL)) {
+                return;
+            }
             if (this.level().getBlockEntity(target) instanceof UniversalPlasticMeltBlockEntity melt) {
                 melt.setColor(PlasticMeltColor.get(fluid));
             }
         }
-        IFluidHandler.of(this.plasticraft$bottomFluidAccess()).drain(this.cauldronFluidCapacity(), IFluidHandler.FluidAction.EXECUTE);
+        IFluidHandler.of(this.plasticraft$bottomFluidAccess()).drain(fluid.getAmount(), IFluidHandler.FluidAction.EXECUTE);
     }
 
     private BlockPos openingTargetPosition() {
         Direction opening = this.getOrientation().attachmentFace();
-        return BlockPos.containing(this.getBoundingBox().getCenter()).relative(opening);
+        AABB box = this.getBoundingBox();
+        double distance = switch (opening.getAxis()) {
+            case X -> box.getXsize() / 2;
+            case Y -> box.getYsize() / 2;
+            case Z -> box.getZsize() / 2;
+        };
+        return BlockPos.containing(box.getCenter().relative(opening, distance - 1.0E-6)).relative(opening);
     }
 
     private boolean isOpeningBlocked(BlockPos target) {
-        BlockState targetState = this.level().getBlockState(target);
-        return !targetState.canBeReplaced() && targetState.getFluidState().isEmpty();
+        if (!this.level().isInWorldBounds(target) || !this.level().hasChunkAt(target)) {
+            return true;
+        }
+        BlockState state = this.level().getBlockState(target);
+        // 含水台阶等方块也有非空流体状态，只有纯流体格可以被倒出的源方块替换。
+        if (!state.getFluidState().isEmpty()) {
+            return !state.getFluidState().createLegacyBlock().is(state.getBlock());
+        }
+        return !state.canBeReplaced();
     }
 
     @Override
@@ -1131,9 +1174,15 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
 
     public void tryAutoOutputResults() {
         Direction outletDirection = this.getOutletDirection();
-        if (outletDirection == null || this.level().isClientSide() || this.autoOutputting) return;
+        if (outletDirection == null || this.level().isClientSide() || this.autoOutputting) {
+            return;
+        }
+        if (isEmpty(this.cauldronOutputHandler())) {
+            this.retryOutput = false;
+            return;
+        }
 
-        List<ResourceHandler<ItemResource>> targets = this.getOutletTargets(this.outletTarget(outletDirection));
+        var targets = this.getOutletTargets(this.outletTarget(outletDirection), outletDirection.getOpposite());
         this.autoOutputting = true;
         try {
             if (targets == null || targets.isEmpty()) {
@@ -1150,11 +1199,11 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
             }
         } finally {
             this.autoOutputting = false;
-            this.onCauldronContentsChanged();
+            this.retryOutput = !isEmpty(this.cauldronOutputHandler());
         }
     }
 
-    private List<ResourceHandler<ItemResource>> getOutletTargets(BlockPos targetPos) {
+    private List<ResourceHandler<ItemResource>> getOutletTargets(BlockPos targetPos, Direction side) {
         LargeCauldronBlockEntity cauldron = LargeCauldronBlockEntity.getMain(
             this.level(),
             targetPos,
@@ -1163,7 +1212,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         if (cauldron != null) {
             return List.of(cauldron.getInputHandler());
         }
-        return ItemHandlerUtil.getTargetItemHandlerList(targetPos, null, this.level());
+        return ItemHandlerUtil.getTargetItemHandlerList(targetPos, side, this.level());
     }
 
     private BlockPos outletTarget(Direction direction) {

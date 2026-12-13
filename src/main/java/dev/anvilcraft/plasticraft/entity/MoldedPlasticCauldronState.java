@@ -12,23 +12,25 @@ import java.util.Objects;
 import java.util.Optional;
 
 /** 成型塑料锅完整拾取时随物品保存的出料口与点燃状态。 */
-public record MoldedPlasticCauldronState(Optional<Direction> outletSide, boolean ignited) {
+public record MoldedPlasticCauldronState(Optional<Direction> outletSide, boolean ignited, boolean manuallyExtinguished) {
     public static final Codec<MoldedPlasticCauldronState> CODEC = RecordCodecBuilder.create(instance -> instance.group(
         Codec.INT.optionalFieldOf("outlet_side", -1).forGetter(state ->
             state.outletSide().map(Direction::get3DDataValue).orElse(-1)
         ),
-        Codec.BOOL.optionalFieldOf("ignited", false).forGetter(MoldedPlasticCauldronState::ignited)
+        Codec.BOOL.optionalFieldOf("ignited", false).forGetter(MoldedPlasticCauldronState::ignited),
+        Codec.BOOL.optionalFieldOf("manually_extinguished", false).forGetter(MoldedPlasticCauldronState::manuallyExtinguished)
     ).apply(instance, MoldedPlasticCauldronState::decodePersistent));
     public static final StreamCodec<RegistryFriendlyByteBuf, MoldedPlasticCauldronState> STREAM_CODEC =
         StreamCodec.of(MoldedPlasticCauldronState::encode, MoldedPlasticCauldronState::decode);
 
     public MoldedPlasticCauldronState {
         Objects.requireNonNull(outletSide, "outletSide");
+        manuallyExtinguished &= !ignited;
         outletSide = outletSide.filter(direction -> direction.getAxis().isHorizontal());
     }
 
     public boolean isEmpty() {
-        return this.outletSide.isEmpty() && !this.ignited;
+        return this.outletSide.isEmpty() && !this.ignited && !this.manuallyExtinguished;
     }
 
     public static Optional<MoldedPlasticCauldronState> get(ItemStack stack) {
@@ -56,17 +58,18 @@ public record MoldedPlasticCauldronState(Optional<Direction> outletSide, boolean
         return result;
     }
 
-    private static MoldedPlasticCauldronState decodePersistent(int outletSide, boolean ignited) {
-        return new MoldedPlasticCauldronState(directionFor(outletSide), ignited);
+    private static MoldedPlasticCauldronState decodePersistent(int outletSide, boolean ignited, boolean manuallyExtinguished) {
+        return new MoldedPlasticCauldronState(directionFor(outletSide), ignited, manuallyExtinguished);
     }
 
     private static void encode(RegistryFriendlyByteBuf buffer, MoldedPlasticCauldronState state) {
         buffer.writeByte(state.outletSide.map(Direction::get3DDataValue).orElse(-1));
         buffer.writeBoolean(state.ignited);
+        buffer.writeBoolean(state.manuallyExtinguished);
     }
 
     private static MoldedPlasticCauldronState decode(RegistryFriendlyByteBuf buffer) {
-        return new MoldedPlasticCauldronState(directionFor(buffer.readByte()), buffer.readBoolean());
+        return new MoldedPlasticCauldronState(directionFor(buffer.readByte()), buffer.readBoolean(), buffer.readBoolean());
     }
 
     private static Optional<Direction> directionFor(int id) {

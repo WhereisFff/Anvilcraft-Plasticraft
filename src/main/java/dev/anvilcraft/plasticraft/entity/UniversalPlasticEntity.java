@@ -407,6 +407,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     }
 
     private void replaceMoldedData(MoldedPlasticData data) {
+        this.allowAutomaticIgnition();
         ItemStack stack = this.getDropStack();
         if (stack.isEmpty()) return;
         MoldedPlasticData.set(stack, data);
@@ -922,7 +923,8 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
             stack,
             new MoldedPlasticCauldronState(
                 Optional.ofNullable(this.getOutletLocalDirection()),
-                this.anvilcraft$isIgnited()
+                this.anvilcraft$isIgnited(),
+                this.entityData.get(MANUALLY_EXTINGUISHED)
             )
         );
         return stack;
@@ -935,6 +937,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         try {
             this.setOutletLocalDirection(state.outletSide().orElse(null));
             this.anvilcraft$setIgnited(state.ignited());
+            this.entityData.set(MANUALLY_EXTINGUISHED, state.manuallyExtinguished());
         } finally {
             this.restoringData = previousRestoring;
         }
@@ -1129,12 +1132,6 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         return this.moldedOutputView;
     }
 
-    /** 成型仓储的每次写入都已经过 {@link #replaceMoldedData} 同步与落库，这里只补一次唤醒。 */
-    @Override
-    protected void onCauldronContentsChanged() {
-        this.needsSync = true;
-    }
-
     @Override
     protected List<ItemStack> extractAllStacks() {
         this.moldedStorage.beginCauldronBatch();
@@ -1196,7 +1193,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
 
     AABB cauldronFluidArea(double fill) {
         AABB cavity = this.cauldronCavity();
-        if (cavity == null) return this.getBoundingBox();
+        if (cavity == null) {
+            cavity = this.plasticraft$getGeometry().localBounds();
+        }
         // 先在模型局部空间裁出液体盒，再把八个角逐一变换到世界，不能只变换两个对角点。
         // 墙面、天花板和非对称模型下，旋转后的轴向包围盒不再由原来的两个点决定。
         double localMaxY = cavity.minY + (cavity.maxY - cavity.minY) * fill;
