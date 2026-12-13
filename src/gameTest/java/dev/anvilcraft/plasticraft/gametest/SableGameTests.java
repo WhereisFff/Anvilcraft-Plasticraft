@@ -61,12 +61,15 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Comparator;
 
-/** 仅在启用 Sable 时组装船体，验证主世界与子世界之间的放置和命中。 */
+/**
+ * 用真实船体验证主世界与子世界之间的放置和命中。
+ * 每次组装独立成批，避免同刻拆船后复用地块时，区块缓存仍指向上一艘船。
+ */
 public final class SableGameTests {
     private SableGameTests() {
     }
 
-    @GameTest(timeoutTicks = 20)
+    @GameTest(batch = "sable_frame_placement", timeoutTicks = 20)
     @EmptyTemplate(value = "12x11x12", floor = true)
     @TestHolder(description = "甲板转动后，石块仍能填入门框空洞且不能穿过框边")
     static void sableFramePlacement(ExtendedGameTestHelper helper) {
@@ -137,7 +140,7 @@ public final class SableGameTests {
             + " 阻挡=" + !level.isUnobstructed(null, query);
     }
 
-    @GameTest(timeoutTicks = 20)
+    @GameTest(batch = "sable_deck_rejects_overlapping_plastic", timeoutTicks = 20)
     @EmptyTemplate(value = "10x8x10", floor = true)
     @TestHolder(description = "甲板同一位置不能连续放下两个塑料实体")
     static void sableDeckRejectsOverlappingPlastic(ExtendedGameTestHelper helper) {
@@ -159,7 +162,7 @@ public final class SableGameTests {
         helper.succeed();
     }
 
-    @GameTest(timeoutTicks = 20)
+    @GameTest(batch = "sable_projectile_hits_world_plastic", timeoutTicks = 20)
     @EmptyTemplate(value = "12x11x12", floor = true)
     @TestHolder(description = "从转动甲板发射的投射物能命中主世界的塑料实体表面")
     static void sableProjectileHitsWorldPlastic(ExtendedGameTestHelper helper) {
@@ -184,7 +187,7 @@ public final class SableGameTests {
         helper.succeed();
     }
 
-    @GameTest(timeoutTicks = 20)
+    @GameTest(batch = "sable_front_occlusion", timeoutTicks = 20)
     @EmptyTemplate(value = "12x13x12", floor = true)
     @TestHolder(description = "射线优先命中前方船体石块，不会穿透并选中后方主世界的粘合塑料")
     static void sableFrontOcclusion(ExtendedGameTestHelper helper) {
@@ -205,7 +208,7 @@ public final class SableGameTests {
         helper.succeed();
     }
 
-    @GameTest(timeoutTicks = 20)
+    @GameTest(batch = "sable_mounted_cap", timeoutTicks = 20)
     @EmptyTemplate(value = "12x11x12", floor = true)
     @TestHolder(description = "从主世界可以命中甲板上的按钮瓶盖")
     static void sableMountedCap(ExtendedGameTestHelper helper) {
@@ -238,7 +241,7 @@ public final class SableGameTests {
         helper.succeed();
     }
 
-    @GameTest(timeoutTicks = 20)
+    @GameTest(batch = "sable_bonded_projectile", timeoutTicks = 20)
     @EmptyTemplate(value = "12x11x12", floor = true)
     @TestHolder(description = "从主世界投掷的雪球在甲板上的实心粘合塑料表面停止")
     static void sableBondedProjectile(ExtendedGameTestHelper helper) {
@@ -272,7 +275,7 @@ public final class SableGameTests {
         helper.succeed();
     }
 
-    @GameTest(timeoutTicks = 20)
+    @GameTest(batch = "sable_bonded_sticker", timeoutTicks = 20)
     @EmptyTemplate(value = "12x12x12", floor = true)
     @TestHolder(description = "玩家可在转动甲板上的粘合塑料表面贴纸和刮除，主世界遮挡时保留贴纸")
     static void sableBondedSticker(ExtendedGameTestHelper helper) {
