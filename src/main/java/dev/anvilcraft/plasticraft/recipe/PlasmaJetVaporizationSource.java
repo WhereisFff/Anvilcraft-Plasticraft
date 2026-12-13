@@ -14,6 +14,8 @@ import dev.dubhe.anvilcraft.recipe.component.HasCauldronSimple;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -38,7 +40,7 @@ public final class PlasmaJetVaporizationSource implements VaporizationSource {
     }
 
     @Override
-    public VaporizationOffer createOffer(
+    public @Nullable VaporizationOffer createOffer(
         VaporizationContext context,
         FluidStack availableInput,
         int maxVapor
@@ -70,21 +72,58 @@ public final class PlasmaJetVaporizationSource implements VaporizationSource {
             if (gas == null || gas.amount() <= 0 || definition.consume() <= 0) continue;
             if (!definition.hasFluid() || !definition.fluid().test(availableInput)) continue;
             int divisor = greatestCommonDivisor(definition.consume(), gas.amount());
+            List<FluidStack> liquids = definition.transforms().isEmpty() ? List.of()
+                : definition.transforms().stream().map(template -> template.create()).toList();
+            if (!liquids.isEmpty() && liquids.stream().anyMatch(FluidStack::isEmpty)) {
+                continue;
+            }
+            // 气体和每种副产物必须同时是整数毫桶，避免小流量下逐刻舍入损失。
+            for (var liquid : liquids) {
+                divisor = greatestCommonDivisor(divisor, liquid.getAmount());
+            }
             int inputUnit = definition.consume() / divisor;
             int outputUnit = gas.amount() / divisor;
             int units = Math.min(
                 Math.min(availableInput.getAmount(), inputRate) / inputUnit,
                 maxVapor / outputUnit
             );
-            if (units <= 0) continue;
-            int inputAmount = units * inputUnit;
-            int outputAmount = units * outputUnit;
-            Identifier outputId = CondenserGas.canonicalize(gas.id());
-            if (outputId == null || !CondenserGas.isGas(outputId)) continue;
-            return new VaporizationOffer(
-                availableInput.copyWithAmount(inputAmount),
-                new VaporStack(outputId, outputAmount)
-            );
+            for (var liquid : liquids) {
+                units = Math.min(units, Integer.MAX_VALUE / (liquid.getAmount() / divisor));
+            }
+            if (units <= 0) {
+                continue;
+            }
+            var outputId = CondenserGas.canonicalize(gas.id());
+            if (outputId == null || !CondenserGas.isGas(outputId)) {
+                continue;
+            }
+            if (liquids.isEmpty()) {
+                return new VaporizationOffer(
+                    availableInput.copyWithAmount(units * inputUnit), new VaporStack(outputId, units * outputUnit)
+                );
+            }
+            // 整层耗尽时可多腾出一个槽，先试最大值，再在保留原料的范围内二分查找可容纳的整批数。
+            int low = 1;
+            int high = units;
+            @Nullable VaporizationOffer best = null;
+            while (low <= high) {
+                int batches = high == units ? units : low + (high - low) / 2;
+                List<FluidStack> outputs = new ArrayList<>(liquids.size());
+                for (var liquid : liquids) {
+                    outputs.add(liquid.copyWithAmount(batches * (liquid.getAmount() / divisor)));
+                }
+                var offer = new VaporizationOffer(availableInput.copyWithAmount(batches * inputUnit),
+                    new VaporStack(outputId, batches * outputUnit), outputs);
+                if (context.cauldron().vaporize(offer, IFluidHandler.FluidAction.SIMULATE)) {
+                    best = offer;
+                    low = batches + 1;
+                } else {
+                    high = batches - 1;
+                }
+            }
+            if (best != null) {
+                return best;
+            }
         }
         return null;
     }
@@ -117,16 +156,10 @@ public final class PlasmaJetVaporizationSource implements VaporizationSource {
                 offer.input()
             );
         }
-        int accepted = VaporizationManager.findConsumer(context) == null
-            ? 0
-            : VaporizationManager.receiveVapor(context, offer.output(), VaporAction.SIMULATE);
-        if (accepted < offer.output().amount()) {
-            CondenserTowerProcess.releaseEscapingVapor(
-                context,
-                offer.output().withAmount(offer.output().amount() - accepted),
-                offer.input()
-            );
-        }
     }
 
+    @Override
+    public void release(VaporizationContext context, VaporizationOffer offer, VaporStack excess) {
+        CondenserTowerProcess.releaseEscapingVapor(context, excess, offer.input());
+    }
 }

@@ -25,4 +25,8 @@ public interface VaporizationSource {
      */
     default void commit(VaporizationContext context, VaporizationOffer offer) {
     }
+
+    /** 开放出口实际剩余的气体由气化源决定如何作用于世界。 */
+    default void release(VaporizationContext context, VaporizationOffer offer, VaporStack excess) {
+    }
 }

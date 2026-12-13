@@ -34,6 +34,41 @@ public record LargeCauldronVaporHost(LargeCauldronBlockEntity cauldron) implemen
         }
     }
 
+    @Override
+    public boolean vaporize(VaporizationOffer offer, IFluidHandler.FluidAction action) {
+        var outputs = offer.liquids();
+        if (outputs.isEmpty()) {
+            return VaporizationCauldron.super.vaporize(offer, action);
+        }
+        var input = offer.input();
+        var original = this.getTopVaporizationFluid();
+        if (!FluidStack.isSameFluidSameComponents(original, input) || original.getAmount() < input.getAmount()) {
+            return false;
+        }
+        // 先整层取出再放回余量，避免新液体覆盖顶层原料并阻塞下一刻的气化。
+        int remaining = original.getAmount() - input.getAmount();
+        var fluids = this.cauldron.getFluids();
+        try (var tx = Transaction.openRoot()) {
+            int top = fluids.getLayerCount() - 1;
+            var resource = FluidResource.of(original);
+            if (top < 0 || fluids.extract(top, resource, original.getAmount(), tx) != original.getAmount()) {
+                return false;
+            }
+            for (FluidStack output : outputs) {
+                if (fluids.insert(FluidResource.of(output), output.getAmount(), tx) != output.getAmount()) {
+                    return false;
+                }
+            }
+            if (remaining > 0 && fluids.insert(resource, remaining, tx) != remaining) {
+                return false;
+            }
+            if (action.execute()) {
+                tx.commit();
+            }
+            return true;
+        }
+    }
+
     public static @Nullable LargeCauldronBlockEntity unwrap(VaporizationCauldron cauldron) {
         return cauldron instanceof LargeCauldronVaporHost host ? host.cauldron() : null;
     }

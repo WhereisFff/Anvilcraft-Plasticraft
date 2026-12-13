@@ -19,7 +19,9 @@ import dev.anvilcraft.plasticraft.vapor.VaporAction;
 import dev.anvilcraft.plasticraft.vapor.VaporCapabilities;
 import dev.anvilcraft.plasticraft.vapor.VaporStack;
 import dev.anvilcraft.plasticraft.vapor.VaporizationContext;
+import dev.anvilcraft.plasticraft.vapor.VaporizationOffer;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
+import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
 import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.PlasmaJetsBlockEntity;
@@ -201,6 +203,130 @@ public final class CondenserTowerGameTests {
             "a capped tower with both storages full allowed further vaporization");
         check(helper.getLevel().getBlockState(jetPos).isAir(),
             "backpressure did not extinguish the active plasma jet");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("11x20x11")
+    @TestHolder(description = "封顶塔中层气满且余量放不下一批时停止气化，腾出整批空间后再恢复")
+    static void cappedTowerRequiresCompleteBatch(ExtendedGameTestHelper helper) {
+        BlockPos base = new BlockPos(5, 2, 5);
+        var level = helper.getLevel();
+        var pot = placeLargeCauldron(helper, base);
+        pot.getFluids().setFluids(List.of(new FluidStack(ModFluids.OIL.get(), 1000)));
+        BlockPos towerBase = helper.absolutePos(base).above(3);
+        var first = placeTower(helper, towerBase);
+        var middle = placeTower(helper, towerBase.above(3));
+        var top = placeTower(helper, towerBase.above(6));
+        level.setBlockAndUpdate(top.getBlockPos().above(2), Blocks.STONE.defaultBlockState());
+        helper.assertTrue(middle.collectGas(CondenserGas.GASEOUS_OIL, TOWER_CAPACITY) == TOWER_CAPACITY
+            && middle.collect(new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), TOWER_CAPACITY - 10)) == TOWER_CAPACITY - 10,
+            "未能装入整罐油气并预留 10 mB 液体空间");
+        BlockPos jet = pot.getBlockPos().below(2);
+        setJet(level, jet);
+        EnhancedPlasmaJets.setEnhanced((PlasmaJetsBlockEntity) level.getBlockEntity(jet), true);
+        var context = new VaporizationContext(level, new LargeCauldronVaporHost(pot));
+        var gas = new VaporStack(CondenserGas.GASEOUS_OIL, 50);
+        helper.assertTrue(CondenserTowerProcess.receiveVapor(first, gas, VaporAction.SIMULATE, context) == 0,
+            "背压状态下模拟仍接受油气");
+        CondenserTowerProcess.tickLargeCauldron(level, pot);
+        helper.assertTrue(pot.getTopFluid().getAmount() == 1000 && level.getBlockState(jet).isAir(),
+            "封顶塔剩余容量不足一批时仍消耗原油或未熄灭喷流");
+        var handler = PlasticraftTestData.fluids(middle.getFluidHandler());
+        helper.assertTrue(handler.drain(20, IFluidHandler.FluidAction.EXECUTE).getAmount() == 20, "无法腾出一整批空间");
+        setJet(level, jet);
+        EnhancedPlasmaJets.setEnhanced((PlasmaJetsBlockEntity) level.getBlockEntity(jet), true);
+        CondenserTowerProcess.tickLargeCauldron(level, pot);
+        helper.assertTrue(middle.getStoredFluid().getAmount() == TOWER_CAPACITY && pot.getTopFluid().getAmount() == 950
+            && level.getBlockState(jet).is(ModBlocks.PLASMA_JETS), "腾出整批空间后未恢复冷凝和气化");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("11x15x11")
+    @TestHolder(description = "喷流同时生成气体和液体时，液体副产物留在锅内")
+    static void plasmaRetainsLiquidByproduct(ExtendedGameTestHelper helper) {
+        BlockPos base = new BlockPos(5, 2, 5);
+        var pot = placeLargeCauldron(helper, base);
+        var tower = placeTower(helper, helper.absolutePos(base).above(3));
+        pot.getFluids().setFluids(List.of(new FluidStack(PlasticraftFluids.CRUDE_OIL_ACID.get(), 50)));
+        BlockPos jet = pot.getBlockPos().below(2);
+        setJet(helper.getLevel(), jet);
+        EnhancedPlasmaJets.setEnhanced((PlasmaJetsBlockEntity) helper.getLevel().getBlockEntity(jet), true);
+        CondenserTowerProcess.tickLargeCauldron(helper.getLevel(), pot);
+        helper.assertTrue(FluidStack.matches(pot.getTopFluid(), new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), 40))
+            && FluidStack.matches(tower.getStoredFluid(), new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 10)),
+            "喷流没有同时交付液体副产物和可冷凝气体");
+
+        var acid = new FluidStack(PlasticraftFluids.CRUDE_OIL_ACID.get(), 50);
+        var full = new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), LargeCauldronFluidHandler.tankCapacity());
+        pot.getFluids().setFluids(List.of(full, acid));
+        CondenserTowerProcess.tickLargeCauldron(helper.getLevel(), pot);
+        helper.assertTrue(FluidStack.matches(pot.getTopFluid(), acid) && tower.getStoredFluid().getAmount() == 10
+            && tower.getGasAmount() == 0, "液体副产物放不下时仍消耗原料或交付气体");
+
+        helper.getLevel().removeBlock(jet, false);
+        helper.runAfterDelay(1, () -> {
+            pot.getFluids().setFluids(List.of(acid));
+            setJet(helper.getLevel(), jet);
+            CondenserTowerProcess.tickLargeCauldron(helper.getLevel(), pot);
+            var layers = pot.getFluids().copyFluids();
+            helper.assertTrue(FluidStack.matches(pot.getTopFluid(), acid.copyWithAmount(45))
+                && FluidStack.matches(layers.getFirst(), new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), 4))
+                && tower.getGasAmount() == 1, "普通喷流联产比例错误或副产物遮住了剩余原料");
+            for (int step = 1; step < 10; step++) {
+                CondenserTowerProcess.tickLargeCauldron(helper.getLevel(), pot);
+            }
+            helper.assertTrue(pot.getFluids().getLayerCount() == 1 && FluidStack.matches(pot.getTopFluid(), full.copyWithAmount(40))
+                && tower.getStoredFluid().getAmount() == 20, "普通喷流未能连续处理整份原料");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("11x15x11")
+    @TestHolder(description = "强化喷流按液体副产物空间缩减完整批数，不足量的气化请求不扣原料")
+    static void vaporizationShrinksToFitLiquidSpace(ExtendedGameTestHelper helper) {
+        var base = new BlockPos(5, 2, 5);
+        var pot = placeLargeCauldron(helper, base);
+        var tower = placeTower(helper, helper.absolutePos(base).above(3));
+        var full = new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), LargeCauldronFluidHandler.tankCapacity());
+        var acid = new FluidStack(PlasticraftFluids.CRUDE_OIL_ACID.get(), 50);
+        pot.getFluids().setFluids(List.of(full.copyWithAmount(full.getAmount() - 4), acid));
+        var host = new LargeCauldronVaporHost(pot);
+        var excess = new VaporizationOffer(acid.copyWithAmount(60), new VaporStack(CondenserGas.GASEOUS_OIL, 12));
+        helper.assertTrue(!host.vaporize(excess, IFluidHandler.FluidAction.EXECUTE)
+            && FluidStack.matches(pot.getTopFluid(), acid), "不足整份气化原料时发生部分扣液");
+        BlockPos jet = pot.getBlockPos().below(2);
+        setJet(helper.getLevel(), jet);
+        EnhancedPlasmaJets.setEnhanced((PlasmaJetsBlockEntity) helper.getLevel().getBlockEntity(jet), true);
+        CondenserTowerProcess.tickLargeCauldron(helper.getLevel(), pot);
+        helper.assertTrue(FluidStack.matches(pot.getTopFluid(), acid.copyWithAmount(45))
+            && FluidStack.matches(pot.getFluids().getFluidInTank(0), full)
+            && tower.getGasAmount() == 1, "强化喷流未按剩余 4 mB 空间缩减到一个完整批次");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("11x11x11")
+    @TestHolder(description = "喷流多产物优先合并同类物品，空间不够时保留原料")
+    static void plasmaReservesAllItemOutputs(ExtendedGameTestHelper helper) {
+        var pot = placeLargeCauldron(helper, new BlockPos(5, 2, 5));
+        var input = IItemHandler.of(pot.getInputHandler());
+        var output = IItemHandler.of(pot.getOutputHandler());
+        helper.assertTrue(input.insertItem(0, new ItemStack(Items.ECHO_SHARD), false).isEmpty(), "未能装入回响碎片");
+        for (int slot = 0; slot < output.getSlots(); slot++) {
+            var stack = slot == 1 ? new ItemStack(Items.EMERALD, 63) : new ItemStack(Items.STONE, 64);
+            helper.assertTrue(output.insertItem(slot, stack, false).isEmpty(), "未能准备满输出槽");
+        }
+        setJet(helper.getLevel(), pot.getBlockPos().below(2));
+        CondenserTowerProcess.tickLargeCauldron(helper.getLevel(), pot);
+        helper.assertTrue(input.getStackInSlot(0).is(Items.ECHO_SHARD) && outputCount(pot, Items.EMERALD) == 63,
+            "只能放下一种产物时消耗了原料或部分入库");
+        output.extractItem(0, 64, false);
+        CondenserTowerProcess.tickLargeCauldron(helper.getLevel(), pot);
+        helper.assertTrue(input.getStackInSlot(0).isEmpty() && outputCount(pot, Items.EMERALD) == 64
+            && outputCount(pot, Items.GOLD_NUGGET) == 1, "前槽为空时未合并后槽的绿宝石或丢失金粒");
         helper.succeed();
     }
 
