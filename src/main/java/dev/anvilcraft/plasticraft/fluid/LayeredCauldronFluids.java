@@ -59,7 +59,7 @@ public final class LayeredCauldronFluids implements IFluidHandler {
     @Override
     public boolean isFluidValid(int tank, FluidStack resource) {
         Objects.checkIndex(tank, 1);
-        return this.canFill(this.level.getBlockState(this.pos), resource);
+        return representable(resource);
     }
 
     @Override
@@ -86,18 +86,15 @@ public final class LayeredCauldronFluids implements IFluidHandler {
             return FluidStack.EMPTY;
         }
         var fluid = new FluidStack(content.fluid, content.totalAmount * content.currentLevel(state) / content.maxLevel);
-        if (state.hasProperty(UniversalPlasticMeltCauldronBlock.COLOR)) {
+        if (state.getBlock() instanceof UniversalPlasticMeltCauldronBlock && state.hasProperty(UniversalPlasticMeltCauldronBlock.COLOR)) {
             PlasticMeltColor.set(fluid, state.getValue(UniversalPlasticMeltCauldronBlock.COLOR));
         }
         return fluid;
     }
 
-    private boolean canFill(BlockState state, FluidStack incoming) {
-        if (incoming.isEmpty() || HighHeatFuelCauldronBlock.isSpent(this.level, this.pos)) {
+    private static boolean representable(FluidStack incoming) {
+        if (incoming.isEmpty()) {
             return false;
-        }
-        if (!state.is(Blocks.CAULDRON)) {
-            return FluidStack.isSameFluidSameComponents(this.stored(state), incoming);
         }
         var content = CauldronFluidContent.getForFluid(incoming.getFluid());
         if (content == null) {
@@ -112,8 +109,9 @@ public final class LayeredCauldronFluids implements IFluidHandler {
 
     private int transfer(FluidStack fluid, boolean filling, FluidAction action) {
         BlockState current = this.level.getBlockState(this.pos);
-        if (fluid.isEmpty()
-            || (filling ? !this.canFill(current, fluid) : !FluidStack.isSameFluidSameComponents(this.stored(current), fluid))) {
+        if (fluid.isEmpty() || (current.is(Blocks.CAULDRON)
+            ? !filling || !representable(fluid)
+            : !FluidStack.isSameFluidSameComponents(this.stored(current), fluid))) {
             return 0;
         }
         var content = CauldronFluidContent.getForFluid(fluid.getFluid());
@@ -136,7 +134,7 @@ public final class LayeredCauldronFluids implements IFluidHandler {
             if (content.levelProperty != null) {
                 next = next.setValue(content.levelProperty, nextLevel);
             }
-            if (next.hasProperty(UniversalPlasticMeltCauldronBlock.COLOR)) {
+            if (next.getBlock() instanceof UniversalPlasticMeltCauldronBlock && next.hasProperty(UniversalPlasticMeltCauldronBlock.COLOR)) {
                 next = next.setValue(UniversalPlasticMeltCauldronBlock.COLOR, PlasticMeltColor.get(fluid));
             }
         }

@@ -12,6 +12,7 @@ import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
+import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
 import dev.dubhe.anvilcraft.block.GiantAnvilBlock;
 import dev.dubhe.anvilcraft.block.Layered4LevelCauldronBlock;
 import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
@@ -296,6 +297,7 @@ public final class UniversalPlasticProductionGameTests {
             helper.assertTrue(handler != null && FluidStack.matches(handler.getFluidInTank(0), blue), "空锅注入熔体后丢色");
             var red = blue.copyWithAmount(250);
             PlasticMeltColor.set(red, DyeColor.RED);
+            helper.assertTrue(handler.isFluidValid(0, red), "锅内已有蓝色熔体时错误拒绝红色资源类型");
             helper.assertTrue(handler.drain(red, IFluidHandler.FluidAction.EXECUTE).isEmpty(), "管道按错误颜色抽出了熔体");
             helper.assertTrue(FluidStack.matches(handler.drain(250, IFluidHandler.FluidAction.EXECUTE), blue.copyWithAmount(250))
                 && FluidStack.matches(handler.getFluidInTank(0), blue.copyWithAmount(750)), "部分抽取后输出或剩余熔体丢色");
@@ -306,6 +308,85 @@ public final class UniversalPlasticProductionGameTests {
         var water = level.getCapability(Capabilities.FluidHandler.BLOCK, pos, Direction.DOWN);
         helper.assertTrue(water != null && water.fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE) == 1000
             && level.getBlockState(pos).is(Blocks.WATER_CAULDRON), "熔体接口妨碍了普通空锅装水");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "19x11x9", floor = true)
+    @TestHolder(description = "本体大锅消耗红色熔体后按预检颜色造粒，满槽仅有同色合并空间时不丢产物")
+    static void mixedGranulesKeepTheirReservedColor(ExtendedGameTestHelper helper) {
+        for (int mode = 0; mode < 3; mode++) {
+            var pot = placeLargeCauldron(helper, new BlockPos(3 + mode * 6, 2, 4));
+            var output = pot.getOutputHandler();
+            var red = coloredMelt(1000, DyeColor.RED);
+            var water = new FluidStack(Fluids.WATER, 1000);
+            if (mode == 2) {
+                pot.getFluids().setFluids(List.of(coloredMelt(500, DyeColor.BLUE), red, water));
+            } else {
+                pot.getFluids().setFluids(List.of(red, water));
+            }
+            if (mode == 1) {
+                for (int slot = 0; slot < output.getSlots(); slot++) {
+                    ItemStack stack = slot == 0 ? coloredGranules(DyeColor.RED) : new ItemStack(Items.STONE, 64);
+                    helper.assertTrue(output.insertItem(slot, stack, false).isEmpty(), "无法准备仅剩同色合并空间的大锅");
+                }
+            }
+            processLargeCauldron(pot);
+            helper.assertTrue(pot.getFluids().getTotalAmount() == (mode == 2 ? 500 : 0), "混合加工扣液数量不符");
+            if (mode == 1) {
+                var stack = output.getStackInSlot(0);
+                helper.assertTrue(stack.getCount() == 2 * GRANULES && PlasticMeltColor.get(stack) == DyeColor.RED,
+                    "大锅仅剩同色合并空间时未交付全部红粒");
+            } else {
+                assertInventoryGranules(output, DyeColor.RED, "大锅混合冷却");
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "13x11x9", floor = true)
+    @TestHolder(description = "本体大锅固液冷却只从足量的实际原料层取色")
+    static void cooledGranulesUseMatchingLayer(ExtendedGameTestHelper helper) {
+        for (int mode = 0; mode < 2; mode++) {
+            var pot = placeLargeCauldron(helper, new BlockPos(3 + mode * 6, 2, 4));
+            var blue = coloredMelt(500, DyeColor.BLUE);
+            var red = coloredMelt(1000, DyeColor.RED);
+            pot.getFluids().setFluids(mode == 0 ? List.of(blue, red) : List.of(red, blue));
+            var input = pot.getInputHandler();
+            helper.assertTrue(input.insertItem(0, new ItemStack(Items.ICE), false).isEmpty(), "无法向大锅加入冰块");
+            processLargeCauldron(pot);
+            helper.assertTrue(input.getStackInSlot(0).isEmpty() && pot.getFluids().getTotalAmount() == 500,
+                "本体大锅遗漏了足量的非底层熔体");
+            assertInventoryGranules(pot.getOutputHandler(), DyeColor.RED, "大锅固液冷却");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "19x11x9", floor = true)
+    @TestHolder(description = "本体大锅熔体染色按层合并，同色和满层不多扣染料")
+    static void largeCauldronDyeChecksCapacity(ExtendedGameTestHelper helper) {
+        for (int mode = 0; mode < 3; mode++) {
+            var pot = placeLargeCauldron(helper, new BlockPos(3 + mode * 6, 2, 4));
+            var blue = coloredMelt(1000, DyeColor.BLUE);
+            var red = coloredMelt(mode == 2 ? LargeCauldronFluidHandler.tankCapacity() : 500, DyeColor.RED);
+            pot.getFluids().setFluids(mode == 0 ? List.of(red) : List.of(blue, red));
+            var input = pot.getInputHandler();
+            helper.assertTrue(input.insertItem(0, new ItemStack(Items.RED_DYE, 2), false).isEmpty(), "无法向大锅加入染料");
+            int dyes = pot.getRecipePreviews().stream().mapToInt(preview -> preview.inputCounts().getOrDefault(0, 0)).sum();
+            helper.assertTrue(dyes == (mode == 1 ? 1 : 0), "染料消耗预览和可染层数不符，情形 " + mode + "，用量 " + dyes);
+            processLargeCauldron(pot);
+            var layers = pot.getFluids().copyFluids();
+            helper.assertTrue(input.getStackInSlot(0).getCount() == (mode == 1 ? 1 : 2), "本体锅重复扣除染料或合并失败仍扣染料，情形 " + mode);
+            if (mode == 2) {
+                helper.assertTrue(FluidStack.matches(layers.get(0), blue) && FluidStack.matches(layers.get(1), red),
+                    "目标层已满时改动了原料");
+            } else {
+                helper.assertTrue(FluidStack.matches(layers.getFirst(), coloredMelt(mode == 0 ? 500 : 1500, DyeColor.RED))
+                    && layers.get(1).isEmpty(), "同色熔体没有合并到同一层");
+            }
+        }
         helper.succeed();
     }
 

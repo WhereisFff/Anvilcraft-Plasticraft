@@ -9,8 +9,6 @@ import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveFallingBlockBehavior;
 import dev.anvilcraft.plasticraft.entity.adhesive.SlidingAdhesionData;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
-import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
-import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.machine.PlasticMoldingAnvilProcessor;
 import dev.anvilcraft.plasticraft.recipe.CauldronImpactRecipeProcessor;
 import dev.anvilcraft.plasticraft.recipe.PlasticOilCatalysis;
@@ -34,7 +32,6 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -42,7 +39,6 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.fluids.FluidStack;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -194,21 +190,6 @@ public final class AnvilCraftApiEvents {
     @SubscribeEvent
     public static void largeCauldronFluidDamage(LargeCauldronEvent.FluidDamage event) {
         event.setDamage(IgnitedFluidEffects.damageFor(event.getFluid(), event.getDamage()));
-    }
-
-    @SubscribeEvent
-    public static void colorMixedGranules(LargeCauldronEvent.MixingOutput event) {
-        ItemStack result = event.getResult();
-        PlasticMaterial material = PlasticMaterial.fromGranule(result).orElse(null);
-        if (material == null) return;
-        DyeColor color = DyeColor.WHITE;
-        for (FluidStack fluid : event.getCauldron().getFluids().copyFluids()) {
-            if (!fluid.is(material.melt())) continue;
-            color = PlasticMeltColor.get(fluid);
-            break;
-        }
-        if (material.supportsDyeing()) PlasticMeltColor.set(result, color);
-        event.setResult(result);
     }
 
     @SubscribeEvent

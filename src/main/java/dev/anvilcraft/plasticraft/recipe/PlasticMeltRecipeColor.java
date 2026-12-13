@@ -10,16 +10,17 @@ import dev.anvilcraft.plasticraft.entity.PlasticCauldron;
 import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
 import dev.dubhe.anvilcraft.api.fluid.network.FluidContainerLookup;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
+import dev.dubhe.anvilcraft.recipe.anvil.predicate.block.HasCauldron;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,19 +35,35 @@ public final class PlasticMeltRecipeColor {
     private PlasticMeltRecipeColor() {
     }
 
-    public static void captureCauldron(InWorldRecipeContext context, Vec3 offset) {
-        BlockPos pos = BlockPos.containing(context.getPos().add(offset));
-        IFluidHandler handler = fluidHandler(context, pos);
-        if (handler == null) return;
-        FluidStack melt = findMelt(handler);
-        if (melt.isEmpty()) return;
+    public static void captureCauldron(InWorldRecipeContext context, HasCauldron predicate) {
+        BlockPos pos = BlockPos.containing(context.getPos().add(predicate.offset()));
+        var level = context.getLevel();
+        var cauldron = targetAt(context, pos) == null ? LargeCauldronBlockEntity.getMain(level, pos, level.getBlockState(pos)) : null;
+        int source = -1;
+        FluidStack melt;
+        if (cauldron != null) {
+            List<FluidStack> layers = cauldron.getFluids().copyFluids();
+            source = MoldedLargeCauldronFluidRecipes.sourceLayer(layers, predicate);
+            if (source < 0) {
+                return;
+            }
+            melt = layers.get(source);
+        } else {
+            var handler = fluidHandler(context, pos);
+            if (handler == null) {
+                return;
+            }
+            melt = findMelt(handler);
+        }
         PlasticMaterial material = PlasticMaterial.fromMelt(melt).orElse(null);
-        if (material == null) return;
+        if (material == null) {
+            return;
+        }
         State state = state(context);
         state.cauldronPos = pos;
         state.sourceColor = colorAt(context, pos, melt);
         state.material = material;
-        state.hasMelt = true;
+        state.dyeLayer = predicate.consume() == 0 && predicate.transforms().isEmpty() ? source : -1;
         if (!state.scheduled) {
             state.scheduled = true;
             context.afterCommit(() -> apply(context, state));
@@ -61,7 +78,25 @@ public final class PlasticMeltRecipeColor {
         return state(context).dyeColor;
     }
 
-    static boolean recolorLayer(List<FluidStack> fluids, int layer, DyeColor color) {
+    public static boolean canDyeLargeCauldron(InWorldRecipeContext context, DyeColor color) {
+        var level = context.getLevel();
+        for (var predicate : context.getStack()) {
+            if (!(predicate instanceof HasCauldron check) || check.consume() != 0 || !check.transforms().isEmpty()) {
+                continue;
+            }
+            BlockPos pos = BlockPos.containing(context.getPos().add(check.offset()));
+            var cauldron = LargeCauldronBlockEntity.getMain(level, pos, level.getBlockState(pos));
+            if (cauldron != null) {
+                var layers = cauldron.getFluids().copyFluids();
+                int index = MoldedLargeCauldronFluidRecipes.sourceLayer(layers, check);
+                return index >= 0 && recolorLayer(layers, index, color);
+            }
+        }
+        return true;
+    }
+
+    /** 只修改传入的模拟液层，供实体锅、本体锅和配方预览共用。 */
+    public static boolean recolorLayer(List<FluidStack> fluids, int layer, DyeColor color) {
         FluidStack stored = fluids.get(layer);
         if (!PlasticMaterial.isMelt(stored)) {
             return false;
@@ -138,7 +173,9 @@ public final class PlasticMeltRecipeColor {
     }
 
     private static void apply(InWorldRecipeContext context, State data) {
-        if (!data.hasMelt || data.dyeColor == null || data.cauldronPos == null || data.material == null) return;
+        if (data.dyeColor == null || data.cauldronPos == null || data.material == null) {
+            return;
+        }
         BlockPos pos = data.cauldronPos;
         PlasticCauldron target = targetAt(context, pos);
         if (target != null) {
@@ -154,16 +191,16 @@ public final class PlasticMeltRecipeColor {
                 blockState.setValue(UniversalPlasticMeltCauldronBlock.COLOR, data.dyeColor),
                 Block.UPDATE_CLIENTS
             );
+            return;
         }
-        if (context.getLevel().getBlockEntity(pos) instanceof LargeCauldronBlockEntity cauldron) {
-            List<FluidStack> fluids = cauldron.getFluids().copyFluids();
-            boolean changed = false;
-            for (FluidStack fluid : fluids) {
-                if (!fluid.is(data.material.melt())) continue;
-                if (data.material.supportsDyeing()) PlasticMeltColor.set(fluid, data.dyeColor);
-                changed = true;
+        var cauldron = LargeCauldronBlockEntity.getMain(context.getLevel(), pos, blockState);
+        if (cauldron != null) {
+            List<FluidStack> fluids = new ArrayList<>(cauldron.getFluids().copyFluids());
+            if (data.dyeLayer >= 0 && data.dyeLayer < fluids.size()
+                && fluids.get(data.dyeLayer).is(data.material.melt())
+                && recolorLayer(fluids, data.dyeLayer, data.dyeColor)) {
+                cauldron.getFluids().setFluids(fluids);
             }
-            if (changed) cauldron.getFluids().setFluids(fluids);
             return;
         }
         IFluidHandler handler = fluidHandler(context, pos);
@@ -231,11 +268,11 @@ public final class PlasticMeltRecipeColor {
     }
 
     private static final class State {
-        private BlockPos cauldronPos;
+        private @Nullable BlockPos cauldronPos;
         private DyeColor sourceColor = DyeColor.WHITE;
         private @Nullable DyeColor dyeColor;
-        private PlasticMaterial material;
-        private boolean hasMelt;
+        private @Nullable PlasticMaterial material;
+        private int dyeLayer = -1;
         private boolean scheduled;
     }
 }
