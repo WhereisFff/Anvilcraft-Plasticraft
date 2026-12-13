@@ -8,7 +8,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 /** 协调一个气化源、顶层流体和炼药锅正上方的消费者。仅在服务器线程调用。 */
 public final class VaporizationManager {
@@ -82,19 +82,12 @@ public final class VaporizationManager {
                 if (accepted != offer.output().amount()) continue;
             }
 
-            FluidStack request = offer.input();
-            FluidStack simulated = context.cauldron().drainVaporizationFluid(
-                request,
-                IFluidHandler.FluidAction.SIMULATE
-            );
-            if (!FluidStack.matches(simulated, request)) continue;
-            FluidStack drained = context.cauldron().drainVaporizationFluid(
-                request,
-                IFluidHandler.FluidAction.EXECUTE
-            );
-            if (!FluidStack.matches(drained, request)) {
+            if (!context.cauldron().vaporize(offer, IFluidHandler.FluidAction.SIMULATE)) {
+                continue;
+            }
+            if (!context.cauldron().vaporize(offer, IFluidHandler.FluidAction.EXECUTE)) {
                 AnvilcraftPlasticraft.LOGGER.error(
-                    "Vaporization source {} could not drain its simulated input at {}",
+                    "Vaporization source {} could not commit its simulated fluids at {}",
                     source.id(),
                     context.cauldronPos()
                 );
@@ -102,14 +95,15 @@ public final class VaporizationManager {
             }
 
             source.commit(context, offer);
+            int delivered = 0;
             if (consumer != null && accepted > 0) {
                 VaporStack delivery = offer.output().withAmount(accepted);
-                int delivered = Math.clamp(
+                delivered = Math.clamp(
                     consumer.receiveVapor(delivery, VaporAction.EXECUTE, context),
                     0,
                     delivery.amount()
                 );
-                if (delivered != delivery.amount() && consumer.sealsOutlet(context)) {
+                if (delivered != delivery.amount() && sealedOutlet) {
                     AnvilcraftPlasticraft.LOGGER.error(
                         "Vapor consumer at {} accepted {} mB after simulating {} mB",
                         context.outletPos(),
@@ -117,6 +111,9 @@ public final class VaporizationManager {
                         delivery.amount()
                     );
                 }
+            }
+            if (!sealedOutlet && delivered < offer.output().amount()) {
+                source.release(context, offer, offer.output().withAmount(offer.output().amount() - delivered));
             }
             return;
         }

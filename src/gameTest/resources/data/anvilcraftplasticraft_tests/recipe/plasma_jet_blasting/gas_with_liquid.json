@@ -1,0 +1,13 @@
+{
+  "type": "anvilcraftplasticraft:plasma_jet_blasting",
+  "consume": 50,
+  "fluid": "anvilcraftplasticraft:crude_oil_acid",
+  "gas": {
+    "amount": 10,
+    "id": "yukkuri:gaseous_oil"
+  },
+  "transform": {
+    "id": "anvilcraftplasticraft:plastic_oil",
+    "amount": 40
+  }
+}

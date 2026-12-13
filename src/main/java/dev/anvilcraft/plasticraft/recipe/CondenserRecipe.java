@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.recipe;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.anvilcraft.plasticraft.block.entity.CondenserTowerBlockEntity;
 import dev.anvilcraft.plasticraft.init.PlasticraftRecipeTypes;
 import dev.dubhe.anvilcraft.recipe.anvil.builder.AbstractRecipeBuilder;
 import net.minecraft.core.HolderLookup;
@@ -33,11 +34,21 @@ public final class CondenserRecipe implements Recipe<CondenserRecipe.Input> {
     private final int towerLevel;
 
     public CondenserRecipe(ResourceLocation gas, int consume, ResourceLocation fluid, int produce, int towerLevel) {
+        validateBatch(consume, produce, towerLevel);
         this.gas = Objects.requireNonNull(CondenserGas.canonicalize(gas), "gas");
         this.consume = consume;
-        this.fluid = fluid;
+        this.fluid = Objects.requireNonNull(fluid, "fluid");
         this.produce = produce;
         this.towerLevel = towerLevel;
+    }
+
+    private static void validateBatch(int consume, int produce, int towerLevel) {
+        if (consume <= 0 || consume > CondenserTowerBlockEntity.CAPACITY || produce <= 0 || produce > CondenserTowerBlockEntity.CAPACITY) {
+            throw new IllegalArgumentException("Invalid condenser batch: " + consume + " -> " + produce);
+        }
+        if (towerLevel <= 0 || towerLevel > CondenserTowerProcess.MAX_PRODUCTIVE_TOWERS) {
+            throw new IllegalArgumentException("Invalid condenser tower level " + towerLevel);
+        }
     }
 
     public static Builder builder() {
@@ -124,10 +135,10 @@ public final class CondenserRecipe implements Recipe<CondenserRecipe.Input> {
     public static final class Serializer implements RecipeSerializer<CondenserRecipe> {
         private static final MapCodec<CondenserRecipe> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             ResourceLocation.CODEC.fieldOf("gas").forGetter(CondenserRecipe::gas),
-            Codec.INT.fieldOf("consume").forGetter(CondenserRecipe::consume),
+            Codec.intRange(1, CondenserTowerBlockEntity.CAPACITY).fieldOf("consume").forGetter(CondenserRecipe::consume),
             ResourceLocation.CODEC.fieldOf("fluid").forGetter(CondenserRecipe::fluid),
-            Codec.INT.fieldOf("produce").forGetter(CondenserRecipe::produce),
-            Codec.INT.optionalFieldOf("tower_level", 1)
+            Codec.intRange(1, CondenserTowerBlockEntity.CAPACITY).fieldOf("produce").forGetter(CondenserRecipe::produce),
+            Codec.intRange(1, CondenserTowerProcess.MAX_PRODUCTIVE_TOWERS).optionalFieldOf("tower_level", 1)
                 .forGetter(CondenserRecipe::towerLevel)
         ).apply(instance, CondenserRecipe::new));
 
@@ -199,12 +210,7 @@ public final class CondenserRecipe implements Recipe<CondenserRecipe.Input> {
             if (this.gas == null) {
                 throw new IllegalArgumentException("Condenser gas must not be empty, RecipeId: " + id);
             }
-            if (this.consume <= 0 || this.produce <= 0) {
-                throw new IllegalArgumentException("Condenser amounts must be positive, RecipeId: " + id);
-            }
-            if (this.towerLevel <= 0) {
-                throw new IllegalArgumentException("Condenser tower level must be positive, RecipeId: " + id);
-            }
+            validateBatch(this.consume, this.produce, this.towerLevel);
             if (this.fluid == null) {
                 throw new IllegalArgumentException("Condenser output fluid must not be empty, RecipeId: " + id);
             }

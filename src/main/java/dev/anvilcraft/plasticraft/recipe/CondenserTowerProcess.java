@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.recipe;
 import dev.anvilcraft.lib.v2.recipe.cache.BlockCache;
 import dev.anvilcraft.lib.v2.util.predicate.ChanceItemStack;
 import dev.anvilcraft.lib.v2.util.predicate.ItemIngredientPredicate;
+import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.CondenserTowerBlock;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.CondenserTowerBlockEntity;
@@ -66,7 +67,9 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
-import org.jetbrains.annotations.Nullable;
+import net.neoforged.neoforge.items.ItemHandlerHelper;
+import net.neoforged.neoforge.items.ItemStackHandler;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -127,13 +130,7 @@ public final class CondenserTowerProcess {
                     cauldron.setChanged();
                 }
                 if (jets > 0) {
-                    processLargeRecipes(
-                        context.level(),
-                        cauldron,
-                        jets,
-                        getVaporizationRateBelow(context.level(), context.cauldronPos()),
-                        false
-                    );
+                    processLargeRecipes(context.level(), cauldron, jets);
                 }
             }
         } else {
@@ -263,7 +260,7 @@ public final class CondenserTowerProcess {
             context.cauldronPos()
         );
         if (towers.isEmpty()) towers = List.of(entryTower);
-        if (isTowerStackSealed(context) && towers.stream().anyMatch(CondenserTowerBlockEntity::isStorageFull)) {
+        if (isTowerStackSealed(context) && hasBlockedTower(context.level(), towers)) {
             return 0;
         }
 
@@ -468,7 +465,37 @@ public final class CondenserTowerProcess {
         if (consumer == null) return isPhysicalOutletBlocked(context);
         if (!consumer.sealsOutlet(context)) return false;
         List<CondenserTowerBlockEntity> towers = findProductiveTowers(context.level(), context.cauldronPos());
-        return !towers.isEmpty() && towers.stream().anyMatch(CondenserTowerBlockEntity::isStorageFull);
+        return hasBlockedTower(context.level(), towers);
+    }
+
+    private static boolean hasBlockedTower(ServerLevel level, List<CondenserTowerBlockEntity> towers) {
+        for (int index = 0; index < towers.size(); index++) {
+            var tower = towers.get(index);
+            if (tower.getGasAmount() < CondenserTowerBlockEntity.CAPACITY) {
+                continue;
+            }
+            if (tower.isStorageFull()) {
+                return true;
+            }
+            var gas = tower.getGasId();
+            if (gas == null) {
+                continue;
+            }
+            var recipe = findCondenserRecipe(level, gas, index + 1).orElse(null);
+            if (recipe == null) {
+                continue;
+            }
+            Fluid output = BuiltInRegistries.FLUID.get(recipe.fluid());
+            if (output == null || output == Fluids.EMPTY) {
+                continue;
+            }
+            // 液槽按整批接收。气槽已满时，零散余量或不同液体都无法为下一批释放空间。
+            var batch = new FluidStack(output, recipe.produce());
+            if (tower.getFluidHandler().fill(batch, IFluidHandler.FluidAction.SIMULATE) < batch.getAmount()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void extinguishJetsBelow(ServerLevel level, BlockPos cauldronMain) {
@@ -537,9 +564,7 @@ public final class CondenserTowerProcess {
     private static void processLargeRecipes(
         ServerLevel level,
         LargeCauldronBlockEntity cauldron,
-        int jets,
-        int vaporizationRate,
-        boolean backpressured
+        int jets
     ) {
         IItemHandler input = cauldron.getInputHandler();
         IItemHandler output = cauldron.getOutputHandler();
@@ -664,6 +689,7 @@ public final class CondenserTowerProcess {
         VaporStack vaporOutput = null;
         int gasAmount = 0;
         int acceptedVapor = 0;
+        boolean sealedOutlet = false;
         if (gasOutput != null) {
             ResourceLocation vaporType = CondenserGas.canonicalize(gasOutput.id());
             if (vaporType == null || !CondenserGas.isGas(vaporType)) return false;
@@ -677,7 +703,10 @@ public final class CondenserTowerProcess {
                     0,
                     gasAmount
                 );
-                if (consumer.sealsOutlet(vaporContext) && acceptedVapor != gasAmount) return false;
+                sealedOutlet = consumer.sealsOutlet(vaporContext);
+                if (sealedOutlet && acceptedVapor != gasAmount) {
+                    return false;
+                }
             } else if (isPhysicalOutletBlocked(vaporContext)) {
                 return false;
             }
@@ -701,7 +730,9 @@ public final class CondenserTowerProcess {
             );
             if (drained.getAmount() != definition.cauldron().consume()) return false;
         }
-        for (ItemStack result : results) ItemHandlerUtil.insertItem(output, result.copy(), false);
+        for (ItemStack result : results) {
+            ItemHandlerHelper.insertItemStacked(output, result.copy(), false);
+        }
         if (gasOutput != null) {
             emitLargeCauldronVaporParticles(
                 level,
@@ -710,13 +741,16 @@ public final class CondenserTowerProcess {
                 vaporParticleFluid
             );
             if (vaporContext != null && vaporOutput != null && acceptedVapor > 0) {
-                VaporizationManager.receiveVapor(
-                    vaporContext,
-                    vaporOutput.withAmount(acceptedVapor),
-                    VaporAction.EXECUTE
+                int delivered = VaporizationManager.receiveVapor(
+                    vaporContext, vaporOutput.withAmount(acceptedVapor), VaporAction.EXECUTE
                 );
+                if (sealedOutlet && delivered != acceptedVapor) {
+                    AnvilcraftPlasticraft.LOGGER.error("Vapor consumer at {} accepted {} mB after simulating {} mB",
+                        vaporContext.outletPos(), delivered, acceptedVapor);
+                }
+                acceptedVapor = delivered;
             }
-            if (vaporContext != null && vaporOutput != null && acceptedVapor < gasAmount) {
+            if (!sealedOutlet && vaporContext != null && vaporOutput != null && acceptedVapor < gasAmount) {
                 releaseEscapingVapor(
                     vaporContext,
                     vaporOutput.withAmount(gasAmount - acceptedVapor),
@@ -731,7 +765,9 @@ public final class CondenserTowerProcess {
     }
 
     public static boolean isDirectVaporizationRecipe(PlasmaJetBlastingRecipe recipe) {
-        if (!recipe.getInputItems().isEmpty() || !recipe.getResultItems().isEmpty()) return false;
+        if (!recipe.getInputItems().isEmpty() || !recipe.getResultItems().isEmpty()) {
+            return false;
+        }
         return recipe.hasFluidInput()
             && recipe.gasOutput().map(gas -> CondenserGas.isGas(CondenserGas.canonicalize(gas.id()))).orElse(false);
     }
@@ -761,33 +797,21 @@ public final class CondenserTowerProcess {
     }
 
     private static boolean canInsertAll(IItemHandler output, List<ItemStack> results) {
-        List<ItemStack> slots = new ArrayList<>(output.getSlots());
-        for (int slot = 0; slot < output.getSlots(); slot++) slots.add(output.getStackInSlot(slot).copy());
+        if (results.isEmpty()) {
+            return true;
+        }
+        // 本体大锅的输出槽均为普通堆叠。按实际入库顺序逐项试放，保留空槽给后续异种产物。
+        var simulated = new ItemStackHandler(output.getSlots());
+        for (int slot = 0; slot < output.getSlots(); slot++) {
+            ItemStack stack = output.getStackInSlot(slot);
+            if (!stack.isEmpty()) {
+                simulated.setStackInSlot(slot, stack.copy());
+            }
+        }
         for (ItemStack result : results) {
-            if (result.isEmpty()) continue;
-            int remaining = result.getCount();
-            for (int slot = 0; slot < output.getSlots() && remaining > 0; slot++) {
-                ItemStack stored = slots.get(slot);
-                if (stored.isEmpty()
-                    || !output.isItemValid(slot, result)
-                    || !ItemStack.isSameItemSameComponents(stored, result)) continue;
-                int limit = Math.min(output.getSlotLimit(slot), stored.getMaxStackSize());
-                int inserted = Math.min(remaining, Math.max(0, limit - stored.getCount()));
-                if (inserted <= 0) continue;
-                slots.set(slot, stored.copyWithCount(stored.getCount() + inserted));
-                remaining -= inserted;
+            if (!ItemHandlerHelper.insertItemStacked(simulated, result.copy(), false).isEmpty()) {
+                return false;
             }
-            for (int slot = 0; slot < output.getSlots() && remaining > 0; slot++) {
-                if (!slots.get(slot).isEmpty() || !output.isItemValid(slot, result)) continue;
-                int inserted = Math.min(
-                    remaining,
-                    Math.min(output.getSlotLimit(slot), result.getMaxStackSize())
-                );
-                if (inserted <= 0) continue;
-                slots.set(slot, result.copyWithCount(inserted));
-                remaining -= inserted;
-            }
-            if (remaining > 0) return false;
         }
         return true;
     }

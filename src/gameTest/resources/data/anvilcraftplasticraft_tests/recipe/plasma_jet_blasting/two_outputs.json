@@ -1,0 +1,16 @@
+{
+  "type": "anvilcraftplasticraft:plasma_jet_blasting",
+  "ingredients": [
+    {
+      "items": "minecraft:echo_shard"
+    }
+  ],
+  "results": [
+    {
+      "id": "minecraft:emerald"
+    },
+    {
+      "id": "minecraft:gold_nugget"
+    }
+  ]
+}
