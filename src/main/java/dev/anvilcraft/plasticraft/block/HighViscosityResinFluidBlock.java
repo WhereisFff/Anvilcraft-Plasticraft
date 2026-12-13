@@ -6,6 +6,7 @@ import dev.anvilcraft.plasticraft.entity.PlasticCauldrons;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
 import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
 import dev.dubhe.anvilcraft.block.entity.FishTankBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
@@ -24,6 +25,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.transfer.fluid.FluidUtil;
+import org.jspecify.annotations.Nullable;
 
 /** 接触后限制实体行动的高粘性树脂流体方块。 */
 public class HighViscosityResinFluidBlock extends LiquidBlock {
@@ -53,66 +55,48 @@ public class HighViscosityResinFluidBlock extends LiquidBlock {
 
     /** 在本体容器的真实液面内应用树脂的粘滞效果。 */
     public static void stickEntityInContainer(BlockState state, Level level, BlockPos pos, Entity entity) {
-        if (isEntityInsideContainer(state, level, pos, entity)) {
-            if (containsPlasticMelt(level, state, pos)) {
-                entity.makeStuckInBlock(state, PLAYER_SPEED);
-            } else {
-                stickEntity(state, entity);
-            }
+        Contact contact = contactInContainer(state, level, pos, entity);
+        if (contact == Contact.MELT) {
+            entity.makeStuckInBlock(state, PLAYER_SPEED);
+        } else if (contact == Contact.RESIN) {
+            stickEntity(state, entity);
         }
     }
 
-    /** 判断实体是否接触鱼缸或大型炼药锅中的树脂液层。 */
-    public static boolean isEntityInsideContainer(
-        BlockState state,
-        Level level,
-        BlockPos pos,
-        Entity entity
-    ) {
+    public static boolean isEntityInsideContainer(BlockState state, Level level, BlockPos pos, Entity entity) {
+        return contactInContainer(state, level, pos, entity) != Contact.NONE;
+    }
+
+    private static Contact contactInContainer(BlockState state, Level level, BlockPos pos, Entity entity) {
         if (state.getBlock() instanceof FishTankBlock) {
-            return isEntityInsideFishTank(level, pos, entity);
+            return fishTankContact(level, pos, entity);
         }
         if (state.getBlock() instanceof LargeCauldronBlock) {
-            return isEntityInsideLargeCauldron(level, pos, state, entity);
+            return largeCauldronContact(level, pos, state, entity);
         }
         if (state.getBlock() instanceof UniversalPlasticMeltCauldronBlock cauldron) {
-            return cauldron.containsEntity(state, pos, entity);
+            return cauldron.containsEntity(state, pos, entity) ? Contact.MELT : Contact.NONE;
         }
         PlasticCauldron cauldron = boundCauldron(level, pos);
-        return cauldron != null && cauldron.plasticraft$isEntityInsidePlasticMelt(entity);
+        return cauldron != null && cauldron.plasticraft$isEntityInsidePlasticMelt(entity) ? Contact.MELT : Contact.NONE;
     }
 
-    private static boolean containsPlasticMelt(Level level, BlockState state, BlockPos pos) {
-        if (state.getBlock() instanceof FishTankBlock
-            && level.getBlockEntity(pos) instanceof FishTankBlockEntity tank) {
-            return PlasticMaterial.isMelt(FluidUtil.getStack(tank.getFluidHandler(), 0));
+    private static @Nullable PlasticCauldron boundCauldron(Level level, BlockPos pos) {
+        if (!(level.getBlockEntity(pos) instanceof BondedEntityBlockEntity bonded)) {
+            return null;
         }
-        if (state.getBlock() instanceof LargeCauldronBlock) {
-            LargeCauldronBlockEntity cauldron = LargeCauldronBlockEntity.getMain(level, pos, state);
-            if (cauldron == null) return false;
-            var fluids = cauldron.getFluidHandler();
-            for (int tank = 0; tank < fluids.size(); tank++) {
-                if (PlasticMaterial.isMelt(FluidUtil.getStack(fluids, tank))) return true;
-            }
-        }
-        PlasticCauldron cauldron = boundCauldron(level, pos);
-        if (cauldron != null) return PlasticMaterial.isMelt(cauldron.plasticraft$bottomFluid());
-        if (state.getBlock() instanceof UniversalPlasticMeltCauldronBlock) {
-            return state.getValue(UniversalPlasticMeltCauldronBlock.LEVEL) > 0;
-        }
-        return false;
-    }
-
-    /** 绑定态塑料制品没有独立的锅方块类型，只能从其持久化实体判断是否为锅。 */
-    private static PlasticCauldron boundCauldron(Level level, BlockPos pos) {
-        if (!(level.getBlockEntity(pos) instanceof BondedEntityBlockEntity bonded)) return null;
         return PlasticCauldrons.of(bonded.getOrCreateRenderEntity());
     }
 
-    private static boolean isEntityInsideFishTank(Level level, BlockPos pos, Entity entity) {
-        if (!(level.getBlockEntity(pos) instanceof FishTankBlockEntity tank)) return false;
+    private static Contact fishTankContact(Level level, BlockPos pos, Entity entity) {
+        if (!(level.getBlockEntity(pos) instanceof FishTankBlockEntity tank)) {
+            return Contact.NONE;
+        }
         FluidStack fluid = FluidUtil.getStack(tank.getFluidHandler(), 0);
-        if (!isHighViscosityResin(fluid)) return false;
+        Contact contact = Contact.of(fluid);
+        if (contact == Contact.NONE) {
+            return Contact.NONE;
+        }
 
         double fill = Mth.clamp(
             (double) fluid.getAmount() / tank.getFluidHandler().getCapacityAsInt(0, tank.getFluidHandler().getResource(0)),
@@ -126,50 +110,49 @@ public class HighViscosityResinFluidBlock extends LiquidBlock {
         double maxY = minY + FISH_TANK_CONTENT_HEIGHT * fill;
         double maxZ = pos.getZ() + FISH_TANK_CONTENT_MAX;
         return maxY > minY && new AABB(minX, minY, minZ, maxX, maxY, maxZ)
-            .intersects(entity.getBoundingBox());
+            .intersects(entity.getBoundingBox()) ? contact : Contact.NONE;
     }
 
-    private static boolean isEntityInsideLargeCauldron(
-        Level level,
-        BlockPos pos,
-        BlockState state,
-        Entity entity
-    ) {
+    private static Contact largeCauldronContact(Level level, BlockPos pos, BlockState state, Entity entity) {
         LargeCauldronBlockEntity cauldron = LargeCauldronBlockEntity.getMain(level, pos, state);
-        if (cauldron == null) return false;
-        var fluids = cauldron.getFluidHandler();
-        int totalCapacity = 0;
-        for (int tank = 0; tank < fluids.size(); tank++) {
-            totalCapacity += fluids.getCapacityAsInt(tank, fluids.getResource(tank));
+        if (cauldron == null) {
+            return Contact.NONE;
         }
-        if (totalCapacity <= 0) return false;
-
-        AABB contentArea = CauldronUtil.getInnerArea(pos, state);
-        double layerMinY = contentArea.minY;
-        for (int tank = 0; tank < fluids.size(); tank++) {
-            FluidStack fluid = FluidUtil.getStack(fluids, tank);
-            if (fluid.isEmpty()) continue;
-            double layerMaxY = layerMinY
-                + contentArea.getYsize() * fluid.getAmount() / totalCapacity;
-            if (isHighViscosityResin(fluid)) {
-                AABB layerArea = new AABB(
-                    contentArea.minX,
-                    layerMinY,
-                    contentArea.minZ,
-                    contentArea.maxX,
-                    layerMaxY,
-                    contentArea.maxZ
-                );
-                if (layerArea.intersects(entity.getBoundingBox())) return true;
+        var fluids = cauldron.getFluids();
+        AABB area = CauldronUtil.getInnerArea(pos, state);
+        AABB bounds = entity.getBoundingBox();
+        if (!area.intersects(bounds)) {
+            return Contact.NONE;
+        }
+        double minY = area.minY;
+        double heightPerUnit = area.getYsize() / LargeCauldronFluidHandler.totalCapacity();
+        Contact contact = Contact.NONE;
+        for (int layer = 0; layer < fluids.getLayerCount() && minY < bounds.maxY; layer++) {
+            FluidStack fluid = fluids.getFluidInTank(layer);
+            double maxY = minY + heightPerUnit * fluid.getAmount();
+            if (maxY > bounds.minY) {
+                Contact current = Contact.of(fluid);
+                if (current == Contact.MELT) {
+                    return Contact.MELT;
+                }
+                if (current == Contact.RESIN) {
+                    contact = Contact.RESIN;
+                }
             }
-            layerMinY = layerMaxY;
+            minY = maxY;
         }
-        return false;
+        return contact;
     }
 
-    private static boolean isHighViscosityResin(FluidStack fluid) {
-        return !fluid.isEmpty() && (fluid.is(PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get())
-            || PlasticMaterial.isMelt(fluid));
+    private enum Contact {
+        NONE, RESIN, MELT;
+
+        static Contact of(FluidStack fluid) {
+            if (fluid.is(PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get())) {
+                return RESIN;
+            }
+            return PlasticMaterial.isMelt(fluid) ? MELT : NONE;
+        }
     }
 
     public static boolean isEntityTouching(Entity entity) {
@@ -214,14 +197,7 @@ public class HighViscosityResinFluidBlock extends LiquidBlock {
                     pos.set(x, y, z);
                     BlockState state = entity.level().getBlockState(pos);
                     if (PlasticMaterial.fromMeltBlock(state).isPresent()
-                        || (PlasticMaterial.fromMeltCauldron(state).isPresent()
-                            && isEntityInsideContainer(state, entity.level(), pos, entity))) {
-                        return true;
-                    }
-                    PlasticCauldron cauldron = boundCauldron(entity.level(), pos);
-                    if (cauldron != null && cauldron.plasticraft$isEntityInsidePlasticMelt(entity)) return true;
-                    if (containsPlasticMelt(entity.level(), state, pos)
-                        && isEntityInsideContainer(state, entity.level(), pos, entity)) {
+                        || contactInContainer(state, entity.level(), pos, entity) == Contact.MELT) {
                         return true;
                     }
                 }

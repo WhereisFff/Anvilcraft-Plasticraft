@@ -55,6 +55,6 @@ abstract class HasCauldronMixin {
             ci.cancel();
             return;
         }
-        PlasticMeltRecipeColor.captureCauldron(context, predicate.offset());
+        PlasticMeltRecipeColor.captureCauldron(context, predicate);
     }
 }

@@ -22,7 +22,9 @@ public final class EnhancedPlasmaJetFuel {
     }
 
     public static FuelMode activate(Level level, BlockPos pos) {
-        if (HighHeatFuelCauldronBlock.consumeLayer(level, pos)) return FuelMode.LAYERED;
+        if (level.getBlockState(pos).is(PlasticraftBlocks.HIGH_HEAT_FUEL_CAULDRON.get())) {
+            return HighHeatFuelCauldronBlock.consumeLayer(level, pos) ? FuelMode.LAYERED : FuelMode.NONE;
+        }
         return isIgnitedHighHeatFuel(level, pos) ? FuelMode.CONTINUOUS : FuelMode.NONE;
     }
 

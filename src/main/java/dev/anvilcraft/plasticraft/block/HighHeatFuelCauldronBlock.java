@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.block;
 import com.mojang.serialization.MapCodec;
 import dev.anvilcraft.lib.v2.recipe.cache.BlockCache;
 import dev.anvilcraft.plasticraft.block.entity.HighHeatFuelCauldronBlockEntity;
+import dev.anvilcraft.plasticraft.fluid.LayeredCauldronFluids;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
@@ -139,7 +140,8 @@ public class HighHeatFuelCauldronBlock extends Layered4LevelCauldronBlock implem
         if (!state.is(PlasticraftBlocks.HIGH_HEAT_FUEL_CAULDRON.get())
             || !state.getValue(IGNITED)
             || !(level.getBlockEntity(pos) instanceof HighHeatFuelCauldronBlockEntity blockEntity)
-            || blockEntity.isSpent()) {
+            || blockEntity.isSpent()
+            || LayeredCauldronFluids.hasPendingTransfer(level, pos)) {
             return false;
         }
         int currentLevel = state.getValue(LEVEL);

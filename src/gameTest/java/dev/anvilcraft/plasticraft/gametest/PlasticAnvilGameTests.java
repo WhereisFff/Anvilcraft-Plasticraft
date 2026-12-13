@@ -41,6 +41,7 @@ import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.recipe.CauldronImpactRecipeProcessor;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
+import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
 import dev.dubhe.anvilcraft.api.fluid.network.FluidContainerLookup;
 import dev.dubhe.anvilcraft.api.giantanvil.ShockDropBehavior;
 import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
@@ -66,6 +67,7 @@ import dev.dubhe.anvilcraft.recipe.anvil.outcome.RoyalPreferenceOutcome;
 import dev.dubhe.anvilcraft.recipe.anvil.wrap.FastCookingRecipe;
 import dev.dubhe.anvilcraft.recipe.anvil.wrap.SuperHeatingRecipe;
 import dev.dubhe.anvilcraft.util.AccelerateManager;
+import dev.dubhe.anvilcraft.util.CauldronUtil;
 import dev.dubhe.anvilcraft.util.GravityManager;
 import dev.dubhe.anvilcraft.util.GravityType;
 import net.minecraft.core.BlockPos;
@@ -566,6 +568,20 @@ public final class PlasticAnvilGameTests {
                 && playerMovement.lengthSqr() > 0.0D,
             "player was not slowed by large cauldron resin"
         );
+
+        var melt = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), tankCapacity);
+        largeCauldron.getFluids().setFluids(List.of(melt, resin.copyWithAmount(tankCapacity)));
+        var area = CauldronUtil.getInnerArea(absoluteLargeCauldronPos, actualLargeCauldronState);
+        double height = area.getYsize() * tankCapacity / LargeCauldronFluidHandler.totalCapacity();
+        var upper = new Vec3(area.getCenter().x, area.minY + height * 1.5, area.getCenter().z);
+        largeCauldronZombie.setPos(upper);
+        helper.assertTrue(!HighViscosityResinFluidBlock.isPlasticMeltTouching(largeCauldronZombie), "下层熔体影响了只接触树脂的生物");
+        largeCauldronZombie.move(MoverType.SELF, new Vec3(0.2, 0, 0));
+        helper.assertTrue(largeCauldronZombie.position().equals(upper), "只接触上层树脂的生物可以移动");
+        largeCauldron.getFluids().setFluids(List.of(resin.copyWithAmount(tankCapacity), melt));
+        helper.assertTrue(HighViscosityResinFluidBlock.isPlasticMeltTouching(largeCauldronZombie), "没有识别上层的熔体");
+        largeCauldronZombie.move(MoverType.SELF, new Vec3(0.2, 0, 0));
+        helper.assertTrue(largeCauldronZombie.getX() > upper.x, "只接触熔体的生物被下层树脂固定");
         helper.succeed();
     }
 

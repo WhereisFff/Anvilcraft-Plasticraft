@@ -53,6 +53,8 @@
     "LevelBondedPistonDropMixin",
     "LevelCollisionMixin",
     "LargeCauldronBlockMixin",
+    "LargeCauldronBlockEntityMixin",
+    "LargeCauldronPreviewAccessor",
     "MoldingResourceDragMixin",
     "LivingEntityLargeCauldronMixin",
     "LivingEntityResinHeadMixin",

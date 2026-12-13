@@ -9,6 +9,7 @@ import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.recipe.EnhancedPlasmaJetBehavior;
+import dev.anvilcraft.plasticraft.recipe.EnhancedPlasmaJetFuel;
 import dev.anvilcraft.plasticraft.recipe.EnhancedPlasmaJets;
 import dev.anvilcraft.plasticraft.recipe.PlasmaJetAddonFuels;
 import dev.dubhe.anvilcraft.AnvilCraft;
@@ -45,6 +46,9 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import net.neoforged.neoforge.transfer.fluid.FluidStacksResourceHandler;
+import net.neoforged.neoforge.transfer.transaction.Transaction;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
@@ -193,10 +197,39 @@ public final class IgnitedFuelGameTests {
             .setValue(HighHeatFuelCauldronBlock.IGNITED, true));
         var cached = PlasticraftTestData.fluids(level.getCapability(Capabilities.Fluid.BLOCK, pot, Direction.DOWN));
         helper.assertTrue(cached != null, "高热燃料锅无流体接口");
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 3; i++) {
             helper.assertTrue(HighHeatFuelCauldronBlock.consumeLayer(level, pot), "无法消耗燃料层");
         }
+        var pipe = level.getCapability(Capabilities.Fluid.BLOCK, pot, Direction.UP);
+        var tank = new FluidStacksResourceHandler(1, 1000);
+        var resource = FluidResource.of(PlasticraftFluids.HIGH_HEAT_FUEL.get());
+        try (var tx = Transaction.openRoot()) {
+            helper.assertTrue(pipe != null && pipe.extract(resource, 250, tx) == 250 && tank.insert(resource, 250, tx) == 250,
+                "末层预扣或目标罐接收失败");
+            helper.assertTrue(EnhancedPlasmaJetFuel.activate(level, pot) == EnhancedPlasmaJetFuel.FuelMode.NONE,
+                "管道预扣的末层同时启动了强化喷流");
+        }
+        helper.assertTrue(tank.getAmountAsInt(0) == 0 && pipe.getAmountAsInt(0) == 250, "管道回滚后两端燃料量异常");
+        try (var tx = Transaction.openRoot()) {
+            helper.assertTrue(pipe.extract(resource, 250, tx) == 250 && tank.insert(resource, 250, tx) == 250,
+                "管道末层转移失败");
+            helper.assertTrue(!HighHeatFuelCauldronBlock.consumeLayer(level, pot), "喷流扣除了管道预留的燃料");
+            tx.commit();
+        }
+        helper.assertTrue(tank.getAmountAsInt(0) == 250 && level.getBlockState(pot).is(Blocks.CAULDRON), "末层转移未守恒");
+        level.setBlockAndUpdate(pot, PlasticraftBlocks.HIGH_HEAT_FUEL_CAULDRON.get().fullFilled()
+            .setValue(HighHeatFuelCauldronBlock.IGNITED, true).setValue(HighHeatFuelCauldronBlock.LEVEL, 1));
+        try (var tx = Transaction.openRoot()) {
+            helper.assertTrue(tank.extract(resource, 250, tx) == 250 && pipe.insert(resource, 250, tx) == 250, "管道补液失败");
+            helper.assertTrue(!HighHeatFuelCauldronBlock.consumeLayer(level, pot), "待提交的补液被提前消耗");
+            tx.commit();
+        }
+        helper.assertTrue(tank.getAmountAsInt(0) == 0 && pipe.getAmountAsInt(0) == 500, "回灌后总油量异常");
+        helper.assertTrue(HighHeatFuelCauldronBlock.consumeLayer(level, pot) && HighHeatFuelCauldronBlock.consumeLayer(level, pot),
+            "回灌提交后不能正常消耗两层燃料");
         helper.assertTrue(HighHeatFuelCauldronBlock.isSpent(level, pot), "最后一层消耗后未标记耗尽");
+        helper.assertTrue(EnhancedPlasmaJetFuel.activate(level, pot) == EnhancedPlasmaJetFuel.FuelMode.NONE,
+            "耗尽的普通锅被当作持续供油的容器");
         var current = PlasticraftTestData.fluids(level.getCapability(Capabilities.Fluid.BLOCK, pot, Direction.DOWN));
         helper.assertTrue(current != null, "已耗尽锅的流体接口丢失");
         for (var handler : List.of(cached, current)) {
@@ -228,6 +261,7 @@ public final class IgnitedFuelGameTests {
         var jet = (PlasmaJetsBlockEntity) level.getBlockEntity(pot.above());
         helper.assertTrue(jet != null, "满锅高热燃料未启动喷流");
         EnhancedPlasmaJetBehavior.INSTANCE.onServerTickHead(jet, level);
+        helper.assertTrue(level.getBlockState(pot).getValue(HighHeatFuelCauldronBlock.LEVEL) == 3, "喷流启动后未剩下三层燃料");
         level.removeBlock(pot.above(), false);
         level.removeBlock(pot.below(), false);
         level.setBlockAndUpdate(pot.below(), heater);

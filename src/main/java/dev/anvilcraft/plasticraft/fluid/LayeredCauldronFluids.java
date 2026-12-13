@@ -29,6 +29,7 @@ import java.util.Objects;
 public final class LayeredCauldronFluids extends SnapshotJournal<@Nullable BlockState> implements ResourceHandler<FluidResource> {
     // 同一事务从不同方向查询时必须看到同一个暂存液位。
     private static final Map<Location, LayeredCauldronFluids> HANDLERS = new MapMaker().weakValues().makeMap();
+    private @Nullable BlockState initial;
     private @Nullable BlockState pending;
 
     private record Location(Level level, BlockPos pos) {
@@ -56,6 +57,12 @@ public final class LayeredCauldronFluids extends SnapshotJournal<@Nullable Block
         return HANDLERS.computeIfAbsent(new Location(level, pos.immutable()), key -> new LayeredCauldronFluids(key.level(), key.pos()));
     }
 
+    /** 喷流在管道事务结束后再扣层，避免同一份燃料同时被两端取走。 */
+    public static boolean hasPendingTransfer(Level level, BlockPos pos) {
+        var handler = HANDLERS.get(new Location(level, pos));
+        return handler != null && handler.pending != null;
+    }
+
     private BlockState state() {
         return this.pending == null ? this.level.getBlockState(this.pos) : this.pending;
     }
@@ -80,6 +87,9 @@ public final class LayeredCauldronFluids extends SnapshotJournal<@Nullable Block
     @Override
     public long getCapacityAsLong(int index, FluidResource resource) {
         Objects.checkIndex(index, 1);
+        if (!resource.isEmpty() && !this.isValid(index, resource)) {
+            return 0;
+        }
         var content = CauldronFluidContent.getForFluid(resource.getFluid());
         return content == null ? 0 : content.totalAmount;
     }
@@ -87,7 +97,8 @@ public final class LayeredCauldronFluids extends SnapshotJournal<@Nullable Block
     @Override
     public boolean isValid(int index, FluidResource resource) {
         Objects.checkIndex(index, 1);
-        return this.canFill(this.state(), resource.toStack(1));
+        TransferPreconditions.checkNonEmpty(resource);
+        return representable(resource.toStack(1));
     }
 
     @Override
@@ -112,13 +123,19 @@ public final class LayeredCauldronFluids extends SnapshotJournal<@Nullable Block
     @Override
     protected void revertToSnapshot(@Nullable BlockState previous) {
         this.pending = previous;
+        if (previous == null) {
+            this.initial = null;
+        }
     }
 
     @Override
     protected void onRootCommit(@Nullable BlockState original) {
         BlockState next = this.pending;
+        BlockState expected = this.initial;
         this.pending = null;
-        if (next != null) {
+        this.initial = null;
+        // 燃尽只更新方块实体的标记，不能仅比较液位。
+        if (next != null && this.level.getBlockState(this.pos) == expected && !HighHeatFuelCauldronBlock.isSpent(this.level, this.pos)) {
             this.level.setBlockAndUpdate(this.pos, next);
         }
     }
@@ -129,18 +146,15 @@ public final class LayeredCauldronFluids extends SnapshotJournal<@Nullable Block
             return FluidStack.EMPTY;
         }
         var fluid = new FluidStack(content.fluid, content.totalAmount * content.currentLevel(state) / content.maxLevel);
-        if (state.hasProperty(UniversalPlasticMeltCauldronBlock.COLOR)) {
+        if (state.getBlock() instanceof UniversalPlasticMeltCauldronBlock && state.hasProperty(UniversalPlasticMeltCauldronBlock.COLOR)) {
             PlasticMeltColor.set(fluid, state.getValue(UniversalPlasticMeltCauldronBlock.COLOR));
         }
         return fluid;
     }
 
-    private boolean canFill(BlockState state, FluidStack incoming) {
-        if (incoming.isEmpty() || HighHeatFuelCauldronBlock.isSpent(this.level, this.pos)) {
+    private static boolean representable(FluidStack incoming) {
+        if (incoming.isEmpty()) {
             return false;
-        }
-        if (!state.is(Blocks.CAULDRON)) {
-            return FluidStack.isSameFluidSameComponents(this.stored(state), incoming);
         }
         var content = CauldronFluidContent.getForFluid(incoming.getFluid());
         if (content == null) {
@@ -155,8 +169,9 @@ public final class LayeredCauldronFluids extends SnapshotJournal<@Nullable Block
 
     private int transfer(FluidStack fluid, boolean filling, TransactionContext tx) {
         BlockState current = this.state();
-        if (fluid.isEmpty()
-            || (filling ? !this.canFill(current, fluid) : !FluidStack.isSameFluidSameComponents(this.stored(current), fluid))) {
+        if (fluid.isEmpty() || (current.is(Blocks.CAULDRON)
+            ? !filling || !representable(fluid)
+            : !FluidStack.isSameFluidSameComponents(this.stored(current), fluid))) {
             return 0;
         }
         var content = CauldronFluidContent.getForFluid(fluid.getFluid());
@@ -179,11 +194,14 @@ public final class LayeredCauldronFluids extends SnapshotJournal<@Nullable Block
             if (content.levelProperty != null) {
                 next = next.setValue(content.levelProperty, nextLevel);
             }
-            if (next.hasProperty(UniversalPlasticMeltCauldronBlock.COLOR)) {
+            if (next.getBlock() instanceof UniversalPlasticMeltCauldronBlock && next.hasProperty(UniversalPlasticMeltCauldronBlock.COLOR)) {
                 next = next.setValue(UniversalPlasticMeltCauldronBlock.COLOR, PlasticMeltColor.get(fluid));
             }
         }
         this.updateSnapshots(tx);
+        if (this.pending == null) {
+            this.initial = current;
+        }
         this.pending = next;
         return increments * volume;
     }
