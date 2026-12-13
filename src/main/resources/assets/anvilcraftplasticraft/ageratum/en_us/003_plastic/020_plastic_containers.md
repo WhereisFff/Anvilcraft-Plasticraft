@@ -46,6 +46,7 @@ A cauldron may be round, square or any odd shape as long as it abstracts to a wa
 - It has 8 input slots and 8 output slots, and holds a single fluid at a time
 - It behaves exactly like a <ref item="anvilcraftplasticraft:hardend_resin_cauldron"/>: it can be ignited, processes falling-anvil recipes, connects to pipes and fluid networks, absorbs touching items and ejects them through its outlet, and takes part in oil catalysis and plasma jets
 - Use any Anvil Hammer on a side to toggle its outlet there; use it through the top opening to choose the side you are facing. The outlet uses the fish-tank shape and scales its cross-section and through-wall length from the cavity and actual wall thickness
+- When the outlet faces a full chest, the cauldron keeps its products and retries once space opens up. Spilling fluid leaves waterlogged blocks such as slabs intact
 - A plain anvil is enough to trigger falling-anvil recipes, so no need to haul a Giant Anvil over; catalysis and cauldron recipes still need the opening to face up
 - When facing up, catalysis, plasma jets, and every falling-anvil cauldron recipe search from the center and every covered part of the physical bottom face along current gravity for one block. A valid processing block below the center takes priority, then the remaining covered bottom cells are tried; that is why a small cauldron can share a cell with a campfire, and a cauldron taller than one block still reads the block beside its actual bottom
 - Striking a cauldron with an Anvil Hammer processes only the one you actually hit. A falling anvil instead processes every cauldron whose collision box actually enters its landing cell, never cauldrons in neighboring cells
@@ -56,20 +57,21 @@ When filled with ordinary oil and ignited, molded cauldrons use AnvilCraft’s F
 
 ## Large Plastic Cauldron
 
-A cauldron whose top opening covers **more than** 1600 square pixels is automatically upgraded to a Large Plastic Cauldron. This is an upgrade rather than a downgrade, and capacity is no longer derived from the cavity
+An opening **larger than** 1600 square pixels turns a cauldron into a Large Plastic Cauldron. All five plastics work, and each fluid layer has its own capacity
 
 - It has 8 fluid layers, each holding 64B by default for 512B total and up to 8 different fluids; layer capacity follows AnvilCraft’s Large Cauldron configuration
-- It has 8 input slots and 32 output slots; input slots stack 9 times the vanilla limit by default, which is 576 per slot for ordinary items; the multiplier follows AnvilCraft’s configuration
-- Each anvil impact processes at most 9 groups by default, following AnvilCraft’s configured processing limit. Each group has one normal stack of the selected ingredient as its consumption budget; default ordinary stackable items allow up to 9×64 items, subject to each recipe’s consumption amount
+- There are 8 input slots and 32 output slots. Each input holds 9 normal stacks by default, or 576 items for stacks of 64. AnvilCraft controls that multiplier. Each output holds one normal stack, up to 64 items
+- An impact processes up to 9 groups by default, as configured in AnvilCraft. A group uses at most one normal stack of the selected ingredient. At 9 bamboo per block, one group can make 7 blocks using 63 bamboo
 - Inputs are processed first, with recipe priorities reconsidered after every group. Active processing blocks defer item compression until other recipes have been attempted. Outputs present before the impact may then be reprocessed; newly produced outputs are excluded from that impact
 - Supports AnvilCraft fluid mixing and liquid enchantment reactions. Remaining groups try fluid-only recipes when item processing has not changed the fluids. Mixing and liquid enchantment preserve their ingredients and fluids if outputs do not fit
 - The model's horizontal bounds form a 3×3 grid: the center selects outputs and the surrounding eight cells select inputs. This grid rotates with the model. Empty-hand clicks on the inner floor retrieve all items from the selected input cell, or all outputs from the center; the first stack goes into the main hand and the rest into the inventory
 - Main-hand items enter through the inner floor or the upper third of the walls and rim, preferring the closest input cell. Identical items with identical components share one input slot. The middle walls and outer bottom do not accept ordinary held items
-- Automation inserts through the opening without extracting inputs. Upper and middle side ports extract their corresponding input cell; the bottom and lowest side ports only extract outputs. Entity side ports select the center of that side, while bonded blocks use the connected part's position
+- Insert items through the opening. Middle and upper side ports extract ingredients from the corresponding cell. Bottom ports and the lowest side ports extract products. A free-standing pot uses the center of each side. Pipes can connect to a bonded wall in neighboring blocks and use the cell they touch
 - Filling merges matching fluids and rejects new types after all eight layers are used. Bottom ports drain from the bottom and move inserted fluid to the bottom; other ports drain from the top. Buckets and bottles select a layer by click height and may search lower layers for matching fluid. Failed container interactions never insert the container as an ingredient
-- Ignition and plasma jets use the top layer; covering it with a nonflammable fluid extinguishes it. Recipes can use any matching layer and produce several fluids. A Menger Sponge used on a wall clears every layer
-- Upright pots absorb fluid sources across their opening. Lava damage, plastic melt slowing and extinguishing depend on the layer actually touched; extinguishing a noncreative entity consumes 250mB of the corresponding fluid
-- Lava repairs damaged input items carrying Fire Reforging by 10 durability per tick. A lit normal campfire below deals 1 damage per hit, or 2 for a soul campfire; sneaking avoids this campfire damage. Entities touching the wall of an upright large pot can climb it
+- Only the top layer can ignite and fuel plasma jets. Use a shovel on the burning pot to put out the fire, or cover the fuel with a nonflammable fluid. Use a Menger Sponge on a wall to clear all layers
+- An upright pot absorbs fluid sources across its opening and keeps the color of each melt. Effects depend on the layer an entity touches. Putting out a burning entity outside Creative Mode costs 250 mB of water
+- Each player touching Liquid Experience absorbs whole buckets, up to 9 B per tick. Damaged items with Mending can be repaired in input slots or in the liquid. Repairs consume Liquid Experience only when they succeed
+- Lava repairs input items with Fire Reforging at the rate set in AnvilCraft. A lit campfire below deals 1 damage per hit, or 2 for a soul campfire. Sneak to avoid campfire damage. You can climb the outside of an upright pot even after bonding it
 - Like ordinary plastic cauldrons, every material can store lava normally
 - For a forced type without a cavity, upward-facing model surfaces replace the inner floor for the same nine-cell interactions
 - There is no demonstration blueprint for it; you have to model one yourself

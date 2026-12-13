@@ -36,7 +36,7 @@ A tower stack supports up to five contiguous layers. Crude-oil separation uses t
 
 - Each normal jet beneath a Large Cauldron vaporizes 5mB of the top fluid per gt, and multiple jets simply add their rates together
 - High-Heat Fuel upgrades a jet to an enhanced jet that burns through 50mB per gt, at the cost of 10mB of High-Heat Fuel at the same time
-- A High-Heat Fuel Cauldron takes one 250mB layer at a time and extends the enhanced jet by 50gt; other ignited fluid containers supply fuel continuously
+- A High-Heat Fuel Cauldron consumes one 250 mB layer for 50 ticks of enhanced jet operation. Once lit, it can restart on the remaining fuel when heating resumes. Pipes cannot extract a spent layer. Other ignited fluid containers supply fuel continuously
 
 Worth mentioning: High-Heat Fuel is ignitable itself, and its fire deals twice the damage of ordinary fuel fire
 
@@ -74,6 +74,8 @@ Escaping water vapor helpfully extinguishes flames, campfires, candles, and burn
 
 ## Vapor backpressure
 
-While the top of the tower is open, excess vapor simply escapes and nothing happens. Seal the highest layer's top-center outlet with a full block, though, and backpressure kicks in as soon as any layer has both a full condensate tank and a full gas buffer, stopping vaporization for the complete line
+With the top open, vapor can pass a full middle layer and escape from the top. If a full block seals the top-center outlet, vaporization stops when any layer has a full gas buffer and cannot store the next full batch of condensate
+
+The second layer produces 30 mB of Plastic Oil per batch. With the gas buffer full and only 10 mB of liquid space left, drain at least 20 mB of Plastic Oil to resume condensation
 
 Without a Condenser Tower, covering all 3x3 outlets above a Large Cauldron does the same thing. Backpressure also removes and extinguishes active jets, so after clearing the obstruction and draining the tower you still have to rebuild the jets to resume processing
