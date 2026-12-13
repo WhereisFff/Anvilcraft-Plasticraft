@@ -1,23 +1,31 @@
 package dev.anvilcraft.plasticraft.recipe;
 
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.PlasticOilCauldronBlock;
 import dev.anvilcraft.plasticraft.block.UniversalPlasticMeltCauldronBlock;
 import dev.anvilcraft.plasticraft.block.entity.UniversalPlasticMeltBlockEntity;
-import dev.anvilcraft.plasticraft.entity.PlasticCauldron;
+import dev.anvilcraft.plasticraft.entity.AbstractCauldronPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticCauldronWorkBlockFinder;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItemTags;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticFluidHandler;
+import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
+import dev.dubhe.anvilcraft.block.FishTankBlock;
+import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
 import dev.dubhe.anvilcraft.block.entity.FishTankBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -29,6 +37,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.AABB;
@@ -36,14 +45,15 @@ import net.neoforged.neoforge.event.level.ChunkWatchEvent;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
+import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
-import javax.annotation.Nullable;
 
 /** 树脂、金属和玻璃在对应温度条件下催化塑料油的通用服务端过程。 */
 public final class PlasticOilCatalysis {
@@ -96,12 +106,13 @@ public final class PlasticOilCatalysis {
             CatalystCounts counts = countCatalysts(level, catalysts);
             boolean cold = PlasticCatalysisCold.isCold(level.getBlockState(pos.below()));
             PlasticMaterial productMaterial = oilProduct(counts, cold);
-            advance(level, pos, oilWorkPerTick(
+            int levelValue = state.getValue(PlasticOilCauldronBlock.LEVEL);
+            var input = new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), levelValue * 250);
+            advance(level, pos, null, 0, input, productMaterial, oilWorkPerTick(
                 PlasticCatalysisHeat.power(level.getBlockState(pos.below())),
                 cold,
                 counts
-            ), () -> {
-                int levelValue = state.getValue(PlasticOilCauldronBlock.LEVEL);
+            ), converted -> {
                 BlockState result = productMaterial.meltCauldron().defaultBlockState()
                     .setValue(UniversalPlasticMeltCauldronBlock.LEVEL, levelValue);
                 if (result.hasProperty(UniversalPlasticMeltCauldronBlock.COLOR)) {
@@ -123,9 +134,11 @@ public final class PlasticOilCatalysis {
             double heat = PlasticCatalysisHeat.power(level.getBlockState(pos.below()));
             boolean cold = PlasticCatalysisCold.isCold(level.getBlockState(pos.below()));
             PlasticMaterial productMaterial = universalProduct(counts, heat, cold);
-            advance(level, pos, universalWorkPerTick(counts, heat, cold), () -> {
-                int levelValue = state.getValue(UniversalPlasticMeltCauldronBlock.LEVEL);
-                DyeColor color = state.getValue(UniversalPlasticMeltCauldronBlock.COLOR);
+            int levelValue = state.getValue(UniversalPlasticMeltCauldronBlock.LEVEL);
+            DyeColor color = state.getValue(UniversalPlasticMeltCauldronBlock.COLOR);
+            var input = new FluidStack(PlasticMaterial.UNIVERSAL.melt(), levelValue * 250);
+            PlasticMeltColor.set(input, color);
+            advance(level, pos, null, 0, input, productMaterial, universalWorkPerTick(counts, heat, cold), converted -> {
                 BlockState result = productMaterial.meltCauldron().defaultBlockState()
                     .setValue(UniversalPlasticMeltCauldronBlock.LEVEL, levelValue)
                     .setValue(UniversalPlasticMeltCauldronBlock.COLOR, color);
@@ -135,7 +148,6 @@ public final class PlasticOilCatalysis {
         }
         if (!level.getFluidState(pos).isSourceOfType(PlasticraftFluids.PLASTIC_OIL.get())) {
             if (!level.getFluidState(pos).isSourceOfType(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get())) {
-                clearProgress(level, pos);
                 return;
             }
             List<ItemEntity> catalysts = looseCatalysts(level, pos, item -> item.blockPosition().equals(pos));
@@ -143,13 +155,13 @@ public final class PlasticOilCatalysis {
             double heat = PlasticCatalysisHeat.power(level.getBlockState(pos.below()));
             boolean cold = PlasticCatalysisCold.isCold(level.getBlockState(pos.below()));
             PlasticMaterial productMaterial = universalProduct(counts, heat, cold);
-            advance(level, pos, universalWorkPerTick(counts, heat, cold), () -> {
-                DyeColor color = level.getBlockEntity(pos) instanceof UniversalPlasticMeltBlockEntity melt
-                    ? melt.getColor()
-                    : DyeColor.WHITE;
-                FluidStack output = new FluidStack(productMaterial.melt(), 1_000);
-                PlasticMeltColor.set(output, color);
-                placeMelt(level, pos, output);
+            DyeColor color = level.getBlockEntity(pos) instanceof UniversalPlasticMeltBlockEntity melt
+                ? melt.getColor()
+                : DyeColor.WHITE;
+            var input = new FluidStack(PlasticMaterial.UNIVERSAL.melt(), 1_000);
+            PlasticMeltColor.set(input, color);
+            advance(level, pos, null, 0, input, productMaterial, universalWorkPerTick(counts, heat, cold), converted -> {
+                placeMelt(level, pos, converted);
                 return true;
             });
             return;
@@ -157,13 +169,14 @@ public final class PlasticOilCatalysis {
         List<ItemEntity> catalysts = looseCatalysts(level, pos, item -> item.blockPosition().equals(pos));
         CatalystCounts counts = countCatalysts(level, catalysts);
         boolean cold = PlasticCatalysisCold.isCold(level.getBlockState(pos.below()));
-        advance(level, pos, oilWorkPerTick(
+        PlasticMaterial material = oilProduct(counts, cold);
+        var input = new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), 1_000);
+        advance(level, pos, null, 0, input, material, oilWorkPerTick(
             PlasticCatalysisHeat.power(level.getBlockState(pos.below())),
             cold,
             counts
-        ), () -> {
-            PlasticMaterial material = oilProduct(counts, cold);
-            placeMelt(level, pos, new FluidStack(material.melt(), 1_000));
+        ), converted -> {
+            placeMelt(level, pos, converted);
             return true;
         });
     }
@@ -173,6 +186,7 @@ public final class PlasticOilCatalysis {
         tickFluidContainer(
             level,
             tank.getBlockPos(),
+            null,
             tank.getFluidHandler(),
             countCatalysts(level, tank.getItemHandler(), ItemStack.EMPTY),
             PlasticCatalysisHeat.power(level.getBlockState(tank.getBlockPos().below())),
@@ -181,9 +195,12 @@ public final class PlasticOilCatalysis {
     }
 
     /** 实体炼药锅只在开口向上时接受重力面一格内的工作方块。 */
-    public static void tickResinCauldron(ServerLevel level, PlasticCauldron cauldron) {
-        if (cauldron.getOrientation().attachmentFace() != Direction.UP) return;
-        BlockPos pos = BlockPos.containing(cauldron.plasticraft$cauldronEntity().getBoundingBox().getCenter());
+    public static void tickResinCauldron(ServerLevel level, AbstractCauldronPlasticEntity cauldron) {
+        BlockPos pos = BlockPos.containing(cauldron.getBoundingBox().getCenter());
+        if (cauldron.getOrientation().attachmentFace() != Direction.UP) {
+            clearProgress(level, pos, cauldron);
+            return;
+        }
         @Nullable CauldronWorkConditions work = PlasticCauldronWorkBlockFinder.find(
             cauldron,
             PlasticOilCatalysis::cauldronWorkConditions
@@ -192,11 +209,12 @@ public final class PlasticOilCatalysis {
         tickFluidContainer(
             level,
             pos,
+            cauldron,
             cauldron.getFluidHandler(),
             countCatalysts(
                 level,
                 cauldron.getItemHandler(),
-                new ItemStack(cauldron.plasticraft$cauldronEntity().getBlockState().getBlock())
+                new ItemStack(cauldron.getBlockState().getBlock())
             ),
             work.heat(),
             work.cold()
@@ -235,6 +253,7 @@ public final class PlasticOilCatalysis {
         tickFluidContainer(
             level,
             cauldron.getBlockPos(),
+            null,
             cauldron.getFluids(),
             new CatalystCounts(
                 royalSteelCatalysts.size(),
@@ -268,18 +287,19 @@ public final class PlasticOilCatalysis {
     private static void tickFluidContainer(
         ServerLevel level,
         BlockPos pos,
+        @Nullable AbstractCauldronPlasticEntity owner,
         IFluidHandler fluids,
         CatalystCounts catalysts,
         double heat,
         boolean cold
     ) {
-        FluidStack input = findReactiveFluid(fluids);
-        if (input.isEmpty()) {
-            clearProgress(level, pos);
+        int layer = firstReactiveLayer(fluids);
+        if (layer < 0) {
+            clearProgress(level, pos, owner);
             return;
         }
 
-        ProgressData data = ProgressData.get(level);
+        FluidStack input = fluids.getFluidInTank(layer).copy();
         boolean universal = input.is(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get());
         PlasticMaterial outputMaterial = universal
             ? universalProduct(catalysts, heat, cold)
@@ -287,47 +307,7 @@ public final class PlasticOilCatalysis {
         double workPerTick = universal
             ? universalWorkPerTick(catalysts, heat, cold)
             : oilWorkPerTick(heat, cold, catalysts);
-        if (workPerTick <= 0.0D) {
-            syncPausedProgress(level, pos, data);
-            return;
-        }
-        AdvanceResult result = data.advance(level, pos, level.getGameTime(), workPerTick);
-        if (!result.advanced()) return;
-        PlasticOilCatalysisVisualSync.update(level, pos, result.work(), workPerTick);
-        if (!result.complete()) return;
-        FluidStack output = new FluidStack(
-            outputMaterial.melt(),
-            input.getAmount()
-        );
-        if (outputMaterial.supportsDyeing()) {
-            PlasticMeltColor.set(output, universal ? PlasticMeltColor.get(input) : DyeColor.WHITE);
-        }
-        if (!transformFluid(fluids, input, output)) return;
-        data.clear(pos);
-        syncMeltContainerColor(level, pos, output);
-        PlasticOilCatalysisVisualSync.complete(level, pos);
-        playCompletionSound(level, pos);
-    }
-
-    private static void syncMeltContainerColor(ServerLevel level, BlockPos pos, FluidStack melt) {
-        PlasticMaterial material = PlasticMaterial.fromMelt(melt).orElse(null);
-        if (material == null || !material.supportsDyeing()) {
-            return;
-        }
-        DyeColor color = PlasticMeltColor.get(melt);
-        BlockState state = level.getBlockState(pos);
-        if (PlasticMaterial.fromMeltCauldron(state).isPresent()
-            && state.hasProperty(UniversalPlasticMeltCauldronBlock.COLOR)
-            && state.getValue(UniversalPlasticMeltCauldronBlock.COLOR) != color) {
-            level.setBlock(
-                pos,
-                state.setValue(UniversalPlasticMeltCauldronBlock.COLOR, color),
-                Block.UPDATE_CLIENTS
-            );
-        }
-        if (level.getBlockEntity(pos) instanceof UniversalPlasticMeltBlockEntity blockEntity) {
-            blockEntity.setColor(color);
-        }
+        advance(level, pos, owner, layer, input, outputMaterial, workPerTick, result -> transformFluid(fluids, layer, input, result));
     }
 
     private static void placeMelt(ServerLevel level, BlockPos pos, FluidStack melt) {
@@ -340,34 +320,73 @@ public final class PlasticOilCatalysis {
     }
 
     private static void advance(
-        ServerLevel level,
-        BlockPos pos,
-        double workPerTick,
-        Transformation transformation
+        ServerLevel level, BlockPos pos, @Nullable AbstractCauldronPlasticEntity owner,
+        int layer, FluidStack input, PlasticMaterial product, double workPerTick, Transformation transformation
     ) {
-        ProgressData data = ProgressData.get(level);
-        if (workPerTick <= 0.0D) {
-            syncPausedProgress(level, pos, data);
+        Progress previous = owner == null ? ProgressData.get(level).progress.get(pos.asLong()) : owner.getCatalysisProgress();
+        Block host = owner == null ? level.getBlockState(pos).getBlock() : owner.getBlockState().getBlock();
+        long time = level.getGameTime();
+        if (previous != null && previous.lastTick() == time) {
             return;
         }
-        AdvanceResult result = data.advance(level, pos, level.getGameTime(), workPerTick);
-        if (!result.advanced()) return;
-        PlasticOilCatalysisVisualSync.update(level, pos, result.work(), workPerTick);
-        if (!result.complete()) return;
-        if (!transformation.apply()) return;
-        data.clear(pos);
-        PlasticOilCatalysisVisualSync.complete(level, pos);
-        playCompletionSound(level, pos);
+        // 停热或暂时取走催化剂可以暂停反应。原料或实际生产路线变化时必须从头开始。
+        if (previous != null && (previous.host() != host || !previous.reaction().matches(layer, input)
+            || workPerTick > 0 && !previous.reaction().result().is(product.melt()))) {
+            clearProgress(level, pos, owner);
+            previous = null;
+        }
+        double work = previous == null ? 0 : previous.work();
+        if (workPerTick <= 0) {
+            if (previous != null) {
+                PlasticOilCatalysisVisualSync.update(level, pos, owner, previous, 0);
+            }
+            return;
+        }
+        work = Math.min(BASE_WORK, work + workPerTick);
+        var reaction = previous == null ? Reaction.create(layer, input, product) : previous.reaction();
+        if (work >= BASE_WORK && transformation.apply(reaction.result().copy())) {
+            if (owner == null) {
+                ProgressData.get(level).clear(pos);
+            } else {
+                owner.setCatalysisProgress(null);
+            }
+            PlasticOilCatalysisVisualSync.complete(level, pos, owner, reaction);
+            playCompletionSound(level, pos);
+            return;
+        }
+        var progress = new Progress(host, reaction, work, time);
+        if (owner == null) {
+            ProgressData data = ProgressData.get(level);
+            data.progress.put(pos.asLong(), progress);
+            data.setDirty();
+        } else {
+            owner.setCatalysisProgress(progress);
+        }
+        PlasticOilCatalysisVisualSync.update(level, pos, owner, progress, workPerTick);
     }
 
-    private static void syncPausedProgress(ServerLevel level, BlockPos pos, ProgressData data) {
-        double work = data.work(pos);
-        if (work > 0.0D) PlasticOilCatalysisVisualSync.update(level, pos, work, 0.0D);
+    /** 只有宿主或原料本身变化才作废方块进度，暂停时间与其他反应的运行状态无关。 */
+    public static void hostChanged(ServerLevel level, BlockPos pos, BlockState previous, BlockState current) {
+        Block block = previous.getBlock();
+        if (block instanceof PlasticOilCauldronBlock || block instanceof UniversalPlasticMeltCauldronBlock
+            || block instanceof LiquidBlock && (previous.is(PlasticraftBlocks.PLASTIC_OIL.get())
+                || previous.is(PlasticraftBlocks.UNIVERSAL_PLASTIC_MELT.get()))
+            || block != current.getBlock() && (block instanceof FishTankBlock || block instanceof LargeCauldronBlock)) {
+            clearProgress(level, pos, null);
+        }
     }
 
-    private static void clearProgress(ServerLevel level, BlockPos pos) {
-        boolean removed = ProgressData.get(level).clear(pos);
-        PlasticOilCatalysisVisualSync.clear(level, pos, removed);
+    private static void clearProgress(ServerLevel level, BlockPos pos, @Nullable AbstractCauldronPlasticEntity owner) {
+        if (owner == null) {
+            if (!ProgressData.get(level).clear(pos)) {
+                return;
+            }
+        } else if (owner.getCatalysisProgress() != null) {
+            owner.setCatalysisProgress(null);
+        } else {
+            return;
+        }
+        PlasticOilCatalysisVisualSync.clear(level, pos, owner);
     }
 
     private static List<ItemEntity> looseCatalysts(
@@ -487,18 +506,34 @@ public final class PlasticOilCatalysis {
         }
     }
 
-    private static FluidStack findReactiveFluid(IFluidHandler handler) {
+    private static int firstReactiveLayer(IFluidHandler handler) {
         for (int tank = 0; tank < handler.getTanks(); tank++) {
             FluidStack stored = handler.getFluidInTank(tank);
             if (stored.is(PlasticraftFluids.PLASTIC_OIL.get())
                 || stored.is(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get())) {
-                return stored.copy();
+                return tank;
             }
         }
-        return FluidStack.EMPTY;
+        return -1;
     }
 
-    private static boolean transformFluid(IFluidHandler handler, FluidStack input, FluidStack output) {
+    private static boolean transformFluid(IFluidHandler handler, int layer, FluidStack input, FluidStack output) {
+        if (handler instanceof LargeCauldronFluidHandler large) {
+            var layers = large.copyFluids();
+            if (!replaceLayer(layers, layer, input, output, LargeCauldronFluidHandler.tankCapacity())) {
+                return false;
+            }
+            large.setFluids(layers);
+            return true;
+        }
+        if (handler instanceof MoldedPlasticFluidHandler molded) {
+            var layers = new ArrayList<>(molded.copyFluids());
+            if (!replaceLayer(layers, layer, input, output, molded.getTankCapacity(0))) {
+                return false;
+            }
+            molded.setFluids(layers);
+            return true;
+        }
         FluidStack simulated = handler.drain(input, IFluidHandler.FluidAction.SIMULATE);
         if (simulated.getAmount() != input.getAmount()
             || !FluidStack.isSameFluidSameComponents(simulated, input)) return false;
@@ -516,6 +551,27 @@ public final class PlasticOilCatalysis {
         }
         handler.fill(drained, IFluidHandler.FluidAction.EXECUTE);
         return false;
+    }
+
+    // 整层反应不经过排空再灌入，避免移动其他液层或在合并失败时留下半批产物。
+    private static boolean replaceLayer(List<FluidStack> layers, int source, FluidStack input, FluidStack output, int capacity) {
+        if (source >= layers.size() || !FluidStack.matches(layers.get(source), input)) {
+            return false;
+        }
+        for (int index = 0; index < layers.size(); index++) {
+            FluidStack other = layers.get(index);
+            if (index == source || !FluidStack.isSameFluidSameComponents(other, output)) {
+                continue;
+            }
+            if (other.getAmount() > capacity - output.getAmount()) {
+                return false;
+            }
+            output.grow(other.getAmount());
+            layers.set(index, FluidStack.EMPTY);
+            break;
+        }
+        layers.set(source, output);
+        return true;
     }
 
     private static double oilWorkPerTick(double heat, boolean cold, CatalystCounts catalysts) {
@@ -565,7 +621,7 @@ public final class PlasticOilCatalysis {
 
     @FunctionalInterface
     private interface Transformation {
-        boolean apply();
+        boolean apply(FluidStack result);
     }
 
     private record CatalystCounts(
@@ -606,28 +662,10 @@ public final class PlasticOilCatalysis {
                 CompoundTag entry = entries.getCompound(index);
                 data.progress.put(
                     entry.getLong("Pos"),
-                    new Progress(entry.getDouble("Work"), entry.getLong("LastTick"))
+                    Progress.CODEC.parse(registries.createSerializationContext(NbtOps.INSTANCE), entry).getOrThrow()
                 );
             }
             return data;
-        }
-
-        private AdvanceResult advance(ServerLevel level, BlockPos pos, long gameTime, double work) {
-            long key = pos.asLong();
-            Progress previous = this.progress.getOrDefault(key, new Progress(0.0D, Long.MIN_VALUE));
-            if (previous.lastTick() == gameTime) {
-                return new AdvanceResult(previous.work(), previous.work() >= BASE_WORK, false);
-            }
-            double next = Math.min(BASE_WORK, previous.work() + Math.max(0.0D, work));
-            this.progress.put(key, new Progress(next, gameTime));
-            this.removeStale(level, gameTime);
-            this.setDirty();
-            return new AdvanceResult(next, next >= BASE_WORK, true);
-        }
-
-        private double work(BlockPos pos) {
-            Progress value = this.progress.get(pos.asLong());
-            return value == null ? 0.0D : value.work();
         }
 
         private boolean clear(BlockPos pos) {
@@ -640,34 +678,20 @@ public final class PlasticOilCatalysis {
             for (Map.Entry<Long, Progress> entry : this.progress.entrySet()) {
                 BlockPos pos = BlockPos.of(entry.getKey());
                 if (pos.getX() >> 4 != chunk.x || pos.getZ() >> 4 != chunk.z) continue;
-                PlasticOilCatalysisVisualSync.sendToPlayer(
-                    level,
-                    player,
-                    pos,
-                    entry.getValue().work()
-                );
+                if (level.getBlockState(pos).is(entry.getValue().host())) {
+                    PlasticOilCatalysisVisualSync.sendToPlayer(level, player, pos, entry.getValue());
+                }
             }
         }
 
-        private void removeStale(ServerLevel level, long gameTime) {
-            if (gameTime % 1_200L != 0L) return;
-            var iterator = this.progress.entrySet().iterator();
-            while (iterator.hasNext()) {
-                Map.Entry<Long, Progress> entry = iterator.next();
-                if (gameTime - entry.getValue().lastTick() <= 12_000L) continue;
-                iterator.remove();
-                PlasticOilCatalysisVisualSync.clear(level, BlockPos.of(entry.getKey()), true);
-            }
-        }
 
         @Override
         public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
             ListTag entries = new ListTag();
             for (Map.Entry<Long, Progress> value : this.progress.entrySet()) {
-                CompoundTag entry = new CompoundTag();
+                var ops = registries.createSerializationContext(NbtOps.INSTANCE);
+                CompoundTag entry = (CompoundTag) Progress.CODEC.encodeStart(ops, value.getValue()).getOrThrow();
                 entry.putLong("Pos", value.getKey());
-                entry.putDouble("Work", value.getValue().work());
-                entry.putLong("LastTick", value.getValue().lastTick());
                 entries.add(entry);
             }
             tag.put("Entries", entries);
@@ -675,9 +699,34 @@ public final class PlasticOilCatalysis {
         }
     }
 
-    private record Progress(double work, long lastTick) {
+    /** 实体锅把反应进度随自身存档，位置相同的其他容器不能继承。 */
+    public record Progress(Block host, Reaction reaction, double work, long lastTick) {
+        public static final Codec<Progress> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+            BuiltInRegistries.BLOCK.byNameCodec().fieldOf("host").forGetter(Progress::host),
+            Reaction.CODEC.fieldOf("reaction").forGetter(Progress::reaction),
+            Codec.DOUBLE.fieldOf("work").forGetter(Progress::work),
+            Codec.LONG.fieldOf("last_tick").forGetter(Progress::lastTick)
+        ).apply(instance, Progress::new));
     }
 
-    private record AdvanceResult(double work, boolean complete, boolean advanced) {
+    /** 服务端和渲染端共用同一层原料及对应的实际产物。 */
+    public record Reaction(int layer, FluidStack input, FluidStack result) {
+        private static final Codec<Reaction> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+            Codec.INT.fieldOf("layer").forGetter(Reaction::layer),
+            FluidStack.CODEC.fieldOf("input").forGetter(Reaction::input),
+            FluidStack.CODEC.fieldOf("result").forGetter(Reaction::result)
+        ).apply(instance, Reaction::new));
+
+        private static Reaction create(int layer, FluidStack input, PlasticMaterial product) {
+            FluidStack result = new FluidStack(product.melt(), input.getAmount());
+            if (product.supportsDyeing() && input.is(PlasticMaterial.UNIVERSAL.melt())) {
+                PlasticMeltColor.set(result, PlasticMeltColor.get(input));
+            }
+            return new Reaction(layer, input, result);
+        }
+
+        public boolean matches(int index, FluidStack fluid) {
+            return this.layer == index && FluidStack.matches(this.input, fluid);
+        }
     }
 }

@@ -310,7 +310,8 @@ public class UniversalPlasticEntityRenderer extends EntityRenderer<UniversalPlas
         boolean deferredTransparent = ClearPlasticRenderTypes.isDeferredPassActive()
             && PlasticEntityRenderHelper.isTransparent(entity);
         float layerBottom = metrics.fluidBottom();
-        for (FluidStack fluid : fluids) {
+        for (int index = 0; index < fluids.size(); index++) {
+            FluidStack fluid = fluids.get(index);
             if (fluid.isEmpty()) continue;
             float layerTop = Math.min(
                 metrics.fullFluidTop(),
@@ -370,10 +371,7 @@ public class UniversalPlasticEntityRenderer extends EntityRenderer<UniversalPlas
             }
             if (renderOverlays) {
                 PlasticOilCatalysisRenderer.renderContainerOverlay(
-                    entity.level(),
-                    BlockPos.containing(entity.getBoundingBox().getCenter()),
-                    partialTick,
-                    fluid,
+                    PlasticOilCatalysisRenderer.overlay(entity, index, fluid, partialTick),
                     metrics.minX(),
                     layerBottom,
                     metrics.minZ(),

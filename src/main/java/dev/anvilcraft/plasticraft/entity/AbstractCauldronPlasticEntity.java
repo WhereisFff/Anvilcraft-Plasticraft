@@ -22,13 +22,13 @@ import dev.dubhe.anvilcraft.init.block.ModFluidTags;
 import dev.dubhe.anvilcraft.init.item.ModItemTags;
 import dev.dubhe.anvilcraft.item.AnvilHammerItem;
 import dev.dubhe.anvilcraft.util.AnvilUtil;
-import java.util.Objects;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -61,13 +61,13 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.FluidUtil;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
+import org.jspecify.annotations.Nullable;
 
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import javax.annotation.Nullable;
 
 /**
  * 实体炼药锅的共享实现。出料口、点燃、流体网络、物品吞吐与落砧配方接触判定对硬化树脂锅和
@@ -106,6 +106,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     private boolean refreshingIgnited;
     private boolean retryOutput;
     protected boolean bondedDataDirty;
+    private PlasticOilCatalysis.@Nullable Progress catalysisProgress;
     private boolean burnedByLava;
 
     private long lastRecipeImpactGameTime = Long.MIN_VALUE;
@@ -145,6 +146,10 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         if (outletSide != null) tag.putString("OutletSide", outletSide.getName());
         tag.putBoolean("Ignited", this.anvilcraft$isIgnited());
         tag.putBoolean("ManuallyExtinguished", this.entityData.get(MANUALLY_EXTINGUISHED));
+        if (this.catalysisProgress != null) {
+            var ops = this.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+            tag.put("Catalysis", PlasticOilCatalysis.Progress.CODEC.encodeStart(ops, this.catalysisProgress).getOrThrow());
+        }
     }
 
     @Override
@@ -154,6 +159,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         try {
             super.readAdditionalSaveData(tag);
             if (!this.plasticraft$isCauldron()) return;
+            this.catalysisProgress = tag.contains("Catalysis") ? PlasticOilCatalysis.Progress.CODEC.parse(
+                this.registryAccess().createSerializationContext(NbtOps.INSTANCE), tag.getCompound("Catalysis")
+            ).getOrThrow() : null;
             Direction outletSide = Direction.byName(tag.getString("OutletSide"));
             this.setOutletLocalDirection(
                 outletSide != null && outletSide.getAxis().isHorizontal() ? outletSide : null
@@ -163,6 +171,14 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         } finally {
             this.restoringData = previousRestoring;
         }
+    }
+
+    public PlasticOilCatalysis.@Nullable Progress getCatalysisProgress() {
+        return this.catalysisProgress;
+    }
+
+    public void setCatalysisProgress(PlasticOilCatalysis.@Nullable Progress progress) {
+        this.catalysisProgress = progress;
     }
 
     @Override

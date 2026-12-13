@@ -604,6 +604,53 @@ public final class MoldedPlasticAnvilGameTests {
         return melt;
     }
 
+    @GameTest(timeoutTicks = 490)
+    @EmptyTemplate(value = "16x10x10", floor = true)
+    @TestHolder(description = "大型塑料锅粘合后延续催化且不移动燃料层，目标层满时保留原料并在腾空后完成")
+    static void largeCauldronCatalysisPreservesLayers(ExtendedGameTestHelper helper) {
+        BlockPos start = new BlockPos(4, 2, 4);
+        var moving = createCauldronProduct(helper, start, 2, 41, 16, MoldingProductTypes.LARGE_CAULDRON_ID);
+        var full = createCauldronProduct(helper, start.east(7), 2, 41, 16, MoldingProductTypes.LARGE_CAULDRON_ID);
+        var melt = dyedMelt(PlasticMaterial.UNIVERSAL, DyeColor.BLUE, 1000);
+        var product = dyedMelt(PlasticMaterial.ENGINEERING, DyeColor.BLUE, 1000);
+        var fuel = new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 1000);
+        var fullTank = full.getMoldedFluidHandler();
+        var maximum = product.copyWithAmount(fullTank.getTankCapacity(0));
+        for (var pot : List.of(moving, full)) {
+            helper.getLevel().setBlockAndUpdate(pot.blockPosition().below(), Blocks.BLUE_ICE.defaultBlockState());
+            pot.getMoldedItemHandler().setStackInSlot(32, ModItems.ROYAL_STEEL_INGOT.asStack());
+            pot.getMoldedFluidHandler().setFluids(pot == moving ? List.of(melt, fuel) : List.of(melt, maximum, fuel));
+            pot.anvilcraft$setIgnited(true);
+        }
+        helper.runAfterDelay(350, () -> {
+            var progress = moving.getCatalysisProgress();
+            helper.assertTrue(progress != null && progress.reaction().matches(0, melt) && !progress.reaction().matches(1, melt)
+                && !progress.reaction().matches(0, dyedMelt(PlasticMaterial.UNIVERSAL, DyeColor.RED, 1000))
+                && FluidStack.matches(progress.reaction().result(), product), "催化选中了错误剂量、颜色或层位");
+            var pos = moving.blockPosition();
+            var level = helper.getLevel();
+            level.setBlockAndUpdate(pos, moving.getDisplayState().setValue(AbstractPlasticEntityBlock.BONDED, true));
+            var anchor = (BondedEntityBlockEntity) level.getBlockEntity(pos);
+            helper.assertTrue(anchor != null && anchor.initialize(moving, moving.getDisplayState(),
+                Direction.UP, PlasticEntityOrientation.DEFAULT, true), "无法粘合反应中的大锅");
+            moving.discard();
+            var fixed = (UniversalPlasticEntity) anchor.getOrCreateRenderEntity();
+            helper.startSequence()
+                .thenExecuteAfter(70, () -> {
+                    helper.assertTrue(fixed != null && FluidStack.matches(fixed.getMoldedFluidHandler().getBottomFluid(), product)
+                        && fixed.anvilcraft$isIgnited() && FluidStack.matches(fixed.plasticraft$ignitionFluid(), fuel),
+                        "粘合后丢失了反应进度、底层颜色或顶层火焰");
+                    helper.assertTrue(FluidStack.matches(fullTank.getBottomFluid(), melt)
+                        && FluidStack.matches(fullTank.getFluidInTank(1), maximum), "产物层已满仍改动了反应原料");
+                    fullTank.setFluids(List.of(melt, maximum.copyWithAmount(maximum.getAmount() - 1000), fuel));
+                })
+                .thenExecuteAfter(3, () -> helper.assertTrue(fullTank.copyFluids().size() == 2
+                    && FluidStack.matches(fullTank.getBottomFluid(), maximum)
+                    && FluidStack.matches(fullTank.getFluidInTank(1), fuel), "产物有空间后没有原位合并"))
+                .thenSucceed();
+        });
+    }
+
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "11x9x9", floor = true)
     @TestHolder(description = "大锅原位染色保留燃料层序，合并后超容量时不耗染料")
