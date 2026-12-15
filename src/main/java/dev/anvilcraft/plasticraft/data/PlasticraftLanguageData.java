@@ -615,6 +615,7 @@ public final class PlasticraftLanguageData {
 
         // 物品、实体和 HUD 共用的动态状态提示。
         provider.add("tooltip.anvilcraftplasticraft.magnetized", "Magnetized");
+        provider.add("tooltip.anvilcraftplasticraft.toggle_magnetization", "Sneak-use a Magnet to magnetize or demagnetize this product");
         provider.add("tooltip.anvilcraftplasticraft.resin_anvil.captured", "Contains: %s");
         provider.add("tooltip.anvilcraftplasticraft.color", "Color: %s");
         provider.add("tooltip.anvilcraftplasticraft.size", "Size: %1$s x %2$s x %3$s blocks");

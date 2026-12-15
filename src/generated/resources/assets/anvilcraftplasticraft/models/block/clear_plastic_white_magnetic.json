@@ -1,0 +1,13 @@
+{
+  "parent": "anvilcraftplasticraft:block/clear_plastic_white",
+  "textures": {
+    "particle": {
+      "force_translucent": true,
+      "sprite": "anvilcraftplasticraft:block/clear_plastic/white_magnetic"
+    },
+    "plastic": {
+      "force_translucent": true,
+      "sprite": "anvilcraftplasticraft:block/clear_plastic/white_magnetic"
+    }
+  }
+}

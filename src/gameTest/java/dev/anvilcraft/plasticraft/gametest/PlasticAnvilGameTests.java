@@ -2546,8 +2546,8 @@ public final class PlasticAnvilGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate("9x6x7")
-    @TestHolder(description = "Creative Shift-use toggles resin-product magnetization but survival cannot")
-    static void creativeMagnetToolMagnetizesResinProducts(ExtendedGameTestHelper helper) {
+    @TestHolder(description = "生存和创造模式下，潜行使用手持磁铁可以给两种树脂铁砧和硬化树脂锅磁化或消磁")
+    static void magnetTogglesResinProducts(ExtendedGameTestHelper helper) {
         HardenedResinAnvilEntity hardened = createAnvil(helper, new Vec3(1.5D, 2.0D, 3.5D));
         ResinAnvilEntity resin = createResinAnvil(
             helper,
@@ -2555,55 +2555,22 @@ public final class PlasticAnvilGameTests {
             PlasticraftBlocks.RESIN_ANVIL.asStack()
         );
         HardenedResinCauldronEntity pot = createPot(helper, new Vec3(5.5D, 2.0D, 3.5D), PlasticEntityOrientation.DEFAULT);
-        Player creative = helper.makeMockPlayer(GameType.CREATIVE);
-        creative.setShiftKeyDown(true);
-        ItemStack magnet = ModItems.MAGNET.asStack();
-        creative.setItemInHand(InteractionHand.MAIN_HAND, magnet);
-        check(
-            hardened.interactAt(creative, Vec3.ZERO, InteractionHand.MAIN_HAND).consumesAction(),
-            "creative magnet interaction did not handle the hardened resin anvil"
-        );
-        check(hardened.isMagnetized(), "creative magnet did not magnetize the hardened resin anvil");
-        check(
-            resin.interactAt(creative, Vec3.ZERO, InteractionHand.MAIN_HAND).consumesAction(),
-            "creative magnet interaction did not handle the resin anvil"
-        );
-        check(resin.isMagnetized(), "creative magnet did not magnetize the resin anvil");
-        check(
-            pot.interactAt(creative, Vec3.ZERO, InteractionHand.MAIN_HAND).consumesAction(),
-            "creative magnet interaction did not handle the hardened resin cauldron"
-        );
-        check(pot.isMagnetized(), "creative magnet did not magnetize the hardened resin cauldron");
-        check(
-            hardened.interactAt(creative, Vec3.ZERO, InteractionHand.MAIN_HAND).consumesAction(),
-            "creative magnet interaction did not handle hardened resin anvil demagnetization"
-        );
-        check(!hardened.isMagnetized(), "creative magnet did not demagnetize the hardened resin anvil");
-        check(
-            resin.interactAt(creative, Vec3.ZERO, InteractionHand.MAIN_HAND).consumesAction(),
-            "creative magnet interaction did not handle resin anvil demagnetization"
-        );
-        check(!resin.isMagnetized(), "creative magnet did not demagnetize the resin anvil");
-        check(
-            pot.interactAt(creative, Vec3.ZERO, InteractionHand.MAIN_HAND).consumesAction(),
-            "creative magnet interaction did not handle hardened resin cauldron demagnetization"
-        );
-        check(!pot.isMagnetized(), "creative magnet did not demagnetize the hardened resin cauldron");
-
-        HardenedResinAnvilEntity survivalTarget = createAnvil(helper, new Vec3(7.5D, 2.0D, 3.5D));
-        Player survival = helper.makeMockPlayer(GameType.SURVIVAL);
-        survival.setShiftKeyDown(true);
-        survival.setItemInHand(InteractionHand.MAIN_HAND, ModItems.MAGNET.asStack());
-        check(
-            survivalTarget.interactAt(survival, Vec3.ZERO, InteractionHand.MAIN_HAND) == InteractionResult.PASS,
-            "survival magnet unexpectedly handled the hardened resin anvil"
-        );
-        check(!survivalTarget.isMagnetized(), "survival magnet changed the hardened resin anvil");
-
+        for (GameType mode : List.of(GameType.SURVIVAL, GameType.CREATIVE)) {
+            Player player = helper.makeMockPlayer(mode);
+            player.setShiftKeyDown(true);
+            player.setItemInHand(InteractionHand.MAIN_HAND, ModItems.MAGNET.asStack());
+            for (AbstractPlasticEntity target : List.of(hardened, resin, pot)) {
+                String product = mode + " " + target.getType();
+                check(target.interact(player, InteractionHand.MAIN_HAND, Vec3.ZERO).consumesAction(), product + " 未处理磁化操作");
+                check(target.isMagnetized(), product + " 未被磁化");
+                check(target.interact(player, InteractionHand.MAIN_HAND, Vec3.ZERO).consumesAction(), product + " 未处理消磁操作");
+                check(!target.isMagnetized(), product + " 仍有磁性");
+                check(!target.getDisplayState().getValue(AbstractPlasticEntityBlock.MAGNETIZED), product + " 消磁后未还原外观");
+            }
+        }
         hardened.discard();
         resin.discard();
         pot.discard();
-        survivalTarget.discard();
         helper.succeed();
     }
 

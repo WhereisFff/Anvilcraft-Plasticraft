@@ -223,6 +223,10 @@ public enum PlasticMaterial {
         return AnvilcraftPlasticraft.of("block/" + this.key + "/" + color.getName());
     }
 
+    public Identifier magneticSprite(DyeColor color) {
+        return this.sprite(color).withSuffix("_magnetic");
+    }
+
     public static Optional<PlasticMaterial> fromMelt(FluidStack stack) {
         return Optional.ofNullable(fromMeltOrNull(stack));
     }
