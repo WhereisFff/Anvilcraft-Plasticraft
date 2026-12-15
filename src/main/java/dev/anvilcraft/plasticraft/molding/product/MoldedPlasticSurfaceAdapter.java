@@ -32,12 +32,17 @@ public final class MoldedPlasticSurfaceAdapter {
             String id = "surface_" + index;
             MoldingVec3 u = quad.second().subtract(quad.first());
             MoldingVec3 v = quad.third().subtract(quad.second());
-            if (Math.abs(u.dot(v)) <= EPSILON * Math.sqrt(u.lengthSquared() * v.lengthSquared())
+            double width = Math.sqrt(u.lengthSquared());
+            double height = Math.sqrt(v.lengthSquared());
+            if (Math.abs(u.dot(v)) <= EPSILON * width * height
                 && quad.fourth().subtract(quad.first()).subtract(v).lengthSquared() <= EPSILON * EPSILON) {
-                surfaces.add(new PlasticSurface(id,
-                    List.of(point(quad.first()), point(quad.second()), point(quad.third()), point(quad.fourth())),
-                    point(quad.normal()), pixels(Math.sqrt(u.lengthSquared())), pixels(Math.sqrt(v.lengthSquared())),
-                    quad.doubleSided(), 0, 0));
+                int right = rightEdge(u.scale(1 / width), v.scale(1 / height), quad.normal());
+                var ring = List.of(point(quad.first()), point(quad.second()), point(quad.third()), point(quad.fourth()));
+                // 原版从左上角沿左边向下绕行，向右的边从左下角开始。
+                var corners = List.of(ring.get((right + 3) % 4), ring.get(right), ring.get((right + 1) % 4), ring.get((right + 2) % 4));
+                boolean swap = right % 2 != 0;
+                surfaces.add(new PlasticSurface(id, corners, point(quad.normal()),
+                    pixels(swap ? height : width), pixels(swap ? width : height), quad.doubleSided(), 0, 0));
                 index++;
                 continue;
             }
@@ -73,6 +78,18 @@ public final class MoldedPlasticSurfaceAdapter {
         return quad.fourth().equals(quad.first().add(quad.third()).scale(0.5));
     }
 
+    private static int rightEdge(MoldingVec3 u, MoldingVec3 v, MoldingVec3 normal) {
+        // 以模型局部的右方为准，整件制品翻转、旋转或切换为物品时纹理跟随模型。
+        MoldingVec3 right = Math.abs(normal.y()) > 1 - EPSILON
+            ? new MoldingVec3(1, 0, 0) : new MoldingVec3(normal.z(), 0, -normal.x());
+        double alongU = u.dot(right);
+        double alongV = v.dot(right);
+        if (Math.abs(alongU) >= Math.abs(alongV)) {
+            return alongU >= 0 ? 0 : 2;
+        }
+        return alongV >= 0 ? 1 : 3;
+    }
+
     private static PlasticSurface project(String id, List<MoldingVec3> polygon, MoldingQuad face) {
         // 水平裁切可能只留下极短的第一条边。沿最长边建立正交基，避免梯形两端拉伸比例不同。
         MoldingVec3 axis = MoldingVec3.ZERO;
@@ -84,8 +101,15 @@ public final class MoldedPlasticSurfaceAdapter {
             }
             previous = vertex;
         }
-        MoldingVec3 right = axis.scale(1 / Math.sqrt(axis.lengthSquared()));
-        MoldingVec3 down = face.normal().cross(right);
+        MoldingVec3 tangent = axis.scale(1 / Math.sqrt(axis.lengthSquared()));
+        MoldingVec3 bitangent = face.normal().cross(tangent);
+        MoldingVec3 right = switch (rightEdge(tangent, bitangent, face.normal())) {
+            case 0 -> tangent;
+            case 1 -> bitangent;
+            case 2 -> tangent.scale(-1);
+            default -> bitangent.scale(-1);
+        };
+        MoldingVec3 down = right.cross(face.normal());
         double minU = Double.POSITIVE_INFINITY;
         double minV = Double.POSITIVE_INFINITY;
         double maxU = Double.NEGATIVE_INFINITY;

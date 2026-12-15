@@ -7,6 +7,9 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
 import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticSurfaceAdapter;
+import net.minecraft.client.renderer.FaceInfo;
+import net.minecraft.core.Direction;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -20,6 +23,35 @@ class MoldedPlasticTextureTest {
     private static final int STRIDE = 8;
     private static final MoldingVec3 UP = new MoldingVec3(0, 1, 0);
     private static final MoldingVec3 FRONT = new MoldingVec3(0, 0, 1);
+
+    @Test
+    void moldedBoxMatchesTheSixVanillaBlockFaces() {
+        var min = new Vector3f(8, 18, 16);
+        var max = new Vector3f(40, 30, 32);
+        var box = MoldingElement.cube("长方体", new MoldingVec3(min.x, min.y, min.z), new MoldingVec3(max.x, max.y, max.z));
+        var model = EditableMoldingModel.empty().withElements(List.of(box));
+        var adapted = MoldedPlasticSurfaceAdapter.adaptWithLayout(MoldingModelBaker.createExactSurfaceMesh(model));
+        var layout = adapted.textureLayout();
+        var vertices = MoldedPlasticMeshRenderer.PreparedMesh.createVertices(adapted.surfaces(), layout, false);
+        for (int i = 0; i < adapted.surfaces().size(); i++) {
+            var surface = adapted.surfaces().get(i);
+            var region = layout.regions().get(surface.id());
+            var n = surface.normal();
+            Direction direction = Direction.getApproximateNearest(n.x(), n.y(), n.z());
+            var info = FaceInfo.fromFacing(direction);
+            for (int j = 0; j < 4; j++) {
+                int offset = (4 * i + j) * STRIDE;
+                Vector3f vertex = info.getVertexInfo(j).select(min, max);
+                assertEquals(vertex.x, vertices[offset] * 16);
+                assertEquals(vertex.y, vertices[offset + 1] * 16);
+                assertEquals(vertex.z, vertices[offset + 2] * 16);
+                int u = j >= 2 ? region.width() : 0;
+                int v = j == 1 || j == 2 ? region.height() : 0;
+                assertEquals(region.x() + u, vertices[offset + 6] * layout.atlasWidth());
+                assertEquals(region.y() + v, vertices[offset + 7] * layout.atlasHeight());
+            }
+        }
+    }
 
     @Test
     void rotatingWholePixelsDoesNotChangeTheSourceSize() {

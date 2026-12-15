@@ -727,8 +727,8 @@ public final class MoldedPlasticMeshRenderer {
 
     static final class PreparedMesh {
         private static final List<PlasticSurface.Uv> CORNERS = List.of(
-            new PlasticSurface.Uv(0, 0), new PlasticSurface.Uv(1, 0),
-            new PlasticSurface.Uv(1, 1), new PlasticSurface.Uv(0, 1)
+            new PlasticSurface.Uv(0, 0), new PlasticSurface.Uv(0, 1),
+            new PlasticSurface.Uv(1, 1), new PlasticSurface.Uv(1, 0)
         );
 
         private final float[] volumeVertices;
