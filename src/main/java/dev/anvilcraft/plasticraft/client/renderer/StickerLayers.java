@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -32,33 +33,42 @@ final class StickerLayers {
         }
     }
 
-    record Vertex(Vec3 position, int color, float u, float v, int overlay, int light, Vec3 normal) {
+    record Vertex(Vec3 position, int color, float u, float v, int overlay, int light, Vec3 normal, float glintU, float glintV) {
+        Vertex(Vec3 position, int color, float u, float v, int overlay, int light, Vec3 normal) {
+            this(position, color, u, v, overlay, light, normal, 0, 0);
+        }
+
         Vertex between(Vertex other, double fraction) {
             float progress = (float) fraction;
             return new Vertex(position.lerp(other.position, fraction), ARGB.srgbLerp(progress, color, other.color),
-                Mth.lerp(progress, u, other.u), Mth.lerp(progress, v, other.v), overlay, light, normal.lerp(other.normal, fraction));
+                Mth.lerp(progress, u, other.u), Mth.lerp(progress, v, other.v), overlay, light, normal.lerp(other.normal, fraction),
+                Mth.lerp(progress, glintU, other.glintU), Mth.lerp(progress, glintV, other.glintV));
         }
 
-        void emit(PoseStack.Pose pose, VertexConsumer out, Vector3f point, Vector3f direction) {
+        void emit(PoseStack.Pose pose, VertexConsumer out, Vector3f point, Vector3f direction, boolean glint) {
             pose.pose().transformPosition((float) position.x, (float) position.y, (float) position.z, point);
             pose.transformNormal((float) normal.x, (float) normal.y, (float) normal.z, direction);
             out.addVertex(point.x, point.y, point.z, color, u, v, overlay, light, direction.x, direction.y, direction.z);
+            if (glint) {
+                out.setUv3(glintU, glintV);
+            }
         }
     }
 
     record Polygon(RenderType type, List<Vertex> vertices) {
         void emit(PoseStack.Pose pose, VertexConsumer out, Vector3f point, Vector3f direction) {
+            boolean glint = type.format().contains(DefaultVertexFormat.UV3_SEMANTIC_NAME);
             if (vertices.size() == 4) {
                 for (var vertex : vertices) {
-                    vertex.emit(pose, out, point, direction);
+                    vertex.emit(pose, out, point, direction, glint);
                 }
                 return;
             }
             for (int index = 1; index + 1 < vertices.size(); index++) {
-                vertices.getFirst().emit(pose, out, point, direction);
-                vertices.get(index).emit(pose, out, point, direction);
-                vertices.get(index + 1).emit(pose, out, point, direction);
-                vertices.get(index + 1).emit(pose, out, point, direction);
+                vertices.getFirst().emit(pose, out, point, direction, glint);
+                vertices.get(index).emit(pose, out, point, direction, glint);
+                vertices.get(index + 1).emit(pose, out, point, direction, glint);
+                vertices.get(index + 1).emit(pose, out, point, direction, glint);
             }
         }
 

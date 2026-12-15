@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:dyeing/big_button/light_gray"
+        "recipes": "anvilcraftplasticraft:dyeing/big_button/light_gray"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

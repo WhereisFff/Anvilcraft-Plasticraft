@@ -2,7 +2,8 @@ package dev.anvilcraft.plasticraft.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.llamalad7.mixinextras.sugar.Local;
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.anvilcraft.lib.v2.registrum.util.CreativeTabSection;
 import dev.anvilcraft.lib.v2.registrum.util.CreativeTabSections;
 import dev.anvilcraft.lib.v2.registrum.util.CreativeVariantPickerRegistry;
@@ -10,11 +11,13 @@ import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.gui.PlasticraftCreativeTabContents;
 import dev.anvilcraft.plasticraft.client.gui.PlasticraftGuiSounds;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItemGroups;
+import dev.anvilcraft.plasticraft.item.BigRedButtonBlockItem;
 import dev.anvilcraft.plasticraft.item.CreativeColorVariantItem;
 import dev.anvilcraft.plasticraft.item.PlasticraftCreativeTabState;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -87,9 +90,6 @@ abstract class CreativeModeInventoryScreenMixin
     @Inject(method = "extractRenderState", at = @At("HEAD"))
     private void plasticraft$captureBannerPointer(
         GuiGraphicsExtractor graphics,
-        int mouseX,
-        int mouseY,
-        float partialTick,
         CallbackInfo callback
     ) {
         if (!this.plasticraft$isPlasticraftTab()) {
@@ -97,7 +97,7 @@ abstract class CreativeModeInventoryScreenMixin
             this.plasticraft$pressedMaterial = null;
             return;
         }
-        this.plasticraft$hoveredMaterial = this.plasticraft$materialAt(mouseX, mouseY).orElse(null);
+        this.plasticraft$hoveredMaterial = this.plasticraft$materialAt(graphics.mouseX(), graphics.mouseY()).orElse(null);
     }
 
     // 变体浮层覆盖横幅时由 AnvilLib 先处理点击，避免展开逻辑截断浮层交互。
@@ -105,8 +105,7 @@ abstract class CreativeModeInventoryScreenMixin
     private void plasticraft$pressPlasticSection(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> callback) {
         double mouseX = event.x();
         double mouseY = event.y();
-        int button = event.button();
-        if (button != 0 || !this.plasticraft$isPlasticraftTab()) {
+        if (!event.isLeftMouse() || !this.plasticraft$isPlasticraftTab()) {
             return;
         }
         Optional<PlasticMaterial> material = this.plasticraft$materialAt(mouseX, mouseY);
@@ -123,8 +122,7 @@ abstract class CreativeModeInventoryScreenMixin
     private void plasticraft$releasePlasticSection(MouseButtonEvent event, CallbackInfoReturnable<Boolean> callback) {
         double mouseX = event.x();
         double mouseY = event.y();
-        int button = event.button();
-        if (button != 0 || this.plasticraft$pressedMaterial == null) {
+        if (!event.isLeftMouse() || this.plasticraft$pressedMaterial == null) {
             return;
         }
         PlasticMaterial pressed = this.plasticraft$pressedMaterial;
@@ -141,9 +139,18 @@ abstract class CreativeModeInventoryScreenMixin
         MouseButtonEvent event, double dragX, double dragY,
         CallbackInfoReturnable<Boolean> callback
     ) {
-        if (event.button() == 0 && this.plasticraft$pressedMaterial != null) {
+        if (event.isLeftMouse() && this.plasticraft$pressedMaterial != null) {
             callback.setReturnValue(true);
         }
+    }
+
+    // 颜色选择器传入鼠标按键，创造栏的拾取协议使用左键 0、右键 1。
+    @ModifyVariable(method = "anvillib$selectPickerVariant", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+    private int plasticraft$variantButton(int button, @Local(argsOnly = true) ItemStack variant) {
+        if (variant.getItem() instanceof CreativeColorVariantItem || variant.getItem() instanceof BigRedButtonBlockItem) {
+            return button == InputConstants.MOUSE_BUTTON_LEFT ? 0 : 1;
+        }
+        return button;
     }
 
     @ModifyVariable(method = "refreshCurrentTabContents", at = @At("HEAD"), argsOnly = true)
@@ -154,7 +161,7 @@ abstract class CreativeModeInventoryScreenMixin
         return CreativeTabSections.arrange(PlasticraftItemGroups.MAIN_ID, CreativeVariantPickerRegistry.fold(items));
     }
 
-    @Inject(method = "selectTab", at = @At("TAIL"))
+    @Inject(method = "showTab", at = @At("TAIL"))
     private void plasticraft$restoreSectionLayout(CreativeModeTab tab, CallbackInfo callback) {
         this.plasticraft$pressedMaterial = null;
         this.plasticraft$hoveredMaterial = null;
@@ -163,15 +170,19 @@ abstract class CreativeModeInventoryScreenMixin
         }
     }
 
-    @Override
-    protected void extractSlot(GuiGraphicsExtractor graphics, Slot slot, int mouseX, int mouseY) {
-        super.extractSlot(graphics, slot, mouseX, mouseY);
-        if (selectedTab == null || selectedTab.getType() != CreativeModeTab.Type.CATEGORY || slot.container != CONTAINER || !slot.isActive()) {
+    @Inject(method = "extractRenderState", at = @At("TAIL"), order = 900)
+    private void plasticraft$markColorVariants(GuiGraphicsExtractor graphics, CallbackInfo callback) {
+        if (selectedTab == null || selectedTab.getType() != CreativeModeTab.Type.CATEGORY) {
             return;
         }
-        ItemStack stack = slot.getItem();
-        if (stack.getItem() instanceof CreativeColorVariantItem provider && provider.isCreativePickerEnabled(stack)) {
-            graphics.text(this.font, "+", slot.x + 10, slot.y + 1, 0xFFFFFFFF, true);
+        for (Slot slot : this.menu.slots) {
+            if (slot.container != CONTAINER || !slot.isActive()) {
+                continue;
+            }
+            ItemStack stack = slot.getItem();
+            if (stack.getItem() instanceof CreativeColorVariantItem provider && provider.isCreativePickerEnabled(stack)) {
+                graphics.text(this.font, "+", this.leftPos + slot.x + 10, this.topPos + slot.y + 1, 0xFFFFFFFF, true);
+            }
         }
     }
 
@@ -187,13 +198,13 @@ abstract class CreativeModeInventoryScreenMixin
         at = @At(
             value = "INVOKE",
             target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blit("
-                + "Lcom/mojang/blaze3d/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIFFIIII)V"
+                + "Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIFFIIII)V"
         ),
         require = 1
     )
     private void plasticraft$renderBannerFrame(
         GuiGraphicsExtractor graphics,
-        RenderPipeline pipeline,
+        GuiPipeline pipeline,
         Identifier texture,
         int x,
         int y,

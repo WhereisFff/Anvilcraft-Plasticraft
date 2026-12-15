@@ -1,6 +1,5 @@
 package dev.anvilcraft.plasticraft.block;
 
-import com.mojang.serialization.MapCodec;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.dubhe.anvilcraft.item.utility.DiskItem;
 import net.minecraft.core.BlockPos;
@@ -22,7 +21,6 @@ import java.util.Map;
 
 /** 安装在塑料成型舱顶部并驱动高精度逐体素打印的组件。 */
 public class Plastic3DPrintingComponentBlock extends PlasticMoldingComponentBlock {
-    public static final MapCodec<Plastic3DPrintingComponentBlock> CODEC = simpleCodec(Plastic3DPrintingComponentBlock::new);
     private static final Map<Direction, VoxelShape> SHAPES = Shapes.rotateHorizontal(Shapes.or(
         box(0, 0, 3, 16, 3, 16),
         box(0, 3, 11, 16, 9, 16),
@@ -32,11 +30,6 @@ public class Plastic3DPrintingComponentBlock extends PlasticMoldingComponentBloc
 
     public Plastic3DPrintingComponentBlock(Properties properties) {
         super(properties);
-    }
-
-    @Override
-    protected MapCodec<? extends Plastic3DPrintingComponentBlock> codec() {
-        return CODEC;
     }
 
     @Override

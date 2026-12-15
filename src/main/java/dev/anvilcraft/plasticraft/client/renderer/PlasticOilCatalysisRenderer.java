@@ -13,10 +13,10 @@ import dev.anvilcraft.plasticraft.recipe.PlasticOilCatalysis.Reaction;
 import dev.dubhe.anvilcraft.client.support.FluidRenderHelper;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.Sheets;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
 import net.minecraft.util.context.ContextKey;
 import net.minecraft.world.entity.Entity;
@@ -29,10 +29,10 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ExtractLevelRenderStateEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 import net.neoforged.neoforge.fluids.FluidStack;
-import org.jspecify.annotations.Nullable;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.List;
@@ -145,7 +145,7 @@ public final class PlasticOilCatalysisRenderer {
             }
             pose.pushPose();
             pose.translate(pos.getX(), pos.getY(), pos.getZ());
-            int packedLight = LevelRenderer.getLightCoords(level, pos);
+            int packedLight = LightCoordsUtil.getLightCoords(level, pos);
             if (cauldron) {
                 float surface = cauldronSurface(state.getValue(PlasticOilCauldronBlock.LEVEL));
                 renderContainerOverlay(
@@ -186,13 +186,11 @@ public final class PlasticOilCatalysisRenderer {
     }
 
     @SubscribeEvent
-    public static void renderExtracted(RenderLevelStageEvent.AfterTranslucentBlocks event) {
+    public static void renderExtracted(SubmitCustomGeometryEvent event) {
         var state = event.getLevelRenderState();
         var geometry = state.getRenderData(GEOMETRY);
         if (geometry != null) {
-            var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
-            geometry.draw(event.getPoseStack(), buffers, state.cameraRenderState);
-            buffers.endBatch();
+            geometry.submit(event.getPoseStack(), event.getSubmitNodeCollector(), state.cameraRenderState);
         }
     }
 
@@ -223,7 +221,7 @@ public final class PlasticOilCatalysisRenderer {
         float maxX,
         float maxY,
         float maxZ,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         PoseStack pose,
         int packedLight,
         boolean renderBottom,
@@ -241,7 +239,8 @@ public final class PlasticOilCatalysisRenderer {
             maxY + BOX_OFFSET,
             maxZ + BOX_OFFSET,
             FluidRenderOpacity.tint(overlay),
-            FluidRenderOpacity.vertices(buffers, deferredTransparent ? ClearPlasticRenderTypes.fluid() : Sheets.translucentBlockSheet()),
+            FluidRenderOpacity.vertices(buffers, deferredTransparent
+                ? RenderTypes.translucentMovingBlock() : RenderTypes.entityTranslucentCull(TextureAtlas.LOCATION_BLOCKS)),
             pose.last(),
             packedLight,
             renderBottom,
@@ -273,9 +272,9 @@ public final class PlasticOilCatalysisRenderer {
         private float progress(long gameTime, float partialTick) {
             float predictionTicks = this.rate <= 0.0F
                 ? 0.0F
-                : Mth.clamp(Mth.ceil(MAX_PROGRESS_PER_SYNC / this.rate) + 2.0F, 2.0F, MAX_PREDICTION_TICKS);
-            float elapsed = Mth.clamp((float) (gameTime - this.serverGameTime) + partialTick, 0.0F, predictionTicks);
-            return Mth.clamp(this.progress + this.rate * elapsed, 0.0F, 1.0F);
+                : Math.clamp(Mth.ceil(MAX_PROGRESS_PER_SYNC / this.rate) + 2f, 2f, MAX_PREDICTION_TICKS);
+            float elapsed = Math.clamp((float) (gameTime - this.serverGameTime) + partialTick, 0f, predictionTicks);
+            return Math.clamp(this.progress + this.rate * elapsed, 0f, 1f);
         }
 
         private boolean expired(long gameTime) {

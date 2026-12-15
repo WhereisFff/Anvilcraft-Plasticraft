@@ -16,6 +16,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 
@@ -79,12 +80,12 @@ public final class MoldedPlasticAnvilAbilities {
 
         BlockMiningEffect effect = miningEffect(entity);
         ItemStack tool = BreakBlockUtil.createTool(level, state, effect);
-        state.spawnAfterBreak(level, breakPos, tool, false);
+        state.spawnAfterBreak(level, breakPos, tool, false, entity);
         if (state.getBlock() instanceof IHasMultiBlock multiBlock) {
             multiBlock.onRemove(level, breakPos, state);
         }
         List<ItemStack> drops = BreakBlockUtil.drop(level, breakPos, effect);
-        AnvilUtil.dropItems(drops, level, breakPos.getCenter());
+        AnvilUtil.dropItems(drops, level, Vec3.atCenterOf(breakPos));
         level.setBlockAndUpdate(breakPos, Blocks.AIR.defaultBlockState());
         return true;
     }

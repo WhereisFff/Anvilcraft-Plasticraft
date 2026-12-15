@@ -20,7 +20,6 @@ import dev.anvilcraft.plasticraft.client.renderer.ImprintedSurfaceRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticGeometryPicture;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticPaletteItemTint;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticPaletteTintManager;
-import dev.anvilcraft.plasticraft.client.renderer.PlasticPreviewRenderTypes;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticTextureSpriteSource;
 import dev.anvilcraft.plasticraft.client.renderer.StickerAtlas;
 import dev.anvilcraft.plasticraft.client.renderer.StickerItemRenderer;
@@ -41,6 +40,8 @@ import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.item.PlasticraftCreativeTabState;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.dubhe.anvilcraft.api.tooltip.HudTooltipManager;
+import net.minecraft.client.core.registries.ClientRegistries;
+import net.minecraft.client.particle.ParticleResources;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -51,11 +52,10 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
 import net.neoforged.neoforge.client.event.RegisterFluidModelsEvent;
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
-import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
-import net.neoforged.neoforge.client.event.RegisterSpecialModelRendererEvent;
-import net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtensions;
+import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
+import net.neoforged.neoforge.client.extensions.common.IClientFluidExtensions;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.registries.RegisterEvent;
 
 import java.util.List;
 
@@ -69,16 +69,12 @@ public final class AnvilcraftPlasticraftClient {
         modEventBus.addListener(BigRedButtonBlockEntityRenderer::registerModels);
         modEventBus.addListener(PlasticSelectionIntegration::reload);
         modEventBus.addListener(PlasticraftPlacementPreviewRenderer::reload);
-        modEventBus.addListener(AnvilcraftPlasticraftClient::registerParticleProviders);
+        modEventBus.addListener(AnvilcraftPlasticraftClient::registerClientTypes);
         modEventBus.addListener(AnvilcraftPlasticraftClient::registerGuiLayers);
         modEventBus.addListener(AnvilcraftPlasticraftClient::registerReloadListeners);
         modEventBus.addListener(AnvilcraftPlasticraftClient::registerBlockColors);
-        modEventBus.addListener(AnvilcraftPlasticraftClient::registerItemColors);
-        modEventBus.addListener(AnvilcraftPlasticraftClient::registerSpecialModels);
         modEventBus.addListener(AnvilcraftPlasticraftClient::registerFluidModels);
         modEventBus.addListener(ClearPlasticRenderTypes::register);
-        modEventBus.addListener(StickerItemRenderer::registerShellPipelines);
-        modEventBus.addListener(PlasticPreviewRenderTypes::register);
         modEventBus.addListener(MoldingProjectionRenderTypes::register);
         modEventBus.addListener(MoldingViewportRenderer::register);
         modEventBus.addListener(PlasticGeometryPicture::register);
@@ -102,8 +98,6 @@ public final class AnvilcraftPlasticraftClient {
 
     private static void clientSetup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
-            // Registrum 在客户端初始化事件内注册原装按钮，排队到该事件结束后再安装扩展渲染器。
-            BigRedButtonBlockEntityRenderer.registerRenderer();
             PlasticSelectionIntegration.register();
             HudTooltipManager.INSTANCE.registerBlockTooltip(new BondedBlockTooltipProvider());
         });
@@ -116,20 +110,31 @@ public final class AnvilcraftPlasticraftClient {
         }
     }
 
-    private static void registerItemColors(RegisterColorHandlersEvent.ItemTintSources event) {
-        event.register(AnvilcraftPlasticraft.of("palette"), PlasticPaletteItemTint.CODEC);
-    }
-
-    private static void registerSpecialModels(RegisterSpecialModelRendererEvent event) {
-        event.register(AnvilcraftPlasticraft.of("plastic"), UniversalPlasticItemRenderer.Unbaked.CODEC);
-        event.register(AnvilcraftPlasticraft.of("entity_stickers"), StickerItemRenderer.Unbaked.CODEC);
+    private static void registerClientTypes(RegisterEvent event) {
+        event.register(ClientRegistries.ITEM_TINT_SOURCE_TYPE, AnvilcraftPlasticraft.of("palette"), () -> PlasticPaletteItemTint.CODEC);
+        event.register(ClientRegistries.SPECIAL_MODEL_RENDERER_TYPE, models -> {
+            models.register(AnvilcraftPlasticraft.of("plastic"), UniversalPlasticItemRenderer.Unbaked.CODEC);
+            models.register(AnvilcraftPlasticraft.of("entity_stickers"), StickerItemRenderer.Unbaked.CODEC);
+        });
+        event.register(ClientRegistries.PARTICLE_PROVIDER, particles -> {
+            particles.register(PlasticraftParticles.FLUID_VAPOR.getId(), ParticleResources.instantiateSpriteParticleRegistration(
+                PlasticraftParticles.FLUID_VAPOR.get(), FluidVaporParticle.Provider::new));
+            particles.register(PlasticraftParticles.DYNAMIC_FLUID_VAPOR.getId(), ParticleResources.instantiateSpriteParticleRegistration(
+                PlasticraftParticles.DYNAMIC_FLUID_VAPOR.get(), FluidVaporParticle.DynamicProvider::new));
+            particles.register(PlasticraftParticles.ENHANCED_PLASMA_JETS.getId(), ParticleResources.instantiateSpriteParticleRegistration(
+                PlasticraftParticles.ENHANCED_PLASMA_JETS.get(), EnhancedPlasmaJetsParticle.Provider::new));
+            particles.register(PlasticraftParticles.EXPERIENCE_VAPOR.getId(), new ExperienceVaporParticle.Provider(false));
+            particles.register(PlasticraftParticles.EXPERIENCE_VAPOR_OUTLET.getId(), new ExperienceVaporParticle.Provider(true));
+            particles.register(PlasticraftParticles.GASEOUS_OIL_FLAME.getId(), ParticleResources.instantiateSpriteParticleRegistration(
+                PlasticraftParticles.GASEOUS_OIL_FLAME.get(), GaseousOilFlameParticle.Provider::new));
+        });
     }
 
     private static void registerFluidModels(RegisterFluidModelsEvent event) {
         for (var entry : PlasticraftFluids.FLUIDS.getEntries()) {
             var fluid = entry.get();
-            var extension = (HighViscosityResinFluidExtension) IClientFluidTypeExtensions.of(fluid);
-            event.register(extension.model(), fluid);
+            var extension = (HighViscosityResinFluidExtension) IClientFluidExtensions.of(fluid);
+            event.register(fluid, extension.model());
         }
     }
 
@@ -154,16 +159,7 @@ public final class AnvilcraftPlasticraftClient {
         PlasticEntityRenderHelper.HAMMER_AXIS_MODEL.register(event);
     }
 
-    private static void registerParticleProviders(RegisterParticleProvidersEvent event) {
-        event.registerSpriteSet(PlasticraftParticles.FLUID_VAPOR.get(), FluidVaporParticle.Provider::new);
-        event.registerSpriteSet(PlasticraftParticles.DYNAMIC_FLUID_VAPOR.get(), FluidVaporParticle.DynamicProvider::new);
-        event.registerSpriteSet(PlasticraftParticles.ENHANCED_PLASMA_JETS.get(), EnhancedPlasmaJetsParticle.Provider::new);
-        event.registerSpecial(PlasticraftParticles.EXPERIENCE_VAPOR.get(), new ExperienceVaporParticle.Provider(false));
-        event.registerSpecial(PlasticraftParticles.EXPERIENCE_VAPOR_OUTLET.get(), new ExperienceVaporParticle.Provider(true));
-        event.registerSpriteSet(PlasticraftParticles.GASEOUS_OIL_FLAME.get(), GaseousOilFlameParticle.Provider::new);
-    }
-
-    private static void registerGuiLayers(RegisterGuiLayersEvent event) {
+    private static void registerGuiLayers(RegisterHudLayersEvent event) {
         event.registerAboveAll(AnvilcraftPlasticraft.of("adhesive_bond_hud"), AdhesiveBondHud::render);
     }
 

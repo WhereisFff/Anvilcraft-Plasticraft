@@ -43,7 +43,7 @@ public final class PlasticEntityRenderTransforms {
         Vec3 pivot = entity.plasticraft$getGeometry().rotationPivot();
         Vec3 origin = entity.plasticraft$getGeometry().entityOrigin();
         pose.translate(pivot.x - origin.x, pivot.y - origin.y, pivot.z - origin.z);
-        pose.mulPose(PlasticModelPose.rotation(entity, partialTick));
+        pose.rotate(PlasticModelPose.rotation(entity, partialTick));
         pose.translate(-pivot.x, -pivot.y, -pivot.z);
     }
 
@@ -59,7 +59,7 @@ public final class PlasticEntityRenderTransforms {
         Vec3 pivot = entity.plasticraft$getGeometry().rotationPivot();
         Vec3 origin = entity.plasticraft$getGeometry().entityOrigin();
         pose.translate(pivot.x - origin.x, pivot.y - origin.y, pivot.z - origin.z);
-        pose.mulPose(PlasticModelPose.rotation(orientation));
+        pose.rotate(PlasticModelPose.rotation(orientation));
         pose.translate(-pivot.x, -pivot.y, -pivot.z);
     }
 
@@ -90,7 +90,7 @@ public final class PlasticEntityRenderTransforms {
     public static void rotate(PoseStack pose, PlasticEntityOrientation orientation) {
         Objects.requireNonNull(pose, "pose");
         Objects.requireNonNull(orientation, "orientation");
-        pose.mulPose(PlasticModelPose.rotation(orientation));
+        pose.rotate(PlasticModelPose.rotation(orientation));
     }
 
     public static RenderOverrideScope overrideRotation(
@@ -186,7 +186,7 @@ public final class PlasticEntityRenderTransforms {
         Vec3 origin = entity.plasticraft$getGeometry().entityOrigin();
         pose.translate(pivot.x - origin.x, pivot.y - origin.y, pivot.z - origin.z);
         Quaternionf rotation = PlasticModelPose.interpolate(start, target, progress);
-        pose.mulPose(rotation);
+        pose.rotate(rotation);
         pose.translate(-pivot.x, -pivot.y, -pivot.z);
     }
 

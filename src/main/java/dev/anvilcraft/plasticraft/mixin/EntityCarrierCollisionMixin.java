@@ -3,9 +3,12 @@ package dev.anvilcraft.plasticraft.mixin;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import dev.anvilcraft.plasticraft.api.entity.CarrierMovableEntity;
 import dev.anvilcraft.plasticraft.api.entity.ElasticCollisionEntity;
 import dev.anvilcraft.plasticraft.api.entity.ShapedCollisionEntity;
+import dev.anvilcraft.plasticraft.block.ElasticPlasticBlock;
+import dev.anvilcraft.plasticraft.block.ResinAnvilBlock;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondManager;
 import dev.anvilcraft.plasticraft.entity.collision.CarrierMoveContext;
@@ -15,10 +18,13 @@ import dev.anvilcraft.plasticraft.entity.collision.PlasticConvexShape;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticEntityPhysics;
 import dev.anvilcraft.plasticraft.recipe.CauldronImpactRecipeProcessor;
 import dev.dubhe.anvilcraft.entity.FallingGiantAnvilEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -30,6 +36,7 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -48,6 +55,24 @@ abstract class EntityCarrierCollisionMixin implements CarrierMoveContextHolder {
 
     @Invoker("collide")
     protected abstract Vec3 plasticraft$invokeCollide(Vec3 movement);
+
+    // 树脂和弹性塑料按入射速度回弹，不能再叠加原版为本刻落差计算的重力补偿。
+    @ModifyArg(
+        method = "restituteMovementAfterCollisions(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;"
+            + "ZZLnet/minecraft/world/phys/Vec3;)V",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;setDeltaMovement(Lnet/minecraft/world/phys/Vec3;)V")
+    )
+    private Vec3 plasticraft$bounceVelocity(
+        Vec3 result, @Local(argsOnly = true) BlockPos pos, @Local(argsOnly = true) BlockState state
+    ) {
+        Entity entity = (Entity) (Object) this;
+        if (!entity.verticalCollisionBelow || result.y <= 0
+            || !(state.getBlock() instanceof ResinAnvilBlock || state.getBlock() instanceof ElasticPlasticBlock)) {
+            return result;
+        }
+        double speed = -entity.getDeltaMovement().y;
+        return result.with(Direction.Axis.Y, speed * entity.getBlockBounciness(pos, state));
+    }
 
     @WrapOperation(
         method = "collide",

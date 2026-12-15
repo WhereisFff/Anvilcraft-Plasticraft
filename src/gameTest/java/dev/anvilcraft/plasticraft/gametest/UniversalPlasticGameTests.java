@@ -13,6 +13,7 @@ import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondManager;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityCollisionBox;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
@@ -40,13 +41,16 @@ import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.util.AccelerateManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.commands.FillBiomeCommand;
+import net.minecraft.util.CommonColors;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.FallingBlockEntity;
@@ -78,7 +82,6 @@ import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
@@ -114,15 +117,15 @@ public final class UniversalPlasticGameTests {
             laser.setConfiguredLevel(5);
             laser.setGamma(gamma);
             UniversalPlasticEntity clear = PlasticMaterial.CLEAR.createEntity(
-                helper.getLevel(), clearPos.getBottomCenter(), PlasticMaterial.CLEAR.displayState(DyeColor.WHITE),
+                helper.getLevel(), Vec3.atBottomCenterOf(clearPos), PlasticMaterial.CLEAR.displayState(DyeColor.WHITE),
                 PlasticMaterial.CLEAR.productStack(DyeColor.WHITE), PlasticEntityOrientation.DEFAULT
             );
             clear.setNoGravity(true);
             check(helper.getLevel().addFreshEntity(clear), mode + " clear target did not spawn");
-            UniversalPlasticEntity opaque = createUniversal(helper, targetPos.getBottomCenter(),
+            UniversalPlasticEntity opaque = createUniversal(helper, Vec3.atBottomCenterOf(targetPos),
                 PlasticraftBlocks.UNIVERSAL_PLASTIC.getDefaultState(), PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack());
             opaque.setNoGravity(true);
-            var protectedTarget = helper.spawnWithNoFreeWill(EntityType.CREEPER, new Vec3(7.5D, 2.0D, z + 0.5D));
+            var protectedTarget = helper.spawnWithNoFreeWill(EntityTypes.CREEPER, new Vec3(7.5D, 2d, z + 0.5D));
             protectedTarget.setNoGravity(true);
             float health = protectedTarget.getHealth();
             laser.tick(helper.getLevel());
@@ -147,7 +150,7 @@ public final class UniversalPlasticGameTests {
         PlasticMeltColor.set(drop, DyeColor.CYAN);
         UniversalPlasticEntity entity = createUniversal(
             helper,
-            helper.absolutePos(occupied).getCenter().add(0.0D, -0.5D, 0.0D),
+            Vec3.atCenterOf(helper.absolutePos(occupied)).add(0d, -0.5D, 0d),
             PlasticraftBlocks.UNIVERSAL_PLASTIC.get().defaultBlockState(),
             drop
         );
@@ -171,7 +174,7 @@ public final class UniversalPlasticGameTests {
     static void survivalEntityDestructionRequiresTwoHits(ExtendedGameTestHelper helper) {
         var level = helper.getLevel();
         BlockPos pos = helper.absolutePos(new BlockPos(3, 2, 3));
-        UniversalPlasticEntity entity = createUniversal(helper, pos.getBottomCenter(),
+        UniversalPlasticEntity entity = createUniversal(helper, Vec3.atBottomCenterOf(pos),
             PlasticraftBlocks.UNIVERSAL_PLASTIC.getDefaultState(), PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack());
         entity.setNoGravity(true);
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
@@ -205,10 +208,10 @@ public final class UniversalPlasticGameTests {
         var damage = List.of(sources.explosion(null, null), sources.genericKill());
         for (int index = 0; index < damage.size(); index++) {
             BlockPos pos = helper.absolutePos(new BlockPos(2 + index * 4, 2, 3));
-            UniversalPlasticEntity entity = createUniversal(helper, pos.getBottomCenter(),
+            UniversalPlasticEntity entity = createUniversal(helper, Vec3.atBottomCenterOf(pos),
                 PlasticraftBlocks.UNIVERSAL_PLASTIC.getDefaultState(), PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack());
             var source = damage.get(index);
-            entity.setInvulnerable(source == sources.genericKill());
+            entity.setPermanentlyInvulnerable(source == sources.genericKill());
             check(entity.hurtServer(level, source, 1f) && entity.isRemoved(),
                 source.getMsgId() + " did not destroy plastic immediately");
         }
@@ -223,6 +226,30 @@ public final class UniversalPlasticGameTests {
         assertMoldedTankRetainsLava(helper, PlasticMaterial.HEAT_RESISTANT, new BlockPos(6, 2, 3));
         assertBondedMoldedTankRetainsLava(helper, new BlockPos(10, 2, 3));
         assertBondedMoldedCauldronRetainsLava(helper, new BlockPos(10, 2, 5));
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "手持桶只能从成型储罐顶层取液，顶层不足一桶时不得穿过它抽取底层")
+    static void tankBucketUsesOnlyTheTopLayer(ExtendedGameTestHelper helper) {
+        var tank = newMoldedProduct(helper, PlasticMaterial.UNIVERSAL, new BlockPos(3, 2, 3), MoldingProductTypes.TANK_ID, "储罐");
+        check(helper.getLevel().addFreshEntity(tank), "成型储罐生成失败");
+        var fluids = tank.getMoldedFluidHandler();
+        fluids.setFluids(List.of(new FluidStack(Fluids.WATER, 1000), new FluidStack(Fluids.LAVA, 500)));
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BUCKET));
+        tank.interact(player, InteractionHand.MAIN_HAND);
+        check(player.getMainHandItem().is(Items.BUCKET) && fluids.getFluidInTank(0).getAmount() == 1000
+            && fluids.getFluidInTank(1).getAmount() == 500, "顶层不足一桶时改变了桶或储罐分层");
+        check(fluids.fill(new FluidStack(Fluids.LAVA, 500), FluidTransfer.EXECUTE) == 500, "未能补足顶层熔岩");
+        tank.interact(player, InteractionHand.MAIN_HAND);
+        check(player.getMainHandItem().is(Items.LAVA_BUCKET) && fluids.getFluidInTank(1).isEmpty()
+            && fluids.getFluidInTank(0).is(Fluids.WATER) && fluids.getFluidInTank(0).getAmount() == 1000,
+            "空桶未取出顶层熔岩或错误消耗了底层水");
+        tank.interact(player, InteractionHand.MAIN_HAND);
+        check(player.getMainHandItem().is(Items.BUCKET) && fluids.getFluidInTank(1).is(Fluids.LAVA)
+            && fluids.getFluidInTank(1).getAmount() == 1000, "倒回熔岩时未恢复原分层");
         helper.succeed();
     }
 
@@ -269,7 +296,7 @@ public final class UniversalPlasticGameTests {
                 .getBlockState(pos)
                 .getBeaconColorMultiplier(helper.getLevel(), pos, beaconPos);
             check(
-                Integer.valueOf(color.getTextureDiffuseColor()).equals(beamColor),
+                Integer.valueOf(CommonColors.TEXTURE_TINT_COLORS.pick(color)).equals(beamColor),
                 "clear plastic " + color.getName() + " did not match its beacon beam color"
             );
         }
@@ -295,7 +322,7 @@ public final class UniversalPlasticGameTests {
         ClearPlasticEntity plastic = new ClearPlasticEntity(
             PlasticraftEntities.CLEAR_PLASTIC.get(),
             helper.getLevel(),
-            helper.absolutePos(plasticPos).getCenter().add(0.75D, -0.5D, 0.0D),
+            Vec3.atCenterOf(helper.absolutePos(plasticPos)).add(0.75D, -0.5D, 0d),
             displayState,
             drop,
             PlasticEntityOrientation.DEFAULT
@@ -313,7 +340,7 @@ public final class UniversalPlasticGameTests {
                 ClearPlasticBeaconInteraction.beamColorAt(helper.getLevel(), absolutePlasticPos) == null,
                 "edge-overlapping clear plastic entity unexpectedly tinted the beacon beam"
             );
-            plastic.setPos(absolutePlasticPos.getCenter().add(0.0D, -0.5D, 0.0D));
+            plastic.setPos(Vec3.atCenterOf(absolutePlasticPos).add(0d, -0.5D, 0d));
         });
 
         helper.runAfterDelay(90, () -> {
@@ -327,7 +354,7 @@ public final class UniversalPlasticGameTests {
                 "beacon block entity was not created");
             BeaconBlockEntity beacon = (BeaconBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(beaconPos));
             check(!beacon.getBeamSections().isEmpty(), "beacon did not find the clear plastic entity");
-            int expectedColor = DyeColor.YELLOW.getTextureDiffuseColor();
+            int expectedColor = CommonColors.TEXTURE_TINT_COLORS.pick(DyeColor.YELLOW);
             String sectionColors = beacon.getBeamSections().stream()
                 .map(section -> String.format("%08X", section.getColor()))
                 .toList()
@@ -421,11 +448,14 @@ public final class UniversalPlasticGameTests {
             helper.absolutePos(new BlockPos(8, 0, 3))
         );
         placeMeltAt(helper, rainMelt, DyeColor.LIME);
-        helper.setBiome(Biomes.PLAINS);
+        // 测试结构上方的降水采样点可能在模板之外，按实际采样格设置群系。
+        BlockPos precipitationPos = rainMelt.above();
+        final var originalBiome = helper.getLevel().getBiome(precipitationPos);
+        var plains = helper.getLevel().registryAccess().lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.PLAINS);
+        FillBiomeCommand.fill(helper.getLevel(), precipitationPos, precipitationPos, plains);
         helper.getLevel().getServer().setWeatherParameters(0, 20, true, false);
         helper.getLevel().setRainLevel(1.0F);
         try {
-            BlockPos precipitationPos = rainMelt.above();
             check(helper.getLevel().isRaining(), "rain level was not active");
             check(helper.getLevel().canSeeSky(precipitationPos), "rain test position could not see the sky");
             check(
@@ -452,7 +482,8 @@ public final class UniversalPlasticGameTests {
         } finally {
             // 天气属于整张测试维度；立即恢复，避免影响并行的其他 GameTest。
             helper.getLevel().getServer().setWeatherParameters(6_000, 0, false, false);
-            helper.getLevel().setRainLevel(0.0F);
+            helper.getLevel().setRainLevel(0);
+            FillBiomeCommand.fill(helper.getLevel(), precipitationPos, precipitationPos, originalBiome);
         }
 
         assertCooledProduct(
@@ -492,7 +523,7 @@ public final class UniversalPlasticGameTests {
             : DyeColor.WHITE;
         player.setItemInHand(InteractionHand.MAIN_HAND, stack);
         BlockHitResult hit = new BlockHitResult(
-            helper.absolutePos(support).getCenter(),
+            Vec3.atCenterOf(helper.absolutePos(support)),
             Direction.UP,
             helper.absolutePos(support),
             false
@@ -572,7 +603,7 @@ public final class UniversalPlasticGameTests {
         BlockPos support = new BlockPos(3, 2, 3);
         helper.setBlock(support, Blocks.OAK_FENCE);
         BlockPos absolute = helper.absolutePos(support);
-        BlockHitResult hit = new BlockHitResult(absolute.getCenter().add(0, 0.5, 0), Direction.UP, absolute, false);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(absolute).add(0, 0.5, 0), Direction.UP, absolute, false);
         InteractionResult result = stack.useOn(new UseOnContext(helper.getLevel(), player, InteractionHand.MAIN_HAND, stack, hit));
         check(!result.consumesAction() && stack.getCount() == 1, "栅栏上方放置发生碰撞却消耗了塑料");
         helper.succeed();
@@ -591,7 +622,7 @@ public final class UniversalPlasticGameTests {
             ItemStack stack = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
             player.setItemInHand(InteractionHand.MAIN_HAND, stack);
             BlockHitResult hit = new BlockHitResult(
-                absoluteClicked.getCenter(),
+                Vec3.atCenterOf(absoluteClicked),
                 face,
                 absoluteClicked,
                 false
@@ -1299,7 +1330,7 @@ public final class UniversalPlasticGameTests {
             .setValue(DyeableMaterial.COLOR, DyeColor.BLUE);
         ItemStack drop = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
         PlasticMeltColor.set(drop, DyeColor.BLUE);
-        UniversalPlasticEntity source = createUniversal(helper, pos.getCenter().add(0.0D, -0.5D, 0.0D), displayState, drop);
+        UniversalPlasticEntity source = createUniversal(helper, Vec3.atCenterOf(pos).add(0d, -0.5D, 0d), displayState, drop);
         source.setNoGravity(true);
 
         BlockState fixedState = displayState.setValue(AbstractPlasticEntityBlock.BONDED, true);
@@ -1689,12 +1720,12 @@ public final class UniversalPlasticGameTests {
             .thenExecute(() -> {
                 check(lower.plasticraft$isResting(), "the block-supported carrier never entered rest");
                 check(!upper.plasticraft$isResting(), "an entity-supported plastic entered rest");
-                // 重力每刻给速度加负值又被 move() 裁回零，逐刻置位 hurtMarked 会让每个静止实体
+                // 重力每刻给速度加负值又被 move() 裁回零，逐刻置位 syncVelocity 会让每个静止实体
                 // 每秒广播二十个运动包。清醒但静止的实体同样不允许广播。
                 helper.failIfEver(() -> {
                     check(!upper.plasticraft$isResting(), "an entity-supported plastic entered rest");
-                    check(!upper.hurtMarked, "a settled plastic entity broadcast a motion packet while standing still");
-                    check(!lower.hurtMarked, "a resting plastic entity broadcast a motion packet");
+                    check(!upper.syncVelocity, "a settled plastic entity broadcast a motion packet while standing still");
+                    check(!lower.syncVelocity, "a resting plastic entity broadcast a motion packet");
                 });
             })
             .thenIdle(20)
@@ -1741,7 +1772,7 @@ public final class UniversalPlasticGameTests {
     @TestHolder(description = "玩家在完整塑料顶面放置依附方块，移走支撑后各方块脱落")
     static void attachmentsSurviveOnPlastic(ExtendedGameTestHelper helper) {
         List<Block> blocks = List.of(Blocks.REDSTONE_WIRE, Blocks.REPEATER, Blocks.COMPARATOR, Blocks.RAIL,
-            Blocks.TORCH, Blocks.WHITE_CARPET, Blocks.SNOW);
+            Blocks.TORCH, Blocks.CARPET.pick(DyeColor.WHITE), Blocks.SNOW);
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         List<UniversalPlasticEntity> supports = new ArrayList<>();
         for (int index = 0; index < blocks.size(); index++) {
@@ -2172,7 +2203,7 @@ public final class UniversalPlasticGameTests {
             UniversalPlasticEntity support = fullSupport(helper, pos);
             check(useOnTop(player, support, stack).consumesAction() && stack.isEmpty(), "塑料顶面未消耗物品：" + pos);
             check(helper.getLevel().getEntities(support, new AABB(helper.absolutePos(pos)),
-                entity -> entity.getType() == (stand ? EntityType.ARMOR_STAND : EntityType.PIG)).size() == 1,
+                entity -> entity.getType() == (stand ? EntityTypes.ARMOR_STAND : EntityTypes.PIG)).size() == 1,
                 "塑料顶面未生成预期实体：" + pos);
         }
         BlockPos railPos = new BlockPos(8, 3, 5);
@@ -2181,7 +2212,7 @@ public final class UniversalPlasticGameTests {
         ItemStack cart = new ItemStack(Items.MINECART);
         check(useOnTop(player, railSupport, cart).consumesAction() && cart.isEmpty()
             && helper.getLevel().getEntities(railSupport, new AABB(helper.absolutePos(railPos)),
-                entity -> entity.getType() == EntityType.MINECART).size() == 1, "矿车未放在塑料上方的铁轨上");
+                entity -> entity.getType() == EntityTypes.MINECART).size() == 1, "矿车未放在塑料上方的铁轨上");
 
         BlockPos firePos = new BlockPos(2, 3, 6);
         UniversalPlasticEntity fireSupport = fullSupport(helper, firePos);
@@ -2193,7 +2224,7 @@ public final class UniversalPlasticGameTests {
         player.setItemInHand(InteractionHand.MAIN_HAND, frame);
         player.interactOn(railSupport, InteractionHand.MAIN_HAND, new Vec3(0.5, 0.5, 0));
         check(frame.isEmpty() && helper.getLevel().getEntities(railSupport, new AABB(framePos),
-            entity -> entity.getType() == EntityType.ITEM_FRAME).size() == 1, "展示框未附着在塑料侧面");
+            entity -> entity.getType() == EntityTypes.ITEM_FRAME).size() == 1, "展示框未附着在塑料侧面");
 
         ItemFrame display = helper.getLevel().getEntitiesOfClass(ItemFrame.class, new AABB(framePos)).getFirst();
         railSupport.setPos(railSupport.position().add(0, 0, 0.063));
@@ -2313,12 +2344,12 @@ public final class UniversalPlasticGameTests {
         check(helper.getLevel().addFreshEntity(tank), "failed to add " + material.key() + " molded tank entity");
         int capacity = tank.getMoldedFluidHandler().getTankCapacity(0);
         int water = capacity / 2;
-        check(tank.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, water), IFluidHandler.FluidAction.EXECUTE)
+        check(tank.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, water), FluidTransfer.EXECUTE)
                 == water,
             material.key() + " molded tank rejected water before lava");
         check(tank.getMoldedFluidHandler().fill(
             new FluidStack(Fluids.LAVA, capacity - water),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         ) == capacity - water, material.key() + " molded tank reported the wrong lava transfer");
         check(!tank.isRemoved(), material.key() + " molded tank was destroyed by lava");
         check(tank.getMoldedFluidHandler().getFluidInTank(0).is(Fluids.WATER),
@@ -2350,13 +2381,13 @@ public final class UniversalPlasticGameTests {
             true
         ), "bonded molded tank could not be initialized");
 
-        IFluidHandler fluids = PlasticraftTestData.fluids(bonded.getCapabilityFluidHandler());
+        PlasticraftTestData.FluidsView fluids = PlasticraftTestData.fluids(bonded.getCapabilityFluidHandler());
         check(fluids != null, "bonded molded tank did not expose its fluid handler");
         int capacity = fluids.getTankCapacity(0);
         int water = capacity / 2;
-        check(fluids.fill(new FluidStack(Fluids.WATER, water), IFluidHandler.FluidAction.EXECUTE) == water,
+        check(fluids.fill(new FluidStack(Fluids.WATER, water), FluidTransfer.EXECUTE) == water,
             "bonded molded tank rejected water before lava");
-        check(fluids.fill(new FluidStack(Fluids.LAVA, capacity - water), IFluidHandler.FluidAction.EXECUTE)
+        check(fluids.fill(new FluidStack(Fluids.LAVA, capacity - water), FluidTransfer.EXECUTE)
                 == capacity - water,
             "bonded molded tank reported the wrong lava transfer");
         bonded.tickFunctionalEntity();
@@ -2388,14 +2419,14 @@ public final class UniversalPlasticGameTests {
             true
         ), "bonded molded cauldron could not be initialized");
 
-        IFluidHandler fluids = PlasticraftTestData.fluids(bonded.getCapabilityFluidHandler());
+        PlasticraftTestData.FluidsView fluids = PlasticraftTestData.fluids(bonded.getCapabilityFluidHandler());
         check(fluids != null, "bonded molded cauldron did not expose its fluid handler");
         int amount = Math.min(1000, fluids.getTankCapacity(0));
         check(amount > 0, "bonded molded cauldron had no usable fluid capacity");
         FluidStack lava = new FluidStack(Fluids.LAVA, amount);
-        check(fluids.fill(lava, IFluidHandler.FluidAction.SIMULATE) == amount,
+        check(fluids.fill(lava, FluidTransfer.SIMULATE) == amount,
             "bonded molded cauldron reported the wrong simulated lava transfer");
-        check(fluids.fill(lava, IFluidHandler.FluidAction.EXECUTE) == amount,
+        check(fluids.fill(lava, FluidTransfer.EXECUTE) == amount,
             "bonded molded cauldron reported the wrong lava transfer");
         bonded.tickFunctionalEntity();
         check(helper.getBlockState(relativePos).is(fixedState.getBlock()),

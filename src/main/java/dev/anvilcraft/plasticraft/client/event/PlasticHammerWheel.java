@@ -4,7 +4,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.anvilcraft.lib.v2.wheel.api.WheelMenuBuilder;
 import dev.anvilcraft.lib.v2.wheel.api.WheelMenuModel;
-import dev.anvilcraft.lib.v2.wheel.client.gui.screen.WheelScreen;
 import dev.anvilcraft.lib.v2.wheel.client.input.WheelScreenController;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticGeometryPicture;
@@ -96,23 +95,14 @@ public final class PlasticHammerWheel {
                 context -> this.rotate(direction)
             );
         }
-        this.model = builder.build();
-        this.controller.onHoldKeyPressed(this.model);
-    }
-
-    void selectCurrentFace(WheelScreen screen) {
-        var widget = ((WheelScreenAccessor) screen).plasticraft$widget();
-        if (widget != null) {
-            widget.setCurrentIndex(DIRECTIONS.indexOf(this.target.getOrientation().attachmentFace()));
-            var client = Minecraft.getInstance();
-            var window = client.getWindow();
-            screen.holdSelectionAt(client.mouseHandler.getScaledXPos(window), client.mouseHandler.getScaledYPos(window));
-        }
+        WheelMenuModel menu = builder.build();
+        this.model = menu;
+        this.controller.openHold(() -> new PlasticHammerScreen(menu, DIRECTIONS.indexOf(this.target.getOrientation().attachmentFace())));
     }
 
     void release(Minecraft client) {
         if (this.model != null) {
-            if (client.screen instanceof WheelScreenAccessor wheel) {
+            if (client.gui.screen() instanceof WheelScreenAccessor wheel) {
                 var widget = wheel.plasticraft$widget();
                 if (widget != null && !widget.isClosingAnimationStarted()) {
                     this.controller.onHoldKeyReleased();
@@ -126,13 +116,13 @@ public final class PlasticHammerWheel {
     }
 
     void cancel(Minecraft client) {
-        if (this.model != null && this.matchesScreen(client.screen)) {
-            client.setScreen(null);
+        if (this.model != null && this.matchesScreen(client.gui.screen())) {
+            client.gui.setScreen(null);
         }
     }
 
     @Nullable HammerPreview preview(AbstractPlasticEntity entity) {
-        if (this.target != entity || !(Minecraft.getInstance().screen instanceof WheelScreenAccessor wheel)
+        if (this.target != entity || !(Minecraft.getInstance().gui.screen() instanceof WheelScreenAccessor wheel)
             || !this.hasModel(wheel.plasticraft$model())) {
             return null;
         }
@@ -177,8 +167,8 @@ public final class PlasticHammerWheel {
         pose.scale(1, -1, -1);
         var camera = Minecraft.getInstance().getCameraEntity();
         if (camera != null) {
-            pose.mulPose(Axis.XP.rotationDegrees(camera.getXRot()));
-            pose.mulPose(Axis.YP.rotationDegrees(camera.getYRot() + 180));
+            pose.rotate(Axis.XP.rotationDegrees(camera.getXRot()));
+            pose.rotate(Axis.YP.rotationDegrees(camera.getYRot() + 180));
         }
         var rotation = pose.last().pose();
         double width = Math.abs(rotation.m00()) * bounds.getXsize() + Math.abs(rotation.m10()) * bounds.getYsize()

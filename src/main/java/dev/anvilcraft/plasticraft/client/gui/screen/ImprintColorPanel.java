@@ -5,17 +5,17 @@ import com.mojang.blaze3d.platform.NativeImage;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.client.gui.PlasticraftGuiSounds;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticTexture;
 import dev.anvilcraft.plasticraft.inventory.PlasticMoldingChamberMenu;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPalette;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
@@ -101,7 +101,7 @@ final class ImprintColorPanel {
         this.visible = visible;
         if (visible && boxes.isEmpty()) {
             for (Field field : Field.ORDER) {
-                EditBox box = new EditBox(Minecraft.getInstance().font, field.width - 2, 9, label(field.key));
+                EditBox box = new MoldingEditBox(Minecraft.getInstance().font, field.width - 2, 9, label(field.key));
                 box.setBordered(false);
                 box.setCentered(true);
                 box.setTextShadow(false);
@@ -123,13 +123,13 @@ final class ImprintColorPanel {
         }
     }
 
-    void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         if (!visible) {
             return;
         }
         synchronizeFields();
         updateTextures();
-        graphics.blit(RenderPipelines.GUI_TEXTURED, BACKGROUND, left, top, 0, 0, 80, 116, 80, 116);
+        graphics.blit(GuiPipeline.TEXTURED, BACKGROUND, left, top, 0, 0, 80, 116, 80, 116);
         square.blit(graphics, left + 5, top + 27);
         spectrum.blit(graphics, left + 67, top + 27);
         swatch(graphics, !canvas.editingSecondary());
@@ -154,7 +154,7 @@ final class ImprintColorPanel {
         drawPigments(graphics, x, y);
         for (EditBox box : boxes) {
             graphics.enableScissor(box.getX(), box.getY() - 1, box.getRight(), box.getBottom());
-            box.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            box.extractRenderState(graphics);
             graphics.disableScissor();
         }
         if (!editable) {
@@ -224,7 +224,7 @@ final class ImprintColorPanel {
             int color = ImprintPalette.representativeColor(dye);
             if ((mask & (1 << dye.getId())) != 0) {
                 graphics.fill(x, top + 89, x + 4, top + 96, color);
-                graphics.blit(RenderPipelines.GUI_TEXTURED, PIGMENT_BEAD, x, top + 89, 0, 0, 4, 7, 4, 7);
+                graphics.blit(GuiPipeline.TEXTURED, PIGMENT_BEAD, x, top + 89, 0, 0, 4, 7, 4, 7);
                 if (menu.modelEditable() && inside(mouseX, mouseY, 8 + 4 * i, 89, 4, 7)) {
                     hovered = i;
                 }
@@ -238,7 +238,7 @@ final class ImprintColorPanel {
         if (hovered >= 0 && elapsed < GLINT_DURATION) {
             drawGlint(graphics, left + 8 + 4 * hovered, top + 89, (float) elapsed / GLINT_DURATION);
         }
-        graphics.blit(RenderPipelines.GUI_TEXTURED, PIGMENT_GLASS, left + 8, top + 89, 0, 0, 64, 7, 64, 7);
+        graphics.blit(GuiPipeline.TEXTURED, PIGMENT_GLASS, left + 8, top + 89, 0, 0, 64, 7, 64, 7);
         if (menu.modelEditable() && inside(mouseX, mouseY, 7, 88, 66, 9) && carriedDye() != null) {
             graphics.outline(left + 7, top + 88, 66, 9, 0xDFFFFFFF);
         }
@@ -261,8 +261,7 @@ final class ImprintColorPanel {
         int mask = menu.effectivePigmentMask();
         boolean pigmentsChanged = base != cachedBase || mask != cachedMask;
         if (pigmentsChanged) {
-            DynamicTexture texture = spectrum.texture();
-            NativeImage pixels = texture.getPixels();
+            NativeImage pixels = spectrum.pixels();
             for (int row = 0; row < SIZE; row++) {
                 float hue = rowHue(row);
                 int color = ImprintPalette.hsvToRgb(hue, 1f, 1f);
@@ -275,7 +274,7 @@ final class ImprintColorPanel {
                     pixels.setPixel(col, row, color);
                 }
             }
-            texture.upload();
+            spectrum.upload();
         }
         float hue = canvas.hue();
         if (pigmentsChanged || hue != cachedHue || menu.imprintMaterial() != gridMaterial) {
@@ -315,8 +314,7 @@ final class ImprintColorPanel {
     }
 
     private void drawSquare() {
-        DynamicTexture texture = square.texture();
-        NativeImage pixels = texture.getPixels();
+        NativeImage pixels = square.pixels();
         for (int row = 0; row < SIZE; row++) {
             for (int col = 0; col < SIZE; col++) {
                 int index = row * SIZE + col;
@@ -335,7 +333,7 @@ final class ImprintColorPanel {
                 pixels.setPixel(col, row, color);
             }
         }
-        texture.upload();
+        square.upload();
     }
 
     private static int mix(int color, int tint, int percent) {
@@ -400,8 +398,8 @@ final class ImprintColorPanel {
         if (!inside(x, y, 0, 0, 80, 116)) {
             return false;
         }
-        int button = event.button();
-        capturedButtons |= 1 << button;
+        int button = PlasticMoldingChamberScreen.editorButton(event);
+        capturedButtons |= 1 << event.button();
         if (button == 0 || button == 1) {
             canvas.commitFloating();
         }
@@ -471,7 +469,7 @@ final class ImprintColorPanel {
         if ((capturedButtons & 1 << event.button()) == 0) {
             return false;
         }
-        if (event.button() == 0) {
+        if (event.isLeftMouse()) {
             if (drag != Drag.NONE) {
                 float hue = canvas.hue();
                 float saturation = canvas.saturation();
@@ -563,7 +561,7 @@ final class ImprintColorPanel {
             return false;
         }
         capturedButtons &= ~bit;
-        if (event.button() == 0 && drag != Drag.NONE) {
+        if (event.isLeftMouse() && drag != Drag.NONE) {
             canvas.rememberColor();
             drag = Drag.NONE;
         }
@@ -788,25 +786,27 @@ final class ImprintColorPanel {
     private static final class Gradient {
         private final Identifier id;
         private final int width;
-        private @Nullable DynamicTexture texture;
+        private @Nullable NativeImage pixels;
+        private @Nullable PlasticTexture texture;
 
         private Gradient(String name, int width) {
             this.id = Identifier.fromNamespaceAndPath(AnvilcraftPlasticraft.MOD_ID, "dynamic/" + name);
             this.width = width;
         }
 
-        private DynamicTexture texture() {
-            if (texture == null) {
-                DynamicTexture created = new DynamicTexture(id::toString, width, SIZE, false);
-                try {
-                    Minecraft.getInstance().getTextureManager().register(id, created);
-                } catch (RuntimeException exception) {
-                    created.close();
-                    throw exception;
-                }
-                texture = created;
+        private NativeImage pixels() {
+            if (pixels == null) {
+                pixels = new NativeImage(width, SIZE, false);
             }
-            return texture;
+            return pixels;
+        }
+
+        private void upload() {
+            if (texture == null) {
+                texture = new PlasticTexture(id, pixels());
+            } else {
+                texture.upload(pixels(), 0, 0);
+            }
         }
 
         private void blit(GuiGraphicsExtractor graphics, int x, int y) {
@@ -815,8 +815,12 @@ final class ImprintColorPanel {
 
         private void close() {
             if (texture != null) {
-                Minecraft.getInstance().getTextureManager().release(id);
+                texture.close();
                 texture = null;
+            }
+            if (pixels != null) {
+                pixels.close();
+                pixels = null;
             }
         }
     }

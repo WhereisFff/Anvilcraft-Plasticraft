@@ -435,6 +435,12 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
     }
 
     @Override
+    public VertexConsumer setUv3(float u, float v) {
+        // 透明塑料的方块和实体材质不读取附魔纹理坐标。
+        return this;
+    }
+
+    @Override
     public VertexConsumer setNormal(float x, float y, float z) {
         Vertex vertex = this.requireCurrent();
         vertex.normalX = x;

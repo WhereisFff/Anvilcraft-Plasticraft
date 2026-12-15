@@ -1,6 +1,7 @@
 package dev.anvilcraft.plasticraft.block.entity;
 
 import dev.anvilcraft.plasticraft.block.CondenserTowerBlock;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.recipe.CondenserGas;
 import dev.anvilcraft.plasticraft.recipe.CondenserTowerProcess;
 import dev.anvilcraft.plasticraft.vapor.IVaporConsumer;
@@ -15,7 +16,7 @@ import dev.dubhe.anvilcraft.util.UnitUtil;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
@@ -30,9 +31,8 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
+import net.neoforged.neoforge.fluids.FluidInstance;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidType;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.transfer.DelegatingResourceHandler;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
@@ -44,7 +44,7 @@ import java.util.List;
 
 /** 冷凝塔单模块的 64 B 流体缓存；顶层接口只允许向外排液。 */
 public class CondenserTowerBlockEntity extends BlockEntity implements IFluidResourceHandlerHolder, ITooltipProviderExtension {
-    public static final int CAPACITY = 64 * FluidType.BUCKET_VOLUME;
+    public static final int CAPACITY = 64 * FluidInstance.BUCKET_VOLUME;
     private static final String TAG_TANK = "Tank";
     private static final String TAG_GAS_ID = "GasId";
     private static final String TAG_GAS_AMOUNT = "GasAmount";
@@ -149,7 +149,7 @@ public class CondenserTowerBlockEntity extends BlockEntity implements IFluidReso
 
     /** 给后续冷凝产物处理调用；接口能力本身不会暴露输入。 */
     public int collect(FluidStack stack) {
-        return this.getMainPart().tank.fill(stack, IFluidHandler.FluidAction.EXECUTE);
+        return this.getMainPart().tank.fill(stack, FluidTransfer.EXECUTE);
     }
 
     /** 将虚拟气体存入塔内，返回实际接收量。 */
@@ -307,7 +307,7 @@ public class CondenserTowerBlockEntity extends BlockEntity implements IFluidReso
     }
 
     @Override
-    public CompoundTag getUpdateTag(HolderLookup.Provider provider) {
+    public CompoundTag getUpdateTag(HolderGetter.Provider provider) {
         return this.saveWithoutMetadata(provider);
     }
 

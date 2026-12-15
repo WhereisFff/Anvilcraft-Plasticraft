@@ -6,6 +6,7 @@ import dev.anvilcraft.plasticraft.block.PlasticMoldingChamberBlock;
 import dev.anvilcraft.plasticraft.block.PlasticMoldingChamberStructure;
 import dev.anvilcraft.plasticraft.block.PlasticMoldingMachineState;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.inventory.PlasticMoldingChamberMenu;
@@ -56,7 +57,7 @@ import dev.dubhe.anvilcraft.util.UnitUtil;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.core.component.DataComponents;
@@ -69,6 +70,7 @@ import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Prediction;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.Containers;
@@ -90,12 +92,12 @@ import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.EntityCollisionContext;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.fluids.FluidInstance;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidType;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.transfer.CombinedResourceHandler;
 import net.neoforged.neoforge.transfer.ResourceHandler;
@@ -140,8 +142,8 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     public static final int MOLD_FILL_LAYERS = 3;
     public static final int MOLD_FILL_LAYER_TICKS = 4;
     public static final int MOLD_FILL_TICKS = MOLD_FILL_LAYERS * MOLD_FILL_LAYER_TICKS;
-    public static final int STAGING_TANK_CAPACITY = 8 * FluidType.BUCKET_VOLUME;
-    public static final int MOLDING_PUMP_RATE = FluidType.BUCKET_VOLUME / 4;
+    public static final int STAGING_TANK_CAPACITY = 8 * FluidInstance.BUCKET_VOLUME;
+    public static final int MOLDING_PUMP_RATE = FluidInstance.BUCKET_VOLUME / 4;
     public static final int PRINTING_PUMP_RATE = MOLDING_PUMP_RATE;
     public static final int PRINTING_CONSUMPTION_RATE = 1;
     public static final int MINIMUM_PROCESS_MELT = 250;
@@ -1248,7 +1250,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         if (elapsed < cycle.totalTicks()) {
             return;
         }
-        var output = this.worldPosition.getCenter().add(0, 1, 0).relative(front, 0.75);
+        var output = Vec3.atCenterOf(this.worldPosition).add(0, 1, 0).relative(front, 0.75);
         var product = new ItemEntity(server, output.x, output.y, output.z, cycle.product());
         product.setDeltaMovement(front.getStepX() * 0.1, 0.08, front.getStepZ() * 0.1);
         product.setDefaultPickUpDelay();
@@ -1266,7 +1268,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     }
 
     private void releaseImprintParticles(ServerLevel server, ImprintCycle cycle, Direction front) {
-        var bed = this.worldPosition.relative(front.getOpposite(), 2).getBottomCenter().add(0, 0.30, 0);
+        var bed = Vec3.atBottomCenterOf(this.worldPosition.relative(front.getOpposite(), 2)).add(0, 0.30, 0);
         var right = PlasticMoldingChamberStructure.right(front);
         var random = server.getRandom();
         double pixel = ImprintCycle.PLATEN_PIXEL / 16d;
@@ -1508,7 +1510,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         if (!this.creativeOverrideLocked && consumption > 0) {
             simulated = component.consumeForPrinting(
                 consumption,
-                IFluidHandler.FluidAction.SIMULATE
+                FluidTransfer.SIMULATE
             );
             if (simulated.getAmount() != consumption
                 || !FluidStack.isSameFluidSameComponents(simulated, this.printingMaterial)) {
@@ -1523,7 +1525,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         if (!this.creativeOverrideLocked && consumption > 0) {
             FluidStack consumed = component.consumeForPrinting(
                 consumption,
-                IFluidHandler.FluidAction.EXECUTE
+                FluidTransfer.EXECUTE
             );
             if (consumed.getAmount() != consumption
                 || !FluidStack.isSameFluidSameComponents(simulated, consumed)) {
@@ -2074,7 +2076,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         }
         ServerPlayer player = this.findResourceReturnPlayer();
         if (player != null) {
-            player.getInventory().placeItemBackInInventory(output);
+            player.getInventory().placeItemBackInInventory(output, Prediction.SERVER_ONLY);
         } else if (this.level != null) {
             Containers.dropItemStack(
                 this.level,
@@ -2328,7 +2330,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
             : MOLDING_PUMP_RATE;
         int transfer = Math.min(pumpRate * this.processingSpeedMultiplier(), Math.min(remaining, this.stagingTank.getFluidAmount()));
         FluidStack candidate = this.stagingTank.getFluid().copyWithAmount(transfer);
-        transfer = this.fillFormingFluid(candidate, IFluidHandler.FluidAction.SIMULATE);
+        transfer = this.fillFormingFluid(candidate, FluidTransfer.SIMULATE);
         if (transfer == 0) {
             this.setWaitReason(MoldingWaitReason.BATCH_FULL);
             return;
@@ -2341,9 +2343,9 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         }
         FluidStack stagingBefore = this.stagingTank.getFluid().copy();
         FluidStack batchBefore = this.formingFluid();
-        FluidStack drained = this.stagingTank.drain(candidate, IFluidHandler.FluidAction.EXECUTE);
+        FluidStack drained = this.stagingTank.drain(candidate, FluidTransfer.EXECUTE);
         if (drained.getAmount() != transfer
-            || this.fillFormingFluid(drained, IFluidHandler.FluidAction.EXECUTE) != transfer) {
+            || this.fillFormingFluid(drained, FluidTransfer.EXECUTE) != transfer) {
             this.stagingTank.setFluid(stagingBefore);
             this.setFormingFluid(batchBefore);
             this.energy = energyBefore;
@@ -2502,9 +2504,11 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     private boolean returnBatchMelt() {
         FluidStack batch = this.formingFluid();
         if (batch.isEmpty()) return true;
-        if (this.stagingTank.fill(batch, IFluidHandler.FluidAction.SIMULATE) != batch.getAmount()) return false;
+        if (this.stagingTank.fill(batch, FluidTransfer.SIMULATE) != batch.getAmount()) {
+            return false;
+        }
         FluidStack stagingBefore = this.stagingTank.getFluid().copy();
-        if (this.stagingTank.fill(batch, IFluidHandler.FluidAction.EXECUTE) != batch.getAmount()) {
+        if (this.stagingTank.fill(batch, FluidTransfer.EXECUTE) != batch.getAmount()) {
             this.stagingTank.setFluid(stagingBefore);
             return false;
         }
@@ -2632,19 +2636,19 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         return component == null ? 0 : component.fluidAmount();
     }
 
-    private int fillFormingFluid(FluidStack resource, IFluidHandler.FluidAction action) {
+    private int fillFormingFluid(FluidStack resource, FluidTransfer action) {
         if (this.activeFormingMode() != MoldingFormingMode.PRINTING) return this.batchTank.fill(resource, action);
         Plastic3DPrintingComponentBlockEntity component = this.printingComponent();
         return component == null ? 0 : component.fillFromChamber(resource, action);
     }
 
-    private FluidStack drainFormingFluid(FluidStack resource, IFluidHandler.FluidAction action) {
+    private FluidStack drainFormingFluid(FluidStack resource, FluidTransfer action) {
         if (this.activeFormingMode() != MoldingFormingMode.PRINTING) return this.batchTank.drain(resource, action);
         Plastic3DPrintingComponentBlockEntity component = this.printingComponent();
         return component == null ? FluidStack.EMPTY : component.consumeForPrinting(resource.getAmount(), action);
     }
 
-    private FluidStack drainFormingFluid(int amount, IFluidHandler.FluidAction action) {
+    private FluidStack drainFormingFluid(int amount, FluidTransfer action) {
         if (this.activeFormingMode() != MoldingFormingMode.PRINTING) return this.batchTank.drain(amount, action);
         Plastic3DPrintingComponentBlockEntity component = this.printingComponent();
         return component == null ? FluidStack.EMPTY : component.consumeForPrinting(amount, action);
@@ -2838,7 +2842,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     }
 
     @Override
-    public CompoundTag getUpdateTag(HolderLookup.Provider provider) {
+    public CompoundTag getUpdateTag(HolderGetter.Provider provider) {
         TagValueOutput tag = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, provider);
         tag.store(TAG_MODEL, CompoundTag.CODEC, MoldingModelPersistence.save(this.model));
         tag.putLong(TAG_REVISION, this.revision);

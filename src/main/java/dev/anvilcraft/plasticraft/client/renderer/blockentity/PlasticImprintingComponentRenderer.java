@@ -6,8 +6,9 @@ import dev.anvilcraft.plasticraft.block.PlasticImprintingComponentBlock;
 import dev.anvilcraft.plasticraft.block.entity.PlasticImprintingComponentBlockEntity;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticBlockModel;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
-import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -26,7 +27,8 @@ public final class PlasticImprintingComponentRenderer extends PlasticBlockEntity
         if (state.getValue(PlasticImprintingComponentBlock.POWERED)) {
             pose.pushPose();
             pose.mulPose(MachineModelTransforms.facing(state.getValue(PlasticImprintingComponentBlock.FACING)));
-            PlasticBlockModel.render(pose.last(), geometry.getBuffer(Sheets.translucentBlockSheet()), SCREEN_MODEL.baked(),
+            PlasticBlockModel.render(pose.last(),
+                geometry.getBuffer(RenderTypes.entityTranslucentCull(TextureAtlas.LOCATION_BLOCKS)), SCREEN_MODEL.baked(),
                 1, 1, 1, LightCoordsUtil.FULL_BRIGHT, overlay);
             pose.popPose();
         }

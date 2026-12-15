@@ -6,7 +6,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.pip.PictureInPictureRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.state.gui.pip.PictureInPictureRenderState;
 import net.neoforged.neoforge.client.event.RegisterPictureInPictureRenderersEvent;
 import org.joml.Matrix3x2f;
@@ -30,19 +30,16 @@ public record PlasticGeometryPicture(PlasticRenderGeometry geometry, Matrix3x2f 
     }
 
     private static final class Renderer extends PictureInPictureRenderer<PlasticGeometryPicture> {
-        Renderer(MultiBufferSource.BufferSource buffers) {
-            super(buffers);
-        }
-
         @Override
         public Class<PlasticGeometryPicture> getRenderStateClass() {
             return PlasticGeometryPicture.class;
         }
 
         @Override
-        protected void renderToTexture(PlasticGeometryPicture picture, PoseStack pose) {
-            Minecraft.getInstance().gameRenderer.getLighting().setupFor(Lighting.Entry.ITEMS_3D);
-            picture.geometry.draw(pose, this.bufferSource, Minecraft.getInstance().gameRenderer.getGameRenderState().levelRenderState.cameraRenderState);
+        protected void renderToTexture(PlasticGeometryPicture picture, PoseStack pose, SubmitNodeCollector collector) {
+            Minecraft.getInstance().gameRenderer.lighting().setupFor(Lighting.Entry.ITEMS_3D);
+            picture.geometry.submit(pose, collector,
+                Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.cameraRenderState);
         }
 
         @Override

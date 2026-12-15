@@ -1,7 +1,7 @@
 package dev.anvilcraft.plasticraft.integration.jei;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
-import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
+import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.recipe.PlasticCatalysisHeat;
 import dev.dubhe.anvilcraft.integration.jei.util.JeiFluidUtil;
 import dev.dubhe.anvilcraft.integration.jei.util.JeiRenderHelper;
@@ -15,8 +15,8 @@ import mezz.jei.api.helpers.IGuiHelper;
 import mezz.jei.api.neoforge.NeoForgeTypes;
 import mezz.jei.api.recipe.IFocusGroup;
 import mezz.jei.api.recipe.RecipeIngredientRole;
-import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.category.IRecipeCategory;
+import mezz.jei.api.recipe.types.IRecipeType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -25,8 +25,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.neoforge.fluids.FluidInstance;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidType;
 
 import java.util.List;
 
@@ -46,13 +46,13 @@ public final class PlasticMeltCatalysisCategory implements IRecipeCategory<Plast
     private final IDrawable arrow;
 
     public PlasticMeltCatalysisCategory(IGuiHelper helper) {
-        this.icon = helper.createDrawableItemStack(new ItemStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get().getBucket()));
+        this.icon = helper.createDrawableItemStack(PlasticraftItems.UNIVERSAL_PLASTIC_MELT_BUCKET.asStack());
         this.slot = JeiRenderHelper.getSlotDefault(helper);
         this.arrow = JeiRenderHelper.getArrowOutput(helper);
     }
 
     @Override
-    public RecipeType<PlasticMeltCatalysisRecipe> getRecipeType() {
+    public IRecipeType<PlasticMeltCatalysisRecipe> getRecipeType() {
         return PlasticraftJeiPlugin.PLASTIC_MELT_CATALYSIS;
     }
 
@@ -77,7 +77,7 @@ public final class PlasticMeltCatalysisCategory implements IRecipeCategory<Plast
     }
 
     @Override
-    public Identifier getRegistryName(PlasticMeltCatalysisRecipe recipe) {
+    public Identifier getIdentifier(PlasticMeltCatalysisRecipe recipe) {
         return AnvilcraftPlasticraft.of("jei/plastic_melt_catalysis/"
             + BuiltInRegistries.FLUID.getKey(recipe.output()).getPath() + "/" + recipe.catalyst().location().getPath());
     }
@@ -85,12 +85,12 @@ public final class PlasticMeltCatalysisCategory implements IRecipeCategory<Plast
     @Override
     public void setRecipe(IRecipeLayoutBuilder builder, PlasticMeltCatalysisRecipe recipe, IFocusGroup focuses) {
         JeiFluidUtil.addFluidSlot(
-            builder, RecipeIngredientRole.INPUT, 24, FLUID_Y, 32, 32, FluidType.BUCKET_VOLUME, true,
-            List.of(new FluidStack(recipe.input(), FluidType.BUCKET_VOLUME))
+            builder, RecipeIngredientRole.INPUT, 24, FLUID_Y, 32, 32, FluidInstance.BUCKET_VOLUME, true,
+            List.of(new FluidStack(recipe.input(), FluidInstance.BUCKET_VOLUME))
         ).setCustomRenderer(NeoForgeTypes.FLUID_STACK, FLUID_RENDERER).setSlotName(INPUT_FLUID);
         JeiFluidUtil.addFluidSlot(
-            builder, RecipeIngredientRole.OUTPUT, 120, FLUID_Y, 32, 32, FluidType.BUCKET_VOLUME, true,
-            List.of(new FluidStack(recipe.output(), FluidType.BUCKET_VOLUME))
+            builder, RecipeIngredientRole.OUTPUT, 120, FLUID_Y, 32, 32, FluidInstance.BUCKET_VOLUME, true,
+            List.of(new FluidStack(recipe.output(), FluidInstance.BUCKET_VOLUME))
         ).setCustomRenderer(NeoForgeTypes.FLUID_STACK, FLUID_RENDERER).setSlotName(OUTPUT_FLUID);
         if (!recipe.environmentBlocks().isEmpty()) {
             builder.addSlot(RecipeIngredientRole.CRAFTING_STATION, 24, Math.round(ENVIRONMENT_Y))
@@ -101,7 +101,7 @@ public final class PlasticMeltCatalysisCategory implements IRecipeCategory<Plast
                 .addItemStacks(recipe.environmentStacks());
         }
         builder.addSlot(RecipeIngredientRole.CRAFTING_STATION, 80, 48)
-            .addIngredients(recipe.catalystIngredient())
+            .add(recipe.catalystIngredient())
             .addRichTooltipCallback((slotView, tooltip) -> {
                 tooltip.add(Component.translatable(TEXT_PREFIX + "not_consumed"));
                 tooltip.add(Component.translatable(TEXT_PREFIX + "variety"));

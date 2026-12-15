@@ -25,7 +25,7 @@ import java.util.function.Supplier;
 /** Plasticraft 的 NeoForge 数据附件注册入口。 */
 public final class PlasticraftAttachments {
     private static final DeferredRegister<AttachmentType<?>> ATTACHMENTS = DeferredRegister.create(
-        NeoForgeRegistries.ATTACHMENT_TYPES,
+        NeoForgeRegistries.Keys.ATTACHMENT_TYPES,
         AnvilcraftPlasticraft.MOD_ID
     );
 

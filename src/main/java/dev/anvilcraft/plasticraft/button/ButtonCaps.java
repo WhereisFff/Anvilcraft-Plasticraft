@@ -26,7 +26,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.sounds.BlockSoundSet;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -104,10 +104,10 @@ public final class ButtonCaps {
         }
         if (!level.isClientSide()) {
             var material = ItemStackTemplate.fromNonEmptyStack(stack).withCount(1);
-            SoundType sound;
+            BlockSoundSet sound;
             if (cap) {
                 set(button, ButtonCap.BASE, null, material);
-                sound = button.getBlockState().getSoundType();
+                sound = button.getBlockState().getSounds(level, pos, player);
             } else {
                 Block block = ((BlockItem) stack.getItem()).getBlock();
                 BlockPlaceContext context = new BlockPlaceContext(level, player, hand, stack, hit);
@@ -116,10 +116,11 @@ public final class ButtonCaps {
                 BlockState mounted = stack.getOrDefault(DataComponents.BLOCK_STATE, BlockItemStateProperties.EMPTY)
                     .apply(placement == null ? block.defaultBlockState() : placement);
                 set(button, ButtonCap.BASE, new MountedButtonBlock(mounted, material), null);
-                sound = mounted.getSoundType();
+                sound = mounted.getSounds(level, pos, player);
             }
             stack.consume(1, player);
-            level.playSound(null, pos, sound.getPlaceSound(), SoundSource.BLOCKS, sound.getVolume(), sound.getPitch());
+            sound.placeSound().ifPresent(event ->
+                level.playSound(null, pos, event, SoundSource.BLOCKS, sound.volume(), sound.pitch()));
         }
         return InteractionResult.SUCCESS;
     }

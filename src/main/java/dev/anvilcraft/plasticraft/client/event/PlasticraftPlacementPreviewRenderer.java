@@ -1,12 +1,10 @@
 package dev.anvilcraft.plasticraft.client.event;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.anvilcraft.lib.v2.cube.client.CubeSelection;
 import dev.anvilcraft.lib.v2.cube.client.OutlineRenderer;
 import dev.anvilcraft.lib.v2.cube.client.SelectionPart;
 import dev.anvilcraft.lib.v2.cube.geometry.PackedOutline;
-import dev.anvilcraft.lib.v2.rendering.projection.ProjectionRenderer;
 import dev.anvilcraft.lib.v2.rendering.projection.ProjectionScene;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.CondenserTowerBlock;
@@ -14,6 +12,7 @@ import dev.anvilcraft.plasticraft.block.PlasticMoldingChamberBlock;
 import dev.anvilcraft.plasticraft.block.PlasticMoldingChamberStructure;
 import dev.anvilcraft.plasticraft.block.entity.Plastic3DPrintingComponentBlockEntity;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticVertexSource;
 import dev.anvilcraft.plasticraft.client.selection.MachineBlockSelection;
 import dev.anvilcraft.plasticraft.client.selection.MultipartPlacementOutline;
 import dev.anvilcraft.plasticraft.client.selection.PlasticSelectionGeometry;
@@ -23,15 +22,15 @@ import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.PlasticSurfaceUse;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.item.AbstractPlasticEntityItem;
-import dev.anvilcraft.plasticraft.item.PlasticMoldingComponentItem;
 import dev.anvilcraft.plasticraft.item.PlasticMoldingChamberItem;
+import dev.anvilcraft.plasticraft.item.PlasticMoldingComponentItem;
 import dev.dubhe.anvilcraft.building.BuildingRodService;
 import dev.dubhe.anvilcraft.item.BuildingRodItem;
 import dev.dubhe.anvilcraft.util.PlacementInteractions;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
@@ -56,7 +55,6 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ExtractLevelRenderStateEvent;
 import net.neoforged.neoforge.client.event.ModelEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import org.jspecify.annotations.Nullable;
@@ -69,7 +67,7 @@ import java.util.Map;
 /** 使用砧库绘制机器和实体的放置预览，预览对象始终不加入世界。 */
 @EventBusSubscriber(modid = AnvilcraftPlasticraft.MOD_ID, value = Dist.CLIENT)
 public final class PlasticraftPlacementPreviewRenderer {
-    private static final ProjectionRenderer GHOST = new ProjectionRenderer();
+    private static @Nullable PlasticRenderGeometry ghost;
     private static final Map<Direction, SelectionPart> REGIONS = new EnumMap<>(Direction.class);
     private static @Nullable ClientLevel cachedLevel;
     private static @Nullable PlacementKey cachedKey;
@@ -105,7 +103,7 @@ public final class PlasticraftPlacementPreviewRenderer {
         update(minecraft.level, context);
         Preview current = preview;
         if (current == null) {
-            GHOST.close();
+            ghost = null;
             return;
         }
         PoseStack pose = new PoseStack();
@@ -114,13 +112,18 @@ public final class PlasticraftPlacementPreviewRenderer {
         event.getRenderState().setRenderData(GEOMETRY, buffers);
         if (mode == PlacementPreviewMode.GHOST) {
             int alpha = (int) (255 * AnvilcraftPlasticraft.CLIENT_CONFIG.placementPreviewGhostOpacity);
-            if (ghostDirty || !GHOST.isValid() || ghostAlpha != alpha) {
-                rebuildGhost(minecraft.level, context, current, alpha);
+            if (ghostDirty || ghost == null || ghostAlpha != alpha) {
+                ghost = buildGhost(minecraft.level, context, current, event.getRenderState().cameraRenderState, alpha);
+                ghostAlpha = alpha;
+                ghostDirty = false;
             }
-            event.getRenderState().setRenderData(GHOST_ORIGIN, current.origin());
-        }
-        if (mode != PlacementPreviewMode.GHOST && GHOST.isValid()) {
-            GHOST.close();
+            BlockPos origin = current.origin();
+            pose.pushPose();
+            pose.translate(origin.getX() - camera.x, origin.getY() - camera.y, origin.getZ() - camera.z);
+            buffers.nested(pose, ghost::submit);
+            pose.popPose();
+        } else {
+            ghost = null;
         }
         if (mode == PlacementPreviewMode.OUTLINE || !current.valid()) {
             renderOutlines(pose, buffers, camera, current.outlines(), current.valid());
@@ -130,35 +133,10 @@ public final class PlasticraftPlacementPreviewRenderer {
         }
     }
 
-    private static final ContextKey<BlockPos> GHOST_ORIGIN = new ContextKey<>(AnvilcraftPlasticraft.of("machine_ghost_origin"));
-
-    @SubscribeEvent
-    public static void drawGhost(RenderLevelStageEvent.AfterTranslucentBlocks event) {
-        var state = event.getLevelRenderState();
-        var origin = state.getRenderData(GHOST_ORIGIN);
-        if (origin == null || !GHOST.isValid()) {
-            return;
-        }
-        var matrices = RenderSystem.getModelViewStack();
-        matrices.pushMatrix().identity();
-        var pose = event.getPoseStack();
-        pose.pushPose();
-        try {
-            pose.setIdentity();
-            pose.mulPose(event.getModelViewMatrix());
-            var camera = state.cameraRenderState.pos;
-            pose.translate(origin.getX() - camera.x, origin.getY() - camera.y, origin.getZ() - camera.z);
-            GHOST.render(pose, state.cameraRenderState);
-        } finally {
-            pose.popPose();
-            matrices.popMatrix();
-        }
-    }
-
     private static @Nullable UseOnContext placementContext(Minecraft minecraft) {
         var player = minecraft.player;
         ClientLevel level = minecraft.level;
-        if (player == null || level == null || player.isSpectator() || minecraft.options.hideGui || minecraft.screen != null
+        if (player == null || level == null || player.isSpectator() || minecraft.gui.hud.isHidden() || minecraft.gui.screen() != null
             || BuildingRodItem.isHeld(player)) {
             return null;
         }
@@ -312,7 +290,9 @@ public final class PlasticraftPlacementPreviewRenderer {
         return parts;
     }
 
-    private static void rebuildGhost(ClientLevel level, UseOnContext context, Preview current, int alpha) {
+    private static PlasticRenderGeometry buildGhost(
+        ClientLevel level, UseOnContext context, Preview current, CameraRenderState camera, int alpha
+    ) {
         ProjectionScene scene = new ProjectionScene(level, current.origin());
         for (Cell cell : current.blocks()) {
             BlockPos local = cell.pos().subtract(current.origin());
@@ -328,24 +308,14 @@ public final class PlasticraftPlacementPreviewRenderer {
             }
             scene.put(local, cell.state(), blockEntity);
         }
-        if (current.entity() != null && context.getItemInHand().getItem() instanceof AbstractPlasticEntityItem<?> item) {
-            AbstractPlasticEntity ghost = item.createPlacementEntity(level, context.getPlayer(), context.getItemInHand(), hit(context));
-            if (ghost != null) {
-                ghost.setPos(ghost.position().subtract(Vec3.atLowerCornerOf(current.origin())));
-                ghost.setOldPosAndRot();
-                scene.addEntity(ghost);
-            }
-        }
-        GHOST.rebuild(scene, alpha);
-        ghostAlpha = alpha;
-        ghostDirty = false;
+        return PlacementGhost.extract(scene, current.blocks(), current.entity(), current.origin(), camera, alpha);
     }
 
     private static BlockHitResult hit(UseOnContext context) {
         return new BlockHitResult(context.getClickLocation(), context.getClickedFace(), context.getClickedPos(), false);
     }
 
-    private static void renderOutlines(PoseStack pose, MultiBufferSource buffers, Vec3 camera,
+    private static void renderOutlines(PoseStack pose, PlasticVertexSource buffers, Vec3 camera,
                                        List<Outline> outlines, boolean valid) {
         float alpha = (float) AnvilcraftPlasticraft.CLIENT_CONFIG.placementPreviewOutlineOpacity;
         for (Outline outline : outlines) {
@@ -359,7 +329,7 @@ public final class PlasticraftPlacementPreviewRenderer {
                 if (lines == geometry.fallbackOutline() && outline.initial() != null) {
                     lines = outline.initial();
                 }
-                OutlineRenderer.render(pose, buffers.getBuffer(RenderTypes.lines()),
+                OutlineRenderer.render(pose, buffers.getBuffer(RenderTypes.linesTranslucentNoDepthWrite()),
                     lines.forView(outline.part().localPosition(camera.subtract(outline.origin()))),
                     1, valid ? 1 : 0.2f, valid ? 1 : 0.2f, alpha);
             } finally {
@@ -385,7 +355,7 @@ public final class PlasticraftPlacementPreviewRenderer {
     }
 
     private static void clear() {
-        GHOST.close();
+        ghost = null;
         preview = null;
         cachedLevel = null;
         cachedKey = null;

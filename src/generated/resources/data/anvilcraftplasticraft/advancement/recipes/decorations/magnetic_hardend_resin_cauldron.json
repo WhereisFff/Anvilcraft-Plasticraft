@@ -23,7 +23,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:magnetic_hardend_resin_cauldron"
+        "recipes": "anvilcraftplasticraft:magnetic_hardend_resin_cauldron"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

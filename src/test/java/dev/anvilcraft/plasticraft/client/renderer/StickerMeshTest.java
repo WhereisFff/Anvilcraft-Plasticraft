@@ -1,19 +1,32 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.imprint.StickerSurface;
+import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.feature.CustomFeatureRenderer;
+import net.minecraft.client.renderer.oit.OitStage;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.EntityRenderPipelineVariant;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -85,7 +98,7 @@ class StickerMeshTest {
 
     @Test
     void transparentLayersRespectTheStickerPlane() {
-        var paint = StickerRenderTypes.FRONT.type(TextureAtlas.LOCATION_BLOCKS, true, true);
+        var paint = StickerRenderTypes.FRONT.type(TextureAtlas.LOCATION_BLOCKS, false, true);
         var glass = RenderTypes.lines();
         var liquid = RenderTypes.debugFilledBox();
         var shellFace = layer(glass, 0);
@@ -101,13 +114,106 @@ class StickerMeshTest {
                 group -> group.forEach(polygon -> order.add(polygon.type())));
             assertEquals(List.of(liquid, paint, glass), order, "前方的透明壳面应盖住凹陷处的贴纸");
         }
-        var front = StickerRenderTypes.FRONT.type(TextureAtlas.LOCATION_BLOCKS, true, false).pipeline();
-        var back = StickerRenderTypes.BACK.type(TextureAtlas.LOCATION_BLOCKS, true, false).pipeline();
+        var front = StickerRenderTypes.FRONT.type(TextureAtlas.LOCATION_BLOCKS, true, false).nonOitPipeline;
+        var back = StickerRenderTypes.BACK.type(TextureAtlas.LOCATION_BLOCKS, true, false).nonOitPipeline;
         assertTrue(front.isCull() && back.isCull(), "不透明底材和颜料必须分别剔除背面");
         var frontDepth = Objects.requireNonNull(front.getDepthStencilState());
         var backDepth = Objects.requireNonNull(back.getDepthStencilState());
-        assertTrue(frontDepth.depthBiasConstant() < backDepth.depthBiasConstant() && backDepth.depthBiasConstant() < 0,
+        assertTrue(frontDepth.depthBiasConstant() > backDepth.depthBiasConstant() && backDepth.depthBiasConstant() > 0,
             "同一深度采样值下，正面、背面和宿主必须可区分");
+    }
+
+    @Test
+    void stickerOitStagesShareCoverageAndKeepOpaqueDepth() {
+        for (var side : StickerRenderTypes.values()) {
+            var translucent = side.type(TextureAtlas.LOCATION_BLOCKS, false, true);
+            var ordinary = translucent.nonOitPipeline;
+            var opaqueDepth = Objects.requireNonNull(side.type(TextureAtlas.LOCATION_BLOCKS,
+                true, false).nonOitPipeline.getDepthStencilState());
+            assertTrue(opaqueDepth.writeDepth());
+            for (var stage : OitStage.values()) {
+                var pipeline = Objects.requireNonNull(translucent.state.pipelineProvider.apply(stage));
+                var depth = Objects.requireNonNull(pipeline.getDepthStencilState());
+                assertFalse(depth.writeDepth(), "透明贴纸不得阻挡后方玻璃和流体");
+                assertEquals(opaqueDepth.depthBiasConstant(), depth.depthBiasConstant());
+                assertEquals(ordinary.getShaderDefines().values().get("ALPHA_CUTOUT"),
+                    pipeline.getShaderDefines().values().get("ALPHA_CUTOUT"));
+                var reference = RenderPipelines.entity(new RenderPipelines.EntityParameters(
+                    EntityRenderPipelineVariant.TRANSLUCENT_CULL, stage));
+                assertEquals(reference.getColorTargetStates(), pipeline.getColorTargetStates());
+                assertEquals(reference.getShaderDefines().flags(), pipeline.getShaderDefines().flags());
+                assertTrue(pipeline.getBindGroupLayouts().containsAll(reference.getBindGroupLayouts()));
+            }
+        }
+    }
+
+    @Test
+    void worldShellOrderSurvivesMaterialBatchingWithoutOit() {
+        var shell = ClearPlasticRenderTypes.molded(TextureAtlas.LOCATION_BLOCKS);
+        var water = RenderTypes.translucentMovingBlock();
+        var geometry = new PlasticRenderGeometry();
+        for (RenderType type : List.of(shell, water, shell)) {
+            geometry.getBuffer(type).addVertex(0, 0, 0);
+        }
+        var classic = new SubmitNodeStorage();
+        geometry.submitWorldLayers(new PoseStack(), classic, new CameraRenderState());
+        assertEquals(List.of(shell, water, shell), submittedTypes(classic), "普通混合不能跨液面合并前后两段壳体");
+
+        var oit = new SubmitNodeStorage();
+        oit.setUseImprovedTransparency(true);
+        geometry.submitWorldLayers(new PoseStack(), oit, new CameraRenderState());
+        var phase = oit.order(0).oitTranslucent;
+        var merged = new ArrayList<RenderType>();
+        phase.sortInto((node, ordered) -> merged.add(((CustomFeatureRenderer.Submit) node).renderType()));
+        assertEquals(2, Collections.frequency(merged, shell));
+        assertEquals(1, Collections.frequency(merged, water));
+    }
+
+    @Test
+    void cachedGhostKeepsBothStickerFacesWhenTheCameraMoves() {
+        if (!RenderSystem.isOnRenderThread()) {
+            RenderSystem.initRenderThread();
+        }
+        var front = StickerRenderTypes.FRONT.type(TextureAtlas.LOCATION_BLOCKS, false, true);
+        var back = StickerRenderTypes.BACK.type(TextureAtlas.LOCATION_BLOCKS, false, true);
+        var geometry = new PlasticRenderGeometry();
+        for (var type : List.of(front, back)) {
+            for (var position : List.of(Vec3.ZERO, EAST, EAST.add(UP), UP)) {
+                geometry.getBuffer(type).addVertex(position.toVector3f()).setColor(INK).setNormal(0, 0, type == front ? 1 : -1);
+            }
+        }
+        for (int z : new int[]{-2, 2, -2}) {
+            var pose = new PoseStack();
+            pose.translate(0, 0, z);
+            var storage = new SubmitNodeStorage();
+            geometry.submit(pose, storage, new CameraRenderState());
+            assertEquals(List.of(z < 0 ? front : back), submittedTypes(storage));
+        }
+    }
+
+    @Test
+    void clippedSpecialGlintInterpolatesItsTextureCoordinates() {
+        var type = RenderTypes.itemTranslucentGlintSpecial(TextureAtlas.LOCATION_BLOCKS);
+        var a = new StickerLayers.Vertex(Vec3.ZERO, INK, 0, 0, 0, 0, UP, 0.25f, 0.5f);
+        var b = new StickerLayers.Vertex(EAST, INK, 1, 0, 0, 0, UP, 0.75f, 1);
+        var mid = a.between(b, 0.5);
+        var polygon = new StickerLayers.Polygon(type, List.of(mid, b, a, a));
+        try (var memory = new ByteBufferBuilder(4096)) {
+            var vertices = new BufferBuilder(memory, type.primitiveTopology(), type.format());
+            polygon.emit(new PoseStack().last(), vertices, new Vector3f(), new Vector3f());
+            try (var mesh = vertices.buildOrThrow()) {
+                var data = mesh.vertexBuffer().order(ByteOrder.nativeOrder());
+                int uv = Objects.requireNonNull(type.format().getElement(DefaultVertexFormat.UV3_SEMANTIC_NAME)).offset();
+                assertEquals(0.5f, data.getFloat(uv));
+                assertEquals(0.75f, data.getFloat(uv + Float.BYTES));
+            }
+        }
+    }
+
+    private static List<RenderType> submittedTypes(SubmitNodeStorage storage) {
+        var types = new ArrayList<RenderType>();
+        storage.drainPhases(phase -> phase.sortInto((node, ordered) -> types.add(((CustomFeatureRenderer.Submit) node).renderType())));
+        return types;
     }
 
     private static StickerLayers.Polygon layer(RenderType type, double depth) {

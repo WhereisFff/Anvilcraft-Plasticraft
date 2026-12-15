@@ -91,7 +91,7 @@ abstract class ItemCacheMixin {
     ) {
         BlockPos cell = CauldronImpactRecipeProcessor.activeRecipeTargetCell();
         if (cell == null) return Map.entry(Set.of(), Set.of());
-        Vec3 anchor = cell.getCenter();
+        Vec3 anchor = Vec3.atCenterOf(cell);
         Set<ICacheElement> inputs = new LinkedHashSet<>();
         Set<ICacheElement> outputs = new LinkedHashSet<>();
         // 复用砧库的物理槽索引与范围登记，让重复扩展范围仍共用同一份事务库存。

@@ -33,7 +33,7 @@ abstract class ButtonInputMixin {
     private static void plasticraft$adjustMounted(InputEvent.InteractionKeyMappingTriggered event,
                                                   CallbackInfo ci) {
         var client = Minecraft.getInstance();
-        if (!event.isUseItem() || client.level == null || client.player == null || client.screen != null
+        if (!event.isUseItem() || client.level == null || client.player == null || client.gui.screen() != null
             || !client.isWindowActive() || !client.player.isAlive() || client.player.isSpectator() || client.player.isShiftKeyDown()
             || !(client.hitResult instanceof BlockHitResult hit)
             || !(client.level.getBlockEntity(hit.getBlockPos()) instanceof BigRedButtonBlockEntity button)) {

@@ -227,7 +227,7 @@ class StickerRenderBenchmarkTest {
         var atlas = new StickerAtlas(64, new Pages());
         var back = StickerRenderTypes.BACK.type(TextureAtlas.LOCATION_BLOCKS, true, false);
         try (var buffer = new ByteBufferBuilder(4096)) {
-            var builder = new BufferBuilder(buffer, back.mode(), back.format());
+            var builder = new BufferBuilder(buffer, back.primitiveTopology(), back.format());
             var others = new PlasticRenderGeometry();
             var mesh = EntityStickerRenderer.bake(List.of(top), atlas,
                 substrate -> new EntityStickerRenderer.Texture(TextureAtlas.LOCATION_BLOCKS, 0, 0, 1, 1, null), List.of(thin));

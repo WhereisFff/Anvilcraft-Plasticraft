@@ -57,7 +57,7 @@ public final class FluidVaporParticle extends SingleQuadParticle {
     }
 
     private void setFluidColor(FluidStack fluid) {
-        int tint = fluid.is(Fluids.WATER) || fluid.is(Fluids.FLOWING_WATER)
+        int tint = fluid.is(Fluids.WATER)
             ? 0xFFFFFFFF
             : FluidRenderOpacity.tint(fluid);
         this.setColor(

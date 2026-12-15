@@ -180,7 +180,7 @@ public final class MoldedLargeCauldronRecipes {
                     continue;
                 }
                 if (context == null) {
-                    context = new InWorldRecipeContext(level, cell.getCenter().add(0, 0.5, 0), anvil);
+                    context = new InWorldRecipeContext(level, Vec3.atCenterOf(cell).add(0, 0.5, 0), anvil);
                 }
                 if (!recipe.matches(context, level)) {
                     continue;
@@ -218,7 +218,7 @@ public final class MoldedLargeCauldronRecipes {
             return List.of(CauldronImpactRecipeProcessor.defaultRecipePotCell(pot, position));
         }
         Vec3 input = MoldedLargeCauldronInteraction.inputPosition(pot, slot).add(position.subtract(pot.position()));
-        return helpers.stream().sorted(Comparator.comparingDouble(pos -> pos.getCenter().distanceToSqr(input)))
+        return helpers.stream().sorted(Comparator.comparingDouble(pos -> Vec3.atCenterOf(pos).distanceToSqr(input)))
             .map(BlockPos::above).toList();
     }
 
@@ -277,7 +277,7 @@ public final class MoldedLargeCauldronRecipes {
             if (starting.is(Items.LAPIS_LAZULI) && !helpers.isEmpty()) {
                 Vec3 center = MoldedLargeCauldronInteraction.inputPosition(pot, slot);
                 heater = helpers.stream().filter(pos -> heating(level.getBlockState(pos)))
-                    .min(Comparator.comparingDouble(pos -> pos.getCenter().distanceToSqr(center))).orElse(null);
+                    .min(Comparator.comparingDouble(pos -> Vec3.atCenterOf(pos).distanceToSqr(center))).orElse(null);
             }
             ItemStack stack = input.getStackInSlot(slot);
             if (stack.isEmpty()) {

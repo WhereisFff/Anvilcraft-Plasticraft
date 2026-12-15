@@ -4,6 +4,7 @@ import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import net.minecraft.core.BlockPos;
@@ -17,7 +18,6 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForgeMod;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
@@ -44,12 +44,12 @@ public final class HardenedResinCauldronFluidHazardGameTests {
         HardenedResinCauldronEntity cauldron = createCauldron(helper, new Vec3(x + 0.5D, 2.0D, 3.5D));
         FluidStack lava = new FluidStack(Fluids.LAVA, HardenedResinCauldronEntity.CAPACITY);
 
-        int simulated = PlasticraftTestData.fluids(cauldron.getFluidHandler()).fill(lava, IFluidHandler.FluidAction.SIMULATE);
+        int simulated = PlasticraftTestData.fluids(cauldron.getFluidHandler()).fill(lava, FluidTransfer.SIMULATE);
         check(simulated == HardenedResinCauldronEntity.CAPACITY, "lava fill simulation returned the wrong amount");
         check(!cauldron.isRemoved(), "lava fill simulation burned the cauldron");
         check(PlasticraftTestData.fluids(cauldron.getFluidHandler()).getFluidInTank(0).isEmpty(), "lava fill simulation changed the tank");
 
-        int filled = PlasticraftTestData.fluids(cauldron.getFluidHandler()).fill(lava, IFluidHandler.FluidAction.EXECUTE);
+        int filled = PlasticraftTestData.fluids(cauldron.getFluidHandler()).fill(lava, FluidTransfer.EXECUTE);
         check(filled == HardenedResinCauldronEntity.CAPACITY, "executed lava fill returned the wrong amount");
         check(!cauldron.isRemoved(), "executed lava fill burned the cauldron");
         cauldron.tick();
@@ -104,7 +104,7 @@ public final class HardenedResinCauldronFluidHazardGameTests {
 
         int filled = PlasticraftTestData.fluids(bonded.getFluidHandler()).fill(
             new FluidStack(Fluids.LAVA, HardenedResinCauldronEntity.CAPACITY),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         );
         check(filled == HardenedResinCauldronEntity.CAPACITY, "bonded cauldron rejected lava");
         bonded.tickFunctionalEntity();
@@ -130,7 +130,7 @@ public final class HardenedResinCauldronFluidHazardGameTests {
         check(level.addFreshEntity(cauldron), "failed to add sideways hardened resin cauldron");
         int filled = PlasticraftTestData.fluids(cauldron.getFluidHandler()).fill(
             new FluidStack(NeoForgeMod.MILK.get(), HardenedResinCauldronEntity.CAPACITY),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         );
         check(filled == HardenedResinCauldronEntity.CAPACITY, "cauldron rejected milk");
 
@@ -159,7 +159,7 @@ public final class HardenedResinCauldronFluidHazardGameTests {
         return cauldron;
     }
 
-    private static void checkStoredLava(IFluidHandler handler, String carrier) {
+    private static void checkStoredLava(PlasticraftTestData.FluidsView handler, String carrier) {
         FluidStack stored = handler.getFluidInTank(0);
         check(stored.is(Fluids.LAVA) && stored.getAmount() == HardenedResinCauldronEntity.CAPACITY,
             carrier + " did not retain its lava");

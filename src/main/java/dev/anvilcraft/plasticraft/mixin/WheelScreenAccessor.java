@@ -17,9 +17,6 @@ public interface WheelScreenAccessor {
     @Invoker("selectedEntryIndex")
     int plasticraft$selectedEntryIndex();
 
-    @Invoker("selectFocusEntry")
-    void plasticraft$selectFocusEntry(int index);
-
     @Accessor("wheelWidget")
     @Nullable WheelWidget plasticraft$widget();
 }

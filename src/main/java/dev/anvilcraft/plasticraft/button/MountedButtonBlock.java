@@ -12,7 +12,6 @@ import dev.dubhe.anvilcraft.init.item.ModItemTags;
 import dev.dubhe.anvilcraft.item.tool.AnvilHammerItem;
 import net.minecraft.core.component.DataComponentGetter;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStackTemplate;
@@ -33,7 +32,7 @@ public record MountedButtonBlock(BlockState state, ItemStackTemplate material, C
         ChromaticButtonMode.CODEC.optionalFieldOf("mode", ChromaticButtonMode.FLOWING).forGetter(MountedButtonBlock::mode)
     ).apply(instance, MountedButtonBlock::new));
     public static final StreamCodec<RegistryFriendlyByteBuf, MountedButtonBlock> STREAM_CODEC = StreamCodec.composite(
-        ByteBufCodecs.idMapper(Block.BLOCK_STATE_REGISTRY), MountedButtonBlock::state,
+        Block.BLOCK_STATE_REGISTRY_STREAM_CODEC, MountedButtonBlock::state,
         ItemStackTemplate.STREAM_CODEC, MountedButtonBlock::material,
         ChromaticButtonMode.STREAM_CODEC, MountedButtonBlock::mode, MountedButtonBlock::new
     );

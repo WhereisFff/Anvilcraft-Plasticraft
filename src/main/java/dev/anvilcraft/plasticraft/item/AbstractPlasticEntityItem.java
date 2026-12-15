@@ -7,6 +7,7 @@ import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticStorageHandle;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -30,6 +31,7 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /** 所有实体化塑料制品共用的六面放置流程。 */
@@ -103,7 +105,6 @@ public abstract class AbstractPlasticEntityItem<E extends AbstractPlasticEntity>
         }
         PlasticEntityOrientation orientation = entity.getOrientation();
         Vec3 position = entity.position();
-        BlockState state = entity.getBlockState();
         if (!entity.plasticraft$canOccupy(orientation, position)) {
             return InteractionResult.FAIL;
         }
@@ -112,14 +113,9 @@ public abstract class AbstractPlasticEntityItem<E extends AbstractPlasticEntity>
             if (!level.addFreshEntity(entity)) {
                 return InteractionResult.FAIL;
             }
-            level.playSound(
-                null,
-                BlockPos.containing(position),
-                this.placementSound(state),
-                SoundSource.BLOCKS,
-                0.72F,
-                1.08F + level.getRandom().nextFloat() * 0.12F
-            );
+            this.placementSound(level).ifPresent(sound ->
+                level.playSound(null, BlockPos.containing(position), sound, SoundSource.BLOCKS,
+                    0.72F, 1.08F + level.getRandom().nextFloat() * 0.12F));
             level.gameEvent(player, GameEvent.ENTITY_PLACE, position);
             if (player != null) {
                 stack.consume(1, player);
@@ -176,8 +172,8 @@ public abstract class AbstractPlasticEntityItem<E extends AbstractPlasticEntity>
         return entity;
     }
 
-    protected SoundEvent placementSound(BlockState displayState) {
-        return SoundEvents.BONE_BLOCK_PLACE;
+    protected Optional<Holder<SoundEvent>> placementSound(Level level) {
+        return SoundEvents.BONE_BLOCK.placeSound();
     }
 
     protected BlockState prepareDisplayState(ItemStack stack, BlockState state) {

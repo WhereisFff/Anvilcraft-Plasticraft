@@ -1,6 +1,5 @@
 package dev.anvilcraft.plasticraft.block;
 
-import com.mojang.serialization.MapCodec;
 import dev.anvilcraft.lib.v2.recipe.cache.BlockCache;
 import dev.anvilcraft.plasticraft.block.entity.HighHeatFuelCauldronBlockEntity;
 import dev.anvilcraft.plasticraft.fluid.LayeredCauldronFluids;
@@ -23,7 +22,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.InsideBlockEffectApplier;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -52,11 +51,6 @@ public class HighHeatFuelCauldronBlock extends Layered4LevelCauldronBlock implem
     public HighHeatFuelCauldronBlock(Properties properties) {
         super(properties, INTERACTIONS);
         this.registerDefaultState(this.stateDefinition.any().setValue(LEVEL, 1).setValue(IGNITED, false));
-    }
-
-    @Override
-    protected MapCodec<? extends HighHeatFuelCauldronBlock> codec() {
-        return simpleCodec(HighHeatFuelCauldronBlock::new);
     }
 
     @Override
@@ -173,7 +167,7 @@ public class HighHeatFuelCauldronBlock extends Layered4LevelCauldronBlock implem
             return;
         }
         if (!canIgnite(state)) return;
-        if (entity.getType() == EntityType.ARROW && entity.isOnFire()) {
+        if (entity.getType() == EntityTypes.ARROW && entity.isOnFire()) {
             ignite(level, pos, state);
             return;
         }

@@ -7,9 +7,11 @@ import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityCollisionBox;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityCollisionShapes;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticEntityPhysics;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.item.ResinAnvilHammerItem;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import dev.anvilcraft.plasticraft.molding.product.MoldedItemSlots;
 import dev.anvilcraft.plasticraft.recipe.CauldronImpactRecipeProcessor;
 import dev.anvilcraft.plasticraft.recipe.PlasticOilCatalysis;
 import dev.dubhe.anvilcraft.api.fluid.network.FluidNetworkManager;
@@ -33,6 +35,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.stats.Stats;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
+import net.minecraft.util.Prediction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
@@ -56,8 +59,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.ResourceHandlerUtil;
 import net.neoforged.neoforge.transfer.fluid.FluidUtil;
@@ -67,8 +68,8 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * 实体炼药锅的共享实现。出料口、点燃、流体网络、物品吞吐与落砧配方接触判定对硬化树脂锅和
@@ -283,7 +284,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         this.entityData.set(OUTLET_SIDE, directionId);
         this.retryOutput = direction != null;
         this.needsSync = true;
-        this.hurtMarked = true;
+        this.syncVelocity = true;
         if (!this.restoringData) this.bondedDataDirty = true;
     }
 
@@ -444,7 +445,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         if (this.entityData.get(IGNITED) == next) return;
         this.entityData.set(IGNITED, next);
         this.needsSync = true;
-        this.hurtMarked = true;
+        this.syncVelocity = true;
         if (!this.restoringData) this.bondedDataDirty = true;
     }
 
@@ -479,7 +480,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
                 for (int slot = 0; slot < handler.size(); slot++) {
                     ItemStack stack = ItemUtil.getStack(handler, slot);
                     if (stack.is(ModItemTags.FIRE_STARTER)) {
-                        IItemHandler.of(handler).extractItem(slot, 1, false);
+                        MoldedItemSlots.extractStack(handler, slot, 1, false);
                         this.anvilcraft$setIgnited(true);
                         return;
                     }
@@ -710,7 +711,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
                 melt.setColor(PlasticMeltColor.get(fluid));
             }
         }
-        IFluidHandler.of(this.plasticraft$bottomFluidAccess()).drain(fluid.getAmount(), IFluidHandler.FluidAction.EXECUTE);
+        FluidTransfer.EXECUTE.drain(this.plasticraft$bottomFluidAccess(), fluid.getAmount());
     }
 
     private BlockPos openingTargetPosition() {
@@ -787,7 +788,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
             return;
         }
 
-        double contactFraction = Mth.clamp(startGap / closingDistance, 0, 1);
+        double contactFraction = Math.clamp(startGap / closingDistance, 0, 1);
         Vec3 contactPotPosition = potStartPosition.lerp(potEndPosition, contactFraction);
         Vec3 contactAnvilPosition = anvilStartPosition.lerp(anvilEndPosition, contactFraction);
         Vec3 relativeOffset = contactPotPosition.subtract(this.position()).subtract(contactAnvilPosition.subtract(anvil.position()));
@@ -1033,7 +1034,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
             List<ItemStack> extracted = this.extractAllStacks();
             if (extracted.isEmpty()) return InteractionResult.PASS;
             for (ItemStack stack : extracted) {
-                player.getInventory().placeItemBackInInventory(stack);
+                player.getInventory().placeItemBackInInventory(stack, Prediction.SERVER_ONLY);
             }
             return InteractionResult.CONSUME;
         }
@@ -1049,7 +1050,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
 
     private boolean tryFluidInteraction(Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
-        boolean interacted = FluidUtil.interactWithFluidHandler(player, hand, this.blockPosition(), this.getFluidHandler());
+        boolean interacted = FluidUtil.interactWithFluidHandler(player, hand, this.blockPosition(), this.getFluidHandler(), null);
         if (interacted && !this.level().isClientSide()) {
             player.awardStat(Stats.ITEM_USED.get(stack.getItem()));
             this.spillFluidIfNeeded();
@@ -1201,7 +1202,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
             if (targets == null || targets.isEmpty()) {
                 if (this.isOutletBlocked(outletDirection)) return;
                 for (int slot = 0; slot < this.cauldronOutputHandler().size(); slot++) {
-                    ItemStack stack = IItemHandler.of(this.cauldronOutputHandler()).extractItem(slot, Integer.MAX_VALUE, false);
+                    ItemStack stack = MoldedItemSlots.extractStack(this.cauldronOutputHandler(), slot, Integer.MAX_VALUE, false);
                     if (!stack.isEmpty()) this.popResourceFromOutlet(outletDirection, stack);
                 }
                 return;

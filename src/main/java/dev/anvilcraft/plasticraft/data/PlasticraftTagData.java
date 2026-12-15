@@ -10,6 +10,7 @@ import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.init.block.ModFluidTags;
 import dev.dubhe.anvilcraft.init.item.ModItems;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 
@@ -48,7 +49,7 @@ public final class PlasticraftTagData {
             // 树脂催化剂的材料种子；合成和锻造产生的后续制品由运行时配方闭包补齐。
             provider.tag(PlasticraftItemTags.RESIN_ITEMS).add(
                 ModItems.RESIN.asItem(),
-                ModItems.HARDEND_RESIN.asItem(),
+                ModItems.HARDENED_RESIN.asItem(),
                 ModBlocks.RESIN_BLOCK.asItem(),
                 PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asItem(),
                 PlasticraftBlocks.HIGH_VISCOSITY_RESIN_BLOCK.asItem(),
@@ -177,12 +178,13 @@ public final class PlasticraftTagData {
     }
 
     private static void registerFluidTags() {
-        // 高热燃料的静止与流动流体都属于 AnvilCraft 可点燃流体。
-        AnvilcraftPlasticraft.REGISTRUM.addDataGenerator(ProviderType.FLUID_TAGS, provider -> provider
-            .tag(ModFluidTags.IGNITABLE)
-            .add(
+        AnvilcraftPlasticraft.REGISTRUM.addDataGenerator(ProviderType.FLUID_TAGS, provider -> {
+            provider.tag(ModFluidTags.IGNITABLE).add(PlasticraftFluids.HIGH_HEAT_FUEL.get());
+            provider.tag(FluidTags.SWIMMABLE).add(
                 PlasticraftFluids.HIGH_HEAT_FUEL.get(),
-                PlasticraftFluids.FLOWING_HIGH_HEAT_FUEL.get()
-            ));
+                PlasticraftFluids.PLASTIC_OIL.get(),
+                PlasticraftFluids.CRUDE_OIL_ACID.get()
+            );
+        });
     }
 }

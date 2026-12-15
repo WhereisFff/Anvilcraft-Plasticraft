@@ -1,9 +1,10 @@
 package dev.anvilcraft.plasticraft.block.entity;
 
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
@@ -15,7 +16,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
 
 /** 保存单件打印制品所需的塑料熔体，并只允许下方成型舱驱动转移。 */
@@ -55,11 +55,11 @@ public final class Plastic3DPrintingComponentBlockEntity extends BlockEntity {
         return this.tank.getFluidAmount();
     }
 
-    public int fillFromChamber(FluidStack resource, IFluidHandler.FluidAction action) {
+    public int fillFromChamber(FluidStack resource, FluidTransfer action) {
         return this.tank.fill(resource, action);
     }
 
-    public FluidStack consumeForPrinting(int amount, IFluidHandler.FluidAction action) {
+    public FluidStack consumeForPrinting(int amount, FluidTransfer action) {
         return this.tank.drain(amount, action);
     }
 
@@ -80,7 +80,7 @@ public final class Plastic3DPrintingComponentBlockEntity extends BlockEntity {
     }
 
     @Override
-    public CompoundTag getUpdateTag(HolderLookup.Provider provider) {
+    public CompoundTag getUpdateTag(HolderGetter.Provider provider) {
         return this.saveWithoutMetadata(provider);
     }
 

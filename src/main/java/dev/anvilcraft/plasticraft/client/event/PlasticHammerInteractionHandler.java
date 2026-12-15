@@ -1,7 +1,6 @@
 package dev.anvilcraft.plasticraft.client.event;
 
-import dev.anvilcraft.lib.v2.wheel.api.WheelMenuModel;
-import dev.anvilcraft.lib.v2.wheel.client.gui.screen.WheelScreen;
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
@@ -19,10 +18,8 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
-import net.neoforged.neoforge.client.event.ScreenEvent;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
 
 /** 将塑料实体的铁砧锤交互分为快速释放和长按轮盘。 */
 @EventBusSubscriber(modid = AnvilcraftPlasticraft.MOD_ID, value = Dist.CLIENT)
@@ -45,7 +42,7 @@ public final class PlasticHammerInteractionHandler {
         }
         if (pending == null) {
             InteractionHand hand = event.getHand();
-            if (minecraft.screen != null || !(player.getItemInHand(hand).getItem() instanceof AnvilHammerItem)) {
+            if (minecraft.gui.screen() != null || !(player.getItemInHand(hand).getItem() instanceof AnvilHammerItem)) {
                 return;
             }
             if (minecraft.hitResult instanceof EntityHitResult hit
@@ -72,7 +69,7 @@ public final class PlasticHammerInteractionHandler {
             return;
         }
         var client = Minecraft.getInstance();
-        if (!wheel.isValid(client) || !wheel.matchesScreen(client.screen)) {
+        if (!wheel.isValid(client) || !wheel.matchesScreen(client.gui.screen())) {
             wheel.cancel(client);
             pending = null;
             return;
@@ -81,17 +78,9 @@ public final class PlasticHammerInteractionHandler {
     }
 
     @SubscribeEvent
-    public static void onScreenInit(ScreenEvent.Init.Post event) {
-        var wheel = pending;
-        if (wheel != null && event.getScreen() instanceof WheelScreen screen && wheel.matchesScreen(screen)) {
-            wheel.selectCurrentFace(screen);
-        }
-    }
-
-    @SubscribeEvent
     public static void onKeyReleased(InputEvent.Key event) {
         var client = Minecraft.getInstance();
-        if (event.getAction() == GLFW.GLFW_RELEASE && client.options.keyUse.matches(event.getKeyEvent())) {
+        if (event.getAction() == InputConstants.RELEASE && client.options.keyUse.matches(event.getKeyEvent())) {
             release(client);
         }
     }
@@ -99,7 +88,7 @@ public final class PlasticHammerInteractionHandler {
     @SubscribeEvent
     public static void onMouseReleased(InputEvent.MouseButton.Post event) {
         var client = Minecraft.getInstance();
-        if (event.getAction() == GLFW.GLFW_RELEASE
+        if (event.getAction() == InputConstants.RELEASE
             && client.options.keyUse.matchesMouse(new MouseButtonEvent(0, 0, event.getMouseButtonInfo()))) {
             release(client);
         }
@@ -110,16 +99,12 @@ public final class PlasticHammerInteractionHandler {
         if (wheel == null) {
             return;
         }
-        if (wheel.isValid(client) && wheel.matchesScreen(client.screen)) {
+        if (wheel.isValid(client) && wheel.matchesScreen(client.gui.screen())) {
             wheel.release(client);
         } else {
             wheel.cancel(client);
         }
         pending = null;
-    }
-
-    public static boolean isHammerWheelModel(WheelMenuModel model) {
-        return pending != null && pending.hasModel(model);
     }
 
     public static PlasticHammerWheel.@Nullable HammerPreview getPreview(AbstractPlasticEntity entity) {

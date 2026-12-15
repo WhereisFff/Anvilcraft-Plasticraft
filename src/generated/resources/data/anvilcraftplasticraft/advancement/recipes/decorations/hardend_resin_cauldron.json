@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:hardend_resin_cauldron"
+        "recipes": "anvilcraftplasticraft:hardend_resin_cauldron"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

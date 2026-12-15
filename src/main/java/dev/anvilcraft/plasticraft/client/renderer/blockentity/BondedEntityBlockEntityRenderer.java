@@ -6,12 +6,12 @@ import dev.anvilcraft.plasticraft.client.renderer.AdhesivePatchRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.ClearPlasticEntityRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticBlockModel;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticVertexSource;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderTransforms;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
@@ -108,7 +108,7 @@ public class BondedEntityBlockEntityRenderer extends PlasticBlockEntityRenderer<
     private static void renderAdhesivePatch(
         BondedEntityBlockEntity blockEntity,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
         float partialTick
     ) {

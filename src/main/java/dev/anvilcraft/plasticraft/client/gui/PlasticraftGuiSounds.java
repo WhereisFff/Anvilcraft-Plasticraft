@@ -14,7 +14,7 @@ public final class PlasticraftGuiSounds {
     }
 
     public static void click(int delayTicks) {
-        play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1f), delayTicks);
+        play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK), delayTicks);
     }
 
     public static void tick(float pitch, float volume) {
@@ -22,7 +22,7 @@ public final class PlasticraftGuiSounds {
     }
 
     public static void tick(float pitch, float volume, int delayTicks) {
-        play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), pitch, volume), delayTicks);
+        play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, pitch, volume), delayTicks);
     }
 
     private static void play(SimpleSoundInstance sound, int delayTicks) {

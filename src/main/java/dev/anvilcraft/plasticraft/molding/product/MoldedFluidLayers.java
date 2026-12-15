@@ -1,12 +1,20 @@
 package dev.anvilcraft.plasticraft.molding.product;
 
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
 
 /** 同一组有序流体层供自动化、配方与按高度交互读取。 */
-public interface MoldedFluidLayers extends ResourceHandler<FluidResource>, IFluidHandler {
+public interface MoldedFluidLayers extends ResourceHandler<FluidResource> {
+    int getTanks();
+
+    FluidStack getFluidInTank(int tank);
+
+    int getTankCapacity(int tank);
+
+    boolean isFluidValid(int tank, FluidStack fluid);
+
     @Override
     default int size() {
         return this.getTanks();
@@ -32,18 +40,15 @@ public interface MoldedFluidLayers extends ResourceHandler<FluidResource>, IFlui
         return this.isFluidValid(index, resource.toStack(1));
     }
 
-    @Override
-    default int fill(FluidStack resource, FluidAction action) {
-        return IFluidHandler.of(this).fill(resource, action);
+    default int fill(FluidStack resource, FluidTransfer action) {
+        return action.fill(this, resource);
     }
 
-    @Override
-    default FluidStack drain(FluidStack resource, FluidAction action) {
-        return IFluidHandler.of(this).drain(resource, action);
+    default FluidStack drain(FluidStack resource, FluidTransfer action) {
+        return action.drain(this, resource);
     }
 
-    @Override
-    default FluidStack drain(int amount, FluidAction action) {
-        return IFluidHandler.of(this).drain(amount, action);
+    default FluidStack drain(int amount, FluidTransfer action) {
+        return action.drain(this, amount);
     }
 }

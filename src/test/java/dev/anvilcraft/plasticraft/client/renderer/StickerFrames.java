@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.client.renderer;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.CompactVectorArray;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -14,7 +15,6 @@ import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.renderer.FaceInfo;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.block.dispatch.SingleVariant;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
@@ -32,12 +32,12 @@ import net.minecraft.client.resources.model.geometry.QuadCollection;
 import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.DyeColor;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -51,13 +51,13 @@ public final class StickerFrames implements AutoCloseable {
     private final ByteBufferBuilder memory = new ByteBufferBuilder(1 << 20);
     private final MeshBatches buffers = new MeshBatches(this.memory);
     private final CameraRenderState camera = new CameraRenderState();
-    private final CustomFeatureRenderer custom = new CustomFeatureRenderer();
     private final SingleVariant cube;
 
     StickerFrames() {
         this.sprite = new TextureAtlasSprite(TextureAtlas.LOCATION_BLOCKS, this.contents, 256, 256, 64, 16, 0) {};
         var material = new BakedQuad.MaterialInfo(this.sprite, ChunkSectionLayer.SOLID,
-            RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS), -1, true, 0, true);
+            RenderTypes.itemCutout(TextureAtlas.LOCATION_BLOCKS), RenderTypes.itemCutoutGlint(TextureAtlas.LOCATION_BLOCKS),
+            RenderTypes.itemCutoutGlintSpecial(TextureAtlas.LOCATION_BLOCKS), -1, null, 0, true);
         var quads = new QuadCollection.Builder();
         var min = new Vector3f();
         var max = new Vector3f(1);
@@ -94,11 +94,7 @@ public final class StickerFrames implements AutoCloseable {
         try (var fixture = new StickerFrames()) {
             var storage = new SubmitNodeStorage();
             frame.submit(pose, storage, fixture.camera, LIGHT, OVERLAY, 0);
-            for (var group : storage.getSubmitsPerOrder().values()) {
-                fixture.custom.renderSolid(group, fixture.buffers);
-                fixture.custom.renderTranslucent(group, fixture.buffers);
-            }
-            fixture.buffers.endBatch();
+            fixture.buffers.render(storage);
             var types = fixture.buffers.types;
             return new Submission(fixture.buffers.vertices, types.stream().anyMatch(type -> !type.hasBlending()),
                 types.stream().anyMatch(StickerRenderTypes::isDeferred));
@@ -195,17 +191,11 @@ public final class StickerFrames implements AutoCloseable {
         }
         if (glass) {
             depth.groupOpaqueMaterials();
-            shells.sortStickerLayers();
-            depth.draw(base, this.buffers, this.camera);
-            this.buffers.endBatch();
-            shells.draw(base, this.buffers, this.camera);
-        } else {
-            for (var group : storage.getSubmitsPerOrder().values()) {
-                this.custom.renderSolid(group, this.buffers);
-                this.custom.renderTranslucent(group, this.buffers);
-            }
+            shells.sortWorldStickers(new Matrix4f());
+            depth.submitParts(base, storage, this.camera);
+            shells.submitWorldLayers(base, storage, this.camera);
         }
-        this.buffers.endBatch();
+        this.buffers.render(storage);
     }
 
     @Override
@@ -215,7 +205,8 @@ public final class StickerFrames implements AutoCloseable {
     }
 
     // 保留原版顶点编码与透明索引排序，在每个实际可刷批边界读取 MeshData 的大小。
-    private static final class MeshBatches extends MultiBufferSource.BufferSource {
+    private static final class MeshBatches implements PlasticVertexSource {
+        private final ByteBufferBuilder sharedBuffer;
         private final Set<RenderType> types = new HashSet<>();
         private @Nullable RenderType type;
         private @Nullable BufferBuilder builder;
@@ -223,7 +214,18 @@ public final class StickerFrames implements AutoCloseable {
         private int vertices;
 
         private MeshBatches(ByteBufferBuilder memory) {
-            super(memory, new LinkedHashMap<>());
+            this.sharedBuffer = memory;
+        }
+
+        private void render(SubmitNodeStorage storage) {
+            storage.drainPhases(phase -> {
+                phase.sortInto((node, ordered) -> {
+                    if (node instanceof CustomFeatureRenderer.Submit custom) {
+                        custom.customGeometryRenderer().render(custom.pose(), getBuffer(custom.renderType()));
+                    }
+                });
+                endBatch();
+            });
         }
 
         private void reset() {
@@ -237,20 +239,12 @@ public final class StickerFrames implements AutoCloseable {
             if (next != this.type || this.builder == null) {
                 endBatch();
                 this.type = next;
-                this.builder = new BufferBuilder(this.sharedBuffer, next.mode(), next.format());
+                this.builder = new BufferBuilder(this.sharedBuffer, next.primitiveTopology(), next.format());
             }
             return this.builder;
         }
 
-        @Override
-        public void endBatch(RenderType target) {
-            if (this.type == target) {
-                endBatch();
-            }
-        }
-
-        @Override
-        public void endBatch() {
+        private void endBatch() {
             if (this.builder == null || this.type == null) {
                 return;
             }
@@ -260,7 +254,14 @@ public final class StickerFrames implements AutoCloseable {
                     this.batches++;
                     this.vertices += mesh.drawState().vertexCount();
                     if (this.type.sortOnUpload()) {
-                        mesh.sortQuads(this.sharedBuffer, VertexSorting.DISTANCE_TO_ORIGIN);
+                        var centers = new CompactVectorArray(mesh.drawState().vertexCount() / 4);
+                        MeshData.decodeQuadCentroids(mesh.vertexBuffer(), mesh.drawState().vertexCount(), this.type.format(), centers, 0);
+                        var sort = new MeshData.SortState(centers, mesh.drawState().indexType());
+                        try (var indices = sort.buildSortedIndexBuffer(this.sharedBuffer, VertexSorting.DISTANCE_TO_ORIGIN)) {
+                            if (indices == null || indices.size() == 0) {
+                                throw new AssertionError("透明批次缺少排序索引");
+                            }
+                        }
                     }
                 }
             }

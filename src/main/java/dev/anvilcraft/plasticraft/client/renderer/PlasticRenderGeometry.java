@@ -2,18 +2,16 @@ package dev.anvilcraft.plasticraft.client.renderer;
 
 import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticConvexShape;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.Sheets;
+import net.minecraft.client.renderer.SubmitNodeCollection;
 import net.minecraft.client.renderer.SubmitNodeCollector;
-import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -39,7 +37,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /** 在提取阶段完成凸面裁剪和材质选择，提交阶段只读取顶点及嵌套模型的渲染状态。 */
-public final class PlasticRenderGeometry implements MultiBufferSource {
+public final class PlasticRenderGeometry implements PlasticVertexSource {
     private final List<Part> parts = new ArrayList<>();
     private @Nullable Batch batch;
     private @Nullable List<EntityStickerRenderer.Prepared> appearances;
@@ -118,12 +116,6 @@ public final class PlasticRenderGeometry implements MultiBufferSource {
             Reference.reachabilityFence(appearances);
         }
 
-        private void draw(PoseStack parent, MultiBufferSource buffers) {
-            parent.pushPose();
-            parent.mulPose(local.pose());
-            emit(parent.last(), buffers.getBuffer(type));
-            parent.popPose();
-        }
     }
 
     @Override
@@ -142,46 +134,56 @@ public final class PlasticRenderGeometry implements MultiBufferSource {
     }
 
     public void submit(PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
-        sortStickerLayers(pose);
+        if (!pendingStickerSort || usesOit(collector)) {
+            submitParts(pose, collector, camera);
+            return;
+        }
+        // 图集、轮盘和放置虚影可能从不同方向复用同一网格，只给本次提交排序和裁面。
+        var inverse = new Matrix4f(pose.last().pose()).invert();
+        boolean ortho = RenderSystem.getProjectionType() == ProjectionType.ORTHOGRAPHIC;
+        var eye = ortho ? inverse.transformDirection(new Vector3f(0, 0, 1)) : inverse.transformPosition(new Vector3f());
+        var ordered = new PlasticRenderGeometry();
+        ordered.appearances = this.appearances;
+        ordered.sortPolygons(this.parts, new StickerLayers.View(new Vec3(eye), ortho));
+        ordered.submitParts(pose, collector, camera);
+    }
+
+    // 物品图集和独立视口仍用普通混合，实际提交阶段比全局选项更能反映当前目标。
+    private static boolean usesOit(SubmitNodeCollector collector) {
+        return collector.order(0) instanceof SubmitNodeCollection group
+            && group.translucentCustomGeometry == group.oitTranslucent;
+    }
+
+    void submitParts(PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
         for (Part part : this.parts) {
             part.submit(pose, collector, camera);
         }
     }
 
-    void sortStickerLayers() {
-        sortWorldStickers(new Matrix4f());
-    }
-
-    void sortStickerLayers(@Nullable PoseStack itemPose) {
-        if (!pendingStickerSort) {
+    void submitWorldLayers(PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
+        if (usesOit(collector)) {
+            submitParts(pose, collector, camera);
             return;
         }
-        var view = new StickerLayers.View(Vec3.ZERO, false);
-        if (itemPose != null) {
-            // 物品顶点尚未乘显示变换。图集沿正 Z 正交观察，手持和掉落实体从相机原点透视观察。
-            var inverse = new Matrix4f(itemPose.last().pose()).invert();
-            boolean ortho = RenderSystem.getProjectionType() == ProjectionType.ORTHOGRAPHIC;
-            var camera = ortho ? inverse.transformDirection(new Vector3f(0, 0, 1)) : inverse.transformPosition(new Vector3f());
-            view = new StickerLayers.View(new Vec3(camera), ortho);
+        // 普通混合按提交顺序隔开不同透明材质，避免原版合批使后方液面盖住前方壳体。
+        int order = 0;
+        for (Part part : this.parts) {
+            if (part instanceof Batch mesh && mesh.type.hasBlending()) {
+                collector.order(++order).submitCustomGeometry(pose, mesh.type, mesh::emit);
+            } else {
+                part.submit(pose, collector, camera);
+            }
         }
-        sortStickerLayers(view, itemPose != null);
     }
 
-    void sortStickerLayers(StickerLayers.View view, boolean local) {
-        pendingStickerSort = false;
+    private void sortPolygons(List<Part> original, StickerLayers.View view) {
         var layers = new SortedLayers();
-        var original = List.copyOf(this.parts);
-        this.batch = null;
-        this.parts.clear();
         List<StickerLayers.Polygon> polygons = new ArrayList<>();
         for (Part part : original) {
             if (part instanceof Sticker sticker) {
                 sticker.mesh.polygons(sticker.local, sticker.type, sticker.light, sticker.overlay, view, polygons);
-            } else if (part instanceof Batch mesh && mesh.type.mode() == VertexFormat.Mode.QUADS) {
-                // GUI 的固定方块缓冲区留到帧末刷批，会越过贴面。切到相同图集的独立玻璃批次。
-                RenderType type = local && mesh.type == Sheets.translucentBlockItemSheet()
-                    ? ClearPlasticRenderTypes.ORDERED_ITEM_BLOCK : mesh.type;
-                mesh.collectPolygons(polygons, view, type);
+            } else if (part instanceof Batch mesh && mesh.type.primitiveTopology() == PrimitiveTopology.QUADS) {
+                mesh.collectPolygons(polygons, view, mesh.type);
             } else {
                 StickerLayers.sort(polygons, view, layers);
                 polygons.clear();
@@ -194,7 +196,11 @@ public final class PlasticRenderGeometry implements MultiBufferSource {
 
     void sortWorldStickers(Matrix4fc viewRotation) {
         if (pendingStickerSort && !sortCubes(viewRotation)) {
-            sortStickerLayers(new StickerLayers.View(Vec3.ZERO, false), false);
+            pendingStickerSort = false;
+            var original = List.copyOf(this.parts);
+            this.parts.clear();
+            this.batch = null;
+            sortPolygons(original, new StickerLayers.View(Vec3.ZERO, false));
         }
     }
 
@@ -404,41 +410,6 @@ public final class PlasticRenderGeometry implements MultiBufferSource {
         batch = null;
     }
 
-    public void draw(PoseStack pose, MultiBufferSource.BufferSource buffers, CameraRenderState camera) {
-        Minecraft minecraft = Minecraft.getInstance();
-        FeatureRenderDispatcher features = null;
-        try {
-            for (Part part : this.parts) {
-                if (part instanceof Batch batch) {
-                    batch.emit(pose.last(), buffers.getBuffer(batch.type));
-                } else if (part instanceof Sticker sticker) {
-                    sticker.draw(pose, buffers);
-                } else if (part instanceof CubeBatch group) {
-                    group.emit(pose.last(), buffers.getBuffer(group.type));
-                    buffers.endBatch(group.type);
-                } else if (part instanceof SortedBatch sorted) {
-                    sorted.emit(pose.last(), buffers.getBuffer(sorted.type));
-                    buffers.endBatch(sorted.type);
-                } else {
-                    if (features == null) {
-                        var renderBuffers = minecraft.renderBuffers();
-                        features = new FeatureRenderDispatcher(new SubmitNodeStorage(), minecraft.getModelManager(),
-                            buffers, minecraft.getAtlasManager(), renderBuffers.outlineBufferSource(),
-                            renderBuffers.crumblingBufferSource(), minecraft.font, minecraft.gameRenderer.getGameRenderState());
-                    }
-                    buffers.endBatch();
-                    part.submit(pose, features.getSubmitNodeStorage(), camera);
-                    features.renderAllFeatures();
-                    buffers.endBatch();
-                }
-            }
-        } finally {
-            if (features != null) {
-                features.close();
-            }
-        }
-    }
-
     public void nested(PoseStack pose, Part part) {
         Matrix4f transform = new Matrix4f(pose.last().pose());
         this.batch = null;
@@ -451,7 +422,7 @@ public final class PlasticRenderGeometry implements MultiBufferSource {
     }
 
     public static void item(ItemStack stack, ItemDisplayContext context, int light, int overlay,
-                            PoseStack pose, MultiBufferSource buffers, Level level, int seed) {
+                            PoseStack pose, PlasticVertexSource buffers, Level level, int seed) {
         ItemStackRenderState state = new ItemStackRenderState();
         Minecraft.getInstance().getItemModelResolver().updateForTopItem(state, stack, context, level, null, seed);
         ((PlasticRenderGeometry) buffers).nested(pose, (parent, collector, camera) -> state.submit(parent, collector, light, overlay, 0));
@@ -472,7 +443,7 @@ public final class PlasticRenderGeometry implements MultiBufferSource {
     }
 
     static final class Batch implements VertexConsumer, Part {
-        private static final int STRIDE = 12;
+        private static final int STRIDE = 14;
         final RenderType type;
         private final int order;
         int[] vertices = new int[STRIDE * 16];
@@ -514,12 +485,16 @@ public final class PlasticRenderGeometry implements MultiBufferSource {
         private void emit(PoseStack.Pose pose, VertexConsumer out) {
             var position = new Vector3f();
             var normal = new Vector3f();
+            boolean glint = type.format().contains(DefaultVertexFormat.UV3_SEMANTIC_NAME);
             for (int index = 0; index < this.size; index += STRIDE) {
                 pose.pose().transformPosition(value(index), value(index + 1), value(index + 2), position);
                 pose.transformNormal(value(index + 8), value(index + 9), value(index + 10), normal);
-                if (type.mode() == VertexFormat.Mode.QUADS) {
+                if (type.primitiveTopology() == PrimitiveTopology.QUADS) {
                     out.addVertex(position.x, position.y, position.z, this.vertices[index + 3], value(index + 4), value(index + 5),
                         this.vertices[index + 6], this.vertices[index + 7], normal.x, normal.y, normal.z);
+                    if (glint) {
+                        out.setUv3(value(index + 12), value(index + 13));
+                    }
                 } else {
                     out.addVertex(position.x, position.y, position.z).setColor(this.vertices[index + 3])
                         .setUv(value(index + 4), value(index + 5)).setOverlay(this.vertices[index + 6]).setLight(this.vertices[index + 7])
@@ -529,7 +504,7 @@ public final class PlasticRenderGeometry implements MultiBufferSource {
         }
 
         private boolean insideHost(Matrix4fc inverse, @Nullable PlasticConvexShape shape) {
-            if (type.mode() != VertexFormat.Mode.QUADS) {
+            if (type.primitiveTopology() != PrimitiveTopology.QUADS) {
                 return false;
             }
             var point = new Vector3f();
@@ -562,7 +537,7 @@ public final class PlasticRenderGeometry implements MultiBufferSource {
                     var normal = new Vec3(value(index + 8), value(index + 9), value(index + 10));
                     if (quad.isEmpty() || !quad.getLast().position().equals(point)) {
                         quad.add(new StickerLayers.Vertex(point, this.vertices[index + 3], value(index + 4), value(index + 5),
-                            this.vertices[index + 6], this.vertices[index + 7], normal));
+                            this.vertices[index + 6], this.vertices[index + 7], normal, value(index + 12), value(index + 13)));
                     }
                 }
                 if (quad.size() >= 3 && (view == null || !StickerRenderTypes.isDeferred(this.type)
@@ -620,6 +595,13 @@ public final class PlasticRenderGeometry implements MultiBufferSource {
         @Override
         public VertexConsumer setUv2(int u, int v) {
             this.vertices[this.size - STRIDE + 7] = (u & 65535) | v << 16;
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv3(float u, float v) {
+            put(12, u);
+            put(13, v);
             return this;
         }
 

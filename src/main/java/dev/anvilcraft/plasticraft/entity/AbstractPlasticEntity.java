@@ -42,6 +42,8 @@ import dev.dubhe.anvilcraft.util.GravityManager;
 import dev.dubhe.anvilcraft.util.GravityType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
+import net.minecraft.core.PositionAndRotation;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -54,6 +56,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
+import net.minecraft.util.Prediction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
@@ -65,6 +68,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.InterpolationHandler;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.PositionPath;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -95,6 +99,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -314,6 +319,10 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     public void recreateFromPacket(ClientboundAddEntityPacket packet) {
         super.recreateFromPacket(packet);
         this.setDisplayState(this.blockState);
+        this.resetClientSnapshots();
+    }
+
+    private void resetClientSnapshots() {
         this.clientSnapshotYRot = this.getYRot();
         this.clientSnapshotXRot = this.getXRot();
         this.clientSnapshotPending = false;
@@ -328,38 +337,42 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         this.clientLastPredictionConfirmationGameTime = Long.MIN_VALUE;
     }
 
-    private final InterpolationHandler interpolation = new InterpolationHandler(this) {
-        @Override
-        public void interpolateTo(Vec3 position, float yRot, float xRot) {
-            acceptServerSnapshot(position.x, position.y, position.z, yRot, xRot);
-        }
-
-        @Override
-        public Vec3 position() {
-            return clientServerPositionInitialized
-                ? new Vec3(clientServerX, clientServerY, clientServerZ)
-                : AbstractPlasticEntity.this.position();
-        }
-
-        @Override
-        public float yRot() {
-            return clientSnapshotPending || clientSnapshotSteps > 0 ? clientSnapshotYRot : getYRot();
-        }
-
-        @Override
-        public float xRot() {
-            return clientSnapshotPending || clientSnapshotSteps > 0 ? clientSnapshotXRot : getXRot();
-        }
-
-        @Override
-        public boolean hasActiveInterpolation() {
-            return clientSnapshotPending || clientSnapshotSteps > 0;
-        }
-    };
-
     @Override
-    public InterpolationHandler getInterpolation() {
-        return this.interpolation;
+    protected InterpolationHandler createInterpolationHandler() {
+        if (!this.level().isClientSide()) {
+            return InterpolationHandler.NO_OP;
+        }
+        // 实体刻会先核对承载预测再进行插值，原版逐刻插值和位移预测不能再叠加一次。
+        return new InterpolationHandler.NoOpInterpolationHandler() {
+            @Override
+            public PositionAndRotation target() {
+                Vec3 position = clientServerPositionInitialized
+                    ? new Vec3(clientServerX, clientServerY, clientServerZ)
+                    : AbstractPlasticEntity.this.position();
+                boolean active = this.hasActiveInterpolation();
+                return new PositionAndRotation.Immutable(position,
+                    active ? clientSnapshotYRot : getYRot(), active ? clientSnapshotXRot : getXRot());
+            }
+
+            @Override
+            public boolean interpolateTo(@Nullable PositionPath path, float yaw, float pitch, boolean hasRotation) {
+                PositionAndRotation previous = this.target();
+                Vec3 end = path == null ? previous.position() : path.endPosition();
+                acceptServerSnapshot(end.x, end.y, end.z,
+                    hasRotation ? yaw : previous.yRot(), hasRotation ? pitch : previous.xRot());
+                return true;
+            }
+
+            @Override
+            public boolean hasActiveInterpolation() {
+                return clientSnapshotPending || clientSnapshotSteps > 0;
+            }
+
+            @Override
+            public void cancel() {
+                resetClientSnapshots();
+            }
+        };
     }
 
     private void acceptServerSnapshot(double x, double y, double z, float yRot, float xRot) {
@@ -452,7 +465,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         this.entityData.set(HAMMER_RETURN_STARTED, -1L);
         this.hammerReturnAt = this.level().getGameTime() + HAMMER_DEFLECTION_HOLD_TICKS;
         this.needsSync = true;
-        this.hurtMarked = true;
+        this.syncVelocity = true;
         return true;
     }
 
@@ -1050,7 +1063,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
         if (accelerationChangedMovement) {
             this.needsSync = true;
-            this.hurtMarked = true;
+            this.syncVelocity = true;
         }
 
         Direction pushGravityDirection = gravityDirection == null ? Direction.DOWN : gravityDirection;
@@ -1067,7 +1080,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
                 this.sideEntityPushInProgress = false;
             }
         }
-        // 原版 ServerEntity 对 hurtMarked 无条件每刻广播一次运动包。重力每刻给 y 加 -0.04 又被
+        // 原版 ServerEntity 对 syncVelocity 无条件每刻广播一次运动包。重力每刻给 y 加 -0.04 又被
         // move() 裁回 0，令 actualMovement 与 requestedMovement 对任何静止实体永远不等，若照此
         // 置位会持续每刻广播。改为仅当广播用速度实质变化、或流体接触状态翻转时才广播。
         boolean fluidContactChanged = postMoveFluid.isPresent() != this.lastFluidContact;
@@ -1078,7 +1091,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
                 > PlasticEntityPhysics.FACE_EPSILON * PlasticEntityPhysics.FACE_EPSILON) {
             this.lastBroadcastDeltaMovement = broadcastMovement;
             this.needsSync = true;
-            this.hurtMarked = true;
+            this.syncVelocity = true;
         }
         this.refreshObserverContacts();
         this.checkBelowWorld();
@@ -1363,7 +1376,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         this.previousImpactContactMask = 0;
         this.impactContactMask = 0;
         this.needsSync = true;
-        this.hurtMarked = true;
+        this.syncVelocity = true;
         this.firstTick = false;
         if (this.time < Integer.MAX_VALUE) this.time++;
     }
@@ -1384,7 +1397,9 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     private boolean canDisplaceFromPistonOccupancy(Entity entity) {
         if (!entity.isAlive() || entity.isSpectator() || entity.isPassenger()) return false;
-        if (entity.getPistonPushReaction() == PushReaction.IGNORE) return false;
+        if (entity.getPistonPushReaction() == PushReaction.IGNORE_ENTITY) {
+            return false;
+        }
         if (entity instanceof AbstractPlasticEntity plastic && PlasticPistonOccupancy.isMoving(plastic)) {
             return false;
         }
@@ -1470,18 +1485,13 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         this.impactSoundMask |= directionMask;
         float volume = (float) Math.min(0.9D, 0.48D + speed * 0.12D);
         float pitch = 0.96F + this.random.nextFloat() * 0.12F;
-        this.level().playSound(
-            null,
-            this.blockPosition(),
-            this.impactSound(),
-            SoundSource.BLOCKS,
-            volume,
-            pitch
-        );
+        this.impactSound().ifPresent(sound ->
+            this.level().playSound(null, this.blockPosition(), sound, SoundSource.BLOCKS,
+                volume, pitch));
     }
 
-    protected SoundEvent impactSound() {
-        return SoundEvents.BONE_BLOCK_PLACE;
+    protected Optional<Holder<SoundEvent>> impactSound() {
+        return SoundEvents.BONE_BLOCK.placeSound();
     }
 
     /**
@@ -1669,7 +1679,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         this.lastSidePushCarrierGameTime = this.level().getGameTime();
         this.slidingRailState.reapplyPoweredDrive(this);
         this.needsSync = true;
-        this.hurtMarked = true;
+        this.syncVelocity = true;
     }
 
     private CarrierTransfer carrierTransfer(Entity carrier, AABB carrierBox, Vec3 requestedMovement) {
@@ -2159,7 +2169,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     @Override
     public PushReaction getPistonPushReaction() {
-        return PushReaction.NORMAL;
+        return PushReaction.PUSH_PULL;
     }
 
     @Override
@@ -2218,15 +2228,10 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         this.prepareAnvilHammerPickup(player);
         ItemStack drop = this.getDropStack();
         if (drop.isEmpty()) return InteractionResult.FAIL;
-        player.getInventory().placeItemBackInInventory(drop);
-        this.level().playSound(
-            null,
-            occupiedPos,
-            this.getDisplayState().getSoundType().getBreakSound(),
-            SoundSource.BLOCKS,
-            0.8F,
-            1.0F
-        );
+        player.getInventory().placeItemBackInInventory(drop, Prediction.SERVER_ONLY);
+        this.getDisplayState().getSounds(this.level()).breakSound().ifPresent(sound ->
+            this.level().playSound(null, occupiedPos, sound, SoundSource.BLOCKS,
+                0.8F, 1f));
         this.gameEvent(GameEvent.ENTITY_INTERACT, player);
         this.discard();
         return InteractionResult.CONSUME;
@@ -2248,7 +2253,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             boolean magnetized = !this.isMagnetized();
             this.setMagnetized(magnetized);
             this.needsSync = true;
-            this.hurtMarked = true;
+            this.syncVelocity = true;
             player.getCooldowns().addCooldown(stack, 5);
             this.level().playSound(
                 null,
@@ -2471,7 +2476,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             this.setOrientation(changed);
         }
         this.needsSync = true;
-        this.hurtMarked = true;
+        this.syncVelocity = true;
         this.level().playSound(
             null,
             this.blockPosition(),
@@ -2618,16 +2623,9 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         if (this.level().isClientSide()) {
             this.lastHit = this.level().getGameTime();
             Vec3 center = this.getBoundingBox().getCenter();
-            this.level().playLocalSound(
-                center.x,
-                center.y,
-                center.z,
-                this.getDisplayState().getSoundType().getHitSound(),
-                this.getSoundSource(),
-                0.7f,
-                0.95f + this.random.nextFloat() * 0.1f,
-                false
-            );
+            this.getDisplayState().getSounds(this.level()).hitSound().ifPresent(sound ->
+                this.level().playLocalSound(center.x, center.y, center.z, sound.value(), this.getSoundSource(), 0.7f,
+                    0.95f + this.random.nextFloat() * 0.1f, false));
         }
     }
 
@@ -2773,7 +2771,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             this.entityData.set(HAMMER_RETURN_STARTED, gameTime);
             this.hammerReturnAt = -1L;
             this.needsSync = true;
-            this.hurtMarked = true;
+            this.syncVelocity = true;
             return;
         }
         long returnStarted = this.entityData.get(HAMMER_RETURN_STARTED);

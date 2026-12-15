@@ -11,15 +11,17 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.StringUtil;
-import net.minecraft.world.MenuProvider;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -31,14 +33,14 @@ public class HardenedResinAnvilMenu extends AnvilMenu {
 
     private final MenuType<?> menuType;
     private final int entityId;
-    private final BlockPos bondedBlockPos;
+    private final @Nullable BlockPos bondedBlockPos;
     private final boolean plasticAnvilTarget;
     private String requestedItemName;
     private boolean calculatingVanillaResult;
     private boolean freeRename;
     private boolean freeResinHammerRepair;
 
-    private record Target(int entityId, BlockPos bondedBlockPos, boolean plasticAnvil) {
+    private record Target(int entityId, @Nullable BlockPos bondedBlockPos, boolean plasticAnvil) {
     }
 
     public static void configureMenuType(Supplier<? extends MenuType<?>> supplier) {
@@ -101,50 +103,32 @@ public class HardenedResinAnvilMenu extends AnvilMenu {
     }
 
     public static void open(ServerPlayer player, HardenedResinAnvilEntity entity) {
-        MenuType<?> type = menuType();
-        MenuProvider provider = new SimpleMenuProvider(
-            (containerId, inventory, ignored) ->
-                new HardenedResinAnvilMenu(type, containerId, inventory, entity.getId()),
-            TITLE
-        );
-        player.openMenu(provider, buffer -> {
-            buffer.writeBoolean(false);
-            buffer.writeVarInt(entity.getId());
-            buffer.writeBoolean(false);
-        });
+        open(player, new Target(entity.getId(), null, false));
     }
 
     public static void open(ServerPlayer player, UniversalPlasticEntity entity) {
-        MenuType<?> type = menuType();
-        MenuProvider provider = new SimpleMenuProvider(
-            (containerId, inventory, ignored) ->
-                new HardenedResinAnvilMenu(
-                    type,
-                    containerId,
-                    inventory,
-                    new Target(entity.getId(), null, true)
-                ),
-            TITLE
-        );
-        player.openMenu(provider, buffer -> {
-            buffer.writeBoolean(false);
-            buffer.writeVarInt(entity.getId());
-            buffer.writeBoolean(true);
-        });
+        open(player, new Target(entity.getId(), null, true));
     }
 
     public static void open(ServerPlayer player, BondedEntityBlockEntity bonded) {
-        BlockPos pos = bonded.getBlockPos();
-        MenuType<?> type = menuType();
-        MenuProvider provider = new SimpleMenuProvider(
-            (containerId, inventory, ignored) ->
-                new HardenedResinAnvilMenu(type, containerId, inventory, pos),
-            TITLE
-        );
-        player.openMenu(provider, buffer -> {
-            buffer.writeBoolean(true);
-            buffer.writeBlockPos(pos);
-            buffer.writeBoolean(bonded.isMoldedAnvil());
+        open(player, new Target(-1, bonded.getBlockPos().immutable(), bonded.isMoldedAnvil()));
+    }
+
+    private static void open(ServerPlayer player, Target target) {
+        player.openMenu(new SimpleMenuProvider(
+            (id, inventory, ignored) -> new HardenedResinAnvilMenu(menuType(), id, inventory, target), TITLE
+        ) {
+            @Override
+            public void writeClientSideData(ServerPlayer opener, AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
+                BlockPos pos = target.bondedBlockPos();
+                buffer.writeBoolean(pos != null);
+                if (pos == null) {
+                    buffer.writeVarInt(target.entityId());
+                } else {
+                    buffer.writeBlockPos(pos);
+                }
+                buffer.writeBoolean(target.plasticAnvil());
+            }
         });
     }
 
@@ -152,7 +136,7 @@ public class HardenedResinAnvilMenu extends AnvilMenu {
         return this.entityId;
     }
 
-    public BlockPos bondedBlockPos() {
+    public @Nullable BlockPos bondedBlockPos() {
         return this.bondedBlockPos;
     }
 
@@ -280,7 +264,7 @@ public class HardenedResinAnvilMenu extends AnvilMenu {
                 && bonded.isInitialized()
                 && bonded.isPlastic()
                 && bonded.isAnvil()
-                && player.distanceToSqr(this.bondedBlockPos.getCenter()) <= 64.0D;
+                && player.distanceToSqr(Vec3.atCenterOf(this.bondedBlockPos)) <= 64d;
         }
         Entity entity = player.level().getEntity(this.entityId);
         boolean anvil = entity instanceof HardenedResinAnvilEntity

@@ -915,7 +915,7 @@ public final class CondenserTowerProcess {
             1.0F
         );
         // The renderer's pose is rooted at the main block position, not its center.
-        return cauldron.getBlockPos().getCenter().add(
+        return Vec3.atCenterOf(cauldron.getBlockPos()).add(
             0.0,
             LARGE_CAULDRON_MIN_Y - 0.5D + LARGE_CAULDRON_CONTENT_HEIGHT * fill,
             0.0
@@ -945,7 +945,7 @@ public final class CondenserTowerProcess {
                 0.0F,
                 1.0F
             );
-            return pos.getBottomCenter().add(0.0, 1.0 / 16.0 + 0.001 + (1.0 - 2.0 / 16.0 - 0.002) * fill, 0.0);
+            return Vec3.atBottomCenterOf(pos).add(0.0, 1.0 / 16.0 + 0.001 + (1.0 - 2.0 / 16.0 - 0.002) * fill, 0.0);
         }
         return ordinaryCauldronSurface(pos, level.getBlockState(pos));
     }
@@ -956,7 +956,7 @@ public final class CondenserTowerProcess {
             && state.hasProperty(Layered4LevelCauldronBlock.LEVEL)) {
             height = (6.0D + state.getValue(Layered4LevelCauldronBlock.LEVEL) * 2.0D) / 16.0D;
         }
-        return pos.getCenter().add(0.0, height - 0.5, 0.0);
+        return Vec3.atCenterOf(pos).add(0.0, height - 0.5, 0.0);
     }
 
     static void emitLargeCauldronVaporParticles(

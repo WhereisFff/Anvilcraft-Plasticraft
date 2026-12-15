@@ -2,7 +2,6 @@ package dev.anvilcraft.plasticraft.client.renderer;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.world.phys.Vec3;
 
@@ -18,7 +17,7 @@ public final class ThickLineRenderer {
 
     public static void render(
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         List<Vec3> points,
         int color,
         double width
@@ -31,7 +30,7 @@ public final class ThickLineRenderer {
 
     public static void renderSegments(
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         List<Segment> segments,
         int color,
         double width
@@ -48,7 +47,7 @@ public final class ThickLineRenderer {
 
     public static void renderDashed(
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         List<Vec3> points,
         int color,
         double width,
@@ -104,7 +103,7 @@ public final class ThickLineRenderer {
     /** 等长双色段沿全部原始线段连续排布；双色段共用交界截面，原始线段只在整体两端封口。 */
     public static void renderAlternatingSegments(
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         List<Segment> segments,
         int firstColor,
         int secondColor,

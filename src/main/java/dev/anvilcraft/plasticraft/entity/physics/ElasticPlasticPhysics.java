@@ -115,7 +115,7 @@ public final class ElasticPlasticPhysics {
 
         if (!result.equals(velocityAfterMove)) {
             this.entity.needsSync = true;
-            this.entity.hurtMarked = true;
+            this.entity.syncVelocity = true;
         }
         return result;
     }
@@ -179,21 +179,16 @@ public final class ElasticPlasticPhysics {
             if (this.smoothSurface) collider.setOnGround(false);
             collider.resetFallDistance();
             collider.needsSync = true;
-            collider.hurtMarked = true;
+            collider.syncVelocity = true;
         }
     }
 
-    public static void bounceOnSmoothSurface(Entity collider) {
-        Vec3 velocity = collider.getDeltaMovement();
-        if (velocity.y >= 0.0D) return;
-        double speed = -velocity.y;
-        // 行走时每刻的贴地重力探测不应触发微小弹跳，否则会反复切换地面与空中运动。
-        double rebound = speed <= minimumSurfaceBounceSpeed(collider) ? 0.0D : speed * BLOCK_RESTITUTION;
-        collider.setDeltaMovement(velocity.x, rebound, velocity.z);
-        if (rebound > 0.0D) {
-            collider.setOnGround(false);
-            collider.resetFallDistance();
+    /** 原版对非生物额外乘以 0.8，弹性塑料对两类碰撞体使用相同的回弹率。 */
+    public static float surfaceRestitution(Entity collider) {
+        if (-collider.getDeltaMovement().y <= minimumSurfaceBounceSpeed(collider)) {
+            return 0;
         }
+        return collider instanceof LivingEntity ? (float) BLOCK_RESTITUTION : (float) (BLOCK_RESTITUTION / 0.8);
     }
 
     private static double minimumSurfaceBounceSpeed(Entity collider) {
@@ -216,7 +211,7 @@ public final class ElasticPlasticPhysics {
             double impulse = Math.min(MAX_ENTITY_IMPULSE, relativeSpeed * 0.45D);
             other.setDeltaMovement(other.getDeltaMovement().add(normal.scale(impulse)));
             other.needsSync = true;
-            other.hurtMarked = true;
+            other.syncVelocity = true;
         }
     }
 

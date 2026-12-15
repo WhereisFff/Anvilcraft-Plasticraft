@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.item;
 
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.util.CommonColors;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
@@ -54,7 +55,7 @@ public final class PlasticMeltColor {
     }
 
     public static int tint(DyeColor color) {
-        return color.getTextureDiffuseColor();
+        return CommonColors.TEXTURE_TINT_COLORS.pick(color);
     }
 
     /**

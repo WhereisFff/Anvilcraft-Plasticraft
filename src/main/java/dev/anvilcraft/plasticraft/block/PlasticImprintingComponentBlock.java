@@ -1,6 +1,5 @@
 package dev.anvilcraft.plasticraft.block;
 
-import com.mojang.serialization.MapCodec;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -15,7 +14,6 @@ import java.util.Map;
 
 /** 顶装压印台自身保存颜料，下方成型舱保存草图。 */
 public class PlasticImprintingComponentBlock extends PlasticMoldingComponentBlock {
-    private static final MapCodec<PlasticImprintingComponentBlock> CODEC = simpleCodec(PlasticImprintingComponentBlock::new);
     private static final VoxelShape BODY = bodyShape();
     private static final Map<Direction, VoxelShape> BODY_SHAPES = Shapes.rotateHorizontal(BODY);
     private static final Map<Direction, VoxelShape> POWERED_SHAPES = Shapes.rotateHorizontal(
@@ -55,11 +53,6 @@ public class PlasticImprintingComponentBlock extends PlasticMoldingComponentBloc
             box(2, 3, 7, 14, 4, 9),
             box(2, 8, 7, 14, 10, 10)
         );
-    }
-
-    @Override
-    protected MapCodec<PlasticImprintingComponentBlock> codec() {
-        return CODEC;
     }
 
     @Override

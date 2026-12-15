@@ -22,7 +22,9 @@ public final class CondenserTowerHighlightRenderer {
     @SubscribeEvent
     public static void renderHighlight(ExtractBlockOutlineRenderStateEvent event) {
         ClientLevel level = Minecraft.getInstance().level;
-        if (level == null || Minecraft.getInstance().options.hideGui) return;
+        if (level == null || Minecraft.getInstance().gui.hud.isHidden()) {
+            return;
+        }
         BlockPos pos = event.getBlockPos();
         BlockState state = level.getBlockState(pos);
         if (!(state.getBlock() instanceof CondenserTowerBlock tower)) return;

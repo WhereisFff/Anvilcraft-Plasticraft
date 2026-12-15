@@ -72,7 +72,7 @@ public final class AnvilcraftPlasticraft {
         PlasticraftDataComponents.register(modEventBus);
         PlasticraftItemGroups.register(modEventBus);
         PlasticraftFluids.register(modEventBus);
-        PlasticraftBlocks.register();
+        PlasticraftBlocks.register(modEventBus);
         PlasticraftBlockEntities.register();
         PlasticraftItems.register();
         PlasticItemTooltipManager.init();
@@ -93,7 +93,6 @@ public final class AnvilcraftPlasticraft {
         NeoForge.EVENT_BUS.addListener(PlasticOilCatalysis::onChunkSent);
         NeoForge.EVENT_BUS.addListener(AnvilcraftPlasticraft::syncCustomRecipes);
         modEventBus.addListener(HighViscosityResinEvents::registerCauldronFluidContent);
-        modEventBus.addListener(PlasticraftBlocks::registerDispenserBehavior);
         // 通用锅接口只按液位读写，会覆盖塑料熔体色值并把已耗尽的燃料识别成一层。
         modEventBus.addListener(EventPriority.HIGH, LayeredCauldronFluids::register);
         modEventBus.addListener(AnvilcraftPlasticraft::registerCapabilities);

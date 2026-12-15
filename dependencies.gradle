@@ -28,5 +28,4 @@ dependencies {
     compileOnly(libs.jei.forge.api)
     runtimeOnly(libs.jei.forge)
     compileOnly(libs.jade)
-    runtimeOnly(libs.jade)
 }

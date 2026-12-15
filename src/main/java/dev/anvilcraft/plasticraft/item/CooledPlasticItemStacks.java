@@ -12,8 +12,8 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.fluids.FluidInstance;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidType;
 
 import java.util.List;
 import java.util.Optional;
@@ -29,7 +29,7 @@ public final class CooledPlasticItemStacks {
     }
 
     public static ItemStack create(PlasticMaterial material, DyeColor color) {
-        FluidStack moldedMaterial = new FluidStack(material.melt(), FluidType.BUCKET_VOLUME);
+        FluidStack moldedMaterial = new FluidStack(material.melt(), FluidInstance.BUCKET_VOLUME);
         if (material.supportsDyeing()) PlasticMeltColor.set(moldedMaterial, color);
         ItemStack stack = material.productStack(color);
         MoldedPlasticData.set(stack, COOLED_BLOCK_DATA.withMaterial(moldedMaterial));
@@ -58,13 +58,13 @@ public final class CooledPlasticItemStacks {
         BakedMoldingModel baked = MoldingModelBaker.bake(model);
         FluidStack material = new FluidStack(
             PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(),
-            FluidType.BUCKET_VOLUME
+            FluidInstance.BUCKET_VOLUME
         );
         return MoldedPlasticData.manufacture(
             model,
             baked,
             material,
-            FluidType.BUCKET_VOLUME
+            FluidInstance.BUCKET_VOLUME
         );
     }
 }

@@ -5,10 +5,10 @@ import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.init.PlasticraftMenuTypes;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
-import dev.anvilcraft.plasticraft.molding.imprint.ImprintPalette;
-import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintDisk;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintSummary;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPalette;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingFormingMode;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingProductionMode;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingResourceFilter;
@@ -32,9 +32,10 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.SimpleContainerData;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
@@ -134,18 +135,14 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
         PlasticMoldingChamberBlockEntity chamber,
         MoldingSessionSnapshot snapshot
     ) {
-        player.openMenu(
-            new SimpleMenuProvider(
-                (containerId, inventory, ignored) -> new PlasticMoldingChamberMenu(
-                    PlasticraftMenuTypes.PLASTIC_MOLDING_CHAMBER.get(),
-                    containerId,
-                    inventory,
-                    chamber,
-                    snapshot
-                ),
-                Component.translatable("container.anvilcraftplasticraft.plastic_molding_chamber")
+        player.openMenu(new SimpleMenuProvider(
+            (containerId, inventory, ignored) -> new PlasticMoldingChamberMenu(
+                PlasticraftMenuTypes.PLASTIC_MOLDING_CHAMBER.get(), containerId, inventory, chamber, snapshot
             ),
-            buffer -> {
+            Component.translatable("container.anvilcraftplasticraft.plastic_molding_chamber")
+        ) {
+            @Override
+            public void writeClientSideData(ServerPlayer opener, AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
                 buffer.writeBlockPos(chamber.getBlockPos());
                 buffer.writeUUID(snapshot.sessionId());
                 buffer.writeBoolean(snapshot.writable());
@@ -155,7 +152,7 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
                 ImprintPattern.STREAM_CODEC.encode(buffer, snapshot.imprintPattern());
                 buffer.writeBoolean(snapshot.imprintWallpaper());
             }
-        );
+        });
     }
 
     public BlockPos chamberPos() {
@@ -432,7 +429,7 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
             && this.chamber.getLevel() == player.level()
             && player.level().getBlockEntity(this.chamberPos) == this.chamber)
             && player.level().getBlockState(this.chamberPos).is(PlasticraftBlocks.PLASTIC_MOLDING_CHAMBER.get())
-            && player.distanceToSqr(this.chamberPos.getCenter()) <= 64.0D;
+            && player.distanceToSqr(Vec3.atCenterOf(this.chamberPos)) <= 64d;
     }
 
     public boolean isForChamber(BlockPos pos) {
@@ -599,11 +596,11 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
         this.addSlot(new ResourceSlot(machine, PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2, 64, 180, 1));
         for (int row = 0; row < 3; row++) {
             for (int column = 0; column < 9; column++) {
-                this.addSlot(new Slot(inventory, column + row * 9 + 9, 94 + column * 18, 144 + row * 18));
+                this.addSlot(new Slot(inventory, column + row * 9 + 9, 94 + column * 18, 144 + row * 18, Slot.Section.INVENTORY));
             }
         }
         for (int column = 0; column < 9; column++) {
-            this.addSlot(new Slot(inventory, column, 94 + column * 18, 202));
+            this.addSlot(new Slot(inventory, column, 94 + column * 18, 202, Slot.Section.HOTBAR));
         }
     }
 
@@ -624,7 +621,7 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
             Filter filter,
             IntSupplier limit
         ) {
-            super(container, slot, x, y);
+            super(container, slot, x, y, filter == Filter.DISK ? Section.SECOND_INPUT : Section.INPUT);
             this.filter = filter;
             this.limit = limit;
         }
@@ -670,7 +667,7 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
         private final int resourceIndex;
 
         private ResourceSlot(Container container, int slot, int x, int y, int resourceIndex) {
-            super(container, slot, x, y);
+            super(container, slot, x, y, Section.CONTAINER);
             this.resourceIndex = resourceIndex;
         }
 

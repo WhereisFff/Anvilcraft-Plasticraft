@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:dyeing/big_button/red"
+        "recipes": "anvilcraftplasticraft:dyeing/big_button/red"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

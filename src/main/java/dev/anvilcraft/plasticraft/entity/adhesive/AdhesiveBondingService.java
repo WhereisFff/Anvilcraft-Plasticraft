@@ -21,6 +21,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
+import net.minecraft.util.Prediction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -225,7 +226,7 @@ public final class AdhesiveBondingService {
         target.setDeltaMovement(Vec3.ZERO);
         target.fallDistance = 0.0F;
         target.needsSync = true;
-        target.hurtMarked = true;
+        target.syncVelocity = true;
         AdhesiveSelectionManager.clear(player);
         consumeBucket(player, hand);
         return true;
@@ -254,7 +255,7 @@ public final class AdhesiveBondingService {
         level.playSound(
             null,
             supportPos,
-            SoundEvents.HONEY_BLOCK_PLACE,
+            SoundEvents.HONEY_BLOCK.placeSound().orElseThrow(),
             SoundSource.PLAYERS,
             1.0F,
             0.9F + level.getRandom().nextFloat() * 0.2F
@@ -301,7 +302,7 @@ public final class AdhesiveBondingService {
         level.playSound(
             null,
             target.blockPosition(),
-            SoundEvents.HONEY_BLOCK_BREAK,
+            SoundEvents.HONEY_BLOCK.breakSound().orElseThrow(),
             SoundSource.PLAYERS,
             1.0F,
             0.9F + level.getRandom().nextFloat() * 0.2F
@@ -327,7 +328,7 @@ public final class AdhesiveBondingService {
         level.playSound(
             null,
             clickedPos,
-            SoundEvents.HONEY_BLOCK_BREAK,
+            SoundEvents.HONEY_BLOCK.breakSound().orElseThrow(),
             SoundSource.PLAYERS,
             1.0F,
             0.9F + level.getRandom().nextFloat() * 0.2F
@@ -539,7 +540,7 @@ public final class AdhesiveBondingService {
         movingEntity.setDeltaMovement(Vec3.ZERO);
         movingEntity.fallDistance = 0.0F;
         movingEntity.needsSync = true;
-        movingEntity.hurtMarked = true;
+        movingEntity.syncVelocity = true;
         AdhesiveSelectionManager.clear(player);
         consumeBucket(player, hand);
         return true;
@@ -568,7 +569,7 @@ public final class AdhesiveBondingService {
             member.setDeltaMovement(Vec3.ZERO);
             member.fallDistance = 0.0F;
             member.needsSync = true;
-            member.hurtMarked = true;
+            member.syncVelocity = true;
         }
         EntityBondManager.updateLeaderOffsets(level, entity);
         return true;
@@ -931,7 +932,7 @@ public final class AdhesiveBondingService {
                 level.playSound(
                     null,
                     supportEntity.blockPosition(),
-                    SoundEvents.HONEY_BLOCK_PLACE,
+                    SoundEvents.HONEY_BLOCK.placeSound().orElseThrow(),
                     SoundSource.PLAYERS,
                     1.0F,
                     0.9F + level.getRandom().nextFloat() * 0.2F
@@ -955,7 +956,7 @@ public final class AdhesiveBondingService {
             level.playSound(
                 null,
                 supportEntity.blockPosition(),
-                SoundEvents.HONEY_BLOCK_PLACE,
+                SoundEvents.HONEY_BLOCK.placeSound().orElseThrow(),
                 SoundSource.PLAYERS,
                 1.0F,
                 0.9F + level.getRandom().nextFloat() * 0.2F
@@ -971,7 +972,7 @@ public final class AdhesiveBondingService {
             level.playSound(
                 null,
                 transit.supportPos(),
-                SoundEvents.HONEY_BLOCK_PLACE,
+                SoundEvents.HONEY_BLOCK.placeSound().orElseThrow(),
                 SoundSource.PLAYERS,
                 1.0F,
                 0.9F + level.getRandom().nextFloat() * 0.2F
@@ -992,7 +993,7 @@ public final class AdhesiveBondingService {
             level.playSound(
                 null,
                 transit.supportPos(),
-                SoundEvents.HONEY_BLOCK_PLACE,
+                SoundEvents.HONEY_BLOCK.placeSound().orElseThrow(),
                 SoundSource.PLAYERS,
                 1.0F,
                 0.9F + level.getRandom().nextFloat() * 0.2F
@@ -1032,7 +1033,7 @@ public final class AdhesiveBondingService {
         level.playSound(
             null,
             transit.supportPos(),
-            SoundEvents.HONEY_BLOCK_PLACE,
+            SoundEvents.HONEY_BLOCK.placeSound().orElseThrow(),
             SoundSource.PLAYERS,
             1.0F,
             0.9F + level.getRandom().nextFloat() * 0.2F
@@ -1122,7 +1123,7 @@ public final class AdhesiveBondingService {
         entity.setOnGround(false);
         entity.fallDistance = 0.0F;
         entity.needsSync = true;
-        entity.hurtMarked = true;
+        entity.syncVelocity = true;
     }
 
     private static void holdAtTransitTarget(Entity entity, AdhesiveTransit transit) {
@@ -1229,18 +1230,18 @@ public final class AdhesiveBondingService {
         blockAnchor.setData(PlasticraftAttachments.ADHESIVE_ELASTIC_MOTION, motion);
         blockAnchor.setNoGravity(true);
         blockAnchor.needsSync = true;
-        blockAnchor.hurtMarked = true;
+        blockAnchor.syncVelocity = true;
         return blockAnchor;
     }
 
     public static void applyKnockback(Entity entity, double strength, double ratioX, double ratioZ) {
         if (entity instanceof LivingEntity living) {
-            living.knockback(strength, ratioX, ratioZ);
+            living.knockback(strength, ratioX, ratioZ, entity.damageSources().generic(), 0);
         } else {
             entity.push(-ratioX * strength, 0.1D, -ratioZ * strength);
         }
         entity.needsSync = true;
-        entity.hurtMarked = true;
+        entity.syncVelocity = true;
     }
 
     private static void tickElasticMotion(Entity entity, AdhesiveElasticMotion motion) {
@@ -1264,7 +1265,7 @@ public final class AdhesiveBondingService {
         entity.setNoGravity(true);
         entity.fallDistance = 0.0F;
         entity.needsSync = true;
-        entity.hurtMarked = true;
+        entity.syncVelocity = true;
     }
 
     private static int elasticDuration(double knockbackStrength) {
@@ -1280,7 +1281,7 @@ public final class AdhesiveBondingService {
         entity.fallDistance = 0.0F;
         EntityBondManager.synchronizeComponent(entity);
         entity.needsSync = true;
-        entity.hurtMarked = true;
+        entity.syncVelocity = true;
     }
 
     private static Entity elasticRoot(Entity entity) {
@@ -1366,8 +1367,8 @@ public final class AdhesiveBondingService {
 
         BlockState fixedState = entity.blockState;
         if (!isPlacementUnobstructed(level, entity, occupiedPos, fixedState)) return false;
-        boolean pistonMovable = fixedState.getPistonPushReaction() == PushReaction.NORMAL
-            && entity.getPistonPushReaction() == PushReaction.NORMAL
+        boolean pistonMovable = fixedState.getPistonPushReaction() == PushReaction.PUSH_PULL
+            && entity.getPistonPushReaction() == PushReaction.PUSH_PULL
             && !(fixedState.getBlock() instanceof AnvilBlock);
         if (!level.setBlock(occupiedPos, fixedState, Block.UPDATE_ALL)) {
             return false;
@@ -1475,7 +1476,7 @@ public final class AdhesiveBondingService {
         level.playSound(
             null,
             supportPos,
-            SoundEvents.HONEY_BLOCK_PLACE,
+            SoundEvents.HONEY_BLOCK.placeSound().orElseThrow(),
             SoundSource.BLOCKS,
             0.8F,
             0.9F + level.getRandom().nextFloat() * 0.2F
@@ -1609,7 +1610,7 @@ public final class AdhesiveBondingService {
         }
         AttributeInstance rangeAttribute = player.getAttribute(Attributes.BLOCK_INTERACTION_RANGE);
         double range = rangeAttribute == null ? 5.0D : rangeAttribute.getValue();
-        return supportPos.getCenter().distanceToSqr(player.getEyePosition()) <= range * range + 2.0D;
+        return Vec3.atCenterOf(supportPos).distanceToSqr(player.getEyePosition()) <= range * range + 2d;
     }
 
     private static boolean isPlacementUnobstructed(
@@ -1696,7 +1697,7 @@ public final class AdhesiveBondingService {
             entity.setPos(fixedPosition);
         }
         entity.needsSync = true;
-        entity.hurtMarked = true;
+        entity.syncVelocity = true;
     }
 
     private static void release(Entity entity, EntityAdhesion adhesion) {
@@ -1715,7 +1716,7 @@ public final class AdhesiveBondingService {
         entity.setDeltaMovement(Vec3.ZERO);
         entity.fallDistance = 0.0F;
         entity.needsSync = true;
-        entity.hurtMarked = true;
+        entity.syncVelocity = true;
     }
 
     private static boolean hasAttachedEntity(ServerLevel level, BlockPos supportPos, Direction attachmentFace) {
@@ -1746,7 +1747,7 @@ public final class AdhesiveBondingService {
         entity.setDeltaMovement(Vec3.ZERO);
         entity.fallDistance = 0.0F;
         entity.needsSync = true;
-        entity.hurtMarked = true;
+        entity.syncVelocity = true;
     }
 
     private static void applyTransitProjection(Entity entity, Vec3 rootPosition, byte orientation) {
@@ -1787,7 +1788,7 @@ public final class AdhesiveBondingService {
                 projectedEntity.setPos(member.position());
             }
             projectedEntity.needsSync = true;
-            projectedEntity.hurtMarked = true;
+            projectedEntity.syncVelocity = true;
         }
         EntityBondManager.updateLeaderOffsets(entity.level(), entity);
     }
@@ -1800,7 +1801,7 @@ public final class AdhesiveBondingService {
         if (bucket.isEmpty()) {
             player.setItemInHand(hand, emptyBucket);
         } else if (!player.getInventory().add(emptyBucket)) {
-            player.drop(emptyBucket, false);
+            player.drop(emptyBucket, false, Prediction.SERVER_ONLY);
         }
     }
 

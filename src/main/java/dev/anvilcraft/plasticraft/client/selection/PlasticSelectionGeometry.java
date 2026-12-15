@@ -88,7 +88,8 @@ public final class PlasticSelectionGeometry {
                 new Vector3f(element.rotation().origin()).mul(GEOMETRY_SCALE), element.rotation().value(),
                 element.rotation().rescale(), element.rotation().transform()
             );
-            scaled.add(new CuboidModelElement(from.mul(GEOMETRY_SCALE), to.mul(GEOMETRY_SCALE), element.faces(), rotation, element.shade(), element.lightEmission(), element.faceData()));
+            scaled.add(new CuboidModelElement(from.mul(GEOMETRY_SCALE), to.mul(GEOMETRY_SCALE),
+                element.faces(), rotation, element.shadeDirectionOverride(), element.lightEmission(), element.faceData()));
         }
         return elements.isEmpty() ? List.of() : CubeModelDecoder.decode(scaled, BlockModelRotation.IDENTITY);
     }

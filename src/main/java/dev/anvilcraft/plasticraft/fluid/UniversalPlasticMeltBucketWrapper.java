@@ -5,8 +5,8 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.Fluid;
+import net.neoforged.neoforge.fluids.FluidInstance;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidType;
 import net.neoforged.neoforge.transfer.ItemAccessResourceHandler;
 import net.neoforged.neoforge.transfer.access.ItemAccess;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
@@ -46,7 +46,7 @@ public final class UniversalPlasticMeltBucketWrapper extends ItemAccessResourceH
         if (!container.is(this.bucket.get())) {
             return FluidResource.EMPTY;
         }
-        FluidStack stack = new FluidStack(this.fluid.get(), FluidType.BUCKET_VOLUME);
+        FluidStack stack = new FluidStack(this.fluid.get(), FluidInstance.BUCKET_VOLUME);
         if (this.carriesColor) {
             PlasticMeltColor.set(stack, PlasticMeltColor.get(container.toStack()));
         }
@@ -55,12 +55,12 @@ public final class UniversalPlasticMeltBucketWrapper extends ItemAccessResourceH
 
     @Override
     protected int getAmountFrom(ItemResource container, int index) {
-        return container.is(this.bucket.get()) ? FluidType.BUCKET_VOLUME : 0;
+        return container.is(this.bucket.get()) ? FluidInstance.BUCKET_VOLUME : 0;
     }
 
     @Override
     protected int getCapacity(int index, FluidResource resource) {
-        return FluidType.BUCKET_VOLUME;
+        return FluidInstance.BUCKET_VOLUME;
     }
 
     @Override
@@ -68,7 +68,7 @@ public final class UniversalPlasticMeltBucketWrapper extends ItemAccessResourceH
         if (amount == 0) {
             return ItemResource.of(Items.BUCKET);
         }
-        if (amount != FluidType.BUCKET_VOLUME || resource.getFluid() != this.fluid.get()) {
+        if (amount != FluidInstance.BUCKET_VOLUME || resource.getFluid() != this.fluid.get()) {
             return ItemResource.EMPTY;
         }
         ItemStack filled = new ItemStack(this.bucket.get());

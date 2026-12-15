@@ -8,13 +8,14 @@ import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveBondingService;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
-import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
 import dev.anvilcraft.plasticraft.item.AbstractPlasticEntityItem;
+import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
@@ -56,9 +57,9 @@ import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.molding.type.MoldingTypeValidation;
 import dev.anvilcraft.plasticraft.network.EntityStickerPacket;
 import dev.dubhe.anvilcraft.AnvilCraft;
+import dev.dubhe.anvilcraft.block.entity.storage.CrateBlockEntity;
 import dev.dubhe.anvilcraft.block.logistics.chute.ChuteBlock;
 import dev.dubhe.anvilcraft.block.logistics.chute.SimpleChuteBlock;
-import dev.dubhe.anvilcraft.block.entity.storage.CrateBlockEntity;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.init.block.ModFluids;
 import dev.dubhe.anvilcraft.rpc.StorageServerStub;
@@ -97,16 +98,14 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidUtil;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.network.connection.ConnectionType;
-import net.neoforged.neoforge.fluids.capability.IFluidHandlerItem;
-import net.neoforged.neoforge.fluids.capability.templates.FluidTank;
-import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.network.handling.ServerPayloadContext;
+import net.neoforged.neoforge.transfer.ResourceHandlerUtil;
 import net.neoforged.neoforge.transfer.access.ItemAccess;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import net.neoforged.neoforge.transfer.fluid.FluidStacksResourceHandler;
 import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler;
 import net.neoforged.neoforge.transfer.item.ItemUtil;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
 import net.neoforged.testframework.annotation.TestHolder;
@@ -162,7 +161,7 @@ public final class MoldingProductGameTests {
         helper.assertTrue(!level.noCollision(new AABB(pos).deflate(0.45, 0, 0.45).move(0, 0.99, 0)), "墙纸未封住锅口的碰撞");
         var dust = new ItemStack(Items.REDSTONE);
         player.setItemInHand(InteractionHand.MAIN_HAND, dust);
-        var outerHit = new BlockHitResult(pos.east().getCenter().add(0, 0.5, 0), Direction.UP, pos.east(), false);
+        var outerHit = new BlockHitResult(Vec3.atCenterOf(pos.east()).add(0, 0.5, 0), Direction.UP, pos.east(), false);
         helper.assertTrue(dust.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, outerHit)).consumesAction()
             && level.getBlockState(pos.east().above()).is(Blocks.REDSTONE_WIRE), "红石粉未放置在墙纸延伸格上方");
         level.removeBlock(pos, false);
@@ -200,7 +199,7 @@ public final class MoldingProductGameTests {
         var hit = new BlockHitResult(Vec3.atLowerCornerOf(pos).add(0.95, 1, 0.5), Direction.UP, pos, false);
         helper.assertTrue(useSheet(player, hit, PlasticraftItems.PLASTIC_STICKER.asStack(), 32, 16, pixels), "贴纸未能跳过凹面");
         level.setBlockAndUpdate(pos.east(), Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
-        var raised = new BlockHitResult(pos.east().getCenter().add(0, 0.5, 0), Direction.UP, pos.east(), false);
+        var raised = new BlockHitResult(Vec3.atCenterOf(pos.east()).add(0, 0.5, 0), Direction.UP, pos.east(), false);
         helper.assertTrue(useSheet(player, raised, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "凹面上方留下了悬空的贴纸");
         level.setBlockAndUpdate(pos, Blocks.OAK_SLAB.defaultBlockState());
         var lower = new BlockHitResult(Vec3.atLowerCornerOf(pos).add(0.95, 0.5, 0.5), Direction.UP, pos, false);
@@ -213,7 +212,7 @@ public final class MoldingProductGameTests {
         helper.assertTrue(useSheet(player, lower, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "宿主变形后仍保留旧贴面");
         BlockPos chute = helper.absolutePos(new BlockPos(2, 3, 3));
         level.setBlockAndUpdate(chute, ModBlocks.CHUTE.getDefaultState());
-        Vec3 center = chute.getCenter().add(1d / 32, 0, 1d / 32);
+        Vec3 center = Vec3.atCenterOf(chute).add(1d / 32, 0, 1d / 32);
         var underside = level.clip(new ClipContext(center.add(0, -1, 0), center.add(0, 0.4, 0),
             ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
         helper.assertTrue(underside.getBlockPos().equals(chute) && underside.getDirection() == Direction.DOWN, "下方视线未命中溜槽底面");
@@ -222,7 +221,7 @@ public final class MoldingProductGameTests {
         helper.assertTrue(useSheet(player, underside, PlasticraftItems.PLASTIC_STICKER.asStack(), 16, 16, sheet), "整格贴纸未附着到溜槽底面");
         helper.assertTrue(useSheet(player, underside, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}),
             "新贴纸无法覆盖溜槽底面的旧贴纸");
-        Vec3 sideCenter = chute.getCenter().add(0, 0.036, 0.027);
+        Vec3 sideCenter = Vec3.atCenterOf(chute).add(0, 0.036, 0.027);
         var side = level.clip(new ClipContext(sideCenter.add(1, 0, 0), sideCenter,
             ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
         helper.assertTrue(side.getBlockPos().equals(chute) && side.getDirection() == Direction.EAST
@@ -237,7 +236,7 @@ public final class MoldingProductGameTests {
         BlockPos torch = helper.absolutePos(new BlockPos(1, 3, 1));
         level.setBlockAndUpdate(torch.below(), Blocks.STONE.defaultBlockState());
         level.setBlockAndUpdate(torch, Blocks.TORCH.defaultBlockState());
-        Vec3 torchCenter = torch.getCenter().add(0, -0.18, 0);
+        Vec3 torchCenter = Vec3.atCenterOf(torch).add(0, -0.18, 0);
         var flameSide = level.clip(new ClipContext(torchCenter.add(0.7, 0, 0), torchCenter,
             ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
         helper.assertTrue(level.getBlockState(torch).getCollisionShape(level, torch).isEmpty() && flameSide.getBlockPos().equals(torch)
@@ -288,19 +287,19 @@ public final class MoldingProductGameTests {
         BlockPos anchor = helper.absolutePos(new BlockPos(3, 4, 3));
         level.setBlockAndUpdate(anchor, Blocks.OAK_LOG.defaultBlockState());
         var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        player.setPos(anchor.getCenter().add(0, -1, -2));
-        var top = new BlockHitResult(anchor.getCenter().add(0, 0.5, 0), Direction.UP, anchor, false);
+        player.setPos(Vec3.atCenterOf(anchor).add(0, -1, -2));
+        var top = new BlockHitResult(Vec3.atCenterOf(anchor).add(0, 0.5, 0), Direction.UP, anchor, false);
         int[] paper = new int[48 * 16];
         Arrays.fill(paper, -1);
         check(useSheet(player, top, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 48, 16, paper), "跨格墙纸铺设失败");
-        var north = new BlockHitResult(anchor.getCenter().add(0, 0, -0.5), Direction.NORTH, anchor, false);
+        var north = new BlockHitResult(Vec3.atCenterOf(anchor).add(0, 0, -0.5), Direction.NORTH, anchor, false);
         check(useSheet(player, north, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "同一原木的侧面贴纸放置失败");
         var wirePos = anchor.west().above();
         var wire = Blocks.REDSTONE_WIRE.defaultBlockState();
         check(wire.canSurvive(level, wirePos), "跨格墙纸没有提供红石支撑");
         level.setBlockAndUpdate(wirePos, wire);
         var extension = anchor.east();
-        var paperFace = new BlockHitResult(extension.getCenter().add(0, 0.5, 0), Direction.UP, extension, false);
+        var paperFace = new BlockHitResult(Vec3.atCenterOf(extension).add(0, 0.5, 0), Direction.UP, extension, false);
         var paperTile = ImprintedSurfaces.tileAtHit(level, paperFace);
         check(paperTile != null && paperTile.wallpaper(), "墙纸悬空部分未建立可命中的正面");
         check(!useSheet(player, paperFace, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 1, 1, new int[]{-1}),
@@ -338,7 +337,7 @@ public final class MoldingProductGameTests {
             && useSheet(player, edge, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}),
             "墙纸的背面或薄边未承托裁切后的贴纸");
         player.setItemInHand(InteractionHand.MAIN_HAND, axe);
-        var from = extension.getCenter().add(0, -1.75, 0);
+        var from = Vec3.atCenterOf(extension).add(0, -1.75, 0);
         var ray = new ClipContext(from, from.add(0, 3, 0), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player);
         var up = new Vec3(0, 1, 0);
         level.setBlockAndUpdate(extension.below(), Blocks.STONE.defaultBlockState());
@@ -424,7 +423,7 @@ public final class MoldingProductGameTests {
             level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
         }
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
-        var center = new BlockHitResult(anchor.getCenter().add(0, 0.5, 0), Direction.UP, anchor, false);
+        var center = new BlockHitResult(Vec3.atCenterOf(anchor).add(0, 0.5, 0), Direction.UP, anchor, false);
         int[] pixels = new int[48];
         pixels[7] = -1;
         pixels[39] = -1;
@@ -433,8 +432,8 @@ public final class MoldingProductGameTests {
         check(anchorData != null && anchorData.tilesAt(anchor).size() == 1 && anchorData.tilesAt(anchor).getFirst().areas().isEmpty(),
             "透明中心未留下空锚");
         var sheet = anchorData.tilesAt(anchor).getFirst().sheetId();
-        var westernPixel = new BlockHitResult(west.getCenter().add(-1d / 32, 0.5, 0), Direction.UP, west, false);
-        var easternPixel = new BlockHitResult(east.getCenter().add(-1d / 32, 0.5, 0), Direction.UP, east, false);
+        var westernPixel = new BlockHitResult(Vec3.atCenterOf(west).add(-1d / 32, 0.5, 0), Direction.UP, west, false);
+        var easternPixel = new BlockHitResult(Vec3.atCenterOf(east).add(-1d / 32, 0.5, 0), Direction.UP, east, false);
         check(useSheet(player, westernPixel, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{0x804488CC}),
             "西端裁片未被新贴纸覆盖");
         var partialAnchor = ImprintedSurfaces.get(level, anchor);
@@ -726,7 +725,7 @@ public final class MoldingProductGameTests {
         player.setShiftKeyDown(false);
         player.setItemInHand(InteractionHand.MAIN_HAND, recovered);
         BlockPos support = helper.absolutePos(new BlockPos(5, 1, 3));
-        BlockHitResult hit = new BlockHitResult(support.getCenter().add(0, 0.5d, 0), Direction.UP, support, false);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(support).add(0, 0.5d, 0), Direction.UP, support, false);
         check(recovered.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit)).consumesAction(), "带贴纸的物品无法再次放置");
         var level = helper.getLevel();
         var placed = level.getEntitiesOfClass(UniversalPlasticEntity.class, new AABB(support.above())).stream().findFirst()
@@ -921,7 +920,7 @@ public final class MoldingProductGameTests {
             for (int layer = 0; layer < layers.size(); layer++) {
                 check(fluids.getTankCapacity(layer) == 1234,
                     "configured large cauldron rounded its layer capacity at layer " + layer);
-                check(fluids.fill(new FluidStack(layers.get(layer), 2000), IFluidHandler.FluidAction.EXECUTE) == 1234,
+                check(fluids.fill(new FluidStack(layers.get(layer), 2000), FluidTransfer.EXECUTE) == 1234,
                     "configured large cauldron accepted the wrong fluid amount at layer " + layer);
             }
             check(fluids.copyFluids().stream().mapToInt(FluidStack::getAmount).sum() == 9872,
@@ -939,11 +938,11 @@ public final class MoldingProductGameTests {
                 "configured large cauldron codec round trip lost its expanded input stack");
             for (int layer = layers.size() - 1; layer >= 0; layer--) {
                 FluidStack beforeDrain = fluids.getFluidInTank(layer).copy();
-                FluidStack simulated = fluids.topAccess().drain(2000, IFluidHandler.FluidAction.SIMULATE);
+                FluidStack simulated = fluids.topAccess().drain(2000, FluidTransfer.SIMULATE);
                 check(simulated.is(layers.get(layer)) && simulated.getAmount() == 1234
                         && FluidStack.matches(beforeDrain, fluids.getFluidInTank(layer)),
                     "configured top access consumed or truncated simulated layer " + layer);
-                FluidStack drained = fluids.topAccess().drain(2000, IFluidHandler.FluidAction.EXECUTE);
+                FluidStack drained = fluids.topAccess().drain(2000, FluidTransfer.EXECUTE);
                 check(drained.is(layers.get(layer)) && drained.getAmount() == 1234,
                     "configured top access lost fluid from layer " + layer);
             }
@@ -1250,7 +1249,7 @@ public final class MoldingProductGameTests {
             () -> Optional.of(stored[0]),
             replacement -> stored[0] = replacement
         );
-        check(fluids.fill(new FluidStack(Fluids.WATER, 1500), IFluidHandler.FluidAction.EXECUTE) == 1500,
+        check(fluids.fill(new FluidStack(Fluids.WATER, 1500), FluidTransfer.EXECUTE) == 1500,
             "forced tank did not retain its fluid capability");
         check(stored[0].limitOverride(), "updating forced tank contents cleared its limit-override marker");
         check(stored[0].storageId().isPresent(), "forced tank did not allocate an external storage id");
@@ -1370,11 +1369,11 @@ public final class MoldingProductGameTests {
         }
         var sample = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
         MoldedPlasticData.set(sample, tankData.withContents(new MoldedPlasticContents(List.of(), layers)));
-        var saturated = FluidUtil.getFluidHandler(sample).orElseThrow();
+        var saturated = PlasticraftTestData.fluids(ItemAccess.forStack(sample).getCapability(Capabilities.Fluid.ITEM));
         var extra = new FluidStack(Fluids.LAVA, 1);
-        check(saturated.fill(extra, IFluidHandler.FluidAction.SIMULATE) == 0
-            && saturated.fill(extra, IFluidHandler.FluidAction.EXECUTE) == 0
-            && saturated.fill(layers.getFirst(), IFluidHandler.FluidAction.EXECUTE) == 1
+        check(saturated.fill(extra, FluidTransfer.SIMULATE) == 0
+            && saturated.fill(extra, FluidTransfer.EXECUTE) == 0
+            && saturated.fill(layers.getFirst(), FluidTransfer.EXECUTE) == 1
             && saturated.getFluidInTank(0).getAmount() == 2 && saturated.getTanks() == layers.size(),
             "流体条目达到上限后应允许追加原流体，拒绝新增流体");
         final MoldedPlasticData[] tank = {tankData};
@@ -1382,22 +1381,22 @@ public final class MoldingProductGameTests {
             () -> Optional.of(tank[0]),
             replacement -> tank[0] = replacement
         );
-        check(fluids.fill(new FluidStack(Fluids.WATER, 1500), IFluidHandler.FluidAction.EXECUTE) == 1500,
+        check(fluids.fill(new FluidStack(Fluids.WATER, 1500), FluidTransfer.EXECUTE) == 1500,
             "tank did not accept the first fluid");
         check(fluids.getTanks() == 2 && fluids.isFluidValid(0, new FluidStack(Fluids.LAVA, 100))
             && fluids.isFluidValid(1, new FluidStack(Fluids.LAVA, 100))
-            && fluids.fill(new FluidStack(Fluids.LAVA, 100), IFluidHandler.FluidAction.SIMULATE) == 100,
+            && fluids.fill(new FluidStack(Fluids.LAVA, 100), FluidTransfer.SIMULATE) == 100,
             "储罐未向管道暴露可加入新流体的空层");
-        check(fluids.fill(new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 600), IFluidHandler.FluidAction.EXECUTE) == 500,
+        check(fluids.fill(new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 600), FluidTransfer.EXECUTE) == 500,
             "tank did not enforce shared capacity");
         check(tank[0].contents().fluids().size() == 2, "tank did not preserve fluid order");
         check(fluids.getTanks() == 2, "tank capability did not expose every fluid layer");
         check(fluids.getFluidInTank(0).is(Fluids.WATER)
             && fluids.getFluidInTank(1).is(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get()),
             "tank capability changed fluid layer order");
-        check(fluids.drain(250, IFluidHandler.FluidAction.SIMULATE).is(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get()),
+        check(fluids.drain(250, FluidTransfer.SIMULATE).is(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get()),
             "tank amount drain did not start at the top layer");
-        check(fluids.drain(new FluidStack(Fluids.WATER, 500), IFluidHandler.FluidAction.EXECUTE)
+        check(fluids.drain(new FluidStack(Fluids.WATER, 500), FluidTransfer.EXECUTE)
                 .getAmount() == 500,
             "tank did not drain by fluid identity");
         MoldedPlasticData filledTank = tank[0].withContents(new MoldedPlasticContents(
@@ -1566,7 +1565,8 @@ public final class MoldingProductGameTests {
         validateCrateRequest(player, source);
         check(StorageServerStub.craftingStorageContents(player.getUUID(), source, 0).items().getFirst().count() == 12,
             "黏合板条箱界面丢失原库存");
-        IItemHandler automation = PlasticraftTestData.items(helper.getLevel().getCapability(Capabilities.Item.BLOCK, helper.absolutePos(pos), Direction.UP));
+        var automation = PlasticraftTestData.items(helper.getLevel().getCapability(Capabilities.Item.BLOCK,
+            helper.absolutePos(pos), Direction.UP));
         check(automation != null && automation.insertItem(0, new ItemStack(Items.DIAMOND, 5), false).isEmpty(),
             "黏合板条箱自动化未接入仓储");
         validateCrateRequest(player, source);
@@ -1587,20 +1587,23 @@ public final class MoldingProductGameTests {
     private static void assertRegisteredBucketCapability(PlasticMaterial material) {
         ItemStack bucket = new ItemStack(material.bucket());
         PlasticMeltColor.set(bucket, DyeColor.CYAN);
-        IFluidHandlerItem fluids = FluidUtil.getFluidHandler(bucket).orElse(null);
+        var inventory = new ItemStacksResourceHandler(1);
+        inventory.set(0, ItemResource.of(bucket), 1);
+        var access = ItemAccess.forHandlerIndex(inventory, 0);
+        var fluids = PlasticraftTestData.fluids(access.getCapability(Capabilities.Fluid.ITEM));
         check(fluids != null, material.key() + " melt bucket has no registered fluid capability");
-        FluidStack preview = fluids.drain(1_000, IFluidHandler.FluidAction.SIMULATE);
+        FluidStack preview = fluids.drain(1_000, FluidTransfer.SIMULATE);
         check(preview.is(material.melt()) && preview.getAmount() == 1_000
                 && PlasticMeltColor.get(preview) == DyeColor.CYAN,
             material.key() + " melt bucket capability lost its material, 1000 mB volume or colour");
-        FluidStack drained = fluids.drain(1_000, IFluidHandler.FluidAction.EXECUTE);
+        FluidStack drained = fluids.drain(1_000, FluidTransfer.EXECUTE);
         check(FluidStack.isSameFluidSameComponents(preview, drained) && drained.getAmount() == 1_000,
             material.key() + " melt bucket drain disagreed with simulation");
-        check(fluids.getContainer().is(Items.BUCKET), material.key() + " drained melt bucket did not return an empty bucket");
-        check(fluids.fill(drained, IFluidHandler.FluidAction.EXECUTE) == 1_000,
+        check(ItemUtil.getStack(inventory, 0).is(Items.BUCKET), material.key() + " drained melt bucket did not return an empty bucket");
+        check(fluids.fill(drained, FluidTransfer.EXECUTE) == 1_000,
             material.key() + " melt bucket capability did not refill");
-        check(fluids.getContainer().is(material.bucket())
-                && PlasticMeltColor.get(fluids.getContainer()) == DyeColor.CYAN,
+        check(ItemUtil.getStack(inventory, 0).is(material.bucket())
+                && PlasticMeltColor.get(ItemUtil.getStack(inventory, 0)) == DyeColor.CYAN,
             material.key() + " refilled melt bucket lost its item or colour");
     }
 
@@ -1618,22 +1621,22 @@ public final class MoldingProductGameTests {
             || MoldingProductTypes.isCauldron(template.finalType());
         int inputSlot = MoldingProductTypes.isCauldron(template.finalType()) ? 8 : 0;
         if (holdsItems) {
-            IItemHandler items = PlasticraftTestData.items(ItemAccess.forStack(stack).getCapability(Capabilities.Item.ITEM));
+            var items = PlasticraftTestData.items(ItemAccess.forStack(stack).getCapability(Capabilities.Item.ITEM));
             check(items != null, carrier + " has no registered item inventory capability");
             check(items.insertItem(inputSlot, new ItemStack(Items.DIAMOND, 3), false).isEmpty(),
                 carrier + " registered item inventory rejected input");
         }
         if (MoldingProductTypes.holdsFluids(template.finalType())) {
-            IFluidHandlerItem fluids = FluidUtil.getFluidHandler(stack).orElse(null);
+            var fluids = PlasticraftTestData.fluids(ItemAccess.forStack(stack).getCapability(Capabilities.Fluid.ITEM));
             check(fluids != null, carrier + " has no registered item fluid capability");
-            check(fluids.fill(moldedMaterial.copyWithAmount(500), IFluidHandler.FluidAction.EXECUTE) == 500,
+            check(fluids.fill(moldedMaterial.copyWithAmount(500), FluidTransfer.EXECUTE) == 500,
                 carrier + " registered item fluid capability rejected melt");
         }
 
         UniversalPlasticEntity entity = createProduct(helper, new BlockPos(1, 2, 1), stack, material, DyeColor.CYAN);
         if (holdsItems) {
-            IItemHandler items = PlasticraftTestData.items(entity.getCapability(Capabilities.Item.ENTITY));
-            IItemHandler automation = PlasticraftTestData.items(entity.getCapability(Capabilities.Item.ENTITY_AUTOMATION, Direction.UP));
+            PlasticraftTestData.ItemsView items = PlasticraftTestData.items(entity.getCapability(Capabilities.Item.ENTITY));
+            var automation = PlasticraftTestData.items(entity.getCapability(Capabilities.Item.ENTITY_AUTOMATION, Direction.UP));
             check(items != null && automation != null, carrier + " has no registered entity inventory or automation capability");
             check(items.getStackInSlot(inputSlot).is(Items.DIAMOND) && items.getStackInSlot(inputSlot).getCount() == 3,
                 carrier + " entity capability lost the item capability contents");
@@ -1643,11 +1646,11 @@ public final class MoldingProductGameTests {
                 carrier + " inventory and automation capabilities did not share the same contents");
         }
         if (MoldingProductTypes.holdsFluids(template.finalType())) {
-            IFluidHandler fluids = PlasticraftTestData.fluids(entity.getCapability(Capabilities.Fluid.ENTITY, Direction.UP));
+            var fluids = PlasticraftTestData.fluids(entity.getCapability(Capabilities.Fluid.ENTITY, Direction.UP));
             check(fluids != null, carrier + " has no registered entity fluid capability");
-            check(fluids.fill(moldedMaterial.copyWithAmount(500), IFluidHandler.FluidAction.EXECUTE) == 500,
+            check(fluids.fill(moldedMaterial.copyWithAmount(500), FluidTransfer.EXECUTE) == 500,
                 carrier + " registered entity fluid capability rejected melt");
-            FluidStack drained = fluids.drain(1_000, IFluidHandler.FluidAction.EXECUTE);
+            FluidStack drained = fluids.drain(1_000, FluidTransfer.EXECUTE);
             check(drained.is(material.melt()) && drained.getAmount() == 1_000
                     && PlasticMeltColor.get(drained) == DyeColor.CYAN,
                 carrier + " item-to-entity fluid transfer lost material, amount or colour");
@@ -1688,12 +1691,12 @@ public final class MoldingProductGameTests {
             "ordinary cauldron exposed more than one fluid layer: " + ordinaryFluids.getTanks());
         check(ordinaryFluids.getTankCapacity(0) == 1000,
             "ordinary cauldron layer did not hold its whole 1B: " + ordinaryFluids.getTankCapacity(0));
-        check(ordinaryFluids.fill(new FluidStack(Fluids.WATER, 500), IFluidHandler.FluidAction.EXECUTE) == 500,
+        check(ordinaryFluids.fill(new FluidStack(Fluids.WATER, 500), FluidTransfer.EXECUTE) == 500,
             "ordinary cauldron rejected its first fluid");
         check(ordinaryFluids.fill(new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), 500),
-            IFluidHandler.FluidAction.EXECUTE) == 0,
+            FluidTransfer.EXECUTE) == 0,
             "ordinary cauldron accepted a second fluid layer");
-        check(ordinaryFluids.fill(new FluidStack(Fluids.WATER, 700), IFluidHandler.FluidAction.EXECUTE) == 500,
+        check(ordinaryFluids.fill(new FluidStack(Fluids.WATER, 700), FluidTransfer.EXECUTE) == 500,
             "ordinary cauldron did not cap its single layer at 1B");
         check(ordinaryFluids.getBottomFluid().is(Fluids.WATER)
                 && ordinaryFluids.getBottomFluid().getAmount() == 1000,
@@ -1748,14 +1751,14 @@ public final class MoldingProductGameTests {
             PlasticraftFluids.HEAT_RESISTANT_PLASTIC_MELT.get(),
             PlasticraftFluids.CLEAR_PLASTIC_MELT.get()
         );
-        check(largeFluids.fill(new FluidStack(layers.getFirst(), 70_000), IFluidHandler.FluidAction.EXECUTE) == 64_000,
+        check(largeFluids.fill(new FluidStack(layers.getFirst(), 70_000), FluidTransfer.EXECUTE) == 64_000,
             "large cauldron bottom layer did not cap at 64B");
         for (int layer = 1; layer < layers.size(); layer++) {
-            check(largeFluids.fill(new FluidStack(layers.get(layer), 1000), IFluidHandler.FluidAction.EXECUTE) == 1000,
+            check(largeFluids.fill(new FluidStack(layers.get(layer), 1000), FluidTransfer.EXECUTE) == 1000,
                 "large cauldron rejected fluid layer " + layer);
         }
         check(largeFluids.fill(new FluidStack(PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get(), 1000),
-            IFluidHandler.FluidAction.EXECUTE) == 0,
+            FluidTransfer.EXECUTE) == 0,
             "large cauldron accepted a ninth fluid layer");
         check(!largeFluids.isFluidValid(0, new FluidStack(PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get(), 1000))
             && largeFluids.isFluidValid(0, new FluidStack(layers.getLast(), 1000)), "已满八层时流体接口的预检与灌入行为不一致");
@@ -1768,11 +1771,11 @@ public final class MoldingProductGameTests {
         check(largeFluids.getFluidInTank(7).getAmount() == 1000, "侧面补液事务取消后未恢复原液量");
         check(largeFluids.getBottomFluid().is(layers.getFirst()),
             "large cauldron changed its bottom layer");
-        check(largeFluids.drain(500, IFluidHandler.FluidAction.EXECUTE).is(layers.getLast()),
+        check(largeFluids.drain(500, FluidTransfer.EXECUTE).is(layers.getLast()),
             "large cauldron amount drain did not start at the top layer");
         check(largeFluids.getFluidInTank(7).getAmount() == 500,
             "large cauldron drained the wrong layer: " + largeFluids.getFluidInTank(7).getAmount());
-        check(largeFluids.bottomAccess().drain(1000, IFluidHandler.FluidAction.EXECUTE).is(layers.getFirst()),
+        check(largeFluids.bottomAccess().drain(1000, FluidTransfer.EXECUTE).is(layers.getFirst()),
             "the bottom layer view drained a different layer");
         check(largeFluids.getFluidInTank(0).getAmount() == 63_000,
             "the bottom layer view drained the wrong amount: " + largeFluids.getFluidInTank(0).getAmount());
@@ -1788,7 +1791,7 @@ public final class MoldingProductGameTests {
         var data = completeData(cauldronModel(MoldingProductTypes.CAULDRON_ID, 2, 41, 8));
         var source = createProduct(helper, new BlockPos(3, 2, 4), data, PlasticMaterial.UNIVERSAL, DyeColor.WHITE);
         source.getMoldedItemHandler().insertItem(32, new ItemStack(Items.STICK, 576), false);
-        source.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE);
+        source.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), FluidTransfer.EXECUTE);
         var ops = helper.getLevel().registryAccess().createSerializationContext(NbtOps.INSTANCE);
         var encoded = ItemStack.CODEC.encodeStart(ops, source.getCompletePickResult()).getOrThrow();
         ItemStack saved = ItemStack.CODEC.parse(ops, encoded).getOrThrow();
@@ -1802,7 +1805,7 @@ public final class MoldingProductGameTests {
         }
         var clone = createProduct(helper, new BlockPos(9, 2, 4), copied, PlasticMaterial.UNIVERSAL, DyeColor.WHITE);
         check(clone.getMoldedItemHandler().getStackInSlot(32).getCount() == 576, "大锅完整复制后超量堆叠被截断");
-        source.getMoldedFluidHandler().drain(1000, IFluidHandler.FluidAction.EXECUTE);
+        source.getMoldedFluidHandler().drain(1000, FluidTransfer.EXECUTE);
         clone.getMoldedItemHandler().extractItem(32, 3, false);
         check(clone.getMoldedItemHandler().getStackInSlot(32).getCount() == 573
             && source.getMoldedItemHandler().getStackInSlot(32).getCount() == 576, "复制的大锅与原锅共享了物品槽");
@@ -1815,7 +1818,7 @@ public final class MoldingProductGameTests {
         var item = (AbstractPlasticEntityItem<?>) held.getItem();
         var player = helper.makeMockPlayer(GameType.CREATIVE);
         BlockPos pos = helper.absolutePos(new BlockPos(6, 1, 4));
-        var hit = new BlockHitResult(pos.getCenter(), Direction.UP, pos, false);
+        var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
         var first = (UniversalPlasticEntity) item.createPlacementEntity(helper.getLevel(), player, held, hit);
         var second = (UniversalPlasticEntity) item.createPlacementEntity(helper.getLevel(), player, held, hit);
         if (first == null || second == null) {
@@ -1865,7 +1868,7 @@ public final class MoldingProductGameTests {
             "molded cauldron rejected a pick-state input item");
         check(source.getMoldedFluidHandler().fill(
             new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 500),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         ) == 500, "molded cauldron rejected a pick-state fluid");
         source.anvilcraft$setIgnited(true);
         check(source.anvilcraft$isIgnited(), "molded cauldron did not retain its ignited state before pick");
@@ -1938,7 +1941,7 @@ public final class MoldingProductGameTests {
         var sourcePos = new BlockPos(2, 2, 2);
         var source = createProduct(helper, sourcePos, data, PlasticMaterial.ENGINEERING, DyeColor.CYAN);
         var fluid = source.getMoldedFluidHandler();
-        var execute = IFluidHandler.FluidAction.EXECUTE;
+        var execute = FluidTransfer.EXECUTE;
         check(fluid.fill(new FluidStack(Fluids.WATER, 400), execute) == 400
             && fluid.fill(new FluidStack(Fluids.LAVA, 200), execute) == 200, "源储罐无法存入两层流体");
         var storage = source.getMoldedData().flatMap(MoldedPlasticData::storageId);
@@ -2007,21 +2010,20 @@ public final class MoldingProductGameTests {
         final MoldedPlasticData[] holder = {template.withMaterial(new FluidStack(material.melt(), 250))};
         MoldedPlasticFluidHandler fluids = new MoldedPlasticFluidHandler(
             () -> Optional.of(holder[0]),
-            replacement -> holder[0] = replacement,
-            () -> ItemStack.EMPTY
+            replacement -> holder[0] = replacement
         );
         PlasticCauldronLayout layout = PlasticCauldronLayout.of(holder[0].finalType());
         int portion = Math.min(1000, fluids.getTankCapacity(0));
         check(portion > 0, material.key() + " " + carrier + " had no usable capacity");
         int water = layout == null || layout.fluidLayers() > 1 ? portion : 0;
         if (water > 0) {
-            check(fluids.fill(new FluidStack(Fluids.WATER, water), IFluidHandler.FluidAction.EXECUTE) == water,
+            check(fluids.fill(new FluidStack(Fluids.WATER, water), FluidTransfer.EXECUTE) == water,
                 material.key() + " " + carrier + " rejected water before the lava check");
         }
 
-        check(fluids.fill(new FluidStack(Fluids.LAVA, portion), IFluidHandler.FluidAction.SIMULATE) == portion,
+        check(fluids.fill(new FluidStack(Fluids.LAVA, portion), FluidTransfer.SIMULATE) == portion,
             material.key() + " " + carrier + " reported the wrong simulated lava transfer");
-        check(fluids.fill(new FluidStack(Fluids.LAVA, portion), IFluidHandler.FluidAction.EXECUTE) == portion,
+        check(fluids.fill(new FluidStack(Fluids.LAVA, portion), FluidTransfer.EXECUTE) == portion,
             material.key() + " " + carrier + " reported the wrong executed lava transfer");
         check(fluids.getFluidInTank(water > 0 ? 1 : 0).is(Fluids.LAVA),
             material.key() + " " + carrier + " did not retain lava");
@@ -2066,15 +2068,15 @@ public final class MoldingProductGameTests {
         check(PlasticraftStorages.get(server).get(storageId).isPresent(),
             material.key() + " " + carrier + " storage marker was not persisted");
 
-        IFluidHandler fluids = PlasticraftTestData.fluids(entity.getFluidHandler());
+        PlasticraftTestData.FluidsView fluids = PlasticraftTestData.fluids(entity.getFluidHandler());
         int portion = Math.min(1000, fluids.getTankCapacity(0));
         check(portion > 0, material.key() + " " + carrier + " entity had no usable fluid capacity");
         FluidStack lava = new FluidStack(Fluids.LAVA, portion);
-        check(fluids.fill(lava, IFluidHandler.FluidAction.SIMULATE) == portion,
+        check(fluids.fill(lava, FluidTransfer.SIMULATE) == portion,
             material.key() + " " + carrier + " entity reported the wrong simulated lava transfer");
         check(entity.isAlive(), material.key() + " " + carrier + " entity was destroyed by simulated lava");
 
-        check(fluids.fill(lava, IFluidHandler.FluidAction.EXECUTE) == portion,
+        check(fluids.fill(lava, FluidTransfer.EXECUTE) == portion,
             material.key() + " " + carrier + " entity reported the wrong executed lava transfer");
         check(entity.isAlive(), material.key() + " " + carrier + " entity was destroyed by lava");
         check(fluids.getFluidInTank(0).is(Fluids.LAVA)
@@ -2111,31 +2113,37 @@ public final class MoldingProductGameTests {
         check(tank.getMaxStackSize() > 1, "empty molded tank could not stack");
         MoldedPlasticFluidHandler fluids = new MoldedPlasticFluidHandler(
             () -> MoldedPlasticData.get(tank),
-            replacement -> MoldedPlasticData.set(tank, replacement),
-            () -> tank
+            replacement -> MoldedPlasticData.set(tank, replacement)
         );
-        check(fluids.fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE) == 1000,
+        check(fluids.fill(new FluidStack(Fluids.WATER, 1000), FluidTransfer.EXECUTE) == 1000,
             "stacking tank rejected a valid fluid");
         check(tank.getMaxStackSize() == 1, "non-empty molded tank remained stackable");
-        var original = FluidUtil.getFluidHandler(tank).orElseThrow();
+        var original = PlasticraftTestData.fluids(ItemAccess.forStack(tank).getCapability(Capabilities.Fluid.ITEM));
         int before = original.getFluidInTank(0).getAmount();
-        var external = new FluidTank(2000);
-        check(FluidUtil.tryEmptyContainer(tank, external, 1, null, false).isSuccess()
-            && original.getFluidInTank(0).getAmount() == before && external.isEmpty(),
+        var external = new FluidStacksResourceHandler(1, 2000);
+        try (var tx = Transaction.openRoot()) {
+            check(ResourceHandlerUtil.move(original.handler(), external, resource -> true, 1, tx) == 1,
+                "成型储罐无法模拟排液");
+        }
+        check(original.getFluidInTank(0).getAmount() == before && external.getAmountAsInt(0) == 0,
             "模拟排液改变了成型储罐或目标罐");
-        external.fill(new FluidStack(Fluids.WATER, 100), IFluidHandler.FluidAction.EXECUTE);
-        check(FluidUtil.tryFillContainer(tank, external, 1, null, false).isSuccess()
-            && original.getFluidInTank(0).getAmount() == before && external.getFluidAmount() == 100,
+        external.set(0, FluidResource.of(Fluids.WATER), 100);
+        try (var tx = Transaction.openRoot()) {
+            check(ResourceHandlerUtil.move(external, original.handler(), resource -> true, 1, tx) == 1,
+                "成型储罐无法模拟灌装");
+        }
+        check(original.getFluidInTank(0).getAmount() == before && external.getAmountAsInt(0) == 100,
             "模拟灌装改变了成型储罐或来源罐");
         var fresh = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
         MoldedPlasticData.set(fresh, tankData);
-        var filled = FluidUtil.tryFillContainer(fresh, external, 75, null, true);
-        check(filled.isSuccess() && external.getFluidAmount() == 25
-            && MoldedPlasticData.get(filled.getResult()).orElseThrow().storageId().isEmpty(),
+        var filled = fresh.copy();
+        var container = ItemAccess.forStack(filled).getCapability(Capabilities.Fluid.ITEM);
+        check(ResourceHandlerUtil.move(external, container, resource -> true, 75, null) == 75
+            && external.getAmountAsInt(0) == 25 && MoldedPlasticData.get(filled).orElseThrow().storageId().isEmpty(),
             "单件储罐未随物品携带实际灌入的流体");
-        var drained = FluidUtil.tryEmptyContainer(filled.getResult(), external, 75, null, true);
-        check(drained.isSuccess() && external.getFluidAmount() == 100
-            && ItemStack.isSameItemSameComponents(fresh, drained.getResult()), "排空的储罐无法重新与原始空罐合堆");
+        check(ResourceHandlerUtil.move(container, external, resource -> true, 75, null) == 75
+            && external.getAmountAsInt(0) == 100 && ItemStack.isSameItemSameComponents(fresh, filled),
+            "排空的储罐无法重新与原始空罐合堆");
         checkWorldStorageTransactions(helper);
         helper.succeed();
     }
@@ -2226,7 +2234,7 @@ public final class MoldingProductGameTests {
             var pos = new BlockPos(bonded ? 5 : 2, 2, 2);
             var absolute = helper.absolutePos(pos);
             var tank = createProduct(helper, pos, data, PlasticMaterial.ENGINEERING, DyeColor.CYAN);
-            check(tank.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 350), IFluidHandler.FluidAction.EXECUTE) == 350,
+            check(tank.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 350), FluidTransfer.EXECUTE) == 350,
                 "成型储罐未能灌入测试用水");
             var storage = tank.getMoldedData().flatMap(MoldedPlasticData::storageId).orElseThrow();
             ItemStack recovered = ItemStack.EMPTY;
@@ -2249,7 +2257,8 @@ public final class MoldingProductGameTests {
                 }
             }
             check(MoldedPlasticData.get(recovered).filter(value -> value.storageId().isEmpty()).isPresent()
-                && FluidUtil.getFluidHandler(recovered).orElseThrow().getFluidInTank(0).getAmount() == 350
+                && PlasticraftTestData.fluids(ItemAccess.forStack(recovered)
+                    .getCapability(Capabilities.Fluid.ITEM)).getFluidInTank(0).getAmount() == 350
                 && PlasticraftStorages.get(level.getServer()).get(storage).isEmpty(), "回收储罐丢失流体或残留仓储，黏合 " + bonded);
         }
         helper.succeed();
@@ -2279,7 +2288,7 @@ public final class MoldingProductGameTests {
             player,
             InteractionHand.MAIN_HAND,
             stack,
-            new BlockHitResult(clicked.getCenter().add(0.0D, 0.5D, 0.0D), Direction.UP, clicked, false)
+            new BlockHitResult(Vec3.atCenterOf(clicked).add(0d, 0.5D, 0d), Direction.UP, clicked, false)
         ));
         check(placed.consumesAction(), "filled chest item was not placed");
         UniversalPlasticEntity entity = helper.getLevel().getEntitiesOfClass(

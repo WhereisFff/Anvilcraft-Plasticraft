@@ -1,9 +1,9 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
-import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.SectionBufferBuilder;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTileSamples;
@@ -37,7 +37,6 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -46,6 +45,7 @@ import java.util.Map;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ImprintSectionBenchmarkTest {
@@ -93,8 +93,8 @@ class ImprintSectionBenchmarkTest {
                     return (pos.getX() >> 4) == 0 && (pos.getZ() >> 4) == 0 ? surfaces : null;
                 });
                 var layer = ChunkSectionLayer.SOLID;
-                var buffer = new BufferBuilder(memory, VertexFormat.Mode.QUADS, layer.vertexFormat());
-                Function<ChunkSectionLayer, VertexConsumer> buffers = requested -> {
+                var buffer = new SectionBufferBuilder(memory, PrimitiveTopology.QUADS, layer);
+                Function<ChunkSectionLayer, SectionBufferBuilder> buffers = requested -> {
                     region.bufferReads++;
                     if (requested != layer) {
                         throw new AssertionError(requested);
@@ -103,15 +103,16 @@ class ImprintSectionBenchmarkTest {
                 };
                 ImprintedSurfaceRenderer.renderSection(BlockPos.ZERO, sectionTiles, nearby, ink,
                     id -> material, models, region, buffers);
-                try (var mesh = buffer.buildOrThrow()) {
+                try (var mesh = buffer.build()) {
                     final long end = System.nanoTime();
+                    assertNotNull(mesh);
                     int vertices = mesh.drawState().vertexCount();
                     assertTrue(vertices >= 384 * 256 * 4);
                     assertTrue(extent > 0);
                     assertEquals(384, nearby.values().stream().mapToInt(List::size).sum());
                     assertTrue(region.brightnessReads > 0 && region.shadeReads > 0 && region.stateReads > 0);
-                    var data = mesh.vertexBuffer().order(ByteOrder.nativeOrder());
-                    assertEquals(vertices * layer.vertexFormat().getVertexSize(), data.remaining());
+                    var data = ImprintRenderBenchmarkTest.vertices(layer, mesh);
+                    assertEquals(vertices * DefaultVertexFormat.BLOCK.getVertexSize(), data.remaining());
                     assertTrue(data.getInt(24) != 0);
                     if (run >= 0) {
                         construction[run] = built - start;
@@ -119,7 +120,7 @@ class ImprintSectionBenchmarkTest {
                         rebuild[run] = end - rebuildStart;
                     }
                     if (run == rebuild.length - 1) {
-                        int frontQuads = countPixelFaces(data, layer.vertexFormat().getVertexSize());
+                        int frontQuads = countPixelFaces(data, DefaultVertexFormat.BLOCK.getVertexSize());
                         assertEquals(384 * 256, frontQuads);
                         System.out.printf(Locale.ROOT, "imprint full_section blocks=64 tiles=384 pixels=98304 samples=5"
                             + " construct_ms=%.3f shape_ms=%.3f rebuild_ms=%.3f vertices=%d bytes=%d"
@@ -180,8 +181,8 @@ class ImprintSectionBenchmarkTest {
     private static SingleVariant cube(TextureAtlasSprite sprite) {
         var quads = new QuadCollection.Builder();
         var info = new BakedQuad.MaterialInfo(sprite, ChunkSectionLayer.SOLID,
-            RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS),
-            -1, true, 0, true);
+            RenderTypes.itemCutout(TextureAtlas.LOCATION_BLOCKS), RenderTypes.itemCutoutGlint(TextureAtlas.LOCATION_BLOCKS),
+            RenderTypes.itemCutoutGlintSpecial(TextureAtlas.LOCATION_BLOCKS), -1, null, 0, true);
         var min = new Vector3f();
         var max = new Vector3f(1);
         for (var side : Direction.values()) {

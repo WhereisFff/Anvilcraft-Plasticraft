@@ -57,7 +57,7 @@ public final class PlasticFluidPhysics {
             }
         }
         if (!Double.isFinite(surface) || totalVolume <= EPSILON) return FluidContact.EMPTY;
-        double fraction = Mth.clamp(submergedVolume / totalVolume, 0.0D, 1.0D);
+        double fraction = Math.clamp(submergedVolume / totalVolume, 0d, 1d);
         return new FluidContact(fraction, surface);
     }
 
@@ -73,11 +73,11 @@ public final class PlasticFluidPhysics {
         double targetMinY = contact.surfaceY() - box.getYsize() * 0.5D;
         double error = targetMinY - box.minY;
         Vec3 velocity = item.getDeltaMovement();
-        double y = Mth.clamp(velocity.y * 0.55D + error * 0.12D, -0.18D, 0.18D);
+        double y = Math.clamp(velocity.y * 0.55D + error * 0.12D, -0.18D, 0.18D);
         if (Math.abs(error) < 0.01D && Math.abs(y) < 0.01D) y = 0.0D;
         item.setDeltaMovement(velocity.x * 0.9D, y, velocity.z * 0.9D);
         item.needsSync = true;
-        item.hurtMarked = true;
+        item.syncVelocity = true;
     }
 
     public record FluidContact(double submergedFraction, double surfaceY) {

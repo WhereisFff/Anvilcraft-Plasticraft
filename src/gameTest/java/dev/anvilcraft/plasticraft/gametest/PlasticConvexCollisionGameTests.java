@@ -43,7 +43,7 @@ import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -97,7 +97,8 @@ public final class PlasticConvexCollisionGameTests {
         List<BlockPos> positions = new ArrayList<>();
         GameTestPlayer wallPlayer = helper.makeTickingMockServerPlayerInLevel(GameType.CREATIVE);
         var login = wallPlayer.getOutboundPackets(ClientboundPlayerPositionPacket.class).reduce((first, last) -> last).orElseThrow();
-        wallPlayer.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(login.id()));
+        wallPlayer.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(
+            login.id(), wallPlayer.getX(), wallPlayer.getY(), wallPlayer.getZ(), wallPlayer.getYRot(), wallPlayer.getXRot()));
         wallPlayer.setNoGravity(true);
         for (Direction facing : Direction.values()) {
             int index = movers.size();
@@ -577,7 +578,7 @@ public final class PlasticConvexCollisionGameTests {
         Vec3 above = new Vec3(x, bounds.maxY + 0.6D, z);
         Vec3 corner = new Vec3(x, bounds.maxY - 0.2D, z);
         Vec3 below = new Vec3(x, bounds.minY, z);
-        Snowball snowball = new Snowball(EntityType.SNOWBALL, helper.getLevel());
+        Snowball snowball = new Snowball(EntityTypes.SNOWBALL, helper.getLevel());
         snowball.setNoGravity(true);
         snowball.setPos(above);
         check(helper.getLevel().addFreshEntity(snowball), "failed to spawn slope snowball");
@@ -589,7 +590,7 @@ public final class PlasticConvexCollisionGameTests {
                 && snowball.position().distanceToSqr(above.add(snowball.getDeltaMovement())) <= EPSILON * EPSILON,
             "snowball did not fly into the empty AABB corner");
 
-        Arrow arrow = new Arrow(EntityType.ARROW, helper.getLevel());
+        Arrow arrow = new Arrow(EntityTypes.ARROW, helper.getLevel());
         arrow.setNoGravity(true);
         arrow.setPos(above);
         check(helper.getLevel().addFreshEntity(arrow), "failed to spawn slope arrow");
@@ -650,7 +651,7 @@ public final class PlasticConvexCollisionGameTests {
             String label = index == 0 ? "in-cell slope" : "extended slope";
             check(BlockPos.containing(corner).equals(slope.anchor()) == (index == 0),
                 label + " did not exercise the intended anchor-cell boundary");
-            Snowball snowball = new Snowball(EntityType.SNOWBALL, helper.getLevel());
+            Snowball snowball = new Snowball(EntityTypes.SNOWBALL, helper.getLevel());
             snowball.setNoGravity(true);
             snowball.setPos(above);
             check(helper.getLevel().addFreshEntity(snowball), "failed to spawn " + label + " snowball");
@@ -660,7 +661,7 @@ public final class PlasticConvexCollisionGameTests {
                 && snowball.position().distanceToSqr(above.add(snowball.getDeltaMovement())) <= EPSILON * EPSILON,
                 label + " blocked a snowball in its empty corner");
 
-            Arrow arrow = new Arrow(EntityType.ARROW, helper.getLevel());
+            Arrow arrow = new Arrow(EntityTypes.ARROW, helper.getLevel());
             arrow.setNoGravity(true);
             arrow.setPos(above);
             check(helper.getLevel().addFreshEntity(arrow), "failed to spawn " + label + " arrow");
@@ -733,7 +734,8 @@ public final class PlasticConvexCollisionGameTests {
             .getOutboundPackets(ClientboundPlayerPositionPacket.class)
             .reduce((first, second) -> second)
             .orElseThrow(() -> new PlasticraftTestFailure("mock player login did not send an initial position"));
-        player.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(initialPosition.id()));
+        player.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(
+            initialPosition.id(), player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot()));
         player.clearOutboundPackets();
         player.setNoGravity(true);
         player.snapTo(
@@ -841,7 +843,7 @@ public final class PlasticConvexCollisionGameTests {
         UniversalPlasticEntity playerTarget = createDynamicPlastic(helper, new Vec3(5.5D, 2.0D, 5.5D), model);
         UniversalPlasticEntity mobTarget = createDynamicPlastic(helper, new Vec3(11.5D, 2.0D, 11.5D), model);
         GameTestPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        Creeper mob = EntityType.CREEPER.create(helper.getLevel(), EntitySpawnReason.TRIGGERED);
+        Creeper mob = EntityTypes.CREEPER.create(helper.getLevel(), EntitySpawnReason.TRIGGERED);
         if (mob == null) throw new PlasticraftTestFailure("failed to create rotated-face mob pusher");
         mob.setNoAi(true);
         mob.setNoGravity(true);
@@ -1685,7 +1687,7 @@ public final class PlasticConvexCollisionGameTests {
         player.setNoGravity(true);
         movers.add(player);
 
-        Creeper creeper = EntityType.CREEPER.create(helper.getLevel(), EntitySpawnReason.TRIGGERED);
+        Creeper creeper = EntityTypes.CREEPER.create(helper.getLevel(), EntitySpawnReason.TRIGGERED);
         if (creeper == null) throw helper.assertionException("failed to create creeper collision probe");
         creeper.setNoGravity(true);
         check(helper.getLevel().addFreshEntity(creeper), "failed to add creeper collision probe");

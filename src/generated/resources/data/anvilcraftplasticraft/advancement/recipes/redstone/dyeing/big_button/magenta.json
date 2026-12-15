@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:dyeing/big_button/magenta"
+        "recipes": "anvilcraftplasticraft:dyeing/big_button/magenta"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

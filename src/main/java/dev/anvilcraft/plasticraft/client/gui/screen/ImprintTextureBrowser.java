@@ -1,13 +1,14 @@
 package dev.anvilcraft.plasticraft.client.gui.screen;
 
+import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.gui.PlasticraftGuiSounds;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticTexture;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.data.AtlasIds;
 import net.minecraft.network.chat.Component;
@@ -16,9 +17,6 @@ import net.minecraft.util.Util;
 import net.minecraft.world.item.ItemStack;
 import org.jspecify.annotations.Nullable;
 
-import javax.imageio.ImageIO;
-import javax.imageio.ImageReader;
-import javax.imageio.stream.ImageInputStream;
 import java.awt.Color;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
@@ -31,6 +29,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 import java.util.function.IntBinaryOperator;
+import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 
 final class ImprintTextureBrowser {
     static final String PREFIX = "screen.anvilcraftplasticraft.molding.texture.";
@@ -50,6 +51,7 @@ final class ImprintTextureBrowser {
     private ItemStack source = ItemStack.EMPTY;
     private @Nullable TextureAtlasSprite atlasGeneration;
     private @Nullable NativeImage image;
+    private @Nullable PlasticTexture preview;
     private @Nullable ImprintSelection cropSelection;
     private int selected;
     private int row;
@@ -74,7 +76,7 @@ final class ImprintTextureBrowser {
         try {
             library.refresh();
             if (openDirectory) {
-                Util.getPlatform().openFile(directory.toFile());
+                Blaze3D.openPath(directory);
             }
         } catch (IOException exception) {
             failure(directory, exception);
@@ -222,7 +224,7 @@ final class ImprintTextureBrowser {
 
     private void registerPreview(NativeImage pixels) {
         try {
-            client.getTextureManager().register(PREVIEW, new DynamicTexture(PREVIEW::toString, pixels));
+            preview = new PlasticTexture(PREVIEW, pixels);
         } catch (RuntimeException exception) {
             pixels.close();
             throw exception;
@@ -231,8 +233,12 @@ final class ImprintTextureBrowser {
     }
 
     private void releasePreview() {
+        if (preview != null) {
+            preview.close();
+            preview = null;
+        }
         if (image != null) {
-            client.getTextureManager().release(PREVIEW);
+            image.close();
             image = null;
         }
     }
@@ -459,7 +465,7 @@ final class ImprintTextureBrowser {
         int top = originY + PICKER_Y;
         int w = maxRow() > 0 ? 85 : 78;
         graphics.nextStratum();
-        graphics.blit(RenderPipelines.GUI_TEXTURED, w == 85 ? SCROLL_GRID : GRID, left, top, 0, 0, w, 80, w, 80);
+        graphics.blit(GuiPipeline.TEXTURED, w == 85 ? SCROLL_GRID : GRID, left, top, 0, 0, w, 80, w, 80);
         for (int cell = 0; cell < Math.min(16, sprites.size() - row * 4); cell++) {
             int x = left + 4 + cell % 4 * 18;
             int y = top + 4 + cell / 4 * 18;
@@ -470,7 +476,7 @@ final class ImprintTextureBrowser {
             }
         }
         if (maxRow() > 0) {
-            graphics.blit(RenderPipelines.GUI_TEXTURED, SLIDER, left + 77, top + sliderTop(),
+            graphics.blit(GuiPipeline.TEXTURED, SLIDER, left + 77, top + sliderTop(),
                 dragging ? 4 : 0, 0, 4, 12, 8, 12);
         }
     }

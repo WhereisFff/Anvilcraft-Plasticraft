@@ -10,6 +10,7 @@ import io.netty.buffer.ByteBuf;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.util.Prediction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.DyeColor;
@@ -39,7 +40,7 @@ public record SwitchButtonBasePacket(InteractionHand hand, DyeColor color, boole
         }
         ItemStack material = ButtonCaps.switchBase(stack);
         if (!material.isEmpty()) {
-            player.getInventory().placeItemBackInInventory(material);
+            player.getInventory().placeItemBackInInventory(material, Prediction.SERVER_ONLY);
         }
     }
 }

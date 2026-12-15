@@ -12,7 +12,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlotGroup;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -54,7 +54,7 @@ public class ResinAnvilHammerItem extends AnvilHammerItem {
         if (player.getCooldowns().isOnCooldown(hammerStack)) return false;
 
         player.getCooldowns().addCooldown(hammerStack, 5);
-        FallingBlockEntity dummyAnvil = new FallingBlockEntity(EntityType.FALLING_BLOCK, level);
+        FallingBlockEntity dummyAnvil = new FallingBlockEntity(EntityTypes.FALLING_BLOCK, level);
         dummyAnvil.blockState = hammer.getAnvil().defaultBlockState();
         NeoForge.EVENT_BUS.post(new AnvilEvent.OnLand(
             serverLevel,
@@ -62,14 +62,9 @@ public class ResinAnvilHammerItem extends AnvilHammerItem {
             dummyAnvil,
             player.fallDistance
         ));
-        level.playSound(
-            null,
-            impactPos,
-            ModBlocks.RESIN_BLOCK.getDefaultState().getSoundType().getHitSound(),
-            SoundSource.PLAYERS,
-            0.8F,
-            0.9F + player.getRandom().nextFloat() * 0.2F
-        );
+        ModBlocks.RESIN_BLOCK.getDefaultState().getSounds(level).hitSound().ifPresent(sound ->
+            level.playSound(null, impactPos, sound, SoundSource.PLAYERS,
+                0.8F, 0.9F + player.getRandom().nextFloat() * 0.2F));
         hammerStack.hurtAndBreak(1, player, InteractionHand.MAIN_HAND.asEquipmentSlot());
         TriggerUtil.anvilHammerClickBlock(level, impactPos, "left_click");
         return true;

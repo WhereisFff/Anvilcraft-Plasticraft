@@ -25,7 +25,7 @@ public final class PlasticraftGameTestEntrypoint {
             .build()
             .create();
         framework.init(modEventBus, container);
-        // 26.1 以结构起点为相对原点。既有场景约定地板在 y=1，站立面在 y=2。
+        // 结构起点作为相对原点，地板在 y=1，站立面在 y=2。
         framework.tests().all().stream()
             .map(Test::asGameTest)
             .filter(Objects::nonNull)

@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.item;
 
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.util.CommonColors;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
@@ -59,7 +60,7 @@ public final class DyeableMaterial {
     }
 
     public static int tint(DyeColor color) {
-        int rgb = color.getTextureDiffuseColor();
+        int rgb = CommonColors.TEXTURE_TINT_COLORS.pick(color);
         int red = 192 + ((rgb >> 16) & 0xFF) / 4;
         int green = 192 + ((rgb >> 8) & 0xFF) / 4;
         int blue = 192 + (rgb & 0xFF) / 4;

@@ -25,7 +25,7 @@ import dev.dubhe.anvilcraft.api.injection.tooltip.ITooltipProviderExtension;
 import dev.dubhe.anvilcraft.item.tool.AnvilHammerItem;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -41,6 +41,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntitySpawnRequest;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -237,8 +238,8 @@ public class BondedEntityBlockEntity extends BlockEntity
             this.entityTag.putInt("InPlaneRotation", plasticOrientation.quarterTurn());
         }
         this.pistonMovable = plasticOrientation != null
-            || displayState.getPistonPushReaction() == PushReaction.NORMAL
-                && entity.getPistonPushReaction() == PushReaction.NORMAL
+            || displayState.getPistonPushReaction() == PushReaction.PUSH_PULL
+                && entity.getPistonPushReaction() == PushReaction.PUSH_PULL
                 && !(displayState.getBlock() instanceof AnvilBlock);
         this.originalNoGravity = originalNoGravity;
         this.initialized = true;
@@ -370,7 +371,8 @@ public class BondedEntityBlockEntity extends BlockEntity
     public @Nullable Entity getOrCreateRenderEntity() {
         if (!this.initialized || !this.plastic || this.level == null) return null;
         if (this.renderEntity == null) {
-            this.renderEntity = EntityType.loadEntityRecursive(this.entityTag.copy(), this.level, EntitySpawnReason.LOAD, entity -> entity);
+            this.renderEntity = EntityType.loadEntityRecursive(this.entityTag.copy(),
+                this.level, new EntitySpawnRequest(EntitySpawnReason.LOAD, false), entity -> entity);
             if (this.renderEntity instanceof UniversalPlasticEntity universal) {
                 universal.setMoldedContentsChangedListener(() -> {
                     if (this.renderEntity == universal) {
@@ -543,7 +545,7 @@ public class BondedEntityBlockEntity extends BlockEntity
     public @Nullable ResourceHandler<ItemResource> getAutomationItemHandler(@Nullable Direction side) {
         if (this.getOrCreateRenderEntity() instanceof UniversalPlasticEntity pot
             && MoldedLargeCauldronInteraction.applies(pot)) {
-            Vec3 point = this.worldPosition.getCenter();
+            Vec3 point = Vec3.atCenterOf(this.worldPosition);
             if (side != null) point = point.add(Vec3.atLowerCornerOf(side.getUnitVec3i()).scale(0.5));
             return MoldedLargeCauldronInteraction.itemAccess(pot, side, point);
         }
@@ -611,7 +613,8 @@ public class BondedEntityBlockEntity extends BlockEntity
     public @Nullable Entity releaseEntity(@Nullable Direction changedAttachmentFace) {
         if (!this.initialized || !(this.level instanceof ServerLevel serverLevel)) return null;
         this.captureCachedEntity(false);
-        Entity restored = EntityType.loadEntityRecursive(this.entityTag.copy(), serverLevel, EntitySpawnReason.LOAD, entity -> entity);
+        Entity restored = EntityType.loadEntityRecursive(this.entityTag.copy(), serverLevel,
+            new EntitySpawnRequest(EntitySpawnReason.LOAD, false), entity -> entity);
         if (restored == null) return null;
 
         if (restored instanceof AbstractPlasticEntity plasticEntity) {
@@ -731,7 +734,7 @@ public class BondedEntityBlockEntity extends BlockEntity
     }
 
     @Override
-    public CompoundTag getUpdateTag(HolderLookup.Provider provider) {
+    public CompoundTag getUpdateTag(HolderGetter.Provider provider) {
         this.captureCachedEntity(false);
         TagValueOutput tag = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, provider);
         this.saveBondData(tag);

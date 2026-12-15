@@ -37,7 +37,7 @@ public final class PlasticEntityHighlightRenderer {
     @SubscribeEvent
     public static void extractEntity(ExtractLevelRenderStateEvent event) {
         var minecraft = Minecraft.getInstance();
-        if (minecraft.options.hideGui || !(minecraft.hitResult instanceof EntityHitResult hit)
+        if (minecraft.gui.hud.isHidden() || !(minecraft.hitResult instanceof EntityHitResult hit)
             || !(hit.getEntity() instanceof AbstractPlasticEntity plastic)) {
             return;
         }
@@ -49,7 +49,7 @@ public final class PlasticEntityHighlightRenderer {
         PoseStack pose = new PoseStack();
         pose.translate(position.x - camera.x, position.y - camera.y, position.z - camera.z);
         part.apply(pose);
-        OutlineRenderer.render(pose, geometry.getBuffer(RenderTypes.lines()),
+        OutlineRenderer.render(pose, geometry.getBuffer(RenderTypes.linesTranslucentNoDepthWrite()),
             CubeSelection.outlines().get(part.geometry()).forView(part.localPosition(camera.subtract(position))), 0, 0, 0, 0.4f);
         event.getRenderState().setRenderData(GEOMETRY, geometry);
     }
@@ -66,7 +66,9 @@ public final class PlasticEntityHighlightRenderer {
     @SubscribeEvent
     public static void renderOversizedBlockHighlight(ExtractBlockOutlineRenderStateEvent event) {
         ClientLevel level = Minecraft.getInstance().level;
-        if (level == null || Minecraft.getInstance().options.hideGui) return;
+        if (level == null || Minecraft.getInstance().gui.hud.isHidden()) {
+            return;
+        }
         BlockPos pos = event.getBlockPos();
         if (!(level.getBlockEntity(pos) instanceof BondedEntityBlockEntity bonded)
             || !bonded.isInitialized() || !bonded.isPlastic()
@@ -80,18 +82,18 @@ public final class PlasticEntityHighlightRenderer {
 
     static void addOutline(ExtractBlockOutlineRenderStateEvent event, BlockPos origin, SelectionPart part) {
         var outline = CubeSelection.outlines().get(part.geometry());
-        float lineWidth = Minecraft.getInstance().gameRenderer.getGameRenderState().windowRenderState.appropriateLineWidth;
-        event.addCustomRenderer((state, buffers, pose, translucent, level) -> {
-            if (state.isTranslucent() == translucent) {
-                Vec3 camera = level.cameraRenderState.pos;
-                var visible = outline.forView(part.localPosition(camera.subtract(Vec3.atLowerCornerOf(origin))));
-                pose.pushPose();
-                pose.translate(origin.getX() - camera.x, origin.getY() - camera.y, origin.getZ() - camera.z);
-                part.apply(pose);
-                OutlineRenderer.render(pose, buffers.getBuffer(RenderTypes.lines()), visible, 0, 0, 0, 0.4f,
-                    SelectionGeometry.MAX_OUTLINE_SEGMENTS, lineWidth);
-                pose.popPose();
-            }
+        float lineWidth = Minecraft.getInstance().gameRenderer.gameRenderState().windowRenderState.appropriateLineWidth;
+        event.addCustomRenderer((state, collector, pose, level) -> {
+            Vec3 camera = level.cameraRenderState.pos;
+            final var visible = outline.forView(part.localPosition(camera.subtract(Vec3.atLowerCornerOf(origin))));
+            pose.pushPose();
+            pose.translate(origin.getX() - camera.x, origin.getY() - camera.y, origin.getZ() - camera.z);
+            part.apply(pose);
+            var geometry = new PlasticRenderGeometry();
+            OutlineRenderer.render(new PoseStack(), geometry.getBuffer(RenderTypes.linesTranslucentNoDepthWrite()),
+                visible, 0, 0, 0, 0.4f, SelectionGeometry.MAX_OUTLINE_SEGMENTS, lineWidth);
+            geometry.submit(pose, collector, level.cameraRenderState);
+            pose.popPose();
             return true;
         });
     }

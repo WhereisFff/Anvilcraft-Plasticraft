@@ -7,6 +7,7 @@ import dev.anvilcraft.plasticraft.client.renderer.EntityStickerRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.MoldedPlasticMeshRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticBlockModel;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticVertexSource;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.ResinAnvilEntity;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
@@ -15,10 +16,10 @@ import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.dubhe.anvilcraft.AnvilCraft;
 import dev.dubhe.anvilcraft.client.init.ModRenderTypes;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.util.LightCoordsUtil;
@@ -37,7 +38,7 @@ public final class PlasticEntityRenderHelper {
     public static void renderBlock(
         AbstractPlasticEntity entity,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight
     ) {
         BlockState state = PlasticEntityRenderTransforms.canonicalize(entity.getDisplayState());
@@ -54,7 +55,7 @@ public final class PlasticEntityRenderHelper {
             renderType = ClearPlasticRenderTypes.isDeferredPassActive()
                 ? ClearPlasticRenderTypes.molded(TextureAtlas.LOCATION_BLOCKS) : Sheets.translucentBlockItemSheet();
         } else {
-            renderType = Sheets.cutoutBlockSheet();
+            renderType = RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS);
         }
         VertexConsumer consumer = buffers.getBuffer(renderType);
         if (entity instanceof UniversalPlasticEntity universal) {
@@ -84,7 +85,7 @@ public final class PlasticEntityRenderHelper {
     public static void renderModel(
         AbstractPlasticEntity entity,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight
     ) {
         if (entity instanceof UniversalPlasticEntity universal
@@ -116,7 +117,7 @@ public final class PlasticEntityRenderHelper {
     }
 
     private static void renderStickers(
-        AbstractPlasticEntity entity, boolean transparent, PoseStack pose, MultiBufferSource buffers, int light
+        AbstractPlasticEntity entity, boolean transparent, PoseStack pose, PlasticVertexSource buffers, int light
     ) {
         var stickers = entity.stickers();
         if (stickers.isEmpty()) {
@@ -148,7 +149,7 @@ public final class PlasticEntityRenderHelper {
     public static void renderHammerPreviewModel(
         AbstractPlasticEntity entity,
         PoseStack pose,
-        MultiBufferSource buffers
+        PlasticVertexSource buffers
     ) {
         renderHammerPreviewModel(entity, pose, buffers, true);
     }
@@ -156,7 +157,7 @@ public final class PlasticEntityRenderHelper {
     public static void renderHammerPreviewModel(
         AbstractPlasticEntity entity,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         boolean valid
     ) {
         if (entity instanceof UniversalPlasticEntity universal
@@ -179,7 +180,7 @@ public final class PlasticEntityRenderHelper {
         BlockState state,
         BlockStateModel model,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         boolean valid
     ) {
         int greenBlue = valid ? 255 : 26;
@@ -205,7 +206,7 @@ public final class PlasticEntityRenderHelper {
     public static void renderFallingPreviewModel(
         FallingBlockEntity entity,
         PoseStack pose,
-        MultiBufferSource buffers
+        PlasticVertexSource buffers
     ) {
         renderFallingPreviewModel(entity, pose, buffers, true);
     }
@@ -213,7 +214,7 @@ public final class PlasticEntityRenderHelper {
     public static void renderFallingPreviewModel(
         FallingBlockEntity entity,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         boolean valid
     ) {
         BlockState state = entity.getBlockState();
@@ -236,7 +237,7 @@ public final class PlasticEntityRenderHelper {
     public static void renderHammerAxis(
         AbstractPlasticEntity entity,
         PoseStack pose,
-        MultiBufferSource buffers
+        PlasticVertexSource buffers
     ) {
         BlockState state = PlasticEntityRenderTransforms.canonicalize(entity.getDisplayState());
         VertexConsumer consumer = buffers.getBuffer(ModRenderTypes.TRANSLUCENT_COLORED_OVERLAY);
@@ -304,6 +305,12 @@ public final class PlasticEntityRenderHelper {
         @Override
         public VertexConsumer setUv2(int u, int v) {
             this.delegate.setUv2(u, v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv3(float u, float v) {
+            this.delegate.setUv3(u, v);
             return this;
         }
 

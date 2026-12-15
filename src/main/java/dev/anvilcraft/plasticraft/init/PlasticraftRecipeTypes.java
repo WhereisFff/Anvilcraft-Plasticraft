@@ -27,7 +27,7 @@ public final class PlasticraftRecipeTypes {
         AnvilcraftPlasticraft.MOD_ID
     );
     private static final DeferredRegister<IngredientType<?>> INGREDIENT_TYPES = DeferredRegister.create(
-        NeoForgeRegistries.INGREDIENT_TYPES,
+        NeoForgeRegistries.Keys.INGREDIENT_TYPES,
         AnvilcraftPlasticraft.MOD_ID
     );
 

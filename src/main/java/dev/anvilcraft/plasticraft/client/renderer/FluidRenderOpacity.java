@@ -1,13 +1,13 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormatElement;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.block.FluidModel;
 import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.neoforged.neoforge.client.model.pipeline.VertexConsumerWrapper;
 import net.neoforged.neoforge.fluids.FluidStack;
 
@@ -23,13 +23,14 @@ public final class FluidRenderOpacity {
 
     /** 液体与容器玻璃共用透明批次，以便按面排序，并保留实体着色器的方向光。 */
     public static RenderType renderType(FluidStack fluid) {
-        return isOpaque(fluid) ? Sheets.cutoutBlockSheet() : Sheets.translucentBlockSheet();
+        return isOpaque(fluid) ? RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS)
+            : RenderTypes.entityTranslucentCull(TextureAtlas.LOCATION_BLOCKS);
     }
 
     /** 离屏视口直接写实体顶点，须补齐流体绘制器省略的覆层坐标。世界几何缓存已提供相同默认值。 */
-    public static VertexConsumer vertices(MultiBufferSource buffers, RenderType type) {
+    public static VertexConsumer vertices(PlasticVertexSource buffers, RenderType type) {
         VertexConsumer vertices = buffers.getBuffer(type);
-        if (buffers instanceof PlasticRenderGeometry || !type.format().contains(VertexFormatElement.UV1)) {
+        if (buffers instanceof PlasticRenderGeometry || !type.format().contains(DefaultVertexFormat.UV1_SEMANTIC_NAME)) {
             return vertices;
         }
         return new VertexConsumerWrapper(vertices) {

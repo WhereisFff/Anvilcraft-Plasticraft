@@ -1,14 +1,13 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
-import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.ImprintedSheetItem;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Matrix3x2f;
@@ -50,8 +49,8 @@ final class ImprintPatternPreview {
     private record Pixels(ImprintPattern pattern, Matrix3x2f pose, @Nullable ScreenRectangle scissorArea,
                           @Nullable ScreenRectangle bounds) implements GuiElementRenderState {
         @Override
-        public RenderPipeline pipeline() {
-            return RenderPipelines.GUI;
+        public GuiPipeline pipeline() {
+            return GuiPipeline.DEFAULT;
         }
 
         @Override

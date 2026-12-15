@@ -15,7 +15,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
@@ -33,12 +32,14 @@ public final class ElasticPlasticBlock extends UniversalPlasticBlock {
     }
 
     @Override
-    public void updateEntityMovementAfterFallOn(BlockGetter level, Entity entity) {
-        if (entity.isSuppressingBounce()) {
-            super.updateEntityMovementAfterFallOn(level, entity);
-        } else {
-            ElasticPlasticPhysics.bounceOnSmoothSurface(entity);
-        }
+    public float getBounceRestitution(Level level, BlockPos pos, BlockState state, Entity entity) {
+        return ElasticPlasticPhysics.surfaceRestitution(entity);
+    }
+
+    @Override
+    public void bounceOn(Level level, BlockState state, BlockPos pos, Entity entity, double fallDistance) {
+        entity.setOnGround(false);
+        entity.resetFallDistance();
     }
 
     @Override

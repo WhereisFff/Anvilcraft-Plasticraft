@@ -227,7 +227,7 @@ public final class CondenserRecipe implements Recipe<CondenserRecipe.Input> {
                 throw new IllegalStateException("Missing condenser output fluid");
             }
             Fluid value = BuiltInRegistries.FLUID.getValue(this.fluid);
-            return new ItemStackTemplate(value.getBucket());
+            return new ItemStackTemplate(BuiltInRegistries.ITEM.getOrThrow(value.getBucket()).value());
         }
     }
 }

@@ -10,8 +10,9 @@ import dev.dubhe.anvilcraft.util.EntityUtil;
 import dev.dubhe.anvilcraft.util.ResentmentUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.core.dispenser.BlockSource;
-import net.minecraft.core.dispenser.DefaultDispenseItemBehavior;
+import net.minecraft.core.dispenser.DropItemDispenseBehavior;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.random.WeightedList;
@@ -19,6 +20,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntitySpawnRequest;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -35,11 +37,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /** 遵循 AnvilCraft 已保存生物组件约定的固定颜色树脂砧物品。 */
 public class ResinAnvilItem extends AbstractPlasticEntityItem<ResinAnvilEntity> {
-    private static final DefaultDispenseItemBehavior DEFAULT_DISPENSE = new DefaultDispenseItemBehavior();
 
     public ResinAnvilItem(
         Block block,
@@ -56,8 +58,8 @@ public class ResinAnvilItem extends AbstractPlasticEntityItem<ResinAnvilEntity> 
     }
 
     @Override
-    protected SoundEvent placementSound(BlockState displayState) {
-        return ModBlocks.RESIN_BLOCK.getDefaultState().getSoundType().getPlaceSound();
+    protected Optional<Holder<SoundEvent>> placementSound(Level level) {
+        return ModBlocks.RESIN_BLOCK.getDefaultState().getSounds(level).placeSound();
     }
 
     @Override
@@ -94,7 +96,7 @@ public class ResinAnvilItem extends AbstractPlasticEntityItem<ResinAnvilEntity> 
         BaseSpawnerAccessor accessor = (BaseSpawnerAccessor) spawner;
         SpawnData spawnData = accessor.invokeGetOrCreateNextSpawnData(level, level.getRandom(), pos);
         CompoundTag entityTag = spawnData.getEntityToSpawn().copy();
-        Entity entity = EntityType.loadEntityRecursive(entityTag, level, EntitySpawnReason.LOAD, it -> it);
+        Entity entity = EntityType.loadEntityRecursive(entityTag, level, new EntitySpawnRequest(EntitySpawnReason.LOAD, false), it -> it);
         if (!(entity instanceof Mob mob)) return InteractionResult.FAIL;
 
         ResentmentUtil.setForcedResentment(mob, 100);
@@ -111,7 +113,7 @@ public class ResinAnvilItem extends AbstractPlasticEntityItem<ResinAnvilEntity> 
     private static boolean releaseCapturedMob(Level level, BlockPos pos, ItemStack stack) {
         Entity entity = HasMobBlockItem.getMobFromItem(level, stack);
         if (!(entity instanceof Mob mob)) return false;
-        mob.snapTo(pos.getCenter());
+        mob.snapTo(Vec3.atCenterOf(pos));
         if (!level.noCollision(mob, mob.getBoundingBox().inflate(0.02D))) return false;
         if (!level.addFreshEntity(mob)) return false;
         stack.remove(ModComponents.SAVED_ENTITY);
@@ -129,7 +131,7 @@ public class ResinAnvilItem extends AbstractPlasticEntityItem<ResinAnvilEntity> 
                 stack.grow(1);
                 return stack;
             }
-            return putBackOrDispense(source, stack, captured, facing);
+            return putBackOrDispense(source, stack, captured);
         }
 
         Mob mob = EntityUtil.getAnyEntityOfClass(
@@ -138,28 +140,24 @@ public class ResinAnvilItem extends AbstractPlasticEntityItem<ResinAnvilEntity> 
             new AABB(targetPos),
             HasMobBlockItem::canMobBeSaved
         );
-        if (mob == null) return DEFAULT_DISPENSE.dispense(source, stack);
+        if (mob == null) {
+            DropItemDispenseBehavior.spawnItem(source, stack.split(1));
+            return stack;
+        }
 
         ItemStack captured = HasMobBlockItem.saveMobInItem(level, mob, stack);
-        return putBackOrDispense(source, stack, captured, facing);
+        return putBackOrDispense(source, stack, captured);
     }
 
     private static ItemStack putBackOrDispense(
         BlockSource source,
         ItemStack remaining,
-        ItemStack returned,
-        Direction facing
+        ItemStack returned
     ) {
         if (remaining.isEmpty()) return returned;
         ItemStack overflow = source.blockEntity().insertItem(returned);
         if (!overflow.isEmpty()) {
-            DefaultDispenseItemBehavior.spawnItem(
-                source.level(),
-                overflow,
-                6,
-                facing,
-                DispenserBlock.getDispensePosition(source)
-            );
+            DropItemDispenseBehavior.spawnItem(source, overflow);
         }
         return remaining;
     }

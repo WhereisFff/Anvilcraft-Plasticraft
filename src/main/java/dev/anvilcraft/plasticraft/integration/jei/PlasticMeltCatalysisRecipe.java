@@ -109,6 +109,6 @@ public record PlasticMeltCatalysisRecipe(
     private static Item displayItem(BlockState state) {
         if (state.getBlock().asItem() != Items.AIR) return state.getBlock().asItem();
         if (state.is(Blocks.POWDER_SNOW)) return Items.POWDER_SNOW_BUCKET;
-        return state.getFluidState().getType().getBucket();
+        return BuiltInRegistries.ITEM.getOrThrow(state.getFluidState().getType().getBucket()).value();
     }
 }

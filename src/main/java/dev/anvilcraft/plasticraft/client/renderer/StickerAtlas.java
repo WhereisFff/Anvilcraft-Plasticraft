@@ -1,9 +1,6 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
@@ -162,27 +159,28 @@ public final class StickerAtlas implements ResourceManagerReloadListener {
     }
 
     private static final class GpuTextures implements Textures {
+        private final Map<Identifier, PlasticTexture> pages = new HashMap<>();
+
         @Override
         public void create(Identifier id, int size) {
-            var texture = new DynamicTexture(id::toString, size, size, true);
-            Minecraft.getInstance().getTextureManager().register(id, texture);
+            pages.put(id, PlasticTexture.empty(id, size, size));
         }
 
         @Override
         public void upload(Identifier id, int x, int y, int width, int height, int[] pixels) {
-            var texture = (DynamicTexture) Minecraft.getInstance().getTextureManager().getTexture(id);
-            NativeImage image = texture.getPixels();
-            for (int row = 0; row < height; row++) {
-                for (int col = 0; col < width; col++) {
-                    image.setPixel(x + col, y + row, pixels[row * width + col]);
+            try (var image = new NativeImage(width, height, false)) {
+                for (int row = 0; row < height; row++) {
+                    for (int col = 0; col < width; col++) {
+                        image.setPixel(col, row, pixels[row * width + col]);
+                    }
                 }
+                pages.get(id).upload(image, x, y);
             }
-            RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture.getTexture(), image, 0, 0, x, y, width, height, x, y);
         }
 
         @Override
         public void release(Identifier id) {
-            Minecraft.getInstance().getTextureManager().release(id);
+            pages.remove(id).close();
         }
     }
 

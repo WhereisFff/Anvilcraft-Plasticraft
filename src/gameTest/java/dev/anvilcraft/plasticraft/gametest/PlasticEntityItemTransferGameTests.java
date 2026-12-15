@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.gametest;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronContents;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
@@ -11,7 +12,7 @@ import dev.dubhe.anvilcraft.block.logistics.chute.ChuteBlock;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.minecart.MinecartHopper;
 import net.minecraft.world.item.Item;
@@ -25,8 +26,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
@@ -48,7 +47,7 @@ public final class PlasticEntityItemTransferGameTests {
             "failed to fill hopper output cauldron");
         tickHopper(helper, hopperExtractPos, hopperExtract);
         check(hopperExtract.countItem(Items.DIAMOND) == 1, "hopper did not extract cauldron output");
-        check(countItem(IItemHandler.of(extractCauldron.getItemHandler()), Items.DIAMOND) == 0,
+        check(countItem(PlasticraftTestData.items(extractCauldron.getItemHandler()), Items.DIAMOND) == 0,
             "hopper-extracted item remained in cauldron");
 
         BlockPos hopperInsertPos = new BlockPos(6, 2, 3);
@@ -57,20 +56,20 @@ public final class PlasticEntityItemTransferGameTests {
         hopperInsert.setItem(0, new ItemStack(Items.IRON_INGOT));
         tickHopper(helper, hopperInsertPos, hopperInsert);
         check(hopperInsert.countItem(Items.IRON_INGOT) == 0, "hopper retained its inserted item");
-        check(countItem(IItemHandler.of(insertCauldron.getItemHandler()), Items.IRON_INGOT) == 1,
+        check(countItem(PlasticraftTestData.items(insertCauldron.getItemHandler()), Items.IRON_INGOT) == 1,
             "cauldron did not receive hopper input");
 
         HardenedResinCauldronEntity minecartCauldron = createCauldron(helper, new Vec3(10.5D, 2.0D, 3.5D));
         check(minecartCauldron.insertRecipeOutput(new ItemStack(Items.EMERALD)).isEmpty(),
             "failed to fill hopper-minecart output cauldron");
-        MinecartHopper minecart = new MinecartHopper(EntityType.HOPPER_MINECART, helper.getLevel());
+        MinecartHopper minecart = new MinecartHopper(EntityTypes.HOPPER_MINECART, helper.getLevel());
         Vec3 minecartPosition = helper.absoluteVec(new Vec3(10.5D, 1.0D, 3.5D));
         minecart.setPos(minecartPosition.x, minecartPosition.y, minecartPosition.z);
         minecart.setNoGravity(true);
         check(helper.getLevel().addFreshEntity(minecart), "failed to add hopper minecart");
         check(minecart.suckInItems(), "hopper minecart reported no transfer");
         check(minecart.countItem(Items.EMERALD) == 1, "hopper minecart did not extract cauldron output");
-        check(countItem(IItemHandler.of(minecartCauldron.getItemHandler()), Items.EMERALD) == 0,
+        check(countItem(PlasticraftTestData.items(minecartCauldron.getItemHandler()), Items.EMERALD) == 0,
             "hopper-minecart item remained in cauldron");
 
         BlockPos chuteExtractPos = new BlockPos(14, 1, 3);
@@ -79,9 +78,9 @@ public final class PlasticEntityItemTransferGameTests {
         check(chuteCauldron.insertRecipeOutput(new ItemStack(Items.GOLD_INGOT)).isEmpty(),
             "failed to fill chute output cauldron");
         chuteExtract.tick();
-        check(countItem(IItemHandler.of(chuteExtract.getItemHandler()), Items.GOLD_INGOT) == 1,
+        check(countItem(PlasticraftTestData.items(chuteExtract.getItemHandler()), Items.GOLD_INGOT) == 1,
             "chute did not extract cauldron output");
-        check(countItem(IItemHandler.of(chuteCauldron.getItemHandler()), Items.GOLD_INGOT) == 0,
+        check(countItem(PlasticraftTestData.items(chuteCauldron.getItemHandler()), Items.GOLD_INGOT) == 0,
             "chute-extracted item remained in cauldron");
 
         BlockPos chuteCollectPos = new BlockPos(18, 1, 3);
@@ -98,7 +97,7 @@ public final class PlasticEntityItemTransferGameTests {
         item.setNoGravity(true);
         check(helper.getLevel().addFreshEntity(item), "failed to add loose item");
         chuteCollect.tick();
-        check(countItem(IItemHandler.of(chuteCollect.getItemHandler()), Items.REDSTONE) == 1,
+        check(countItem(PlasticraftTestData.items(chuteCollect.getItemHandler()), Items.REDSTONE) == 1,
             "empty cauldron blocked chute item collection");
         helper.succeed();
     }
@@ -119,7 +118,7 @@ public final class PlasticEntityItemTransferGameTests {
             "hardened resin cauldron rejected a pick-state output item");
         check(PlasticraftTestData.items(source.getItemHandler()).insertItem(8, new ItemStack(Items.IRON_INGOT, 3), false).isEmpty(),
             "hardened resin cauldron rejected a pick-state input item");
-        check(PlasticraftTestData.fluids(source.getFluidHandler()).fill(new FluidStack(Fluids.WATER, 250), IFluidHandler.FluidAction.EXECUTE) == 250,
+        check(PlasticraftTestData.fluids(source.getFluidHandler()).fill(new FluidStack(Fluids.WATER, 250), FluidTransfer.EXECUTE) == 250,
             "hardened resin cauldron rejected a pick-state fluid");
 
         ItemStack initial = source.getPickResult();
@@ -229,7 +228,7 @@ public final class PlasticEntityItemTransferGameTests {
         return cauldron;
     }
 
-    private static int countItem(IItemHandler handler, Item item) {
+    private static int countItem(PlasticraftTestData.ItemsView handler, Item item) {
         int count = 0;
         for (int slot = 0; slot < handler.getSlots(); slot++) {
             ItemStack stack = handler.getStackInSlot(slot);

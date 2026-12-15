@@ -1,11 +1,13 @@
 package dev.anvilcraft.plasticraft.client.event;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.renderer.MoldedTrayComponentRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticPreviewRenderTypes;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticVertexSource;
 import dev.anvilcraft.plasticraft.client.renderer.ThickLineRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderHelper;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderTransforms;
@@ -31,7 +33,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -44,6 +45,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
@@ -62,7 +64,6 @@ import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import org.jspecify.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -238,7 +239,7 @@ public final class AdhesiveSelectionClientHandler {
             return;
         }
         if (pendingBlockUse != null
-            && (minecraft.screen != null
+            && (minecraft.gui.screen() != null
                 || minecraft.getConnection() == null
                 || player.isShiftKeyDown()
                 || !player.getItemInHand(pendingBlockUse.hand())
@@ -536,14 +537,18 @@ public final class AdhesiveSelectionClientHandler {
 
     @SubscribeEvent
     public static void onKeyReleased(InputEvent.Key event) {
-        if (event.getAction() != GLFW.GLFW_RELEASE) return;
+        if (event.getAction() != InputConstants.RELEASE) {
+            return;
+        }
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.options.keyUse.matches(event.getKeyEvent())) releasePendingBlockUse();
     }
 
     @SubscribeEvent
     public static void onMouseReleased(InputEvent.MouseButton.Post event) {
-        if (event.getAction() != GLFW.GLFW_RELEASE) return;
+        if (event.getAction() != InputConstants.RELEASE) {
+            return;
+        }
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.options.keyUse.matchesMouse(new MouseButtonEvent(0, 0, event.getMouseButtonInfo()))) releasePendingBlockUse();
     }
@@ -557,7 +562,7 @@ public final class AdhesiveSelectionClientHandler {
         if (player == null
             || minecraft.gameMode == null
             || minecraft.getConnection() == null
-            || minecraft.screen != null
+            || minecraft.gui.screen() != null
             || player.isShiftKeyDown()
             || !player.getItemInHand(pending.hand()).is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get())) {
             return;
@@ -576,7 +581,7 @@ public final class AdhesiveSelectionClientHandler {
         if (result == InteractionResult.PASS) {
             placePatch(pending, player);
         } else if (result.consumesAction()) {
-            player.swing(pending.hand());
+            player.swing(pending.hand(), SwingAnimation.DEFAULT, false);
         }
     }
 
@@ -586,7 +591,7 @@ public final class AdhesiveSelectionClientHandler {
             pending.hit().getBlockPos(),
             pending.hit().getDirection()
         ));
-        player.swing(pending.hand());
+        player.swing(pending.hand(), SwingAnimation.DEFAULT, false);
     }
 
     private static BlockHitResult copy(BlockHitResult hit) {
@@ -1127,7 +1132,7 @@ public final class AdhesiveSelectionClientHandler {
 
     private static void renderAnimatedBox(
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         AABB box,
         float progress
     ) {
@@ -1165,7 +1170,7 @@ public final class AdhesiveSelectionClientHandler {
 
     private static void renderPath(
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         List<Vec3> points,
         int color
     ) {
@@ -1205,7 +1210,7 @@ public final class AdhesiveSelectionClientHandler {
 
     private static void renderPreviewEndpoint(
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         Entity selected,
         AdhesivePathPlanner.Plan preview,
         boolean previewReady,
@@ -1252,7 +1257,7 @@ public final class AdhesiveSelectionClientHandler {
 
     private static void renderTransitEndpoint(
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         Entity movingEntity,
         AdhesiveTransit transit,
         @Nullable Entity supportEntity
@@ -1286,7 +1291,7 @@ public final class AdhesiveSelectionClientHandler {
 
     private static void renderPreviewGroup(
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         AdhesiveGroupTransform.Projection projection,
         boolean valid
     ) {
@@ -1303,7 +1308,7 @@ public final class AdhesiveSelectionClientHandler {
 
     private static void renderTargetGhost(
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         FallingBlockEntity entity,
         Vec3 targetPosition,
         @Nullable PlasticEntityOrientation orientation,
@@ -1341,7 +1346,7 @@ public final class AdhesiveSelectionClientHandler {
 
     private static void renderFaceGrid(
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         AABB box,
         Direction face
     ) {
@@ -1350,7 +1355,7 @@ public final class AdhesiveSelectionClientHandler {
 
     private static void renderFaceGrid(
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         AABB box,
         Direction face,
         double normalOffset

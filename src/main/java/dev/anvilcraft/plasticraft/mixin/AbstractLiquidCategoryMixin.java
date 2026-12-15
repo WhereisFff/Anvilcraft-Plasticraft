@@ -15,8 +15,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.neoforged.neoforge.fluids.FluidInstance;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidType;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -45,14 +45,14 @@ abstract class AbstractLiquidCategoryMixin {
     ) {
         DyeRecipe dyeRecipe = plasticraft$getDyeRecipe(recipeHolder);
         if (dyeRecipe == null) return;
-        long displayAmount = FluidType.BUCKET_VOLUME;
+        long displayAmount = FluidInstance.BUCKET_VOLUME;
         FluidStack fluid = new FluidStack(dyeRecipe.material().melt(), (int) displayAmount);
         PlasticMeltColor.set(fluid, dyeRecipe.color());
         IRecipeSlotBuilder slot = builder
             .addSlot(RecipeIngredientRole.OUTPUT, JeiSlotUtil.OUTPUT_X, JeiSlotUtil.DEFAULT_Y)
             .setSlotName(DYE_OUTPUT_SLOT)
             .setFluidRenderer(displayAmount, false, 16, 16);
-        slot.addFluidStack(fluid.getFluid(), displayAmount, fluid.getComponentsPatch());
+        slot.add(fluid.getFluid(), displayAmount, fluid.getComponentsPatch());
 
         ItemStack bucket = new ItemStack(dyeRecipe.material().bucket());
         PlasticMeltColor.set(bucket, dyeRecipe.color());

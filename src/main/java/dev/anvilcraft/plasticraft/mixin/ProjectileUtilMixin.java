@@ -1,6 +1,5 @@
 package dev.anvilcraft.plasticraft.mixin;
 
-import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -13,7 +12,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
-import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
@@ -70,7 +68,7 @@ abstract class ProjectileUtilMixin {
     @WrapOperation(
         method = "getManyEntityHitResult(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/Entity;"
             + "Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/AABB;"
-            + "Ljava/util/function/Predicate;FLnet/minecraft/world/level/ClipContext$Block;Z)Ljava/util/Collection;",
+            + "Ljava/util/function/Predicate;FLnet/minecraft/world/level/ClipContext$Block;ZZ)Ljava/util/Collection;",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/phys/AABB;clip(Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/Vec3;)Ljava/util/Optional;")
     )
     private static Optional<Vec3> plasticraft$clipMultipleTargets(
@@ -83,7 +81,7 @@ abstract class ProjectileUtilMixin {
     @WrapOperation(
         method = "getManyEntityHitResult(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/Entity;"
             + "Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/AABB;"
-            + "Ljava/util/function/Predicate;FLnet/minecraft/world/level/ClipContext$Block;Z)Ljava/util/Collection;",
+            + "Ljava/util/function/Predicate;FLnet/minecraft/world/level/ClipContext$Block;ZZ)Ljava/util/Collection;",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/phys/AABB;contains(Lnet/minecraft/world/phys/Vec3;)Z")
     )
     private static boolean plasticraft$containsMultipleTargets(
@@ -91,26 +89,5 @@ abstract class ProjectileUtilMixin {
         @Local(ordinal = 1) Entity target, @Local(argsOnly = true) Entity shooter
     ) {
         return plasticraft$containsRealSurface(bounds, point, original, target, shooter);
-    }
-
-    // 原版此重载只返回目标中心，塑料命中还需保留真实表面位置供后续命中处理使用。
-    @ModifyReturnValue(
-        method = "getEntityHitResult(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/Entity;"
-            + "Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/Vec3;"
-            + "Lnet/minecraft/world/phys/AABB;Ljava/util/function/Predicate;F)"
-            + "Lnet/minecraft/world/phys/EntityHitResult;",
-        at = @At("RETURN")
-    )
-    @Nullable
-    private static EntityHitResult plasticraft$preserveSurfaceHitPosition(
-        @Nullable EntityHitResult original,
-        Level level, Entity projectile, Vec3 start, Vec3 end,
-        AABB bounds, Predicate<Entity> filter, float inflation
-    ) {
-        if (!(projectile instanceof Projectile)
-            || original == null || !(original.getEntity() instanceof ShapedCollisionEntity shaped)) return original;
-        return PlasticProjectileCollision.clip(shaped, start, end)
-            .map(position -> new EntityHitResult(original.getEntity(), position))
-            .orElse(original);
     }
 }

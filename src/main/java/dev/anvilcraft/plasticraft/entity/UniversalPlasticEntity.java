@@ -41,6 +41,7 @@ import dev.dubhe.anvilcraft.init.item.ModItemTags;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.NonNullList;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
@@ -53,6 +54,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.stats.Stats;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.util.Prediction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
@@ -75,11 +77,11 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidUtil;
-import net.neoforged.neoforge.items.ItemStackHandler;
+import net.neoforged.neoforge.transfer.RangedResourceHandler;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.access.ItemAccess;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import net.neoforged.neoforge.transfer.fluid.FluidUtil;
 import net.neoforged.neoforge.transfer.item.ItemResource;
 import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler;
 import org.jspecify.annotations.Nullable;
@@ -126,13 +128,11 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         this::onMoldedCauldronOutputChanged,
         () -> CrateBlock.hasAdjacentVoidMatter(this.level(), BlockPos.containing(this.getBoundingBox().getCenter()))
     );
-    private final MoldedPlasticFluidHandler moldedFluidHandler = new MoldedPlasticFluidHandler(
-        this.moldedStorage, this::getDropStack
-    );
+    private final MoldedPlasticFluidHandler moldedFluidHandler = new MoldedPlasticFluidHandler(this.moldedStorage);
     private final MoldedItemSlots moldedInputView = this.moldedItemHandler.inputView();
     private final MoldedItemSlots moldedOutputView = this.moldedItemHandler.outputView();
     /** 客户端只保存渲染所需的槽位快照；权威物品仍在服务端 UUID 仓储。 */
-    private final ItemStackHandler syncedItems = new ItemStackHandler(DISPLAY_ITEM_SLOTS);
+    private final NonNullList<ItemStack> syncedItems = NonNullList.withSize(DISPLAY_ITEM_SLOTS, ItemStack.EMPTY);
     /** 客户端只保存炼药锅渲染所需的分层流体快照；权威流体仍在服务端 UUID 仓储。 */
     private List<FluidStack> syncedFluids = List.of();
     /** 配方查询被别的锅占用时顶替上去的空句柄，语义同硬化树脂锅。 */
@@ -454,7 +454,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         if (this.getMoldedData().filter(data -> MoldingProductTypes.holdsFluids(data.finalType())).isEmpty()) {
             return InteractionResult.PASS;
         }
-        return FluidUtil.interactWithFluidHandler(player, hand, this.moldedFluidHandler)
+        // 空桶只接触液面，顶层不足一桶时不允许继续搜索下方可装满的流体。
+        var surface = RangedResourceHandler.ofSingleIndex(this.moldedFluidHandler.topAccess(), 0);
+        return FluidUtil.interactWithFluidHandler(player, hand, this.blockPosition(), surface, null)
             ? InteractionResult.SUCCESS
             : InteractionResult.PASS;
     }
@@ -482,14 +484,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         ));
         this.getMoldedTrayRuntimes().publish();
         if (!player.getAbilities().instabuild) held.shrink(1);
-        this.level().playSound(
-            null,
-            position,
-            component.state().getSoundType().getPlaceSound(),
-            SoundSource.BLOCKS,
-            0.8F,
-            1.0F
-        );
+        component.state().getSounds(this.level()).placeSound().ifPresent(sound ->
+            this.level().playSound(null, position, sound, SoundSource.BLOCKS,
+                0.8F, 1f));
         this.gameEvent(GameEvent.BLOCK_PLACE, player);
         return InteractionResult.CONSUME;
     }
@@ -593,18 +590,20 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     }
 
     private void readSyncedItems(CompoundTag tag) {
-        for (int slot = 0; slot < this.syncedItems.getSlots(); slot++) {
-            this.syncedItems.setStackInSlot(slot, ItemStack.EMPTY);
+        for (int slot = 0; slot < this.syncedItems.size(); slot++) {
+            this.syncedItems.set(slot, ItemStack.EMPTY);
         }
         ListTag stacks = tag.getListOrEmpty("Stacks");
         for (int index = 0; index < stacks.size(); index++) {
             CompoundTag entry = stacks.getCompoundOrEmpty(index);
             int slot = entry.getIntOr("Slot", 0);
-            if (slot < 0 || slot >= this.syncedItems.getSlots()) continue;
+            if (slot < 0 || slot >= this.syncedItems.size()) {
+                continue;
+            }
             ItemStack parsed = entry.read("Stack", ItemStack.CODEC, this.registryAccess().createSerializationContext(NbtOps.INSTANCE)).orElse(ItemStack.EMPTY);
             if (!parsed.isEmpty()) {
                 int count = Math.clamp(entry.getIntOr("Count", 0), 0, this.plasticraft$cauldronLayout().slotLimit(slot, parsed));
-                this.syncedItems.setStackInSlot(slot, parsed.copyWithCount(count));
+                this.syncedItems.set(slot, parsed.copyWithCount(count));
             }
         }
     }
@@ -797,14 +796,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
                         return InteractionResult.SUCCESS;
                     }
                     if (this.getMoldedTrayRuntime(cell).extract(player)) {
-                        this.level().playSound(
-                            null,
-                            position,
-                            this.getDisplayState().getSoundType().getBreakSound(),
-                            SoundSource.BLOCKS,
-                            0.8F,
-                            1.0F
-                        );
+                        this.getDisplayState().getSounds(this.level()).breakSound().ifPresent(sound ->
+                            this.level().playSound(null, position, sound, SoundSource.BLOCKS,
+                                0.8F, 1f));
                         this.gameEvent(GameEvent.ENTITY_INTERACT, player);
                         return InteractionResult.CONSUME;
                     }
@@ -870,7 +864,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         if (this.isMoldedTray()) this.getMoldedTrayRuntimes().flush();
         if (!this.isMoldedCauldron()) return;
         for (ItemStack stack : this.extractAllStacks()) {
-            player.getInventory().placeItemBackInInventory(stack);
+            player.getInventory().placeItemBackInInventory(stack, Prediction.SERVER_ONLY);
         }
         this.moldedFluidHandler.discardFluids();
     }
@@ -1260,8 +1254,8 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     public List<ItemStack> getSyncedItems() {
         if (this.level().isClientSide()) {
             List<ItemStack> stacks = new ArrayList<>();
-            for (int slot = 0; slot < this.syncedItems.getSlots(); slot++) {
-                ItemStack stack = this.syncedItems.getStackInSlot(slot);
+            for (int slot = 0; slot < this.syncedItems.size(); slot++) {
+                ItemStack stack = this.syncedItems.get(slot);
                 if (!stack.isEmpty()) stacks.add(stack);
             }
             return stacks;
@@ -1275,7 +1269,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     }
 
     public ItemStack getSyncedItemInSlot(int slot) {
-        return this.level().isClientSide() ? this.syncedItems.getStackInSlot(slot).copy() : this.moldedItemHandler.getStackInSlot(slot);
+        return this.level().isClientSide() ? this.syncedItems.get(slot).copy() : this.moldedItemHandler.getStackInSlot(slot);
     }
 
     public List<FluidStack> getSyncedFluids() {

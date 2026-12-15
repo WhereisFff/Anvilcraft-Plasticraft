@@ -40,7 +40,7 @@ public abstract class PlasticEntityRenderer<T extends AbstractPlasticEntity> ext
         if (rotation != 0) {
             Vec3 center = entity.getBoundingBox().getCenter().subtract(entity.position());
             pose.translate(center.x, center.y, center.z);
-            pose.mulPose(Axis.YP.rotationDegrees(rotation));
+            pose.rotate(Axis.YP.rotationDegrees(rotation));
             pose.translate(-center.x, -center.y, -center.z);
         }
     }

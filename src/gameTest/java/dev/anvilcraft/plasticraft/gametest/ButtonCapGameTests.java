@@ -65,7 +65,7 @@ public final class ButtonCapGameTests {
     static void buttonCapReturnsMaterial(ExtendedGameTestHelper helper) {
         BlockPos pos = helper.absolutePos(new BlockPos(2, 2, 2));
         ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        player.setPos(pos.getBottomCenter().add(0, 1, 0));
+        player.setPos(Vec3.atBottomCenterOf(pos).add(0, 1, 0));
         var hand = InteractionHand.MAIN_HAND;
         for (DyeColor color : DyeColor.values()) {
             ItemStack stack = ModBlocks.BIG_RED_BUTTON.asStack();
@@ -81,7 +81,7 @@ public final class ButtonCapGameTests {
         }
         ItemStack blue = ModBlocks.BIG_RED_BUTTON.asStack();
         blue.set(DataComponents.BASE_COLOR, DyeColor.BLUE);
-        var input = CraftingInput.of(2, 1, List.of(blue, new ItemStack(Items.RED_DYE)));
+        var input = CraftingInput.of(2, 1, List.of(blue, new ItemStack(Items.DYE.pick(DyeColor.RED))));
         var red = (CraftingRecipe) helper.getLevel().recipeAccess()
             .byKey(ResourceKey.create(Registries.RECIPE, AnvilcraftPlasticraft.of("dyeing/big_button/red")))
             .orElseThrow().value();
@@ -92,7 +92,7 @@ public final class ButtonCapGameTests {
         player.setItemInHand(hand, base);
         new SwitchButtonBasePacket(hand, DyeColor.BLUE, false).handleOnServer(player);
         var level = helper.getLevel();
-        var floor = new BlockHitResult(pos.getBottomCenter(), Direction.UP, pos.below(), false);
+        var floor = new BlockHitResult(Vec3.atBottomCenterOf(pos), Direction.UP, pos.below(), false);
         helper.assertTrue(player.gameMode.useItemOn(player, level, base, hand, floor).consumesAction(), "生存模式无法放置蓝色底座");
         var button = (BigRedButtonBlockEntity) level.getBlockEntity(pos);
         helper.assertTrue(button != null && ButtonCaps.isBare(button.components()), "放置时遗失底座帽型");
@@ -135,7 +135,7 @@ public final class ButtonCapGameTests {
                 var material = ButtonCaps.material(copy);
                 helper.assertTrue(material != null && ItemStack.matches(original, material.create()), "中键复制丢失了安装物组件：" + original);
             }
-            var drops = Block.getDrops(state, level, pos, button);
+            var drops = Block.getDrops(state, level, pos, button, null, ItemStack.EMPTY);
             helper.assertTrue(drops.size() == 2
                 && drops.stream().anyMatch(stack -> ItemStack.matches(stack, original))
                 && drops.stream().anyMatch(stack -> stack.is(ModBlocks.BIG_RED_BUTTON.asItem())
@@ -165,7 +165,7 @@ public final class ButtonCapGameTests {
         var level = helper.getLevel();
         level.setBlockAndUpdate(pos.below(), Blocks.STONE.defaultBlockState());
         player.setItemInHand(InteractionHand.MAIN_HAND, copy);
-        var floor = new BlockHitResult(pos.getBottomCenter(), Direction.UP, pos.below(), false);
+        var floor = new BlockHitResult(Vec3.atBottomCenterOf(pos), Direction.UP, pos.below(), false);
         helper.assertTrue(player.gameMode.useItemOn(player, level, copy, InteractionHand.MAIN_HAND, floor).consumesAction(),
             "无法放置复制的按钮：" + original);
         helper.assertTrue(level.destroyBlock(pos, true, player), "无法破坏复制的按钮：" + original);
@@ -190,14 +190,14 @@ public final class ButtonCapGameTests {
         helper.startSequence().thenExecuteAfter(wait, () -> {
             for (int i = 0; i < parts.size(); i++) {
                 var pos = generator.offset(i - 1, 0, 1);
-                helper.assertTrue(PowerGrid.findPowerGridContains(level, pos.getCenter()).filter(PowerGrid::isWorking).isPresent(),
+                helper.assertTrue(PowerGrid.findPowerGridContains(level, Vec3.atCenterOf(pos)).filter(PowerGrid::isWorking).isPresent(),
                     "创造发电机没有覆盖底座 " + pos);
                 level.setBlockAndUpdate(pos, ModBlocks.BIG_RED_BUTTON.getDefaultState().setValue(BigRedButtonBlock.FACING, Direction.UP));
                 if (!(level.getBlockEntity(pos) instanceof BigRedButtonBlockEntity button)) {
                     throw helper.assertionException("未放置大红按钮底座");
                 }
                 ButtonCaps.set(button, ButtonCap.BASE, null, null);
-                player.setPos(pos.getBottomCenter().add(0, 1, 0));
+                player.setPos(Vec3.atBottomCenterOf(pos).add(0, 1, 0));
                 var material = new ItemStack(parts.get(i));
                 if (material.is(Items.REPEATER)) {
                     material.set(DataComponents.BLOCK_STATE, BlockItemStateProperties.EMPTY.with(BlockStateProperties.POWERED, true));
@@ -242,7 +242,8 @@ public final class ButtonCapGameTests {
 
     private static BlockHitResult pick(ServerPlayer player, BlockPos pos) {
         Vec3 eye = player.getEyePosition();
-        return player.level().clip(new ClipContext(eye, pos.getBottomCenter(), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        return player.level().clip(new ClipContext(eye, Vec3.atBottomCenterOf(pos),
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
     }
 
     private static int inventoryCount(ServerPlayer player, ItemStack expected) {

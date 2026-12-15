@@ -15,7 +15,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
@@ -61,11 +60,6 @@ public class ResinAnvilBlock extends AbstractPlasticEntityBlock<ResinAnvilEntity
     @Override
     public void fallOn(Level level, BlockState state, BlockPos pos, Entity entity, double fallDistance) {
         resinBlock().fallOn(level, state, pos, entity, (float) fallDistance);
-    }
-
-    @Override
-    public void updateEntityMovementAfterFallOn(BlockGetter level, Entity entity) {
-        resinBlock().updateEntityMovementAfterFallOn(level, entity);
     }
 
     @Override

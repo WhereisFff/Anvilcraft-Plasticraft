@@ -98,7 +98,7 @@ public class HighViscosityResinFluidBlock extends LiquidBlock {
             return Contact.NONE;
         }
 
-        double fill = Mth.clamp(
+        double fill = Math.clamp(
             (double) fluid.getAmount() / tank.getFluidHandler().getCapacityAsInt(0, tank.getFluidHandler().getResource(0)),
             0.0D,
             1.0D

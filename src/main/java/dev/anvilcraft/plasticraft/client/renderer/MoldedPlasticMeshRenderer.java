@@ -14,8 +14,6 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTankFluidGeometry;
 import dev.dubhe.anvilcraft.util.LiquidEnchantmentClientFluidTypeExtension;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -27,7 +25,7 @@ import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtensions;
+import net.neoforged.neoforge.client.extensions.common.IClientFluidExtensions;
 import net.neoforged.neoforge.fluids.FluidStack;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -84,7 +82,7 @@ public final class MoldedPlasticMeshRenderer {
     public static RenderType render(
         MoldedPlasticData data,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
         int color,
         boolean translucent
@@ -95,7 +93,7 @@ public final class MoldedPlasticMeshRenderer {
     public static RenderType render(
         MoldedPlasticData data,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
         int color,
         boolean translucent,
@@ -103,28 +101,12 @@ public final class MoldedPlasticMeshRenderer {
     ) {
         MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data);
         PreparedMesh mesh = preparedMesh(data);
-        boolean deferredTransparent = translucent && ClearPlasticRenderTypes.isDeferredPassActive();
-        RenderType renderType = deferredTransparent
+        RenderType renderType = translucent
             ? ClearPlasticRenderTypes.molded(textureRef.texture())
-            : translucent
-                ? ClearPlasticRenderTypes.item(textureRef.texture())
-                : RenderTypes.entityCutout(textureRef.texture());
+            : RenderTypes.entityCutout(textureRef.texture());
         if (PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC) {
             renderMesh(mesh.coreVertices(data), pose, buffers.getBuffer(renderType), packedLight,
                 ARGB.multiply(color, 0xFFD8D8D8), true, textureRef);
-        }
-        if (deferredTransparent) {
-            renderDeferredTransparentMesh(
-                mesh,
-                pose,
-                buffers,
-                packedLight,
-                color,
-                cullingEntity,
-                renderType,
-                textureRef
-            );
-            return renderType;
         }
         VertexConsumer consumer = buffers.getBuffer(renderType);
         if (cullingEntity != null) {
@@ -136,66 +118,10 @@ public final class MoldedPlasticMeshRenderer {
         return renderType;
     }
 
-    private static void renderDeferredTransparentMesh(
-        PreparedMesh mesh,
-        PoseStack pose,
-        MultiBufferSource buffers,
-        int packedLight,
-        int color,
-        UniversalPlasticEntity cullingEntity,
-        RenderType renderType,
-        MoldedTextureRef textureRef
-    ) {
-        renderDeferredMeshPart(
-            mesh.volumeVertices,
-            pose,
-            buffers,
-            packedLight,
-            color,
-            cullingEntity,
-            renderType,
-            true,
-            textureRef
-        );
-        if (mesh.zeroThicknessVertices.length > 0) {
-            renderDeferredMeshPart(
-                mesh.zeroThicknessVertices,
-                pose,
-                buffers,
-                packedLight,
-                color,
-                cullingEntity,
-                renderType,
-                false,
-                textureRef
-            );
-        }
-    }
-
-    private static void renderDeferredMeshPart(
-        float[] vertices,
-        PoseStack pose,
-        MultiBufferSource buffers,
-        int packedLight,
-        int color,
-        UniversalPlasticEntity cullingEntity,
-        RenderType renderType,
-        boolean volumeCullable,
-        MoldedTextureRef textureRef
-    ) {
-        if (vertices.length == 0) return;
-        VertexConsumer consumer = buffers.getBuffer(renderType);
-        if (cullingEntity != null) {
-            consumer = TransparentPlasticFaceCullingVertexConsumer.wrap(cullingEntity, consumer);
-        }
-        renderMesh(vertices, pose, consumer, packedLight, color, volumeCullable, textureRef);
-        TransparentPlasticFaceCullingVertexConsumer.finish(consumer);
-    }
-
     public static RenderType renderPreview(
         MoldedPlasticData data,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         boolean valid
     ) {
         MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data);
@@ -228,19 +154,16 @@ public final class MoldedPlasticMeshRenderer {
         MoldedPlasticData data,
         Direction localDirection,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
         boolean translucent
     ) {
         if (!localDirection.getAxis().isHorizontal()) return;
         OutletGeometry outlet = OutletGeometry.create(data, localDirection);
         MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data);
-        boolean deferredTransparent = translucent && ClearPlasticRenderTypes.isDeferredPassActive();
-        RenderType renderType = deferredTransparent
+        RenderType renderType = translucent
             ? ClearPlasticRenderTypes.molded(textureRef.texture())
-            : translucent
-                ? ClearPlasticRenderTypes.item(textureRef.texture())
-                : RenderTypes.entityCutout(textureRef.texture());
+            : RenderTypes.entityCutout(textureRef.texture());
         renderMesh(
             outlet.vertices,
             pose,
@@ -257,7 +180,7 @@ public final class MoldedPlasticMeshRenderer {
         MoldedPlasticData data,
         Direction localDirection,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         boolean valid
     ) {
         if (!localDirection.getAxis().isHorizontal()) return;
@@ -291,7 +214,7 @@ public final class MoldedPlasticMeshRenderer {
     public static void renderTankFluids(
         PreparedTankFluids prepared,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight
     ) {
         renderTankFluids(prepared, pose, buffers, packedLight, FluidLayerRenderPass.ALL);
@@ -300,21 +223,21 @@ public final class MoldedPlasticMeshRenderer {
     public static void renderTankFluids(
         PreparedTankFluids prepared,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
         FluidLayerRenderPass renderPass
     ) {
         renderFluidLayers(prepared, pose, buffers, packedLight, renderPass, false);
     }
 
-    static void renderItemTankFluids(PreparedTankFluids prepared, PoseStack pose, MultiBufferSource buffers, int packedLight) {
+    static void renderItemTankFluids(PreparedTankFluids prepared, PoseStack pose, PlasticVertexSource buffers, int packedLight) {
         renderFluidLayers(prepared, pose, buffers, packedLight, FluidLayerRenderPass.ALL, true);
     }
 
     private static void renderFluidLayers(
         PreparedTankFluids prepared,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
         FluidLayerRenderPass renderPass,
         boolean item
@@ -323,21 +246,19 @@ public final class MoldedPlasticMeshRenderer {
             return;
         }
         PoseStack.Pose lastPose = pose.last();
-        boolean deferredPass = !item && ClearPlasticRenderTypes.isDeferredPassActive();
         for (PreparedFluidLayer layer : prepared.layers) {
             FluidStack fluid = layer.fluid;
-            IClientFluidTypeExtensions properties = IClientFluidTypeExtensions.of(fluid.getFluid());
+            IClientFluidExtensions properties = IClientFluidExtensions.of(fluid.getFluid());
             boolean opaque = FluidRenderOpacity.isOpaque(fluid);
             if (!renderPass.includes(opaque)) {
                 continue;
             }
             RenderType type;
-            if (deferredPass) {
-                type = ClearPlasticRenderTypes.moldedFluid();
-            } else if (item && !opaque) {
-                type = ClearPlasticRenderTypes.item(TextureAtlas.LOCATION_BLOCKS);
+            if (item && !opaque) {
+                type = ClearPlasticRenderTypes.molded(TextureAtlas.LOCATION_BLOCKS);
             } else {
-                type = opaque ? ClearPlasticRenderTypes.OPAQUE_MOLDED_FLUID : Sheets.translucentBlockSheet();
+                type = opaque ? ClearPlasticRenderTypes.OPAQUE_MOLDED_FLUID
+                    : RenderTypes.entityTranslucentCull(TextureAtlas.LOCATION_BLOCKS);
             }
             VertexConsumer consumer = buffers.getBuffer(type);
             TextureAtlasSprite sprite = FluidRenderOpacity.model(fluid).stillMaterial().sprite();
@@ -390,7 +311,7 @@ public final class MoldedPlasticMeshRenderer {
     }
 
     private static int withFluidLight(int packedLight, FluidStack fluid) {
-        int blockLight = Math.max(packedLight >> 4 & 0xF, fluid.getFluidType().getLightLevel());
+        int blockLight = Math.max(packedLight >> 4 & 0xF, fluid.getFluid().getLightEmission());
         return packedLight & 0xF00000 | blockLight << 4;
     }
 

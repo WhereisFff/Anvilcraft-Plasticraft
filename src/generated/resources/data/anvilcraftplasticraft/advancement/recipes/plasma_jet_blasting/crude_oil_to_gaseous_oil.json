@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:plasma_jet_blasting/crude_oil_to_gaseous_oil"
+        "recipes": "anvilcraftplasticraft:plasma_jet_blasting/crude_oil_to_gaseous_oil"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

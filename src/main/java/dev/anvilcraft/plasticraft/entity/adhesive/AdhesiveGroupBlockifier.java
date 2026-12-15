@@ -261,8 +261,8 @@ public final class AdhesiveGroupBlockifier {
                 }
             } else if (member instanceof FallingBlockEntity fallingBlock) {
                 BlockState fixedState = fixedStates.get(entry.getKey());
-                boolean pistonMovable = fixedState.getPistonPushReaction() == PushReaction.NORMAL
-                    && fallingBlock.getPistonPushReaction() == PushReaction.NORMAL
+                boolean pistonMovable = fixedState.getPistonPushReaction() == PushReaction.PUSH_PULL
+                    && fallingBlock.getPistonPushReaction() == PushReaction.PUSH_PULL
                     && !(fixedState.getBlock() instanceof AnvilBlock);
                 BondedFallingBlocks.put(level, ownerPos, new BondedFallingBlockInfo(
                     fixedState,

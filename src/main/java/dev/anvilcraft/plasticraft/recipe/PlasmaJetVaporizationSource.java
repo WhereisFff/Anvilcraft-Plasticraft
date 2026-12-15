@@ -1,9 +1,9 @@
 package dev.anvilcraft.plasticraft.recipe;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.init.PlasticraftRecipeTypes;
 import dev.anvilcraft.plasticraft.vapor.LargeCauldronVaporHost;
-import dev.anvilcraft.plasticraft.vapor.VaporAction;
 import dev.anvilcraft.plasticraft.vapor.VaporStack;
 import dev.anvilcraft.plasticraft.vapor.VaporizationContext;
 import dev.anvilcraft.plasticraft.vapor.VaporizationManager;
@@ -14,7 +14,6 @@ import dev.dubhe.anvilcraft.recipe.component.HasCauldronSimple;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -114,7 +113,7 @@ public final class PlasmaJetVaporizationSource implements VaporizationSource {
                 }
                 var offer = new VaporizationOffer(availableInput.copyWithAmount(batches * inputUnit),
                     new VaporStack(outputId, batches * outputUnit), outputs);
-                if (context.cauldron().vaporize(offer, IFluidHandler.FluidAction.SIMULATE)) {
+                if (context.cauldron().vaporize(offer, FluidTransfer.SIMULATE)) {
                     best = offer;
                     low = batches + 1;
                 } else {

@@ -13,7 +13,6 @@ import dev.dubhe.anvilcraft.client.renderer.blockentity.state.WorldFluidRenderSt
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
@@ -380,7 +379,7 @@ public final class MountedBlockProjection {
             var mesh = this.model == null ? null
                 : MountedWorldModel.capture(renderer, view, this.pos, this.state, this.model, cutoutLeaves);
             var fluid = this.state.getFluidState().isEmpty() ? null : WorldFluidRenderState.extract(view, this.pos, this.state);
-            return new Surface(mesh, fluid, LevelRenderer.getLightCoords(view, this.pos));
+            return new Surface(mesh, fluid, LightCoordsUtil.getLightCoords(view, this.pos));
         }
 
         private boolean hasFeatures() {
@@ -469,7 +468,7 @@ public final class MountedBlockProjection {
             if (this.environment != null && this.environment.hasHost()) {
                 return this.environment.getBlockTint(pos, color);
             }
-            return color.getColor(this.getUncachedNoiseBiome(0, 0, 0).value(), pos.getX(), pos.getZ());
+            return color.getColor(this.getUncachedBiome(0, 0, 0).value(), pos.getX(), pos.getZ());
         }
 
         // 方块实体可能嵌套渲染另一个安装物，返回时需要恢复外层的采样位置。

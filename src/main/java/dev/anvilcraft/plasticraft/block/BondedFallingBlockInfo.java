@@ -2,7 +2,7 @@ package dev.anvilcraft.plasticraft.block;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -75,7 +75,7 @@ public record BondedFallingBlockInfo(
         return tag;
     }
 
-    public static BondedFallingBlockInfo load(CompoundTag tag, HolderLookup.Provider provider) {
+    public static BondedFallingBlockInfo load(CompoundTag tag, HolderGetter.Provider provider) {
         BlockState state = NbtUtils.readBlockState(
             provider.lookupOrThrow(Registries.BLOCK),
             tag.getCompoundOrEmpty(TAG_STATE)

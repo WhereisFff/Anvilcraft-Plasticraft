@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:condenser/gaseous_experience_to_experience_fluid"
+        "recipes": "anvilcraftplasticraft:condenser/gaseous_experience_to_experience_fluid"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

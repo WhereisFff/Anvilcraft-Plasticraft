@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:fluid_mixing/engineering_plastic_melt_with_powder_snow"
+        "recipes": "anvilcraftplasticraft:fluid_mixing/engineering_plastic_melt_with_powder_snow"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

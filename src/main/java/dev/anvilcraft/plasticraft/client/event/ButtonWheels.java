@@ -1,8 +1,8 @@
 package dev.anvilcraft.plasticraft.client.event;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.anvilcraft.lib.v2.wheel.api.WheelMenuBuilder;
 import dev.anvilcraft.lib.v2.wheel.api.WheelMenuModel;
-import dev.anvilcraft.lib.v2.wheel.client.gui.screen.WheelScreen;
 import dev.anvilcraft.lib.v2.wheel.client.input.WheelScreenController;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.button.ButtonCaps;
@@ -42,7 +42,6 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import org.jspecify.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.Arrays;
 import java.util.List;
@@ -68,7 +67,7 @@ public final class ButtonWheels {
     public static @Nullable MountedButtonBlock previewMountedBlock(BigRedButtonBlockEntity button) {
         var actual = MountedButtonBlock.get(button.components());
         if (target != button || hold == null || initial == null || !initial.equals(actual)
-            || !(Minecraft.getInstance().screen instanceof WheelScreenAccessor wheel)
+            || !(Minecraft.getInstance().gui.screen() instanceof WheelScreenAccessor wheel)
             || wheel.plasticraft$model() != pending || wheel.plasticraft$widget() == null
             || wheel.plasticraft$widget().isClosingAnimationStarted()) {
             return actual;
@@ -147,7 +146,7 @@ public final class ButtonWheels {
     }
 
     private static void input(Minecraft client, int action, boolean use, boolean switchMode) {
-        if (use && action == GLFW.GLFW_RELEASE && initial != null) {
+        if (use && action == InputConstants.RELEASE && initial != null) {
             finish(false);
         } else if (switchMode) {
             modeKey(client, action);
@@ -155,11 +154,11 @@ public final class ButtonWheels {
     }
 
     private static void modeKey(Minecraft client, int action) {
-        if (action == GLFW.GLFW_RELEASE && initial == null) {
-            finish(client.screen == null && client.isWindowActive());
+        if (action == InputConstants.RELEASE && initial == null) {
+            finish(client.gui.screen() == null && client.isWindowActive());
             return;
         }
-        if (action != GLFW.GLFW_PRESS || pending != null || client.screen != null || client.level == null
+        if (action != InputConstants.PRESS || pending != null || client.gui.screen() != null || client.level == null
             || client.player == null || client.player.isSpectator()) {
             return;
         }
@@ -191,7 +190,7 @@ public final class ButtonWheels {
 
     private static void applyChoice(CustomPacketPayload packet) {
         var client = Minecraft.getInstance();
-        if (client.screen instanceof WheelScreenAccessor wheel && wheel.plasticraft$widget() != null
+        if (client.gui.screen() instanceof WheelScreenAccessor wheel && wheel.plasticraft$widget() != null
             && !wheel.plasticraft$widget().isClosingAnimationStarted() && client.isWindowActive()) {
             ClientPacketDistributor.sendToServer(packet);
         }
@@ -203,7 +202,7 @@ public final class ButtonWheels {
             return;
         }
         var client = Minecraft.getInstance();
-        var screen = client.screen;
+        var screen = client.gui.screen();
         boolean current = screen instanceof WheelScreenAccessor wheel && wheel.plasticraft$model() == pending;
         if (client.level == null || client.player == null || !client.isWindowActive()
             || (hold != null ? !current : screen != null)
@@ -226,14 +225,12 @@ public final class ButtonWheels {
         }
         if (client.level.getGameTime() - startTick >= (initial == null ? 5 : 3)) {
             hold = new WheelScreenController();
-            hold.onHoldKeyPressed(pending);
-            if (initial != null && client.screen instanceof WheelScreen wheel) {
-                var accessor = (WheelScreenAccessor) wheel;
-                if (accessor.plasticraft$model() == pending && accessor.plasticraft$widget() != null) {
-                    accessor.plasticraft$selectFocusEntry(choices.indexOf(initial));
-                    var window = client.getWindow();
-                    wheel.holdSelectionAt(client.mouseHandler.getScaledXPos(window), client.mouseHandler.getScaledYPos(window));
-                }
+            if (initial == null) {
+                hold.onHoldKeyPressed(pending);
+            } else {
+                WheelMenuModel menu = pending;
+                int index = choices.indexOf(initial);
+                hold.openHold(() -> new PlasticHammerScreen(menu, index));
             }
         }
     }

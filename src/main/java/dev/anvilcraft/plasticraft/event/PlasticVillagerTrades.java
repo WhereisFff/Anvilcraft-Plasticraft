@@ -10,10 +10,7 @@ import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.trading.TradeCost;
 import net.minecraft.world.item.trading.VillagerTrade;
-import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
-
-import java.util.List;
-import java.util.Optional;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ContextIntProviders;
 
 /** 向 AnvilCraft 珠宝商追加 Plasticraft 自己的收购项目。 */
 public final class PlasticVillagerTrades {
@@ -30,8 +27,8 @@ public final class PlasticVillagerTrades {
     /** 每名珠宝商生成报价时随机指定一种塑料粒颜色，并在该报价生命周期内保持不变。 */
     public static VillagerTrade granulePurchase(RandomSource random) {
         DyeColor color = GRANULE_COLORS[random.nextInt(GRANULE_COLORS.length)];
-        return new VillagerTrade(granuleCost(color), Optional.empty(), new ItemStackTemplate(Items.EMERALD, EMERALD_PAYMENT),
-            MAX_USES, VILLAGER_XP, PRICE_MULTIPLIER, Optional.empty(), List.of());
+        return VillagerTrade.builder(granuleCost(color), new ItemStackTemplate(Items.EMERALD, EMERALD_PAYMENT),
+            MAX_USES, VILLAGER_XP, PRICE_MULTIPLIER).build();
     }
 
     /**
@@ -43,7 +40,7 @@ public final class PlasticVillagerTrades {
             .build();
         return new TradeCost(
             PlasticraftItems.UNIVERSAL_PLASTIC_GRANULE.get().builtInRegistryHolder(),
-            ConstantValue.exactly(GRANULE_COST),
+            ContextIntProviders.exactly(GRANULE_COST),
             components
         );
     }

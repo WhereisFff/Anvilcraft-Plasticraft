@@ -11,6 +11,7 @@ import dev.anvilcraft.plasticraft.entity.MoldedPlasticAnvilAbilities;
 import dev.anvilcraft.plasticraft.entity.PlasticCauldronWorkBlockFinder;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
@@ -40,8 +41,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.Container;
 import net.minecraft.util.Unit;
+import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntitySpawnReason;
@@ -66,8 +67,6 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
@@ -155,13 +154,13 @@ public final class MoldedPlasticAnvilGameTests {
         UniversalPlasticEntity inverted = createProduct(
             helper, new BlockPos(20, 6, 3), new PlasticEntityOrientation(Direction.DOWN, 0), MoldingProductTypes.ANVIL_ID
         );
-        helper.setBlock(new BlockPos(3, 1, 3), Blocks.RED_CONCRETE);
+        helper.setBlock(new BlockPos(3, 1, 3), Blocks.CONCRETE.pick(DyeColor.RED));
         List<UniversalPlasticEntity> shortFalls = new ArrayList<>();
         List<BlockPos> shortTargets = new ArrayList<>();
         int[] shortEvents = new int[PlasticMaterial.values().length];
         for (PlasticMaterial material : PlasticMaterial.values()) {
             BlockPos cell = new BlockPos(2 + material.ordinal() * 4, 2, 11);
-            helper.setBlock(cell.below(), Blocks.RED_CONCRETE);
+            helper.setBlock(cell.below(), Blocks.CONCRETE.pick(DyeColor.RED));
             ItemStack stack = material.productStack(DyeColor.WHITE);
             MoldedPlasticData.set(stack, manufacture(MoldingProductTypes.ANVIL_ID, material.melt()));
             UniversalPlasticEntity falling = material.entityType().create(helper.getLevel(), EntitySpawnReason.TRIGGERED);
@@ -217,12 +216,12 @@ public final class MoldedPlasticAnvilGameTests {
                 "giant molded anvil struck " + giantCells + " instead of " + expectedGiantCells);
             check(bottomDown.isAlive() && ordinaryProduct.isAlive() && wallOriented.isAlive() && giant.isAlive(),
                 "landing unexpectedly removed a molded product");
-            check(helper.getBlockState(new BlockPos(3, 1, 3)).is(Blocks.LIME_CONCRETE),
+            check(helper.getBlockState(new BlockPos(3, 1, 3)).is(Blocks.CONCRETE.pick(DyeColor.LIME)),
                 "long-fall molded anvil did not process its struck block");
             for (PlasticMaterial material : PlasticMaterial.values()) {
                 int index = material.ordinal();
                 check(shortEvents[index] == 1, material + " short fall published " + shortEvents[index] + " impacts");
-                check(helper.getBlockState(shortTargets.get(index)).is(Blocks.LIME_CONCRETE),
+                check(helper.getBlockState(shortTargets.get(index)).is(Blocks.CONCRETE.pick(DyeColor.LIME)),
                     material + " short fall did not process its struck block");
             }
             helper.succeed();
@@ -389,13 +388,13 @@ public final class MoldedPlasticAnvilGameTests {
     static void giantAnvilProcessesLargeCauldron(ExtendedGameTestHelper helper) {
         BlockPos cauldronBase = new BlockPos(7, 1, 7);
         LargeCauldronBlockEntity cauldron = placeLargeCauldron(helper, cauldronBase);
-        check(IFluidHandler.of(cauldron.getFluids()).fill(
+        check(PlasticraftTestData.fluids(cauldron.getFluids()).fill(
             new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 1000),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         ) == 1000, "failed to fill plastic melt into the Large Cauldron");
-        check(IFluidHandler.of(cauldron.getFluids()).fill(
+        check(PlasticraftTestData.fluids(cauldron.getFluids()).fill(
             new FluidStack(Fluids.WATER, 1000),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         ) == 1000, "failed to fill water into the Large Cauldron");
         UniversalPlasticEntity anvil = createGiantProduct(helper, new BlockPos(2, 7, 2));
         anvil.setNoGravity(true);
@@ -444,11 +443,15 @@ public final class MoldedPlasticAnvilGameTests {
         CauldronImpactRecipeProcessor.process(helper.getLevel(), anvil, large);
 
         checkRecipePasses(ordinary, "ordinary");
-        check(countItem(IItemHandler.of(large.getItemHandler()), Items.STICK) == 0, "large cauldron failed to consume nine stacks of input");
-        check(countItem(IItemHandler.of(large.getItemHandler()), Items.DIAMOND) == 576, "large cauldron lost or duplicated its nine batches");
-        check(countItem(IItemHandler.of(large.getItemHandler()), Items.EMERALD) == 0, "large cauldron reprocessed fresh outputs during the same impact");
+        check(countItem(PlasticraftTestData.items(large.getItemHandler()), Items.STICK) == 0,
+            "large cauldron failed to consume nine stacks of input");
+        check(countItem(PlasticraftTestData.items(large.getItemHandler()), Items.DIAMOND) == 576,
+            "large cauldron lost or duplicated its nine batches");
+        check(countItem(PlasticraftTestData.items(large.getItemHandler()), Items.EMERALD) == 0,
+            "large cauldron reprocessed fresh outputs during the same impact");
         CauldronImpactRecipeProcessor.process(helper.getLevel(), anvil, large);
-        check(countItem(IItemHandler.of(large.getItemHandler()), Items.DIAMOND) == 576, "duplicate landing cells processed the same pot twice");
+        check(countItem(PlasticraftTestData.items(large.getItemHandler()), Items.DIAMOND) == 576,
+            "duplicate landing cells processed the same pot twice");
         helper.succeed();
     }
 
@@ -475,7 +478,8 @@ public final class MoldedPlasticAnvilGameTests {
                     player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
                     clickLarge(pot, player, point, point.add(0, 2, 0));
                     check(player.getMainHandItem().is(items[slot]) && player.getMainHandItem().getCount() == 64, "floor cell did not return its own input to the hand");
-                    check(countItem(IItemHandler.of(pot.getItemHandler()), Items.DIAMOND) == 3, "input extraction also removed output items");
+                    check(countItem(PlasticraftTestData.items(pot.getItemHandler()), Items.DIAMOND) == 3,
+                        "input extraction also removed output items");
                 }
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
                 Vec3 center = MoldedLargeCauldronInteraction.localPoint(pot, MoldedLargeCauldronInteraction.inputPosition(pot, -1));
@@ -504,18 +508,20 @@ public final class MoldedPlasticAnvilGameTests {
     @TestHolder(description = "Large cauldron automation separates input sides from the output bottom and fluid containers select layers by height")
     static void largeCauldronAutomationAndFluidInteractions(ExtendedGameTestHelper helper) {
         UniversalPlasticEntity pot = createCauldronProduct(helper, new BlockPos(4, 2, 4), 2, 41, 32, MoldingProductTypes.LARGE_CAULDRON_ID);
-        IItemHandler top = PlasticraftTestData.items(pot.getCapability(Capabilities.Item.ENTITY_AUTOMATION, Direction.UP));
-        IItemHandler bottom = PlasticraftTestData.items(pot.getCapability(Capabilities.Item.ENTITY_AUTOMATION, Direction.DOWN));
+        PlasticraftTestData.ItemsView top = PlasticraftTestData.items(pot.getCapability(Capabilities.Item.ENTITY_AUTOMATION, Direction.UP));
+        var bottom = PlasticraftTestData.items(pot.getCapability(Capabilities.Item.ENTITY_AUTOMATION, Direction.DOWN));
         check(top != null && bottom != null, "large pot did not expose sided automation");
         check(top.insertItem(0, new ItemStack(Items.IRON_INGOT), false).isEmpty(), "top automation rejected input");
         check(top.extractItem(0, 64, false).isEmpty(), "top automation extracted an input");
         check(bottom.insertItem(0, new ItemStack(Items.DIRT), false).getCount() == 1, "bottom automation inserted into outputs");
         pot.insertRecipeOutput(new ItemStack(Items.DIAMOND, 2));
         check(bottom.extractItem(0, 64, false).getCount() == 2, "bottom automation could not extract outputs");
-        pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 32_000), IFluidHandler.FluidAction.EXECUTE);
-        pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.LAVA, 16_000), IFluidHandler.FluidAction.EXECUTE);
-        check(IFluidHandler.of(pot.getCapability(Capabilities.Fluid.ENTITY, Direction.UP)).drain(1000, IFluidHandler.FluidAction.SIMULATE).is(Fluids.LAVA), "top fluid capability did not expose top layer");
-        check(IFluidHandler.of(pot.getCapability(Capabilities.Fluid.ENTITY, Direction.DOWN)).drain(1000, IFluidHandler.FluidAction.SIMULATE).is(Fluids.WATER), "bottom fluid capability did not expose bottom layer");
+        pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 32_000), FluidTransfer.EXECUTE);
+        pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.LAVA, 16_000), FluidTransfer.EXECUTE);
+        check(PlasticraftTestData.fluids(pot.getCapability(Capabilities.Fluid.ENTITY,
+            Direction.UP)).drain(1000, FluidTransfer.SIMULATE).is(Fluids.LAVA), "top fluid capability did not expose top layer");
+        check(PlasticraftTestData.fluids(pot.getCapability(Capabilities.Fluid.ENTITY,
+            Direction.DOWN)).drain(1000, FluidTransfer.SIMULATE).is(Fluids.WATER), "bottom fluid capability did not expose bottom layer");
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         AABB bounds = pot.plasticraft$getGeometry().localBounds();
         AABB cavity = MoldedLargeCauldronInteraction.cavity(pot);
@@ -530,13 +536,14 @@ public final class MoldedPlasticAnvilGameTests {
         pot.getMoldedFluidHandler().discardFluids();
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BUCKET));
         clickLarge(pot, player, high, high.add(-2, 0, 0));
-        check(countItem(IItemHandler.of(pot.getItemHandler()), Items.BUCKET) == 0, "failed fluid interaction inserted its bucket into input");
-        pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE);
-        pot.getMoldedFluidHandler().fill(new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 1000), IFluidHandler.FluidAction.EXECUTE);
+        check(countItem(PlasticraftTestData.items(pot.getItemHandler()), Items.BUCKET) == 0,
+            "failed fluid interaction inserted its bucket into input");
+        pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), FluidTransfer.EXECUTE);
+        pot.getMoldedFluidHandler().fill(new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 1000), FluidTransfer.EXECUTE);
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.FLINT_AND_STEEL));
         clickLarge(pot, player, high, high.add(-2, 0, 0));
         check(pot.anvilcraft$isIgnited(), "large pot could not ignite fuel above water");
-        pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.LAVA, 1000), IFluidHandler.FluidAction.EXECUTE);
+        pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.LAVA, 1000), FluidTransfer.EXECUTE);
         pot.plasticraft$tickBonded();
         check(!pot.anvilcraft$isIgnited(), "covering fuel with a nonflammable layer did not extinguish the large pot");
         player.setItemInHand(InteractionHand.MAIN_HAND, ModBlocks.MENGER_SPONGE.asStack());
@@ -549,7 +556,7 @@ public final class MoldedPlasticAnvilGameTests {
         pot.discard();
         UniversalPlasticEntity fixed = (UniversalPlasticEntity) bonded.getOrCreateRenderEntity();
         fixed.insertRecipeOutput(new ItemStack(Items.DIAMOND, 3));
-        IItemHandler bondedBottom = PlasticraftTestData.items(helper.getLevel().getCapability(Capabilities.Item.BLOCK, bondedPos, Direction.DOWN));
+        var bondedBottom = PlasticraftTestData.items(helper.getLevel().getCapability(Capabilities.Item.BLOCK, bondedPos, Direction.DOWN));
         check(bondedBottom != null && countItem(bondedBottom, Items.IRON_INGOT) == 0, "bonded bottom exposed input inventory");
         check(countItem(bondedBottom, Items.DIAMOND) == 3, "bonded bottom did not expose output inventory");
         player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
@@ -694,7 +701,7 @@ public final class MoldedPlasticAnvilGameTests {
         var items = pot.getMoldedItemHandler();
         fluids.setFluids(List.of(bottom, fuel));
         pot.anvilcraft$setIgnited(true);
-        items.setStackInSlot(32, new ItemStack(Items.RED_DYE, 2));
+        items.setStackInSlot(32, new ItemStack(Items.DYE.pick(DyeColor.RED), 2));
         CauldronImpactRecipeProcessor.process(helper.getLevel(), createGiantProduct(helper, new BlockPos(3, 6, 4)), pot);
         pot.plasticraft$tickBonded();
         check(PlasticMeltColor.get(fluids.getBottomFluid()) == DyeColor.RED && FluidStack.matches(fuel, pot.plasticraft$ignitionFluid())
@@ -702,9 +709,9 @@ public final class MoldedPlasticAnvilGameTests {
         check(items.getStackInSlot(32).getCount() == 1, "熔体已染成红色后继续扣除红色染料");
         var full = dyedMelt(PlasticMaterial.UNIVERSAL, DyeColor.RED, fluids.getTankCapacity(0));
         fluids.setFluids(List.of(bottom, full));
-        items.setStackInSlot(32, new ItemStack(Items.RED_DYE));
+        items.setStackInSlot(32, new ItemStack(Items.DYE.pick(DyeColor.RED)));
         CauldronImpactRecipeProcessor.process(helper.getLevel(), createGiantProduct(helper, new BlockPos(7, 6, 4)), pot);
-        check(items.getStackInSlot(32).is(Items.RED_DYE) && FluidStack.matches(bottom, fluids.getFluidInTank(0))
+        check(items.getStackInSlot(32).is(Items.DYE.pick(DyeColor.RED)) && FluidStack.matches(bottom, fluids.getFluidInTank(0))
             && FluidStack.matches(full, fluids.getFluidInTank(1)), "合并目标已满仍消耗了染料或移动了熔体");
         fluids.setFluids(List.of(dyedMelt(PlasticMaterial.UNIVERSAL, DyeColor.RED, 500), bottom));
         CauldronImpactRecipeProcessor.process(helper.getLevel(), createGiantProduct(helper, new BlockPos(5, 6, 4)), pot);
@@ -750,7 +757,7 @@ public final class MoldedPlasticAnvilGameTests {
         pot.getMoldedItemHandler().setStackInSlot(32, new ItemStack(Items.BAMBOO, 9));
         var anvil = createGiantProduct(helper, fire.above(4));
         CauldronImpactRecipeProcessor.process(helper.getLevel(), anvil, pot);
-        check(countItem(pot.getMoldedItemHandler(), Items.BAMBOO_BLOCK) == 1
+        check(countItem(PlasticraftTestData.items(pot.getMoldedItemHandler()), Items.BAMBOO_BLOCK) == 1
             && pot.getMoldedItemHandler().getStackInSlot(32).getCount() == 9, "有效工作方块没有正确区分原料和旧产物");
         helper.succeed();
     }
@@ -763,8 +770,8 @@ public final class MoldedPlasticAnvilGameTests {
         UniversalPlasticEntity anvil = createProduct(helper, new BlockPos(1, 6, 1), PlasticEntityOrientation.DEFAULT, MoldingProductTypes.ANVIL_ID);
         FluidStack melt = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 1000);
         PlasticMeltColor.set(melt, DyeColor.BLUE);
-        pot.getMoldedFluidHandler().fill(melt, IFluidHandler.FluidAction.EXECUTE);
-        pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE);
+        pot.getMoldedFluidHandler().fill(melt, FluidTransfer.EXECUTE);
+        pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), FluidTransfer.EXECUTE);
         for (int slot = 0; slot < 32; slot++) pot.getMoldedItemHandler().setStackInSlot(slot, new ItemStack(Items.BARRIER, 64));
         CauldronImpactRecipeProcessor.process(helper.getLevel(), anvil, pot);
         check(pot.getMoldedFluidHandler().copyFluids().stream().mapToInt(FluidStack::getAmount).sum() == 2000, "full output consumed mixing fluids");
@@ -796,12 +803,14 @@ public final class MoldedPlasticAnvilGameTests {
     static void largeCauldronLiquidEnchantment(ExtendedGameTestHelper helper) {
         UniversalPlasticEntity pot = createCauldronProduct(helper, new BlockPos(4, 2, 4), 2, 41, 8, MoldingProductTypes.LARGE_CAULDRON_ID);
         UniversalPlasticEntity anvil = createProduct(helper, new BlockPos(1, 6, 1), PlasticEntityOrientation.DEFAULT, MoldingProductTypes.ANVIL_ID);
-        pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE);
-        pot.getMoldedFluidHandler().fill(new FluidStack(ModFluids.EXP_FLUID.get(), 2000), IFluidHandler.FluidAction.EXECUTE);
+        pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), FluidTransfer.EXECUTE);
+        pot.getMoldedFluidHandler().fill(new FluidStack(ModFluids.EXP_FLUID.get(), 2000), FluidTransfer.EXECUTE);
         PlasticraftTestData.items(pot.getItemHandler()).insertItem(32, new ItemStack(Items.LAPIS_LAZULI, 3), false);
         CauldronImpactRecipeProcessor.process(helper.getLevel(), anvil, pot);
-        check(countItem(IItemHandler.of(pot.getItemHandler()), Items.LAPIS_LAZULI) == 0, "liquid enchantment did not consume lapis");
-        check(pot.getMoldedFluidHandler().drain(new FluidStack(ModFluids.LIQUID_ENCHANTMENT.get(), 1), IFluidHandler.FluidAction.SIMULATE).getAmount() == 1, "large plastic pot did not create blank liquid enchantment");
+        check(countItem(PlasticraftTestData.items(pot.getItemHandler()), Items.LAPIS_LAZULI) == 0,
+            "liquid enchantment did not consume lapis");
+        check(pot.getMoldedFluidHandler().drain(new FluidStack(ModFluids.LIQUID_ENCHANTMENT.get(),
+            1), FluidTransfer.SIMULATE).getAmount() == 1, "large plastic pot did not create blank liquid enchantment");
         check(pot.getMoldedFluidHandler().getBottomFluid().is(Fluids.WATER) && pot.getMoldedFluidHandler().getBottomFluid().getAmount() == 1000, "liquid enchantment consumed an unrelated layer");
         helper.succeed();
     }
@@ -821,15 +830,20 @@ public final class MoldedPlasticAnvilGameTests {
         for (boolean full : new boolean[]{false, true}) {
             UniversalPlasticEntity pot = createCauldronProduct(helper, new BlockPos(full ? 9 : 4, 2, 4), 2, 41, 8, MoldingProductTypes.LARGE_CAULDRON_ID);
             // 不足一桶的经验不会触发本体经验宝石配方，保留它作为事务无关层。
-            pot.getMoldedFluidHandler().fill(new FluidStack(ModFluids.EXP_FLUID.get(), 500), IFluidHandler.FluidAction.EXECUTE);
-            pot.getMoldedFluidHandler().fill(new FluidStack(ModFluids.OIL.get(), full ? 64_000 : 500), IFluidHandler.FluidAction.EXECUTE);
-            pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE);
+            pot.getMoldedFluidHandler().fill(new FluidStack(ModFluids.EXP_FLUID.get(), 500), FluidTransfer.EXECUTE);
+            pot.getMoldedFluidHandler().fill(new FluidStack(ModFluids.OIL.get(), full ? 64_000 : 500), FluidTransfer.EXECUTE);
+            pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), FluidTransfer.EXECUTE);
             PlasticraftTestData.items(pot.getItemHandler()).insertItem(32, new ItemStack(Items.PRISMARINE_SHARD), false);
             CauldronImpactRecipeProcessor.process(helper.getLevel(), anvil, pot);
-            check(countItem(IItemHandler.of(pot.getItemHandler()), Items.PRISMARINE_SHARD) == (full ? 1 : 0), "layered recipe consumed the wrong input count with full=" + full);
-            check(countItem(IItemHandler.of(pot.getItemHandler()), Items.NETHER_STAR) == (full ? 0 : 1), "layered recipe did not commit its output with full=" + full);
-            check(pot.getMoldedFluidHandler().drain(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.SIMULATE).getAmount() == 1000, "failed branch or full-layer check lost water with full=" + full);
-            check(pot.getMoldedFluidHandler().drain(new FluidStack(ModFluids.OIL.get(), 64_000), IFluidHandler.FluidAction.SIMULATE).getAmount() == (full ? 64_000 : 1500), "layered recipe duplicated or lost a fluid output with full=" + full);
+            check(countItem(PlasticraftTestData.items(pot.getItemHandler()), Items.PRISMARINE_SHARD) == (full ? 1 : 0),
+                "layered recipe consumed the wrong input count with full=" + full);
+            check(countItem(PlasticraftTestData.items(pot.getItemHandler()), Items.NETHER_STAR) == (full ? 0 : 1),
+                "layered recipe did not commit its output with full=" + full);
+            check(pot.getMoldedFluidHandler().drain(new FluidStack(Fluids.WATER, 1000), FluidTransfer.SIMULATE).getAmount() == 1000,
+                "failed branch or full-layer check lost water with full=" + full);
+            check(pot.getMoldedFluidHandler().drain(new FluidStack(ModFluids.OIL.get(),
+                64_000), FluidTransfer.SIMULATE).getAmount() == (full ? 64_000 : 1500),
+                "layered recipe duplicated or lost a fluid output with full=" + full);
             check(pot.getMoldedFluidHandler().getBottomFluid().is(ModFluids.EXP_FLUID.get())
                 && pot.getMoldedFluidHandler().getBottomFluid().getAmount() == 500, "layered recipe consumed unrelated experience fluid with full=" + full);
         }
@@ -845,9 +859,12 @@ public final class MoldedPlasticAnvilGameTests {
         pot.insertRecipeOutput(new ItemStack(Items.DIAMOND));
         PlasticraftTestData.items(pot.getItemHandler()).insertItem(32, new ItemStack(Items.STICK), false);
         CauldronImpactRecipeProcessor.process(helper.getLevel(), anvil, pot);
-        check(countItem(IItemHandler.of(pot.getItemHandler()), Items.STICK) == 0, "large pot skipped inputs while reprocessing outputs");
-        check(countItem(IItemHandler.of(pot.getItemHandler()), Items.DIAMOND) == 1, "large pot reprocessed or overwrote a fresh merged output");
-        check(countItem(IItemHandler.of(pot.getItemHandler()), Items.EMERALD) == 1, "large pot did not reprocess exactly the preexisting output");
+        check(countItem(PlasticraftTestData.items(pot.getItemHandler()), Items.STICK) == 0,
+            "large pot skipped inputs while reprocessing outputs");
+        check(countItem(PlasticraftTestData.items(pot.getItemHandler()), Items.DIAMOND) == 1,
+            "large pot reprocessed or overwrote a fresh merged output");
+        check(countItem(PlasticraftTestData.items(pot.getItemHandler()), Items.EMERALD) == 1,
+            "large pot did not reprocess exactly the preexisting output");
         helper.succeed();
     }
 
@@ -944,7 +961,7 @@ public final class MoldedPlasticAnvilGameTests {
                 + "，来源剩余 " + supply.getMoldedItemHandler().getStackInSlot(0) + "，收到 " + stored.getSyncedItems());
         stored.insertRecipeOutput(new ItemStack(Items.GOLD_INGOT));
         helper.assertTrue(bottom.extractItem(0, 1, false).is(Items.GOLD_INGOT), "下部侧壁没有输出产物");
-        helper.assertTrue(fluid.fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE) == 1000
+        helper.assertTrue(fluid.fill(new FluidStack(Fluids.WATER, 1000), FluidTransfer.EXECUTE) == 1000
             && stored.getMoldedFluidHandler().getBottomFluid().is(Fluids.WATER), "外壁流体未进入同一口锅");
         helper.assertTrue(level.getCapability(Capabilities.Item.BLOCK, wall.west(), Direction.WEST) == null,
             "隔着空气仍能访问大锅");
@@ -973,7 +990,7 @@ public final class MoldedPlasticAnvilGameTests {
         helper.getLevel().setBlock(source, Blocks.WATER.defaultBlockState(), Block.UPDATE_ALL);
         pot.plasticraft$tickBonded();
         check(helper.getLevel().getFluidState(source).isEmpty() && pot.getMoldedFluidHandler().getBottomFluid().getAmount() == 1000, "large pot failed to absorb its opening water source");
-        pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 63_000), IFluidHandler.FluidAction.EXECUTE);
+        pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 63_000), FluidTransfer.EXECUTE);
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         Vec3 floor = MoldedLargeCauldronInteraction.inputPosition(pot, -1);
         player.snapTo(floor);
@@ -1119,14 +1136,14 @@ public final class MoldedPlasticAnvilGameTests {
         for (int index = 0; index < pots.size(); index++) {
             UniversalPlasticEntity pot = pots.get(index);
             if (pot == struck) {
-                check(countItem(IItemHandler.of(pot.getItemHandler()), ModItems.RESIN.get()) == 0,
+                check(countItem(PlasticraftTestData.items(pot.getItemHandler()), ModItems.RESIN.get()) == 0,
                     "struck molded cauldron retained resin after the hammer impact");
-                check(countItem(IItemHandler.of(pot.getItemHandler()), ModItems.HARDEND_RESIN.get()) == 64,
+                check(countItem(PlasticraftTestData.items(pot.getItemHandler()), ModItems.HARDENED_RESIN.get()) == 64,
                     "struck molded cauldron did not turn its full resin stack into hardened resin");
             } else {
-                check(countItem(IItemHandler.of(pot.getItemHandler()), ModItems.RESIN.get()) == 64,
+                check(countItem(PlasticraftTestData.items(pot.getItemHandler()), ModItems.RESIN.get()) == 64,
                     "unstruck molded cauldron " + index + " was processed by the hammer impact");
-                check(countItem(IItemHandler.of(pot.getItemHandler()), ModItems.HARDEND_RESIN.get()) == 0,
+                check(countItem(PlasticraftTestData.items(pot.getItemHandler()), ModItems.HARDENED_RESIN.get()) == 0,
                     "unstruck molded cauldron " + index + " produced hardened resin");
             }
             pot.discard();
@@ -1153,16 +1170,16 @@ public final class MoldedPlasticAnvilGameTests {
         check(recipePot.interact(recipePlayer, InteractionHand.MAIN_HAND).consumesAction(),
             "right-clicking the molded cauldron did not insert the held item");
         check(recipePlayer.getMainHandItem().isEmpty(), "molded cauldron insertion did not consume the held stick");
-        check(countItem(IItemHandler.of(recipePot.getItemHandler()), Items.STICK) == 1,
+        check(countItem(PlasticraftTestData.items(recipePot.getItemHandler()), Items.STICK) == 1,
             "molded cauldron did not retain the inserted stick");
 
         ItemStack recipeHammer = ModItems.ANVIL_HAMMER.asStack();
         recipePlayer.setItemInHand(InteractionHand.MAIN_HAND, recipeHammer);
         recipePlayer.attack(recipePot);
         check(recipePot.isAlive(), "anvil hammer attack destroyed the molded cauldron");
-        check(countItem(IItemHandler.of(recipePot.getItemHandler()), Items.STICK) == 0,
+        check(countItem(PlasticraftTestData.items(recipePot.getItemHandler()), Items.STICK) == 0,
             "anvil hammer attack did not consume the molded cauldron recipe input");
-        check(countItem(IItemHandler.of(recipePot.getItemHandler()), Items.DIAMOND) == 1,
+        check(countItem(PlasticraftTestData.items(recipePot.getItemHandler()), Items.DIAMOND) == 1,
             "anvil hammer attack did not return the recipe output to the molded cauldron");
         check(recipeHammer.getDamageValue() == 1, "molded cauldron impact consumed the wrong hammer durability");
 
@@ -1196,14 +1213,14 @@ public final class MoldedPlasticAnvilGameTests {
         check(recoveryPot.interact(recoveryPlayer, InteractionHand.MAIN_HAND).consumesAction(),
             "right-clicking the filled molded cauldron did not insert iron ingots");
         check(recoveryPlayer.getMainHandItem().isEmpty(), "molded cauldron did not consume the inserted iron stack");
-        check(countItem(IItemHandler.of(recoveryPot.getItemHandler()), Items.IRON_INGOT) == 64,
+        check(countItem(PlasticraftTestData.items(recoveryPot.getItemHandler()), Items.IRON_INGOT) == 64,
             "molded cauldron did not retain the inserted iron stack");
 
         ItemStack recoveryHammer = ModItems.ANVIL_HAMMER.asStack();
         recoveryPlayer.setItemInHand(InteractionHand.MAIN_HAND, recoveryHammer);
         recoveryPlayer.attack(recoveryPot);
         check(recoveryPot.isAlive(), "hammering a filled molded cauldron destroyed it");
-        check(countItem(IItemHandler.of(recoveryPot.getItemHandler()), Items.IRON_INGOT) == 64,
+        check(countItem(PlasticraftTestData.items(recoveryPot.getItemHandler()), Items.IRON_INGOT) == 64,
             "a non-matching hammer impact removed molded cauldron items");
         check(PlasticraftTestData.fluids(recoveryPot.getFluidHandler()).getFluidInTank(0).is(Fluids.WATER)
                 && PlasticraftTestData.fluids(recoveryPot.getFluidHandler()).getFluidInTank(0).getAmount() == 1000,
@@ -1274,7 +1291,7 @@ public final class MoldedPlasticAnvilGameTests {
 
         check(PlasticraftTestData.fluids(pot.getFluidHandler()).fill(
             new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 1000),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         ) == 1000, "molded cauldron rejected high-heat fuel");
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.FLINT_AND_STEEL));
         check(pot.interact(player, InteractionHand.MAIN_HAND).consumesAction(),
@@ -1328,12 +1345,12 @@ public final class MoldedPlasticAnvilGameTests {
         source.discard();
 
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
-        player.snapTo(pos.getCenter().add(0.0D, 0.0D, -2.0D));
+        player.snapTo(Vec3.atCenterOf(pos).add(0d, 0d, -2d));
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK));
-        BlockHitResult hit = new BlockHitResult(pos.getCenter(), Direction.UP, pos, false);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
         check(bonded.interact(player, InteractionHand.MAIN_HAND, hit).consumesAction(),
             "bonded molded cauldron did not accept the held stick");
-        IItemHandler items = PlasticraftTestData.items(bonded.getItemHandler());
+        PlasticraftTestData.ItemsView items = PlasticraftTestData.items(bonded.getItemHandler());
         check(items != null && countItem(items, Items.STICK) == 1,
             "bonded molded cauldron did not retain the inserted stick");
 
@@ -1360,7 +1377,7 @@ public final class MoldedPlasticAnvilGameTests {
     static void fallingAnvilProcessesFourShortCauldrons(ExtendedGameTestHelper helper) {
         BlockPos cell = new BlockPos(4, 2, 4);
         helper.setBlock(cell.below(), Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, true));
-        Vec3 center = helper.absolutePos(cell).getBottomCenter();
+        Vec3 center = Vec3.atBottomCenterOf(helper.absolutePos(cell));
         List<UniversalPlasticEntity> pots = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
             UniversalPlasticEntity pot = createCauldronProduct(helper, cell, 20, 5, 6, MoldingProductTypes.CAULDRON_ID, true, true);
@@ -1377,8 +1394,8 @@ public final class MoldedPlasticAnvilGameTests {
         FallingBlockEntity.fall(helper.getLevel(), helper.absolutePos(start), Blocks.ANVIL.defaultBlockState());
         helper.runAfterDelay(30, () -> {
             for (int i = 0; i < pots.size(); i++) {
-                IItemHandler inventory = PlasticraftTestData.items(pots.get(i).getItemHandler());
-                int hardened = countItem(inventory, ModItems.HARDEND_RESIN.get());
+                PlasticraftTestData.ItemsView inventory = PlasticraftTestData.items(pots.get(i).getItemHandler());
+                int hardened = countItem(inventory, ModItems.HARDENED_RESIN.get());
                 int resin = countItem(inventory, ModItems.RESIN.get());
                 check(hardened == i + 1 && resin == 0,
                     "同格矮锅 " + i + " 的硬化树脂数量错误: hardened=" + hardened + " resin=" + resin);
@@ -1392,14 +1409,14 @@ public final class MoldedPlasticAnvilGameTests {
     @TestHolder(description = "成型巨砧跨四口成型大锅下落时，各锅独立提交物品和流体产出")
     static void moldedGiantAnvilProcessesFourLargeCauldrons(ExtendedGameTestHelper helper) {
         BlockPos corner = new BlockPos(5, 2, 5);
-        Vec3 center = helper.absolutePos(corner).getBottomCenter();
+        Vec3 center = Vec3.atBottomCenterOf(helper.absolutePos(corner));
         List<UniversalPlasticEntity> pots = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
             UniversalPlasticEntity pot = createCauldronProduct(helper, corner, 2, 41, 8, MoldingProductTypes.LARGE_CAULDRON_ID);
             AABB box = pot.plasticraft$getCollisionBox().bounds();
             Vec3 target = center.add(i % 2 == 0 ? -1.5 : 1.5, 0, i < 2 ? -1.5 : 1.5);
             pot.setPos(pot.position().add(target.x - box.getCenter().x, target.y - box.minY, target.z - box.getCenter().z));
-            pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE);
+            pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), FluidTransfer.EXECUTE);
             int slot = pot.plasticraft$cauldronLayout().outputSlots();
             check(PlasticraftTestData.items(pot.getItemHandler()).insertItem(slot,
                 new ItemStack(Items.PRISMARINE_SHARD), false).isEmpty(), "大锅无法装入海晶碎片");
@@ -1410,11 +1427,11 @@ public final class MoldedPlasticAnvilGameTests {
         anvil.setPos(anvil.position().add(center.x - bounds.getCenter().x, 0, center.z - bounds.getCenter().z));
         helper.runAfterDelay(30, () -> {
             for (UniversalPlasticEntity pot : pots) {
-                IItemHandler inventory = PlasticraftTestData.items(pot.getItemHandler());
+                PlasticraftTestData.ItemsView inventory = PlasticraftTestData.items(pot.getItemHandler());
                 check(countItem(inventory, Items.NETHER_STAR) == 1 && countItem(inventory, Items.PRISMARINE_SHARD) == 0,
                     "大锅 " + pot.position() + " 的下界之星数量错误");
                 check(pot.getMoldedFluidHandler().drain(new FluidStack(ModFluids.OIL.get(), 2000),
-                    IFluidHandler.FluidAction.SIMULATE).getAmount() == 1000, "大锅 " + pot.position() + " 的油量错误");
+                    FluidTransfer.SIMULATE).getAmount() == 1000, "大锅 " + pot.position() + " 的油量错误");
             }
             helper.succeed();
         });
@@ -1519,17 +1536,17 @@ public final class MoldedPlasticAnvilGameTests {
         check(rejected.isEmpty(), name + " rejected its resin recipe input");
         player.setItemInHand(InteractionHand.MAIN_HAND, ModItems.ANVIL_HAMMER.asStack());
         player.attack(pot);
-        check(countItem(IItemHandler.of(pot.getItemHandler()), ModItems.RESIN.get()) == 0,
+        check(countItem(PlasticraftTestData.items(pot.getItemHandler()), ModItems.RESIN.get()) == 0,
             name + " retained resin after the campfire hammer recipe");
-        check(countItem(IItemHandler.of(pot.getItemHandler()), ModItems.HARDEND_RESIN.get()) == 1,
+        check(countItem(PlasticraftTestData.items(pot.getItemHandler()), ModItems.HARDENED_RESIN.get()) == 1,
             name + " did not produce hardened resin from the campfire hammer recipe");
     }
 
     /** 测试配方每次执行只把一根木棍换成一颗钻石，因此产出数量就是这次撞击实际执行的配方次数。 */
     private static void checkRecipePasses(UniversalPlasticEntity pot, String tier) {
         int passes = pot.plasticraft$cauldronLayout().recipePasses();
-        int diamonds = countItem(IItemHandler.of(pot.getItemHandler()), Items.DIAMOND);
-        int sticks = countItem(IItemHandler.of(pot.getItemHandler()), Items.STICK);
+        int diamonds = countItem(PlasticraftTestData.items(pot.getItemHandler()), Items.DIAMOND);
+        int sticks = countItem(PlasticraftTestData.items(pot.getItemHandler()), Items.STICK);
         check(diamonds == passes,
             tier + " molded cauldron ran " + diamonds + " recipe passes instead of " + passes);
         check(sticks == RECIPE_INPUT_COUNT - passes,
@@ -1700,10 +1717,10 @@ public final class MoldedPlasticAnvilGameTests {
     }
 
     private static int outputCount(LargeCauldronBlockEntity cauldron, Item item) {
-        return countItem(IItemHandler.of(cauldron.getOutputHandler()), item);
+        return countItem(PlasticraftTestData.items(cauldron.getOutputHandler()), item);
     }
 
-    private static int countItem(IItemHandler handler, Item item) {
+    private static int countItem(PlasticraftTestData.ItemsView handler, Item item) {
         int count = 0;
         for (int slot = 0; slot < handler.getSlots(); slot++) {
             ItemStack stack = handler.getStackInSlot(slot);
@@ -1740,7 +1757,7 @@ public final class MoldedPlasticAnvilGameTests {
         return ItemStack.EMPTY;
     }
 
-    private static void clearItems(IItemHandler handler) {
+    private static void clearItems(PlasticraftTestData.ItemsView handler) {
         for (int slot = 0; slot < handler.getSlots(); slot++) {
             while (!handler.extractItem(slot, Integer.MAX_VALUE, false).isEmpty()) {
                 // 大型锅输入槽允许超过一个原版堆叠，必须抽到该槽为空。

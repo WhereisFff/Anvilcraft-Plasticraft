@@ -65,8 +65,8 @@ final class MountedModelFootprint {
             for (int x = 0; x < columns; x++) {
                 double s = (x + 0.5) / columns;
                 double t = (y + 0.5) / rows;
-                int px = Mth.clamp(Mth.floor(u[0] + s * (u[1] - u[0]) + t * (u[2] - u[0])), 0, w - 1);
-                int py = Mth.clamp(Mth.floor(v[0] + s * (v[1] - v[0]) + t * (v[2] - v[0])), 0, h - 1);
+                int px = Math.clamp(Mth.floor(u[0] + s * (u[1] - u[0]) + t * (u[2] - u[0])), 0, w - 1);
+                int py = Math.clamp(Mth.floor(v[0] + s * (v[1] - v[0]) + t * (v[2] - v[0])), 0, h - 1);
                 if (!contents.isTransparent(0, px, py)) {
                     first = Math.min(first, x);
                     last = x;

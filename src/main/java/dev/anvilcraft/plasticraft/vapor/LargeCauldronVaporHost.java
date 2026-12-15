@@ -1,9 +1,9 @@
 package dev.anvilcraft.plasticraft.vapor;
 
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
 import org.jspecify.annotations.Nullable;
@@ -26,16 +26,18 @@ public record LargeCauldronVaporHost(LargeCauldronBlockEntity cauldron) implemen
     }
 
     @Override
-    public FluidStack drainVaporizationFluid(FluidStack resource, IFluidHandler.FluidAction action) {
+    public FluidStack drainVaporizationFluid(FluidStack resource, FluidTransfer action) {
         try (var tx = Transaction.openRoot()) {
             int amount = this.cauldron.getFluids().extract(FluidResource.of(resource), resource.getAmount(), tx);
-            if (action.execute()) tx.commit();
+            if (action == FluidTransfer.EXECUTE) {
+                tx.commit();
+            }
             return resource.copyWithAmount(amount);
         }
     }
 
     @Override
-    public boolean vaporize(VaporizationOffer offer, IFluidHandler.FluidAction action) {
+    public boolean vaporize(VaporizationOffer offer, FluidTransfer action) {
         var outputs = offer.liquids();
         if (outputs.isEmpty()) {
             return VaporizationCauldron.super.vaporize(offer, action);
@@ -62,7 +64,7 @@ public record LargeCauldronVaporHost(LargeCauldronBlockEntity cauldron) implemen
             if (remaining > 0 && fluids.insert(resource, remaining, tx) != remaining) {
                 return false;
             }
-            if (action.execute()) {
+            if (action == FluidTransfer.EXECUTE) {
                 tx.commit();
             }
             return true;

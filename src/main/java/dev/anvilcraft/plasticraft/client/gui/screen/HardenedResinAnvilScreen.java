@@ -13,10 +13,10 @@ import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.dubhe.anvilcraft.constant.Constant;
 import dev.dubhe.anvilcraft.constant.SharedTextures;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.ItemCombinerScreen;
 import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundRenameItemPacket;
@@ -113,8 +113,9 @@ public class HardenedResinAnvilScreen extends ItemCombinerScreen<HardenedResinAn
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (event.key() == 256 && this.minecraft != null && this.minecraft.player != null) {
-            this.minecraft.player.closeContainer();
+        if (event.isEscape()) {
+            this.onClose();
+            return true;
         }
         if (this.name.keyPressed(event) || this.name.canConsumeInput()) return true;
         return super.keyPressed(event);
@@ -134,7 +135,7 @@ public class HardenedResinAnvilScreen extends ItemCombinerScreen<HardenedResinAn
     }
 
     @Override
-    protected void extractLabels(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+    protected void extractLabels(GuiGraphicsExtractor graphics) {
         graphics.text(this.font, this.title, this.titleLabelX, this.titleLabelY, 0xFF404040, false);
         int cost = this.menu.getCost();
         if (this.menu.onlyRenaming() || cost > 0) {
@@ -152,7 +153,7 @@ public class HardenedResinAnvilScreen extends ItemCombinerScreen<HardenedResinAn
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor graphics) {
         PlasticMaterial material = this.targetMaterial();
         if (this.isPlasticAnvilTarget()) {
             this.extractTransparentBackground(graphics);
@@ -173,16 +174,16 @@ public class HardenedResinAnvilScreen extends ItemCombinerScreen<HardenedResinAn
                 case ELASTIC -> ELASTIC_BACKGROUND_OVERLAY;
                 case UNIVERSAL -> UNIVERSAL_BACKGROUND_OVERLAY;
             };
-            graphics.blit(RenderPipelines.GUI_TEXTURED, base, this.leftPos, this.topPos, 0, 0, this.imageWidth, this.imageHeight, 256, 256, color);
-            graphics.blit(RenderPipelines.GUI_TEXTURED, overlay, this.leftPos, this.topPos, 0, 0, this.imageWidth, this.imageHeight, 256, 256);
+            graphics.blit(GuiPipeline.TEXTURED, base, this.leftPos, this.topPos, 0, 0, this.imageWidth, this.imageHeight, 256, 256, color);
+            graphics.blit(GuiPipeline.TEXTURED, overlay, this.leftPos, this.topPos, 0, 0, this.imageWidth, this.imageHeight, 256, 256);
             this.extractErrorIcon(graphics, this.leftPos, this.topPos);
         } else {
-            super.extractBackground(graphics, mouseX, mouseY, partialTick);
+            super.extractBackground(graphics);
         }
         Identifier texture = this.menu.getSlot(0).getItem().isEmpty()
             ? SharedTextures.TEXT_FIELD_DISABLE
             : SharedTextures.TEXT_FIELD;
-        graphics.blit(RenderPipelines.GUI_TEXTURED, texture, this.leftPos + 59, this.topPos + 20, 0, 0, 110, 16, 110, 16);
+        graphics.blit(GuiPipeline.TEXTURED, texture, this.leftPos + 59, this.topPos + 20, 0, 0, 110, 16, 110, 16);
     }
 
     private boolean isPlasticAnvilTarget() {
@@ -246,7 +247,7 @@ public class HardenedResinAnvilScreen extends ItemCombinerScreen<HardenedResinAn
     protected void extractErrorIcon(GuiGraphicsExtractor graphics, int x, int y) {
         if ((this.menu.getSlot(0).hasItem() || this.menu.getSlot(1).hasItem())
             && !this.menu.getSlot(this.menu.getResultSlot()).hasItem()) {
-            graphics.blit(RenderPipelines.GUI_TEXTURED, SharedTextures.ERROR_SPRITE, x + 103, y + 47, 0, 0, 16, 16, 16, 16);
+            graphics.blit(GuiPipeline.TEXTURED, SharedTextures.ERROR_SPRITE, x + 103, y + 47, 0, 0, 16, 16, 16, 16);
         }
     }
 

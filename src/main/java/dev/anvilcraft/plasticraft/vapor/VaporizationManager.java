@@ -1,13 +1,13 @@
 package dev.anvilcraft.plasticraft.vapor;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.vapor.event.LargeCauldronProcessEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import org.jspecify.annotations.Nullable;
 
 /** 协调一个气化源、顶层流体和炼药锅正上方的消费者。仅在服务器线程调用。 */
@@ -82,10 +82,10 @@ public final class VaporizationManager {
                 if (accepted != offer.output().amount()) continue;
             }
 
-            if (!context.cauldron().vaporize(offer, IFluidHandler.FluidAction.SIMULATE)) {
+            if (!context.cauldron().vaporize(offer, FluidTransfer.SIMULATE)) {
                 continue;
             }
-            if (!context.cauldron().vaporize(offer, IFluidHandler.FluidAction.EXECUTE)) {
+            if (!context.cauldron().vaporize(offer, FluidTransfer.EXECUTE)) {
                 AnvilcraftPlasticraft.LOGGER.error(
                     "Vaporization source {} could not commit its simulated fluids at {}",
                     source.id(),

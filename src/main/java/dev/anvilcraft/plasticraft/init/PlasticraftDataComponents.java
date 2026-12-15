@@ -31,7 +31,7 @@ public final class PlasticraftDataComponents {
     );
 
     private static final DeferredRegister<EntityDataSerializer<?>> ENTITY_SERIALIZERS = DeferredRegister.create(
-        NeoForgeRegistries.ENTITY_DATA_SERIALIZERS, AnvilcraftPlasticraft.MOD_ID
+        NeoForgeRegistries.Keys.ENTITY_DATA_SERIALIZERS, AnvilcraftPlasticraft.MOD_ID
     );
     public static final EntityDataSerializer<CompoundTag> COMPOUND_TAG = new EntityDataSerializer<>() {
         @Override

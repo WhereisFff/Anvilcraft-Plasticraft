@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(AbstractContainerScreen.class)
 abstract class MoldingResourceDragPreviewMixin {
     @ModifyExpressionValue(
-        method = {"extractSlot", "recalculateQuickCraftRemaining"},
+        method = {"updateQuickCrafting", "recalculateQuickCraftRemaining"},
         at = @At(value = "INVOKE", target = "Ljava/lang/Math;min(II)I", ordinal = 0)
     )
     private int plasticraft$resourceDragPreview(int original, @Local Slot slot) {

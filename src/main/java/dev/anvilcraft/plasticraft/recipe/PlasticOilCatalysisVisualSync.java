@@ -41,7 +41,7 @@ public final class PlasticOilCatalysisVisualSync {
             : ENTITY_SYNCS.get(owner);
         boolean shouldSend = previous == null;
         if (previous != null) {
-            float expected = Mth.clamp(
+            float expected = Math.clamp(
                 previous.progress() + previous.rate() * (gameTime - previous.gameTime()),
                 0.0F,
                 1.0F
@@ -106,7 +106,7 @@ public final class PlasticOilCatalysisVisualSync {
 
     private static int syncInterval(float rate) {
         if (rate <= RATE_EPSILON) return MAX_PERIODIC_SYNC_TICKS;
-        return Mth.clamp(
+        return Math.clamp(
             Mth.ceil(MAX_PROGRESS_PER_SYNC / rate),
             MIN_PERIODIC_SYNC_TICKS,
             MAX_PERIODIC_SYNC_TICKS

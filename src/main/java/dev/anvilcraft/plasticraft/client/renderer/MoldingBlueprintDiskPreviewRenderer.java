@@ -74,8 +74,8 @@ final class MoldingBlueprintDiskPreviewRenderer {
             * ROTATION_SPEED + 45.0F;
         PoseStack pose = new PoseStack();
         pose.scale(-1, -1, 1);
-        pose.mulPose(Axis.XP.rotationDegrees(-30.0F));
-        pose.mulPose(Axis.YP.rotationDegrees(rotation));
+        pose.rotate(Axis.XP.rotationDegrees(-30f));
+        pose.rotate(Axis.YP.rotationDegrees(rotation));
         pose.translate(-center.x(), -center.y(), -center.z());
 
         PlasticRenderGeometry buffers = new PlasticRenderGeometry();

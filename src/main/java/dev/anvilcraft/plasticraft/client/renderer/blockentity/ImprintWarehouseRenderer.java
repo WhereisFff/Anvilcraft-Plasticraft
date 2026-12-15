@@ -10,12 +10,12 @@ import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticBlockModel;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintCycle;
-import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.block.BlockModelRenderState;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.LightCoordsUtil;
@@ -79,7 +79,7 @@ public final class ImprintWarehouseRenderer {
         pose.pushPose();
         pose.translate(offset.x, offset.y, offset.z);
         pose.mulPose(MachineModelTransforms.facing(front));
-        part(FRAME, pose, geometry, Sheets.cutoutBlockSheet(), light);
+        part(FRAME, pose, geometry, RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS), light);
         machinery(motion, pose, geometry, light);
         if (cycle != null && motion.scan > 0) {
             sheet(cycle, motion, pose, geometry, light);
@@ -90,7 +90,7 @@ public final class ImprintWarehouseRenderer {
     private static void machinery(Motion motion, PoseStack pose, PlasticRenderGeometry geometry, int light) {
         float feedZ = Mth.lerp(motion.feed, HOME_Z, motion.scanEdge());
         float z = Mth.lerp(motion.retract, feedZ, HOME_Z);
-        var solid = Sheets.cutoutBlockSheet();
+        var solid = RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS);
         pose.pushPose();
         pose.translate(0, 0, (z - CENTER) * UNIT);
         part(GANTRY, pose, geometry, solid, light);
@@ -99,7 +99,7 @@ public final class ImprintWarehouseRenderer {
         part(HEAD, pose, geometry, solid, light);
         pose.popPose();
         if (motion.scanning) {
-            part(BEAM, pose, geometry, Sheets.translucentBlockSheet(), LightCoordsUtil.FULL_BRIGHT);
+            part(BEAM, pose, geometry, RenderTypes.entityTranslucentCull(TextureAtlas.LOCATION_BLOCKS), LightCoordsUtil.FULL_BRIGHT);
         }
         float scanAngle = ImprintCycle.SHEET_SIZE / RADIUS;
         // 回程时把轴角调回最近的整圈，让滚筒纹理平滑衔接空闲状态。
@@ -110,7 +110,7 @@ public final class ImprintWarehouseRenderer {
         pose.translate(0, (contactOffset + 3.5f * (1 - motion.feed + motion.retract)) * UNIT, 0);
         part(RAM, pose, geometry, solid, light);
         pose.translate(0, AXLE_Y * UNIT, CENTER * UNIT);
-        pose.mulPose(Axis.XP.rotation(angle));
+        pose.rotate(Axis.XP.rotation(angle));
         pose.translate(0, -AXLE_Y * UNIT, -CENTER * UNIT);
         part(ROLLER, pose, geometry, solid, light);
         pose.popPose();
@@ -264,7 +264,7 @@ public final class ImprintWarehouseRenderer {
         private Motion(float tick) {
             this(ImprintCycle.smoothstep(tick, 0, ImprintCycle.FEED_END), ImprintCycle.scanProgress(tick),
                 ImprintCycle.smoothstep(tick, ImprintCycle.SCAN_END, ImprintCycle.LIFT_END),
-                Mth.clamp((tick - ImprintCycle.LIFT_END) / (ImprintCycle.DURATION - ImprintCycle.LIFT_END), 0, 1),
+                Math.clamp((tick - ImprintCycle.LIFT_END) / (ImprintCycle.DURATION - ImprintCycle.LIFT_END), 0, 1),
                 ImprintCycle.scanning(tick));
         }
 

@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:multiblock_conversion/condenser_tower"
+        "recipes": "anvilcraftplasticraft:multiblock_conversion/condenser_tower"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

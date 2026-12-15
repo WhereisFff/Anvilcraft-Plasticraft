@@ -8,6 +8,7 @@ import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -16,6 +17,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+
+import java.util.Optional;
 
 /** 保留弹性塑料材料身份的动态成型制品实体。 */
 public final class ElasticPlasticEntity extends UniversalPlasticEntity implements ElasticCollisionEntity {
@@ -78,8 +81,8 @@ public final class ElasticPlasticEntity extends UniversalPlasticEntity implement
     }
 
     @Override
-    protected SoundEvent impactSound() {
-        return ModBlocks.RESIN_BLOCK.getDefaultState().getSoundType().getHitSound();
+    protected Optional<Holder<SoundEvent>> impactSound() {
+        return ModBlocks.RESIN_BLOCK.getDefaultState().getSounds(this.level()).hitSound();
     }
 
     @Override

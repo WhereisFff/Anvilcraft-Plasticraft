@@ -11,6 +11,7 @@ import dev.anvilcraft.plasticraft.api.texture.PlasticTextureResourceException;
 import dev.anvilcraft.plasticraft.block.UniversalPlasticShape;
 import dev.anvilcraft.plasticraft.item.CreativeColorVariantItem;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import net.minecraft.client.core.registries.ClientRegistries;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.renderer.texture.atlas.SpriteSource;
 import net.minecraft.client.resources.metadata.animation.FrameSize;
@@ -18,7 +19,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.item.DyeColor;
-import net.neoforged.neoforge.client.event.RegisterSpriteSourcesEvent;
+import net.neoforged.neoforge.registries.RegisterEvent;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -33,8 +34,8 @@ public final class PlasticTextureSpriteSource implements SpriteSource {
     private PlasticTextureSpriteSource() {
     }
 
-    public static void registerType(RegisterSpriteSourcesEvent event) {
-        event.register(TYPE_ID, CODEC);
+    public static void registerType(RegisterEvent event) {
+        event.register(ClientRegistries.SPRITE_SOURCE_TYPE, TYPE_ID, () -> CODEC);
     }
 
     public static Identifier sprite(DyeColor color) {

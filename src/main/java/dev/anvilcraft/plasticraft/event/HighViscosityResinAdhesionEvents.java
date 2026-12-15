@@ -81,24 +81,7 @@ public final class HighViscosityResinAdhesionEvents {
             event.getEntity(),
             event.getHand(),
             event.getTarget(),
-            AdhesiveFaces.hitFace(event.getEntity(), event.getTarget())
-        );
-        event.setCancellationResult(InteractionResult.CONSUME);
-        event.setCanceled(true);
-    }
-
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void interactEntitySpecific(PlayerInteractEvent.EntityInteractSpecific event) {
-        if (event.getEntity().level().isClientSide()
-            || event.getEntity().isShiftKeyDown()
-            || !event.getItemStack().is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get())) {
-            return;
-        }
-        handleEntityUse(
-            event.getEntity(),
-            event.getHand(),
-            event.getTarget(),
-            AdhesiveFaces.hitFaceFromLocal(event.getTarget(), event.getLocalPos())
+            AdhesiveFaces.hitFaceFromLocal(event.getTarget(), event.getLocation())
         );
         event.setCancellationResult(InteractionResult.CONSUME);
         event.setCanceled(true);

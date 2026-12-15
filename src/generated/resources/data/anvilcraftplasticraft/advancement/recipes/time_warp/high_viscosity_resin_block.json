@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:time_warp/high_viscosity_resin_block"
+        "recipes": "anvilcraftplasticraft:time_warp/high_viscosity_resin_block"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

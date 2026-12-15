@@ -6,15 +6,16 @@ import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import it.unimi.dsi.fastutil.ints.Int2IntMap;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import net.minecraft.util.ARGB;
+import net.minecraft.util.CommonColors;
 import net.minecraft.world.item.DyeColor;
 import org.jspecify.annotations.Nullable;
 
-import javax.imageio.ImageIO;
 import java.awt.Color;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.EnumMap;
 import java.util.Map;
+import javax.imageio.ImageIO;
 
 /** 服务端与编辑器使用模组随附的材料色板，使已印出的色值与观察者的资源包无关。 */
 public final class ImprintPalette {
@@ -30,7 +31,7 @@ public final class ImprintPalette {
     }
 
     public static int representativeColor(DyeColor dye) {
-        return ARGB.opaque(dye.getTextureDiffuseColor());
+        return ARGB.opaque(CommonColors.TEXTURE_TINT_COLORS.pick(dye));
     }
 
     /** 色相以度计，饱和度和明度取 0 至 1。 */

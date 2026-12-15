@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:fluid_mixing/high_heat_fuel_enrichment"
+        "recipes": "anvilcraftplasticraft:fluid_mixing/high_heat_fuel_enrichment"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

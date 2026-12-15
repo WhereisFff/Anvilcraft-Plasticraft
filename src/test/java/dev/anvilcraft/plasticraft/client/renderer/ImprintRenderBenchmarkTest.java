@@ -1,11 +1,10 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
-import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.SectionBufferBuilder;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import dev.anvilcraft.plasticraft.block.UniversalPlasticShape;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile;
@@ -120,8 +119,8 @@ class ImprintRenderBenchmarkTest {
                 ImprintedSurfaceRenderer.renderTile(tile, Vec3.ZERO, ink, material, section, buffers::get, LIGHTS, TINTS, 1, false);
                 double[] areas = new double[2];
                 buffers.finish((layer, mesh) -> {
-                    var data = mesh.vertexBuffer().order(ByteOrder.nativeOrder());
-                    int stride = mesh.drawState().format().getVertexSize();
+                    var data = vertices(layer, mesh);
+                    int stride = DefaultVertexFormat.BLOCK.getVertexSize();
                     for (int i = 0; i < mesh.drawState().vertexCount(); i += 4) {
                         int start = i * stride;
                         if (data.getFloat(start + 16) >= 0.5f) {
@@ -194,8 +193,8 @@ class ImprintRenderBenchmarkTest {
             buffers.finish((layer, mesh) -> {
                 int[] coverage = new int[256];
                 int faces = 0;
-                var data = mesh.vertexBuffer().order(ByteOrder.nativeOrder());
-                int stride = mesh.drawState().format().getVertexSize();
+                var data = vertices(layer, mesh);
+                int stride = DefaultVertexFormat.BLOCK.getVertexSize();
                 for (int i = 0; i < mesh.drawState().vertexCount(); i += 4) {
                     int start = i * stride;
                     if (data.getFloat(start + 16) < 0.5f) {
@@ -239,8 +238,8 @@ class ImprintRenderBenchmarkTest {
         double backArea;
 
         void inspect(ImprintTile tile, ChunkSectionLayer layer, MeshData mesh, TextureAtlasSprite material) {
-            var data = mesh.vertexBuffer().order(ByteOrder.nativeOrder());
-            int stride = mesh.drawState().format().getVertexSize();
+            var data = vertices(layer, mesh);
+            int stride = DefaultVertexFormat.BLOCK.getVertexSize();
             for (int i = 0; i < mesh.drawState().vertexCount(); i += 4) {
                 int start = i * stride;
                 var points = new Vec3[4];
@@ -287,6 +286,29 @@ class ImprintRenderBenchmarkTest {
         }
     }
 
+    /** 从区块实际提交的实例和烘焙面还原顶点，使几何检查同时覆盖位置、色值、亮度和图集坐标。 */
+    static ByteBuffer vertices(ChunkSectionLayer layer, MeshData mesh) {
+        ByteBuffer data = mesh.vertexBuffer().order(ByteOrder.nativeOrder());
+        int vertices = mesh.drawState().vertexCount();
+        ByteBuffer result = ByteBuffer.allocate(vertices * DefaultVertexFormat.BLOCK.getVertexSize()).order(ByteOrder.nativeOrder());
+        int bakedStart = vertices / 4 * layer.vertexBufferFaceSize();
+        for (int pos = 0; pos < bakedStart; pos += layer.vertexBufferFaceSize()) {
+            int origin = data.getInt(pos);
+            int baked = bakedStart + data.getInt(pos + 20) * layer.vertexBufferBakedFaceSize();
+            for (int corner = 0; corner < 4; corner++) {
+                int vertex = baked + corner * layer.vertexBufferBakedFaceSize() / 4;
+                for (int axis = 0; axis < 3; axis++) {
+                    result.putFloat(SectionBufferBuilder.unpackPositionChannel(origin >> (8 * axis)) + data.getFloat(vertex + axis * 4));
+                }
+                result.put(data.get(pos + 5)).put(data.get(pos + 6)).put(data.get(pos + 7)).put(data.get(pos + 4));
+                result.putLong(data.getLong(vertex + 12));
+                result.putShort((short) Byte.toUnsignedInt(data.get(pos + 12 + 2 * corner)));
+                result.putShort((short) Byte.toUnsignedInt(data.get(pos + 13 + 2 * corner)));
+            }
+        }
+        return result.flip();
+    }
+
     private static int readColor(ByteBuffer data, int start) {
         return ARGB.color(Byte.toUnsignedInt(data.get(start + 15)), Byte.toUnsignedInt(data.get(start + 12)),
             Byte.toUnsignedInt(data.get(start + 13)), Byte.toUnsignedInt(data.get(start + 14)));
@@ -320,8 +342,8 @@ class ImprintRenderBenchmarkTest {
     private static final class Buffers implements AutoCloseable {
         final ByteBufferBuilder solidMemory;
         final ByteBufferBuilder glassMemory;
-        BufferBuilder solid;
-        BufferBuilder glass;
+        SectionBufferBuilder solid;
+        SectionBufferBuilder glass;
         boolean requestedGlass;
 
         Buffers(int capacity) {
@@ -331,11 +353,11 @@ class ImprintRenderBenchmarkTest {
 
         void begin() {
             this.requestedGlass = false;
-            this.solid = new BufferBuilder(this.solidMemory, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP);
-            this.glass = new BufferBuilder(this.glassMemory, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP);
+            this.solid = new SectionBufferBuilder(this.solidMemory, PrimitiveTopology.QUADS, ChunkSectionLayer.SOLID);
+            this.glass = new SectionBufferBuilder(this.glassMemory, PrimitiveTopology.QUADS, ChunkSectionLayer.TRANSLUCENT);
         }
 
-        VertexConsumer get(ChunkSectionLayer layer) {
+        SectionBufferBuilder get(ChunkSectionLayer layer) {
             this.requestedGlass |= layer == ChunkSectionLayer.TRANSLUCENT;
             return layer == ChunkSectionLayer.SOLID ? this.solid : this.glass;
         }

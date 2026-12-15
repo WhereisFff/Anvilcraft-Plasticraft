@@ -29,12 +29,6 @@ record CatalysisBlockRenderer<T>(Function<T, List<Component>> tooltip) implement
     }
 
     @Override
-    @SuppressWarnings("removal")
-    public List<Component> getTooltip(T ingredient, TooltipFlag tooltipFlag) {
-        return this.tooltip.apply(ingredient);
-    }
-
-    @Override
     public List<Component> getTooltip(
         T ingredient,
         Item.TooltipContext context,

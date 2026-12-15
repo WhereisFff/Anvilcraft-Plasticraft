@@ -8,6 +8,7 @@ import dev.anvilcraft.plasticraft.button.MountedBottleCap;
 import dev.anvilcraft.plasticraft.button.MountedButtonBlock;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.core.registries.ClientRegistries;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.item.ItemModel;
@@ -27,7 +28,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.RegisterItemModelsEvent;
+import net.neoforged.neoforge.registries.RegisterEvent;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
@@ -39,8 +40,8 @@ import java.util.function.Consumer;
 public record MountedButtonItemModel(ModelRenderProperties properties, Matrix4fc transform)
     implements ItemModel, SpecialModelRenderer<MountedBlockProjection.Frame> {
     @SubscribeEvent
-    public static void register(RegisterItemModelsEvent event) {
-        event.register(AnvilcraftPlasticraft.of("mounted_button"), Unbaked.CODEC);
+    public static void register(RegisterEvent event) {
+        event.register(ClientRegistries.ITEM_MODEL_TYPE, AnvilcraftPlasticraft.of("mounted_button"), () -> Unbaked.CODEC);
     }
 
     @Override
@@ -99,7 +100,7 @@ public record MountedButtonItemModel(ModelRenderProperties properties, Matrix4fc
         int light, int overlay, boolean foil, int outline
     ) {
         if (frame != null) {
-            frame.submit(pose, collector, Minecraft.getInstance().gameRenderer.getGameRenderState().levelRenderState.cameraRenderState,
+            frame.submit(pose, collector, Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.cameraRenderState,
                 light, overlay, outline);
         }
     }

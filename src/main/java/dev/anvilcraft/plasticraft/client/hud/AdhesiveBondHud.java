@@ -7,7 +7,6 @@ import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContentSummary;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.dubhe.anvilcraft.api.tooltip.TooltipRenderHelper;
 import dev.dubhe.anvilcraft.item.tool.AnvilHammerItem;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
@@ -29,10 +28,12 @@ public final class AdhesiveBondHud {
     private AdhesiveBondHud() {
     }
 
-    public static void render(GuiGraphicsExtractor graphics, DeltaTracker ignored) {
+    public static void render(GuiGraphicsExtractor graphics) {
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
-        if (player == null || minecraft.screen != null || minecraft.options.hideGui) return;
+        if (player == null || minecraft.gui.screen() != null || minecraft.gui.hud.isHidden()) {
+            return;
+        }
         if (!AnvilHammerItem.shouldRenderEffect(player)) return;
         if (!(minecraft.hitResult instanceof EntityHitResult hit)) return;
 

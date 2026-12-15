@@ -18,15 +18,12 @@ import dev.dubhe.anvilcraft.block.entity.BigRedButtonBlockEntity;
 import dev.dubhe.anvilcraft.block.utility.redstone.BigRedButtonBlock;
 import dev.dubhe.anvilcraft.client.selection.ModelSelectionRenderer;
 import dev.dubhe.anvilcraft.client.support.FeatureRendererSupport;
-import dev.dubhe.anvilcraft.init.block.ModBlockEntities;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.block.dispatch.BlockModelRotation;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
-import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
-import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -60,13 +57,6 @@ public class BigRedButtonBlockEntityRenderer
 
     static StandaloneModelKey<BlockStateModel> chromaticModel(MountedButtonBlock block) {
         return block.mode() == ChromaticButtonMode.GRADIENT ? GRADIENT : CAPS.get(ButtonCap.RGB);
-    }
-
-    public BigRedButtonBlockEntityRenderer(BlockEntityRendererProvider.Context context) {
-    }
-
-    public static void registerRenderer() {
-        BlockEntityRenderers.register(ModBlockEntities.BIG_RED_BUTTON.get(), BigRedButtonBlockEntityRenderer::new);
     }
 
     public static void registerModels(ModelEvent.RegisterStandalone event) {

@@ -22,12 +22,11 @@ import dev.anvilcraft.plasticraft.item.ResinAnvilHammerItem;
 import dev.dubhe.anvilcraft.entity.SlidingBlockEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -47,7 +46,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ExtractLevelRenderStateEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -98,20 +97,18 @@ public final class AdhesivePatchRenderer {
     }
 
     @SubscribeEvent
-    public static void renderExtracted(RenderLevelStageEvent.AfterOpaqueFeatures event) {
+    public static void renderExtracted(SubmitCustomGeometryEvent event) {
         var state = event.getLevelRenderState();
         var geometry = state.getRenderData(GEOMETRY);
         if (geometry != null) {
-            var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
-            geometry.draw(event.getPoseStack(), buffers, state.cameraRenderState);
-            buffers.endBatch();
+            geometry.submit(event.getPoseStack(), event.getSubmitNodeCollector(), state.cameraRenderState);
         }
     }
 
     public static void renderContents(
         ClientLevel level,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         Vec3 camera,
         float partialTick
     ) {
@@ -159,7 +156,7 @@ public final class AdhesivePatchRenderer {
     private static void renderSlidingPatches(
         ClientLevel level,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         SlidingBlockEntity entity,
         float partialTick,
         Set<PatchKey> renderedPatches
@@ -271,7 +268,7 @@ public final class AdhesivePatchRenderer {
     private static void renderPatch(
         ClientLevel level,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         BlockPos supportPos,
         Direction face
     ) {
@@ -281,7 +278,7 @@ public final class AdhesivePatchRenderer {
     private static void renderEntityPatch(
         ClientLevel level,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         Entity entity,
         Direction storedFace,
         float partialTick
@@ -291,14 +288,14 @@ public final class AdhesivePatchRenderer {
             .add(entity.getPosition(partialTick).subtract(entity.position()));
         pose.pushPose();
         pose.translate(surfaceCenter.x, surfaceCenter.y, surfaceCenter.z);
-        pose.mulPose(rotationFromUp(worldFace));
+        pose.rotate(rotationFromUp(worldFace));
         pose.translate(-0.5D, 0.001D, -0.5D);
         renderPatchModel(
             level,
             pose,
             buffers,
             entity.blockPosition(),
-            LevelRenderer.getLightCoords(level, entity.blockPosition())
+            LightCoordsUtil.getLightCoords(level, entity.blockPosition())
         );
         pose.popPose();
     }
@@ -306,7 +303,7 @@ public final class AdhesivePatchRenderer {
     private static void renderEntityAdhesive(
         ClientLevel level,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         Entity entity,
         EntityAdhesion adhesion,
         float partialTick,
@@ -352,7 +349,7 @@ public final class AdhesivePatchRenderer {
     private static void renderEntityBond(
         ClientLevel level,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         Entity entity,
         EntityBondLink link,
         Entity other,
@@ -404,7 +401,7 @@ public final class AdhesivePatchRenderer {
     private static void renderStretchSegment(
         ClientLevel level,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         Vec3 from,
         Vec3 to,
         Vec3 worldOffset
@@ -419,14 +416,14 @@ public final class AdhesivePatchRenderer {
         );
         pose.pushPose();
         pose.translate(middle.x, middle.y, middle.z);
-        pose.mulPose(rotation);
+        pose.rotate(rotation);
         pose.scale(0.58F, (float) ((distance + 0.12D) / 0.375D), 0.58F);
         pose.translate(-0.5D, 0.0D, -0.5D);
         renderPatchModel(
             pose,
             buffers,
             null,
-            Sheets.translucentBlockSheet(),
+            RenderTypes.entityTranslucentCull(TextureAtlas.LOCATION_BLOCKS),
             stretchedAdhesiveLight(level, middle.add(worldOffset))
         );
         pose.popPose();
@@ -434,11 +431,11 @@ public final class AdhesivePatchRenderer {
 
     private static int stretchedAdhesiveLight(ClientLevel level, Vec3 worldPosition) {
         BlockPos center = BlockPos.containing(worldPosition);
-        int packedLight = LevelRenderer.getLightCoords(level, center);
+        int packedLight = LightCoordsUtil.getLightCoords(level, center);
         for (Direction direction : Direction.values()) {
             packedLight = maxPackedLight(
                 packedLight,
-                LevelRenderer.getLightCoords(level, center.relative(direction))
+                LightCoordsUtil.getLightCoords(level, center.relative(direction))
             );
         }
         return packedLight;
@@ -454,7 +451,7 @@ public final class AdhesivePatchRenderer {
     private static void renderPatch(
         ClientLevel level,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         BlockPos supportPos,
         Direction face,
         Vec3 movementOffset
@@ -472,7 +469,7 @@ public final class AdhesivePatchRenderer {
             buffers,
             supportPos,
             face,
-            LevelRenderer.getLightCoords(level, lightPos)
+            LightCoordsUtil.getLightCoords(level, lightPos)
         );
         pose.popPose();
     }
@@ -480,7 +477,7 @@ public final class AdhesivePatchRenderer {
     public static void renderAttachedPatch(
         ClientLevel level,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         BlockPos renderOrigin,
         BlockPos supportPos,
         Direction face,
@@ -499,7 +496,7 @@ public final class AdhesivePatchRenderer {
     public static void renderAttachedBlockAdhesive(
         ClientLevel level,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         BondedEntityBlockEntity blockEntity,
         int packedLight,
         float partialTick
@@ -579,7 +576,7 @@ public final class AdhesivePatchRenderer {
     private static void renderWrappedAdhesive(
         ClientLevel level,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         BlockPos renderOrigin,
         Vec3 from,
         Vec3 to,
@@ -615,7 +612,7 @@ public final class AdhesivePatchRenderer {
     private static void renderBondedFaceOutlines(
         ClientLevel level,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         float partialTick
     ) {
         Minecraft minecraft = Minecraft.getInstance();
@@ -698,13 +695,13 @@ public final class AdhesivePatchRenderer {
     private static void renderPatchModel(
         ClientLevel level,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         BlockPos supportPos,
         Direction face,
         int packedLight
     ) {
         pose.translate(0.5D, 0.5D, 0.5D);
-        pose.mulPose(rotationFromUp(face));
+        pose.rotate(rotationFromUp(face));
         // 模型底面位于局部 Y=0，将它移到支撑方块正面的外侧。
         pose.translate(-0.5D, 0.5D, -0.5D);
         renderPatchModel(level, pose, buffers, supportPos, packedLight);
@@ -713,7 +710,7 @@ public final class AdhesivePatchRenderer {
     private static void renderPatchModel(
         ClientLevel level,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         BlockPos statePos,
         int packedLight
     ) {
@@ -721,14 +718,14 @@ public final class AdhesivePatchRenderer {
             pose,
             buffers,
             level.getBlockState(statePos),
-            Sheets.translucentBlockSheet(),
+            RenderTypes.entityTranslucentCull(TextureAtlas.LOCATION_BLOCKS),
             packedLight
         );
     }
 
     private static void renderPatchModel(
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         @Nullable BlockState state,
         RenderType renderType,
         int packedLight

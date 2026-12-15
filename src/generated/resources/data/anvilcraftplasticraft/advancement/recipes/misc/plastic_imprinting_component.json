@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:plastic_imprinting_component"
+        "recipes": "anvilcraftplasticraft:plastic_imprinting_component"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

@@ -15,6 +15,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.stats.Stats;
+import net.minecraft.util.Prediction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
@@ -32,7 +33,6 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
-import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.access.ItemAccess;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
@@ -60,7 +60,7 @@ public final class MoldedLargeCauldronInteraction {
         Block[] spaces = {Blocks.AIR, Blocks.CAVE_AIR, Blocks.VOID_AIR, Blocks.WATER};
         event.registerBlock(Capabilities.Item.BLOCK, (level, pos, state, block, side) -> {
             UniversalPlasticEntity pot = connectedPot(level, pos, side);
-            return pot == null || side == null ? null : itemAccess(pot, side, pos.getCenter().relative(side, 0.5));
+            return pot == null || side == null ? null : itemAccess(pot, side, Vec3.atCenterOf(pos).relative(side, 0.5));
         }, spaces);
         event.registerBlock(Capabilities.Fluid.BLOCK, (level, pos, state, block, side) -> {
             UniversalPlasticEntity pot = connectedPot(level, pos, side);
@@ -169,7 +169,7 @@ public final class MoldedLargeCauldronInteraction {
             interactWithBottle(pot, player, hand, fluids);
             return InteractionResult.SUCCESS;
         }
-        if (FluidUtil.interactWithFluidHandler(player, hand, pot.blockPosition(), fluids)
+        if (FluidUtil.interactWithFluidHandler(player, hand, pot.blockPosition(), fluids, null)
             || held.getCapability(Capabilities.Fluid.ITEM, ItemAccess.forPlayerInteraction(player, hand)) != null) {
             return InteractionResult.SUCCESS;
         }
@@ -230,7 +230,7 @@ public final class MoldedLargeCauldronInteraction {
     private static InteractionResult extract(UniversalPlasticEntity pot, Player player, InteractionHand hand, int slot) {
         // 客户端没有权威仓储；返回 PASS 会让原版再发送一次无坐标交互，把服务端刚取出的物品塞回去。
         if (pot.level().isClientSide()) return InteractionResult.SUCCESS;
-        IItemHandler handler = slot < 0 ? pot.getMoldedItemHandler().outputView() : pot.getMoldedItemHandler().inputView();
+        var handler = slot < 0 ? pot.getMoldedItemHandler().outputView() : pot.getMoldedItemHandler().inputView();
         List<ItemStack> extracted = new ArrayList<>();
         for (int index = 0; index < handler.getSlots(); index++) {
             if (slot >= 0 && index != slot) continue;
@@ -241,7 +241,7 @@ public final class MoldedLargeCauldronInteraction {
         if (extracted.isEmpty()) return InteractionResult.PASS;
         player.setItemInHand(hand, extracted.getFirst());
         for (int index = 1; index < extracted.size(); index++) {
-            player.getInventory().placeItemBackInInventory(extracted.get(index));
+            player.getInventory().placeItemBackInInventory(extracted.get(index), Prediction.SERVER_ONLY);
         }
         return InteractionResult.CONSUME;
     }

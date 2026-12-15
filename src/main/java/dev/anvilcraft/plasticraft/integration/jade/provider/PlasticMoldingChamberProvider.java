@@ -6,11 +6,10 @@ import dev.anvilcraft.plasticraft.integration.jade.PlasticJadeLayout;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingPowerBridge;
 import dev.dubhe.anvilcraft.api.power.PowerGrid;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.util.Mth;
 import snownee.jade.api.BlockAccessor;
 import snownee.jade.api.IBlockComponentProvider;
 import snownee.jade.api.IServerDataProvider;
@@ -69,7 +68,7 @@ public enum PlasticMoldingChamberProvider implements IServerDataProvider<BlockAc
         INSTANCE;
 
         private static final Element ENERGY_FILL = JadeUI.horizontalTiledSprite(
-            RenderPipelines.GUI_TEXTURED, JadeIds.JADE("energy_progress"), 16, 16
+            GuiPipeline.TEXTURED, JadeIds.JADE("energy_progress"), 16, 16
         );
 
         @Override
@@ -100,7 +99,7 @@ public enum PlasticMoldingChamberProvider implements IServerDataProvider<BlockAc
                     display.humanReadableNumber(capacity, "FE", false));
             }
             tooltip.add(JadeUI.progress(new ProgressView(
-                ProgressView.Part.of(Mth.clamp((float) stored / capacity, 0, 1), ENERGY_FILL),
+                ProgressView.Part.of(Math.clamp((float) stored / capacity, 0, 1), ENERGY_FILL),
                 energyText, JadeUI.progressStyle(), BoxStyle.nestedBox()
             )).tag(PlasticJadeLayout.CHAMBER_ENERGY));
             String formingMode = tag.getStringOr(FORMING_MODE, "");

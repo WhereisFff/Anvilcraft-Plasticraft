@@ -12,6 +12,7 @@ import dev.anvilcraft.plasticraft.client.renderer.MoldedPlasticMeshRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.MoldedTrayComponentRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticOilCatalysisRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticVertexSource;
 import dev.anvilcraft.plasticraft.entity.MoldedLargeCauldronInteraction;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
@@ -19,8 +20,8 @@ import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.PlasticCauldronLayout;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.dubhe.anvilcraft.client.support.FluidRenderHelper;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -125,10 +126,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
                         ? FluidLayerRenderPass.TRANSLUCENT_ONLY
                         : FluidLayerRenderPass.ALL
                 );
-                // 空罐没有液面需要与透明壳体分隔，逐实体刷批只会白拆一次批次。
-                if (deferredTransparentContents && !tankFluids.isEmpty()) flush(buffers);
             }
-            // 流体先写深度，透明壳体随后只会覆盖位于液面前方的像素。
             PlasticEntityRenderHelper.renderModel(entity, pose, buffers, packedLight);
         }
         MoldedPlasticData trayData = renderData.data();
@@ -155,7 +153,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
         UniversalPlasticEntity entity,
         float partialTick,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight
     ) {
         OptionalRenderData renderData = OptionalRenderData.of(entity.getMoldedData().orElse(null));
@@ -205,7 +203,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
         MoldedPlasticData data,
         boolean deferredPass,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
         float partialTick
     ) {
@@ -217,9 +215,6 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
         boolean renderStoredItems = !items.isEmpty()
             && !gravityAlignedItems
             && !entity.shouldEjectStoredItems();
-        // 刷批只用来分隔锅壳、物品和液面的绘制次序；空锅没有内容可排序，逐实体刷批只会把批次
-        // 数量钉死在锅的数量上。
-        boolean hasContents = renderStoredItems || !fluids.isEmpty();
 
         boolean transparent = deferredPass && PlasticEntityRenderHelper.isTransparent(entity);
         FluidLayerRenderPass fluidRenderPass = transparent
@@ -229,29 +224,23 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
             if (renderStoredItems) {
                 this.renderItems(entity, items, metrics, false, false, pose, buffers, packedLight);
             }
-            if (hasContents) flush(buffers);
             if (!fluids.isEmpty()) {
                 this.renderCauldronFluids(
                     entity, fluids, metrics, fluidRenderPass, true, pose, buffers, packedLight, partialTick
                 );
-                flush(buffers);
             }
             PlasticEntityRenderHelper.renderModel(entity, pose, buffers, packedLight);
             this.renderOutlet(entity, data, pose, buffers, packedLight);
-            if (hasContents) flush(buffers);
         } else {
             PlasticEntityRenderHelper.renderModel(entity, pose, buffers, packedLight);
             this.renderOutlet(entity, data, pose, buffers, packedLight);
-            if (hasContents) flush(buffers);
             if (renderStoredItems) {
                 this.renderItems(entity, items, metrics, false, false, pose, buffers, packedLight);
-                flush(buffers);
             }
             if (!fluids.isEmpty()) {
                 this.renderCauldronFluids(
                     entity, fluids, metrics, fluidRenderPass, true, pose, buffers, packedLight, partialTick
                 );
-                flush(buffers);
             }
         }
 
@@ -266,7 +255,6 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
                     pose, buffers, top, metrics.flameScale(), OverlayTexture.NO_OVERLAY
                 );
             }
-            flush(buffers);
         }
 
     }
@@ -275,7 +263,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
         UniversalPlasticEntity entity,
         MoldedPlasticData data,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight
     ) {
         Direction outlet = entity.getOutletLocalDirection();
@@ -297,7 +285,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
         FluidLayerRenderPass renderPass,
         boolean renderOverlays,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
         float partialTick
     ) {
@@ -313,7 +301,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
             );
             if (layerTop <= layerBottom) continue;
             if (renderPass.includes(FluidRenderOpacity.isOpaque(fluid))) {
-                var layer = deferredTransparent ? ClearPlasticRenderTypes.fluid() : FluidRenderOpacity.renderType(fluid);
+                var layer = deferredTransparent ? RenderTypes.translucentMovingBlock() : FluidRenderOpacity.renderType(fluid);
                 FluidRenderHelper.INSTANCE.renderFluidBox(
                     FluidRenderOpacity.model(fluid).stillMaterial().sprite(), FluidResource.of(fluid),
                     metrics.minX(), layerBottom, metrics.minZ(), metrics.maxX(), layerTop, metrics.maxZ(),
@@ -348,7 +336,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
         boolean gravityAligned,
         boolean itemsAtDownwardOpening,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight
     ) {
         if (!gravityAligned && MoldedLargeCauldronInteraction.applies(entity)) {
@@ -390,7 +378,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
                 centerY,
                 centerZ + Mth.sin(angle) * radius
             );
-            pose.mulPose(
+            pose.rotate(
                 new Quaternionf()
                     .rotateY((angleDegrees + this.random.nextIntBetweenInclusive(-25, 25) + 35.0F) * Mth.DEG_TO_RAD)
                     .rotateX(65.0F * Mth.DEG_TO_RAD)
@@ -424,7 +412,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
     }
 
     private void renderLargeCauldronItems(
-        UniversalPlasticEntity entity, CauldronFluidMetrics metrics, PoseStack pose, MultiBufferSource buffers, int light
+        UniversalPlasticEntity entity, CauldronFluidMetrics metrics, PoseStack pose, PlasticVertexSource buffers, int light
     ) {
         int outputs = entity.plasticraft$cauldronLayout().outputSlots();
         for (int slot = 0; slot < entity.plasticraft$cauldronLayout().totalSlots(); slot++) {
@@ -438,7 +426,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
                 float angle = slot * 2 * Mth.PI / outputs;
                 pose.translate(Mth.cos(angle) * 0.16F, 0, Mth.sin(angle) * 0.16F);
             }
-            pose.mulPose(new Quaternionf().rotateY(slot * 0.7F).rotateX(65 * Mth.DEG_TO_RAD));
+            pose.rotate(new Quaternionf().rotateY(slot * 0.7F).rotateX(65 * Mth.DEG_TO_RAD));
             int copies = Math.min(5, 1 + stack.getCount() / 8);
             for (int copy = 0; copy < copies; copy++) {
                 pose.pushPose();
@@ -455,7 +443,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
         UniversalPlasticEntity entity,
         MoldedPlasticData data,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight
     ) {
         List<ItemStack> items = entity.getSyncedItems();
@@ -464,7 +452,6 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
         boolean itemsAtDownwardOpening = entity.getOrientation().attachmentFace() == Direction.DOWN;
         pose.pushPose();
         this.renderItems(entity, items, metrics, true, itemsAtDownwardOpening, pose, buffers, packedLight);
-        flush(buffers);
         pose.popPose();
     }
 
@@ -473,7 +460,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
         float dry = metrics.cavityMinY() + 0.06F;
         float rise = Math.max(0.0F, metrics.fullFluidTop() - metrics.fluidBottom() - 0.125F);
         float wet = metrics.cavityMaxY() - 0.19F;
-        return Mth.clamp(dry + metrics.fill() * rise, dry, Math.max(dry, wet));
+        return Math.clamp(dry + metrics.fill() * rise, dry, Math.max(dry, wet));
     }
 
     private static int itemHash(List<ItemStack> items) {
@@ -483,10 +470,6 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
             hash = hash * 31 + Item.getId(stack.getItem()) + stack.getDamageValue();
         }
         return hash;
-    }
-
-    private static void flush(MultiBufferSource buffers) {
-        if (buffers instanceof MultiBufferSource.BufferSource source) source.endBatch();
     }
 
     private record OptionalRenderData(MoldedPlasticData data, boolean cauldron) {
@@ -527,7 +510,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
             int totalCapacity = Math.max(1, Math.multiplyExact(layerCapacity, layout.fluidLayers()));
             long totalAmount = 0L;
             for (FluidStack fluid : fluids) totalAmount += fluid.getAmount();
-            float fill = Mth.clamp(totalAmount / (float) totalCapacity, 0.0F, 1.0F);
+            float fill = Math.clamp(totalAmount / (float) totalCapacity, 0f, 1f);
             float cavityMinX = (float) cavity.minX;
             float cavityMinY = (float) cavity.minY;
             float cavityMinZ = (float) cavity.minZ;

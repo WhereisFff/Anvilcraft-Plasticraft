@@ -7,6 +7,7 @@ import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import dev.anvilcraft.plasticraft.molding.product.MoldedItemSlots;
 import dev.anvilcraft.plasticraft.molding.product.PlasticCauldronLayout;
 import dev.anvilcraft.plasticraft.recipe.CauldronImpactRecipeProcessor;
 import dev.dubhe.anvilcraft.api.itemhandler.PollableItemHandler;
@@ -19,6 +20,7 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.util.Prediction;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.DyeColor;
@@ -34,7 +36,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.transfer.CombinedResourceHandler;
 import net.neoforged.neoforge.transfer.DelegatingResourceHandler;
 import net.neoforged.neoforge.transfer.ResourceHandler;
@@ -295,7 +296,7 @@ public class HardenedResinCauldronEntity extends AbstractCauldronPlasticEntity {
         List<ItemStack> stacks = new ArrayList<>();
         for (ItemStacksResourceHandler handler : List.of(this.output, this.input)) {
             for (int slot = 0; slot < handler.size(); slot++) {
-                ItemStack extracted = IItemHandler.of(handler).extractItem(slot, Integer.MAX_VALUE, false);
+                ItemStack extracted = MoldedItemSlots.extractStack(handler, slot, Integer.MAX_VALUE, false);
                 if (!extracted.isEmpty()) stacks.add(extracted);
             }
         }
@@ -305,7 +306,7 @@ public class HardenedResinCauldronEntity extends AbstractCauldronPlasticEntity {
     @Override
     protected void prepareAnvilHammerPickup(Player player) {
         for (ItemStack stack : this.extractAllStacks()) {
-            player.getInventory().placeItemBackInInventory(stack);
+            player.getInventory().placeItemBackInInventory(stack, Prediction.SERVER_ONLY);
         }
     }
 
@@ -450,7 +451,7 @@ public class HardenedResinCauldronEntity extends AbstractCauldronPlasticEntity {
         this.entityData.set(FLUID_AMOUNT, fluid.getAmount());
         this.entityData.set(FLUID_COLOR, PlasticMeltColor.get(fluid).getId());
         this.needsSync = true;
-        this.hurtMarked = true;
+        this.syncVelocity = true;
         if (!this.restoringData) this.bondedDataDirty = true;
     }
 

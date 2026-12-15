@@ -7,6 +7,7 @@ import dev.anvilcraft.plasticraft.block.IgnitedFluidEffects;
 import dev.anvilcraft.plasticraft.client.renderer.IgnitedFluidFlameRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticOilCatalysisRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticVertexSource;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
 import dev.dubhe.anvilcraft.block.entity.FishTankBlockEntity;
@@ -18,13 +19,11 @@ import dev.dubhe.anvilcraft.client.renderer.blockentity.LargeCauldronRenderHooks
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.util.LevelLike;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
-import net.minecraft.util.Mth;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -60,10 +59,10 @@ public final class AnvilCraftClientApiBootstrap {
                     return null;
                 }
                 PlasticRenderGeometry geometry = new PlasticRenderGeometry();
-                int light = LevelRenderer.getLightCoords(cauldron.getLevel(), cauldron.getBlockPos());
+                int light = LightCoordsUtil.getLightCoords(cauldron.getLevel(), cauldron.getBlockPos());
                 renderLargeCauldronOverlay(cauldron, partialTick, new PoseStack(), geometry, light, OverlayTexture.NO_OVERLAY);
                 return (pose, collector, packedLight, overlay) -> geometry.submit(pose, collector,
-                    Minecraft.getInstance().gameRenderer.getGameRenderState().levelRenderState.cameraRenderState);
+                    Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.cameraRenderState);
             }
         });
         FishTankRenderHooks.register(new FishTankRenderHooks.Handler() {
@@ -78,10 +77,10 @@ public final class AnvilCraftClientApiBootstrap {
                     return null;
                 }
                 PlasticRenderGeometry geometry = new PlasticRenderGeometry();
-                int light = LevelRenderer.getLightCoords(tank.getLevel(), tank.getBlockPos());
+                int light = LightCoordsUtil.getLightCoords(tank.getLevel(), tank.getBlockPos());
                 renderFishTankOverlay(tank, partialTick, new PoseStack(), geometry, light, OverlayTexture.NO_OVERLAY);
                 return (pose, collector, packedLight, overlay) -> geometry.submit(pose, collector,
-                    Minecraft.getInstance().gameRenderer.getGameRenderState().levelRenderState.cameraRenderState);
+                    Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.cameraRenderState);
             }
         });
     }
@@ -126,7 +125,7 @@ public final class AnvilCraftClientApiBootstrap {
     }
 
     private static BlockState trapdoorState(Half half) {
-        return Blocks.COPPER_TRAPDOOR.defaultBlockState()
+        return Blocks.COPPER_TRAPDOOR.weathering().unaffected().defaultBlockState()
             .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH)
             .setValue(BlockStateProperties.OPEN, false)
             .setValue(TrapDoorBlock.HALF, half)
@@ -146,7 +145,7 @@ public final class AnvilCraftClientApiBootstrap {
         LargeCauldronBlockEntity cauldron,
         float partialTick,
         PoseStack poseStack,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
         int packedOverlay
     ) {
@@ -176,7 +175,7 @@ public final class AnvilCraftClientApiBootstrap {
             layerMinY = layerMaxY;
         }
         if (!cauldron.isIgnited() || !IgnitedFluidEffects.isHighHeatFuel(cauldron.getTopFluid())) return;
-        float fill = Mth.clamp(
+        float fill = Math.clamp(
             (float) cauldron.getFluids().getTotalAmount() / LargeCauldronFluidHandler.totalCapacity(),
             0.0F,
             1.0F
@@ -194,7 +193,7 @@ public final class AnvilCraftClientApiBootstrap {
         FishTankBlockEntity tank,
         float partialTick,
         PoseStack poseStack,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
         int packedOverlay
     ) {

@@ -2,7 +2,7 @@ package dev.anvilcraft.plasticraft.client.gui.screen;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
 
@@ -47,7 +47,7 @@ final class MoldingOperateButton {
             this.target = frame;
         }
         if (this.weights[frame] == 1) {
-            graphics.blit(RenderPipelines.GUI_TEXTURED, ATLAS, x, y, 0, frame * HEIGHT, WIDTH, HEIGHT, WIDTH, FRAMES * HEIGHT);
+            graphics.blit(GuiPipeline.TEXTURED, ATLAS, x, y, 0, frame * HEIGHT, WIDTH, HEIGHT, WIDTH, FRAMES * HEIGHT);
             return;
         }
         Arrays.fill(this.cuts, 0);
@@ -140,7 +140,7 @@ final class MoldingOperateButton {
         graphics.pose().pushMatrix();
         graphics.pose().translate(x, y);
         graphics.pose().scale(width / sourceWidth, height / sourceHeight);
-        graphics.blit(RenderPipelines.GUI_TEXTURED, ATLAS, 0, 0, u, v, sourceWidth, sourceHeight, WIDTH, FRAMES * HEIGHT, color);
+        graphics.blit(GuiPipeline.TEXTURED, ATLAS, 0, 0, u, v, sourceWidth, sourceHeight, WIDTH, FRAMES * HEIGHT, color);
         graphics.pose().popMatrix();
     }
 }

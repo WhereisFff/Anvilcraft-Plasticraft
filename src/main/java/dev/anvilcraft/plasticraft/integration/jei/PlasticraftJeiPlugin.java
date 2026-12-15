@@ -17,13 +17,13 @@ import mezz.jei.api.gui.builder.IClickableIngredientFactory;
 import mezz.jei.api.gui.handlers.IGhostIngredientHandler;
 import mezz.jei.api.gui.handlers.IGuiContainerHandler;
 import mezz.jei.api.ingredients.ITypedIngredient;
-import mezz.jei.api.runtime.IClickableIngredient;
-import mezz.jei.api.recipe.RecipeType;
+import mezz.jei.api.recipe.types.IRecipeHolderType;
 import mezz.jei.api.recipe.types.IRecipeType;
 import mezz.jei.api.registration.IGuiHandlerRegistration;
 import mezz.jei.api.registration.IRecipeCatalystRegistration;
 import mezz.jei.api.registration.IRecipeCategoryRegistration;
 import mezz.jei.api.registration.IRecipeRegistration;
+import mezz.jei.api.runtime.IClickableIngredient;
 import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Rect2i;
@@ -49,15 +49,15 @@ import java.util.stream.Collectors;
 public final class PlasticraftJeiPlugin implements IModPlugin {
     private static final Identifier UID = AnvilcraftPlasticraft.of("jei_plugin");
     private static final String ENHANCED_RECIPE_PREFIX = "jei/enhanced/";
-    public static final RecipeType<PlasticMeltCatalysisRecipe> PLASTIC_MELT_CATALYSIS = new RecipeType<>(
+    public static final IRecipeType<PlasticMeltCatalysisRecipe> PLASTIC_MELT_CATALYSIS = IRecipeType.create(
         AnvilcraftPlasticraft.of("plastic_melt_catalysis"), PlasticMeltCatalysisRecipe.class
     );
-    public static final RecipeType<RecipeHolder<PlasmaJetBlastingRecipe>> PLASMA_JET_BLASTING =
-        RecipeType.createRecipeHolderType(
+    public static final IRecipeHolderType<PlasmaJetBlastingRecipe> PLASMA_JET_BLASTING =
+        IRecipeHolderType.create(
             AnvilcraftPlasticraft.of("plasma_jet_blasting")
         );
-    public static final RecipeType<RecipeHolder<CondenserRecipe>> CONDENSER =
-        RecipeType.createRecipeHolderType(
+    public static final IRecipeHolderType<CondenserRecipe> CONDENSER =
+        IRecipeHolderType.create(
             AnvilcraftPlasticraft.of("condenser")
         );
     private static final List<IRecipeType<?>> ANVIL_PROCESSING_TYPES = List.of(
@@ -149,7 +149,7 @@ public final class PlasticraftJeiPlugin implements IModPlugin {
         public Optional<? extends IClickableIngredient<?>> getClickableIngredientUnderMouse(
             IClickableIngredientFactory factory, PlasticMoldingChamberScreen screen, double mouseX, double mouseY
         ) {
-            var slot = screen.getHoveredSlot();
+            var slot = screen.getRawHoveredSlot();
             if (slot == null || !slot.hasItem()) {
                 return Optional.empty();
             }
@@ -193,28 +193,18 @@ public final class PlasticraftJeiPlugin implements IModPlugin {
 
     @Override
     public void registerRecipeCatalysts(IRecipeCatalystRegistration registration) {
-        registration.addRecipeCatalyst(new ItemStack(Items.CAULDRON), PLASTIC_MELT_CATALYSIS);
-        registration.addRecipeCatalyst(ModBlocks.FISH_TANK.asStack(), PLASTIC_MELT_CATALYSIS);
-        registration.addRecipeCatalyst(ModBlocks.LARGE_CAULDRON.asStack(), PLASTIC_MELT_CATALYSIS);
-        registration.addRecipeCatalyst(PlasticraftBlocks.HARDEND_RESIN_CAULDRON.asStack(), PLASTIC_MELT_CATALYSIS);
-        registration.addRecipeCatalyst(
-            ModBlocks.LARGE_CAULDRON.asStack(),
-            PLASMA_JET_BLASTING
-        );
-        registration.addRecipeCatalyst(PlasticraftBlocks.CONDENSER_TOWER.asStack(), PLASMA_JET_BLASTING);
-        registration.addRecipeCatalyst(PlasticraftBlocks.CONDENSER_TOWER.asStack(), CONDENSER);
+        registration.addCraftingStation(PLASTIC_MELT_CATALYSIS, Items.CAULDRON, ModBlocks.FISH_TANK,
+            ModBlocks.LARGE_CAULDRON, PlasticraftBlocks.HARDEND_RESIN_CAULDRON);
+        registration.addCraftingStation(PLASMA_JET_BLASTING, ModBlocks.LARGE_CAULDRON, PlasticraftBlocks.CONDENSER_TOWER);
+        registration.addCraftingStation(CONDENSER, PlasticraftBlocks.CONDENSER_TOWER);
         for (IRecipeType<?> recipeType : ANVIL_PROCESSING_TYPES) {
-            registration.addRecipeCatalyst(PlasticraftBlocks.RESIN_ANVIL.asStack(), recipeType);
-            registration.addRecipeCatalyst(PlasticraftBlocks.HARDEND_RESIN_ANVIL.asStack(), recipeType);
+            registration.addCraftingStation(recipeType, PlasticraftBlocks.RESIN_ANVIL, PlasticraftBlocks.HARDEND_RESIN_ANVIL);
         }
-        // 液体混合不在此列表中，继续只接受大型炼药锅和巨型铁砧。
+        // 液体混合只接受大型炼药锅和巨型铁砧。
         for (IRecipeType<?> recipeType : CAULDRON_PROCESSING_TYPES) {
-            registration.addRecipeCatalyst(PlasticraftBlocks.HARDEND_RESIN_CAULDRON.asStack(), recipeType);
+            registration.addCraftingStation(recipeType, PlasticraftBlocks.HARDEND_RESIN_CAULDRON);
         }
-        registration.addRecipeCatalyst(
-            PlasticraftBlocks.HARDEND_RESIN_ANVIL.asStack(),
-            RecipeTypes.ANVIL
-        );
+        registration.addCraftingStation(RecipeTypes.ANVIL, PlasticraftBlocks.HARDEND_RESIN_ANVIL);
     }
 
     @Override

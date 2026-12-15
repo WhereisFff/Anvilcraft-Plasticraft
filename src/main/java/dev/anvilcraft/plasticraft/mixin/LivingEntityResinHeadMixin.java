@@ -94,7 +94,7 @@ abstract class LivingEntityResinHeadMixin {
         player.setDeltaMovement(newX, preVelocity.y, newZ);
         player.resetFallDistance();
         player.needsSync = true;
-        player.hurtMarked = true;
+        player.syncVelocity = true;
         plasticraft$playResinSound(player);
     }
 
@@ -105,7 +105,7 @@ abstract class LivingEntityResinHeadMixin {
         player.setDeltaMovement(current.x, -downSpeed, current.z);
         player.resetFallDistance();
         player.needsSync = true;
-        player.hurtMarked = true;
+        player.syncVelocity = true;
         plasticraft$playResinSound(player);
     }
 
@@ -132,7 +132,7 @@ abstract class LivingEntityResinHeadMixin {
             Vec3 targetVelocity = impulseTarget.getDeltaMovement();
             impulseTarget.setDeltaMovement(targetVelocity.x, targetVelocity.y + impulse, targetVelocity.z);
             impulseTarget.needsSync = true;
-            impulseTarget.hurtMarked = true;
+            impulseTarget.syncVelocity = true;
         }
         if (!player.level().isClientSide()) {
             player.getItemBySlot(EquipmentSlot.HEAD)
@@ -143,13 +143,8 @@ abstract class LivingEntityResinHeadMixin {
 
     @Unique
     private static void plasticraft$playResinSound(Player player) {
-        player.level().playSound(
-            null,
-            player.blockPosition(),
-            ModBlocks.RESIN_BLOCK.getDefaultState().getSoundType().getHitSound(),
-            SoundSource.PLAYERS,
-            0.8F,
-            0.9F + player.getRandom().nextFloat() * 0.2F
-        );
+        ModBlocks.RESIN_BLOCK.getDefaultState().getSounds(player.level()).hitSound().ifPresent(sound ->
+            player.level().playSound(null, player.blockPosition(), sound, SoundSource.PLAYERS,
+                0.8F, 0.9F + player.getRandom().nextFloat() * 0.2F));
     }
 }

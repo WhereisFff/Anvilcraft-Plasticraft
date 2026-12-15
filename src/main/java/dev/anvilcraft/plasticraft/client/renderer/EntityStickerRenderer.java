@@ -10,7 +10,6 @@ import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
 import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
 import it.unimi.dsi.fastutil.floats.FloatArrayList;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.core.Direction;
@@ -49,14 +48,14 @@ public final class EntityStickerRenderer {
         OPAQUE_HOST, THIN_HOST, OPAQUE_DEPTH, TRANSLUCENT_SHELL, GLASS_ITEM
     }
 
-    public static void render(List<EntitySticker> stickers, PoseStack pose, MultiBufferSource buffers,
+    public static void render(List<EntitySticker> stickers, PoseStack pose, PlasticVertexSource buffers,
                               int light, int overlay, Pass pass) {
         if (!stickers.isEmpty()) {
             MESHES.get(stickers).render(pose, buffers, light, overlay, pass);
         }
     }
 
-    public static void renderOpaque(List<EntitySticker> stickers, PlasticEntityGeometry shape, PoseStack pose, MultiBufferSource buffers,
+    public static void renderOpaque(List<EntitySticker> stickers, PlasticEntityGeometry shape, PoseStack pose, PlasticVertexSource buffers,
                                     int light, int overlay) {
         if (stickers.isEmpty()) {
             return;
@@ -97,7 +96,7 @@ public final class EntityStickerRenderer {
             return this.mesh.meshBounds;
         }
 
-        public void render(PoseStack pose, MultiBufferSource shell, @Nullable MultiBufferSource depth, int light, int overlay) {
+        public void render(PoseStack pose, PlasticVertexSource shell, @Nullable PlasticVertexSource depth, int light, int overlay) {
             if (depth != null && this.pass == Pass.GLASS_ITEM) {
                 this.mesh.render(pose, depth, light, overlay, Pass.OPAQUE_DEPTH);
                 this.mesh.render(pose, shell, light, overlay, Pass.TRANSLUCENT_SHELL);
@@ -323,7 +322,7 @@ public final class EntityStickerRenderer {
             return shape == null ? exterior.cube : exterior.shapes.computeIfAbsent(shape, exterior::molded).orElse(null);
         }
 
-        void render(PoseStack pose, MultiBufferSource buffers, int light, int overlay, Pass pass) {
+        void render(PoseStack pose, PlasticVertexSource buffers, int light, int overlay, Pass pass) {
             PoseStack.Pose local = null;
             for (Batch batch : batches) {
                 var material = batch.material;

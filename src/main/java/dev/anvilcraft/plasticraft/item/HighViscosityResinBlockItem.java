@@ -7,8 +7,9 @@ import dev.dubhe.anvilcraft.item.property.component.SavedEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.dispenser.BlockSource;
-import net.minecraft.core.dispenser.DefaultDispenseItemBehavior;
+import net.minecraft.core.dispenser.DropItemDispenseBehavior;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.util.Prediction;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -33,7 +34,6 @@ import org.jspecify.annotations.Nullable;
 
 /** 取消体型上限、但保留敌对生物虚弱要求的树脂捕获物品。 */
 public class HighViscosityResinBlockItem extends ResinBlockItem {
-    private static final DefaultDispenseItemBehavior DEFAULT_DISPENSE = new DefaultDispenseItemBehavior();
 
     public HighViscosityResinBlockItem(Block block, Properties properties) {
         super(block, properties);
@@ -86,7 +86,7 @@ public class HighViscosityResinBlockItem extends ResinBlockItem {
                 if (stack.isEmpty() && hand != null) {
                     player.setItemInHand(hand, captured);
                 } else {
-                    player.getInventory().placeItemBackInInventory(captured);
+                    player.getInventory().placeItemBackInInventory(captured, Prediction.SERVER_ONLY);
                 }
             }
             return InteractionResult.SUCCESS;
@@ -123,13 +123,7 @@ public class HighViscosityResinBlockItem extends ResinBlockItem {
         if (HasMobBlockItem.hasMob(stack)) {
             ItemStack resin = ResinBlockItem.spawnMobFromItem(source.level(), targetPos, stack);
             if (!resin.isEmpty()) {
-                DefaultDispenseItemBehavior.spawnItem(
-                    source.level(),
-                    resin,
-                    6,
-                    facing,
-                    DispenserBlock.getDispensePosition(source)
-                );
+                DropItemDispenseBehavior.spawnItem(source, resin);
             }
             return stack;
         }
@@ -140,7 +134,10 @@ public class HighViscosityResinBlockItem extends ResinBlockItem {
             entity -> entity instanceof WitherSkull
                 || entity instanceof Mob mob && canMobBeSaved(mob, null, stack)
         ).stream().findFirst().orElse(null);
-        if (target == null) return DEFAULT_DISPENSE.dispense(source, stack);
+        if (target == null) {
+            DropItemDispenseBehavior.spawnItem(source, stack.split(1));
+            return stack;
+        }
 
         ItemStack captured = target instanceof WitherSkull skull
             ? captureSkull(skull, stack)
@@ -148,13 +145,7 @@ public class HighViscosityResinBlockItem extends ResinBlockItem {
         if (stack.isEmpty()) return captured;
         ItemStack remaining = source.blockEntity().insertItem(captured);
         if (!remaining.isEmpty()) {
-            DefaultDispenseItemBehavior.spawnItem(
-                source.level(),
-                remaining,
-                6,
-                facing,
-                DispenserBlock.getDispensePosition(source)
-            );
+            DropItemDispenseBehavior.spawnItem(source, remaining);
         }
         return stack;
     }

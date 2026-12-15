@@ -5,6 +5,7 @@ import dev.anvilcraft.plasticraft.block.CondenserTowerBlock;
 import dev.anvilcraft.plasticraft.block.entity.CondenserTowerBlockEntity;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
@@ -41,7 +42,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.npc.villager.Villager;
@@ -69,10 +70,8 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.fluids.FluidInstance;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidType;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
@@ -84,7 +83,7 @@ import java.util.List;
 /** 冷凝塔、喷流气化和硬化树脂锅的服务器端回归测试。 */
 @EventBusSubscriber(modid = AnvilcraftPlasticraft.MOD_ID + "_tests")
 public final class CondenserTowerGameTests {
-    private static final int TOWER_CAPACITY = 64 * FluidType.BUCKET_VOLUME;
+    private static final int TOWER_CAPACITY = 64 * FluidInstance.BUCKET_VOLUME;
     private static final IVaporConsumer FULL_SEALED_CONSUMER = new IVaporConsumer() {
         @Override
         public int receiveVapor(VaporStack vapor, VaporAction action, VaporizationContext context) {
@@ -233,7 +232,7 @@ public final class CondenserTowerGameTests {
         helper.assertTrue(pot.getTopFluid().getAmount() == 1000 && level.getBlockState(jet).isAir(),
             "封顶塔剩余容量不足一批时仍消耗原油或未熄灭喷流");
         var handler = PlasticraftTestData.fluids(middle.getFluidHandler());
-        helper.assertTrue(handler.drain(20, IFluidHandler.FluidAction.EXECUTE).getAmount() == 20, "无法腾出一整批空间");
+        helper.assertTrue(handler.drain(20, FluidTransfer.EXECUTE).getAmount() == 20, "无法腾出一整批空间");
         setJet(level, jet);
         EnhancedPlasmaJets.setEnhanced((PlasmaJetsBlockEntity) level.getBlockEntity(jet), true);
         CondenserTowerProcess.tickLargeCauldron(level, pot);
@@ -295,7 +294,7 @@ public final class CondenserTowerGameTests {
         pot.getFluids().setFluids(List.of(full.copyWithAmount(full.getAmount() - 4), acid));
         var host = new LargeCauldronVaporHost(pot);
         var excess = new VaporizationOffer(acid.copyWithAmount(60), new VaporStack(CondenserGas.GASEOUS_OIL, 12));
-        helper.assertTrue(!host.vaporize(excess, IFluidHandler.FluidAction.EXECUTE)
+        helper.assertTrue(!host.vaporize(excess, FluidTransfer.EXECUTE)
             && FluidStack.matches(pot.getTopFluid(), acid), "不足整份气化原料时发生部分扣液");
         BlockPos jet = pot.getBlockPos().below(2);
         setJet(helper.getLevel(), jet);
@@ -312,8 +311,8 @@ public final class CondenserTowerGameTests {
     @TestHolder(description = "喷流多产物优先合并同类物品，空间不够时保留原料")
     static void plasmaReservesAllItemOutputs(ExtendedGameTestHelper helper) {
         var pot = placeLargeCauldron(helper, new BlockPos(5, 2, 5));
-        var input = IItemHandler.of(pot.getInputHandler());
-        var output = IItemHandler.of(pot.getOutputHandler());
+        var input = PlasticraftTestData.items(pot.getInputHandler());
+        var output = PlasticraftTestData.items(pot.getOutputHandler());
         helper.assertTrue(input.insertItem(0, new ItemStack(Items.ECHO_SHARD), false).isEmpty(), "未能装入回响碎片");
         for (int slot = 0; slot < output.getSlots(); slot++) {
             var stack = slot == 1 ? new ItemStack(Items.EMERALD, 63) : new ItemStack(Items.STONE, 64);
@@ -437,15 +436,15 @@ public final class CondenserTowerGameTests {
         BlockState bottomNorthState = helper.getLevel().getBlockState(bottomNorth);
         check(CondenserTowerBlockEntity.getMain(helper.getLevel(), bottomNorth, bottomNorthState) == first,
             "a non-center tower part did not resolve the main storage block entity");
-        IFluidHandler outward = PlasticraftTestData.fluids(CondenserTowerBlockEntity.capability(
+        PlasticraftTestData.FluidsView outward = PlasticraftTestData.fluids(CondenserTowerBlockEntity.capability(
             helper.getLevel(), bottomNorth, bottomNorthState, null, Direction.NORTH
         ));
-        IFluidHandler inward = PlasticraftTestData.fluids(CondenserTowerBlockEntity.capability(
+        PlasticraftTestData.FluidsView inward = PlasticraftTestData.fluids(CondenserTowerBlockEntity.capability(
             helper.getLevel(), bottomNorth, bottomNorthState, null, Direction.SOUTH
         ));
         BlockPos oldTopNorth = towerBase.offset(0, 2, -1);
         BlockState oldTopNorthState = helper.getLevel().getBlockState(oldTopNorth);
-        IFluidHandler oldTop = PlasticraftTestData.fluids(CondenserTowerBlockEntity.capability(
+        PlasticraftTestData.FluidsView oldTop = PlasticraftTestData.fluids(CondenserTowerBlockEntity.capability(
             helper.getLevel(), oldTopNorth, oldTopNorthState, null, Direction.NORTH
         ));
         check(outward != null, "bottom north interface did not expose an outward fluid handler");
@@ -453,10 +452,10 @@ public final class CondenserTowerGameTests {
         check(oldTop == null, "old top north interface still exposed a fluid handler");
         check(outward.fill(
                 new FluidStack(Fluids.WATER, 1),
-                IFluidHandler.FluidAction.EXECUTE
+                FluidTransfer.EXECUTE
             ) == 0,
             "tower output interface accepted fluid input");
-        check(outward.drain(250, IFluidHandler.FluidAction.EXECUTE).getAmount() == 250,
+        check(outward.drain(250, FluidTransfer.EXECUTE).getAmount() == 250,
             "tower output interface could not drain stored fluid");
         var updateTag = first.getUpdateTag(helper.getLevel().registryAccess());
         CondenserTowerBlockEntity restored = new CondenserTowerBlockEntity(
@@ -481,7 +480,7 @@ public final class CondenserTowerGameTests {
             "tower did not accept gaseous water");
         check(PlasticraftTestData.fluids(first.getFluidHandler()).fill(
                 new FluidStack(Fluids.WATER, 250),
-                IFluidHandler.FluidAction.SIMULATE
+                FluidTransfer.SIMULATE
             ) == 250,
             "tower tank could not simulate adding water before condensation");
         CondenserTowerProcess.tickLargeCauldron(
@@ -503,9 +502,9 @@ public final class CondenserTowerGameTests {
         BlockPos base = new BlockPos(5, 2, 5);
         LargeCauldronBlockEntity cauldron = placeLargeCauldron(helper, base);
         setJet(helper.getLevel(), cauldron.getBlockPos().below(2));
-        IFluidHandler.of(cauldron.getFluids()).fill(
+        PlasticraftTestData.fluids(cauldron.getFluids()).fill(
             new FluidStack(ModFluids.EXP_FLUID.get(), 20),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         );
         VaporizationContext context = new VaporizationContext((ServerLevel) helper.getLevel(), new LargeCauldronVaporHost(cauldron));
         Player player = addMockPlayer(helper, context.outletPos());
@@ -572,18 +571,18 @@ public final class CondenserTowerGameTests {
         Player lowerPlayer = addMockPlayer(helper, context.outletPos());
         Player topPlayer = addMockPlayer(helper, tower.getBlockPos().above(5).east(3));
         setJet(helper.getLevel(), cauldron.getBlockPos().below(2));
-        IFluidHandler.of(cauldron.getFluids()).fill(
+        PlasticraftTestData.fluids(cauldron.getFluids()).fill(
             new FluidStack(ModFluids.EXP_FLUID.get(), 10),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         );
 
         CondenserTowerProcess.tickLargeCauldron((ServerLevel) helper.getLevel(), cauldron);
         check(tower.getGasAmount() == TOWER_CAPACITY && topPlayer.totalExperience == 0,
             "vapor escaped before the condenser gas buffer became full");
         CondenserTowerProcess.tickLargeCauldron((ServerLevel) helper.getLevel(), cauldron);
-        IFluidHandler.of(cauldron.getFluids()).fill(
+        PlasticraftTestData.fluids(cauldron.getFluids()).fill(
             new FluidStack(ModFluids.EXP_FLUID.get(), 5),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         );
         CondenserTowerProcess.tickLargeCauldron((ServerLevel) helper.getLevel(), cauldron);
 
@@ -604,9 +603,9 @@ public final class CondenserTowerGameTests {
         BlockPos base = new BlockPos(5, 2, 5);
         LargeCauldronBlockEntity cauldron = placeLargeCauldron(helper, base);
         VaporizationContext context = new VaporizationContext((ServerLevel) helper.getLevel(), new LargeCauldronVaporHost(cauldron));
-        Villager villager = new Villager(EntityType.VILLAGER, helper.getLevel());
+        Villager villager = new Villager(EntityTypes.VILLAGER, helper.getLevel());
         villager.setVillagerData(villager.getVillagerData().withProfession(helper.getLevel().registryAccess(), VillagerProfession.FARMER));
-        villager.snapTo(context.outletPos().getCenter());
+        villager.snapTo(Vec3.atCenterOf(context.outletPos()));
         check(helper.getLevel().addFreshEntity(villager), "failed to add the experience-absorbing villager");
 
         CondenserTowerProcess.absorbEscapingExperienceVapor(context, 63_999);
@@ -645,7 +644,7 @@ public final class CondenserTowerGameTests {
             new VaporStack(CondenserGas.GASEOUS_OIL, 10),
             new FluidStack(ModFluids.OIL.get(), 1)
         );
-        check(EscapingVaporEffects.igniteOilVapor((ServerLevel) helper.getLevel(), outlet.getCenter()),
+        check(EscapingVaporEffects.igniteOilVapor((ServerLevel) helper.getLevel(), Vec3.atCenterOf(outlet)),
             "failed to prepare an ignited gaseous-oil cloud for water-vapor extinguishing");
 
         CondenserTowerProcess.releaseEscapingVapor(
@@ -681,7 +680,7 @@ public final class CondenserTowerGameTests {
         ItemStack flintAndSteel = new ItemStack(Items.FLINT_AND_STEEL);
         player.setItemInHand(InteractionHand.MAIN_HAND, flintAndSteel);
         BlockPos outlet = context.outletPos();
-        BlockHitResult hit = new BlockHitResult(outlet.getBottomCenter(), Direction.UP, outlet.below(), false);
+        BlockHitResult hit = new BlockHitResult(Vec3.atBottomCenterOf(outlet), Direction.UP, outlet.below(), false);
         PlayerInteractEvent.RightClickBlock event = new PlayerInteractEvent.RightClickBlock(
             player,
             InteractionHand.MAIN_HAND,
@@ -718,7 +717,7 @@ public final class CondenserTowerGameTests {
             player,
             InteractionHand.MAIN_HAND,
             outlet.below(),
-            new BlockHitResult(outlet.getBottomCenter(), Direction.UP, outlet.below(), false)
+            new BlockHitResult(Vec3.atBottomCenterOf(outlet), Direction.UP, outlet.below(), false)
         );
         NeoForge.EVENT_BUS.post(event);
 
@@ -740,7 +739,7 @@ public final class CondenserTowerGameTests {
             new VaporStack(CondenserGas.GASEOUS_OIL, 10),
             new FluidStack(ModFluids.OIL.get(), 1)
         );
-        Vec3 outlet = context.outletPos().getCenter();
+        Vec3 outlet = Vec3.atCenterOf(context.outletPos());
         ItemEntity torch = new ItemEntity(helper.getLevel(), outlet.x, outlet.y, outlet.z, new ItemStack(Items.TORCH));
         torch.setNoGravity(true);
         check(helper.getLevel().addFreshEntity(torch), "failed to add the thrown torch");
@@ -765,7 +764,7 @@ public final class CondenserTowerGameTests {
             new VaporStack(CondenserGas.GASEOUS_OIL, 10),
             new FluidStack(ModFluids.OIL.get(), 1)
         );
-        Vec3 outlet = context.outletPos().getCenter();
+        Vec3 outlet = Vec3.atCenterOf(context.outletPos());
         ItemStack hotBlock = ModBlocks.REDHOT_NETHERITE_BLOCK.asStack();
         ItemEntity item = new ItemEntity(helper.getLevel(), outlet.x, outlet.y, outlet.z, hotBlock);
         item.setNoGravity(true);
@@ -796,7 +795,7 @@ public final class CondenserTowerGameTests {
         pot.setNoGravity(true);
         PlasticraftTestData.fluids(pot.getFluidHandler()).fill(
             new FluidStack(ModFluids.OIL.get(), 1_000),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         );
         check(level.addFreshEntity(pot), "failed to add hardened resin cauldron");
 
@@ -854,7 +853,7 @@ public final class CondenserTowerGameTests {
 
     private static Player addMockPlayer(ExtendedGameTestHelper helper, BlockPos feetPos) {
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
-        player.snapTo(feetPos.getCenter().subtract(0.0D, 0.5D, 0.0D));
+        player.snapTo(Vec3.atCenterOf(feetPos).subtract(0d, 0.5D, 0d));
         check(helper.getLevel().addFreshEntity(player), "failed to add a vapor-absorbing mock player");
         return player;
     }
@@ -862,7 +861,7 @@ public final class CondenserTowerGameTests {
     private static int outputCount(LargeCauldronBlockEntity cauldron, Item item) {
         int count = 0;
         for (int slot = 0; slot < cauldron.getOutputHandler().size(); slot++) {
-            ItemStack stack = IItemHandler.of(cauldron.getOutputHandler()).getStackInSlot(slot);
+            ItemStack stack = PlasticraftTestData.items(cauldron.getOutputHandler()).getStackInSlot(slot);
             if (stack.is(item)) count += stack.getCount();
         }
         return count;
@@ -1020,7 +1019,7 @@ public final class CondenserTowerGameTests {
     }
 
     private static BlockState trapdoorState(Half half) {
-        return Blocks.COPPER_TRAPDOOR.defaultBlockState()
+        return Blocks.COPPER_TRAPDOOR.weathering().unaffected().defaultBlockState()
             .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH)
             .setValue(BlockStateProperties.OPEN, false)
             .setValue(TrapDoorBlock.HALF, half)

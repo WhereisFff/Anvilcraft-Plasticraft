@@ -8,21 +8,22 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.model.Model;
-import net.minecraft.client.model.geom.ModelPart;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.SubmitNodeCollection;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.block.BlockModelRenderState;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.renderer.blockentity.SkullBlockRenderer;
 import net.minecraft.client.renderer.entity.DisplayRenderer;
-import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.UvMapping;
 import net.minecraft.client.resources.DefaultPlayerSkin;
+import net.minecraft.client.resources.model.geometry.ItemQuads;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -35,7 +36,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.SkullBlock;
 import org.jspecify.annotations.Nullable;
 
-import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -47,6 +47,7 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.IntBinaryOperator;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 
 final class ImprintModelTextures {
     private final Minecraft client = Minecraft.getInstance();
@@ -59,23 +60,10 @@ final class ImprintModelTextures {
             var block = new BlockModelRenderState();
             client.getBlockModelResolver().update(block, state, DisplayRenderer.BLOCK_DISPLAY_CONTEXT);
             block.submit(new PoseStack(), submitted, 0, 0, 0);
-            for (var command : submitted.collector.getBlockModelSubmits()) {
-                for (var part : command.modelParts()) {
-                    for (Direction side : Direction.values()) {
-                        part.getQuads(side).forEach(quad -> add(quad.materialInfo().sprite()));
-                    }
-                    part.getQuads(null).forEach(quad -> add(quad.materialInfo().sprite()));
-                }
-            }
         }
         var item = new ItemStackRenderState();
         client.getItemModelResolver().updateForTopItem(item, stack, ItemDisplayContext.GUI, client.level, client.player, 0);
         item.submit(new PoseStack(), submitted, 0, 0, 0);
-        for (var command : submitted.collector.getItemSubmits()) {
-            for (var quad : command.quads()) {
-                add(quad.materialInfo().sprite());
-            }
-        }
         Set<Identifier> roots = new LinkedHashSet<>();
         Set<JsonObject> special = new LinkedHashSet<>();
         Identifier model = stack.get(DataComponents.ITEM_MODEL);
@@ -126,7 +114,7 @@ final class ImprintModelTextures {
             sprites.computeIfAbsent(id, key -> {
                 int firstFrame = sprite.contents().getUniqueFrames().getInt(0);
                 return new Texture(key, sprite.contents().width(), sprite.contents().height(),
-                    sprite, (x, y) -> sprite.getPixelRGBA(firstFrame, x, y));
+                    sprite, (x, y) -> sprite.getPixelARGB(firstFrame, x, y));
             });
         }
     }
@@ -193,10 +181,7 @@ final class ImprintModelTextures {
                 output.accept(AtlasIds.CHESTS, chest.withSuffix("_left"));
                 output.accept(AtlasIds.CHESTS, chest.withSuffix("_right"));
             }
-            case "bed" -> output.accept(AtlasIds.BEDS, texture.withPrefix("entity/bed/"));
             case "shulker_box" -> output.accept(AtlasIds.SHULKER_BOXES, texture.withPrefix("entity/shulker/"));
-            case "standing_sign" -> output.accept(AtlasIds.SIGNS, texture.withPrefix("entity/signs/"));
-            case "hanging_sign" -> output.accept(AtlasIds.SIGNS, texture.withPrefix("entity/signs/hanging/"));
             default -> {
             }
         }
@@ -219,25 +204,32 @@ final class ImprintModelTextures {
         }
     }
 
-    // 箱子、床和带图案的盾牌等由特殊渲染器直接提交模型，烘焙四边形中没有这些贴图。
+    // 在模型提交时收集各个绘制阶段的图集引用，兼顾方块、物品和特殊模型。
     private final class SubmittedTextures extends SubmitNodeStorage {
-        private final SubmitNodeCollection collector = new SubmitNodeCollection(this) {
+        private final SubmitNodeCollection collector = new SubmitNodeCollection(false, this.seeThrough()) {
             @Override
-            public <S> void submitModel(Model<? super S> model, S state, PoseStack pose, RenderType type, int light, int overlay,
-                                        int tint, @Nullable TextureAtlasSprite sprite, int outline,
-                                        ModelFeatureRenderer.@Nullable CrumblingOverlay breaking) {
-                if (sprite != null) {
+            public <S> void submitModel(Model<? super S> model, S state, PoseStack pose, RenderType type, int light,
+                                        int overlay, int tint, @Nullable UvMapping mapping, int outline) {
+                if (mapping instanceof TextureAtlasSprite sprite) {
                     add(sprite);
                 }
             }
 
             @Override
-            public void submitModelPart(ModelPart part, PoseStack pose, RenderType type, int light, int overlay,
-                                        @Nullable TextureAtlasSprite sprite, boolean sheeted, boolean foil, int tint,
-                                        ModelFeatureRenderer.@Nullable CrumblingOverlay breaking, int outline) {
-                if (sprite != null) {
-                    add(sprite);
+            public void submitBlockModel(PoseStack pose, RenderType type, List<BlockStateModelPart> parts,
+                                         int[] tints, int light, int overlay, int outline) {
+                for (var part : parts) {
+                    for (Direction side : Direction.values()) {
+                        part.getQuads(side).forEach(quad -> add(quad.materialInfo().sprite()));
+                    }
+                    part.getQuads(null).forEach(quad -> add(quad.materialInfo().sprite()));
                 }
+            }
+
+            @Override
+            public void submitItem(PoseStack pose, ItemDisplayContext context, int light, int overlay, int outline,
+                                   int[] tints, ItemQuads quads, ItemStackRenderState.FoilType foilType) {
+                quads.all().forEach(quad -> add(quad.materialInfo().sprite()));
             }
         };
 
@@ -256,7 +248,7 @@ final class ImprintModelTextures {
             if (sprite == null) {
                 graphics.blit(id, x, y, x + w, y + h, 0, 1, 0, 1);
             } else {
-                graphics.blitSprite(RenderPipelines.GUI_TEXTURED, sprite, x, y, w, h);
+                graphics.blitSprite(GuiPipeline.TEXTURED, sprite, x, y, w, h);
             }
         }
     }

@@ -25,7 +25,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidType;
 
 import java.util.Optional;
 
@@ -57,16 +56,6 @@ public enum PlasticMaterial {
             case CLEAR -> PlasticraftFluids.CLEAR_PLASTIC_MELT.get();
             case HEAT_RESISTANT -> PlasticraftFluids.HEAT_RESISTANT_PLASTIC_MELT.get();
             case ELASTIC -> PlasticraftFluids.ELASTIC_PLASTIC_MELT.get();
-        };
-    }
-
-    public FluidType meltType() {
-        return switch (this) {
-            case UNIVERSAL -> PlasticraftFluids.UNIVERSAL_PLASTIC_MELT_TYPE.get();
-            case ENGINEERING -> PlasticraftFluids.ENGINEERING_PLASTIC_MELT_TYPE.get();
-            case CLEAR -> PlasticraftFluids.CLEAR_PLASTIC_MELT_TYPE.get();
-            case HEAT_RESISTANT -> PlasticraftFluids.HEAT_RESISTANT_PLASTIC_MELT_TYPE.get();
-            case ELASTIC -> PlasticraftFluids.ELASTIC_PLASTIC_MELT_TYPE.get();
         };
     }
 
@@ -230,9 +219,11 @@ public enum PlasticMaterial {
     /** 供逐帧判定复用的无分配反查入口。 */
     public static PlasticMaterial fromMeltOrNull(FluidStack stack) {
         if (stack.isEmpty()) return null;
-        FluidType type = stack.getFluid().getFluidType();
+        Fluid type = stack.getFluid();
         for (PlasticMaterial material : VALUES) {
-            if (type == material.meltType()) return material;
+            if (type == material.melt()) {
+                return material;
+            }
         }
         return null;
     }

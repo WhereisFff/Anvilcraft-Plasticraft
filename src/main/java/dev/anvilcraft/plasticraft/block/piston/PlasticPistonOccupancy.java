@@ -217,7 +217,7 @@ public final class PlasticPistonOccupancy {
 
     /** 实体 tick 早于活塞方块实体；不预读下一拍进度时，碰撞会在粘液顶面前方留下半格可站缝。 */
     private static double followProgress(Level level, PistonMovingBlockEntity piston) {
-        double progress = Mth.clamp(piston.getProgress(1.0F), 0.0F, 1.0F);
+        double progress = Math.clamp(piston.getProgress(1f), 0f, 1f);
         if (level.getGameTime() != piston.getLastTicked()) {
             progress = Math.min(progress + 0.5D, 1.0D);
         }

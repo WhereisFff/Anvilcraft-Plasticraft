@@ -204,7 +204,7 @@ public final class CauldronImpactRecipeProcessor {
         int passes,
         boolean workBlockRecipesOnly
     ) {
-        Vec3 recipeOrigin = potCell.getCenter().add(0.0D, 0.5D, 0.0D);
+        Vec3 recipeOrigin = Vec3.atCenterOf(potCell).add(0d, 0.5D, 0d);
         boolean matched = false;
         boolean damageAnvil = false;
         beginTargetedRecipe(pot, potCell);

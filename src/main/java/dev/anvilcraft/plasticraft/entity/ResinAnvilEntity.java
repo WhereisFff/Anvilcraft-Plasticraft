@@ -14,6 +14,7 @@ import dev.dubhe.anvilcraft.init.item.ModComponents;
 import dev.dubhe.anvilcraft.item.block.HasMobBlockItem;
 import dev.dubhe.anvilcraft.util.BlockMiningEffect;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
@@ -136,8 +137,8 @@ public class ResinAnvilEntity extends AbstractPlasticEntity implements ElasticCo
     }
 
     @Override
-    protected SoundEvent impactSound() {
-        return ModBlocks.RESIN_BLOCK.getDefaultState().getSoundType().getHitSound();
+    protected Optional<Holder<SoundEvent>> impactSound() {
+        return ModBlocks.RESIN_BLOCK.getDefaultState().getSounds(this.level()).hitSound();
     }
 
     @Override
@@ -174,14 +175,9 @@ public class ResinAnvilEntity extends AbstractPlasticEntity implements ElasticCo
 
         stored.remove(ModComponents.SAVED_ENTITY);
         this.setDropStack(stored);
-        this.level().playSound(
-            null,
-            this.blockPosition(),
-            ModBlocks.RESIN_BLOCK.getDefaultState().getSoundType().getPlaceSound(),
-            SoundSource.BLOCKS,
-            0.8F,
-            0.9F + this.random.nextFloat() * 0.2F
-        );
+        ModBlocks.RESIN_BLOCK.getDefaultState().getSounds(this.level()).placeSound().ifPresent(sound ->
+            this.level().playSound(null, this.blockPosition(), sound, SoundSource.BLOCKS,
+                0.8F, 0.9F + this.random.nextFloat() * 0.2F));
         this.gameEvent(GameEvent.ENTITY_PLACE, player);
         return true;
     }

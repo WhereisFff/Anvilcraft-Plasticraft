@@ -54,8 +54,9 @@ class ImprintOcclusionTest {
 
     private static BakedQuad face(Direction side, TextureAtlasSprite sprite, Model model) {
         var layer = model == Model.CUTOUT && side == Direction.UP ? ChunkSectionLayer.CUTOUT : ChunkSectionLayer.SOLID;
-        var material = new BakedQuad.MaterialInfo(sprite, layer, RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS),
-            -1, true, 0, true);
+        var material = new BakedQuad.MaterialInfo(sprite, layer,
+            RenderTypes.itemCutout(TextureAtlas.LOCATION_BLOCKS), RenderTypes.itemCutoutGlint(TextureAtlas.LOCATION_BLOCKS),
+            RenderTypes.itemCutoutGlintSpecial(TextureAtlas.LOCATION_BLOCKS), -1, null, 0, true);
         var sideInfo = FaceInfo.fromFacing(side);
         var min = new Vector3f();
         var max = new Vector3f(1);

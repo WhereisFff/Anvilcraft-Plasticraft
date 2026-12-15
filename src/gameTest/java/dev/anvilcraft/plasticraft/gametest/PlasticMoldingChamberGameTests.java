@@ -12,8 +12,9 @@ import dev.anvilcraft.plasticraft.block.entity.Plastic3DPrintingComponentBlockEn
 import dev.anvilcraft.plasticraft.block.entity.PlasticImprintingComponentBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
-import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
+import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
@@ -22,9 +23,6 @@ import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.item.PlasticMoldingChamberItem;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
-import dev.anvilcraft.plasticraft.molding.imprint.ImprintCycle;
-import dev.anvilcraft.plasticraft.molding.imprint.ImprintPalette;
-import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexFace;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexHull;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
@@ -40,6 +38,9 @@ import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintImporter;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintLibrary;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintService;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintSummary;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintCycle;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPalette;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingFormingMode;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingMachineAction;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingPowerBridge;
@@ -94,10 +95,8 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.fluids.FluidInstance;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidType;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
 import net.neoforged.neoforge.transfer.item.ItemResource;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
@@ -175,7 +174,7 @@ public final class PlasticMoldingChamberGameTests {
                     (part.depth() - 0.5D) * 16.0D
                 ).add(Vec3.atLowerCornerOf(controller));
                 check(
-                    projectedCenter.distanceTo(region.getCenter()) <= EPSILON,
+                    projectedCenter.distanceTo(Vec3.atCenterOf(region)) <= EPSILON,
                     "projection center did not match region anchor for " + part
                 );
             }
@@ -267,7 +266,7 @@ public final class PlasticMoldingChamberGameTests {
         if (chamber == null) throw new PlasticraftTestFailure("session test chamber block entity was missing");
 
         ServerPlayer firstPlayer = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        firstPlayer.setPos(controller.getCenter());
+        firstPlayer.setPos(Vec3.atCenterOf(controller));
         MoldingSessionSnapshot firstSession = chamber.openSession(firstPlayer, false);
         check(firstSession.writable(), "first chamber session was not writable");
 
@@ -321,7 +320,7 @@ public final class PlasticMoldingChamberGameTests {
         check(chamber.menuData().get(12) == 1, "menu did not re-enable undo after redo");
 
         ServerPlayer secondPlayer = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        secondPlayer.setPos(controller.getCenter());
+        secondPlayer.setPos(Vec3.atCenterOf(controller));
         MoldingSessionSnapshot observer = chamber.openSession(secondPlayer, false);
         check(!observer.writable(), "second simultaneous session was incorrectly writable");
         MoldingSessionSnapshot takeover = chamber.openSession(secondPlayer, true);
@@ -343,7 +342,7 @@ public final class PlasticMoldingChamberGameTests {
         check(chamber.requiredClayBalls() == 0, "editable chamber retained a clay reservation");
         check(chamber.clayLimit() == 250, "粘土槽的默认上限应为 250 个");
         check(chamber.setClayLimit(64, chamber.revision()).accepted(), "clay refill limit was rejected");
-        check(PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(MoldingPowerBridge.capacity(), false)
+        check(PlasticraftTestData.charge(chamber.energyStorage(), MoldingPowerBridge.capacity())
             == MoldingPowerBridge.capacity(), "energy buffer did not accept one super-capacitor charge");
         chamber.inventory().setItem(
             PlasticMoldingChamberBlockEntity.CLAY_SLOT,
@@ -392,21 +391,21 @@ public final class PlasticMoldingChamberGameTests {
             check(chamber.stagingFluidAmount() == 500, "嵌套事务回滚后暂存槽数量错误");
         }
         check(chamber.stagingFluidAmount() == 0, "未提交的熔体进入了成型舱暂存槽");
-        IFluidHandler fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
+        PlasticraftTestData.FluidsView fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
         FluidStack melt = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 8000);
-        check(fluids.fill(melt, IFluidHandler.FluidAction.EXECUTE) == 7876,
+        check(fluids.fill(melt, FluidTransfer.EXECUTE) == 7876,
             "31 个剩余粘土球应占用 124 mB 暂存空间");
         tick(chamber, 1);
         check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 7626,
             "melt pump did not transfer exactly 250 mB in one tick");
-        check(fluids.fill(melt.copyWithAmount(250), IFluidHandler.FluidAction.EXECUTE) == 250,
+        check(fluids.fill(melt.copyWithAmount(250), FluidTransfer.EXECUTE) == 250,
             "released staging capacity could not be refilled");
         check(chamber.stagingFluidAmount() == 7876 && chamber.batchFluidAmount() == 250,
             "staging and batch tanks did not retain independent capacities");
 
         FluidStack redMelt = melt.copyWithAmount(1000);
         PlasticMeltColor.set(redMelt, DyeColor.RED);
-        check(fluids.fill(redMelt, IFluidHandler.FluidAction.EXECUTE) == 0,
+        check(fluids.fill(redMelt, FluidTransfer.EXECUTE) == 0,
             "staging tank mixed a different batch colour");
         MoldingProcessSnapshot snapshot = chamber.beginProcessing().orElseThrow(
             () -> new PlasticraftTestFailure("process-ready chamber refused a snapshot")
@@ -485,13 +484,13 @@ public final class PlasticMoldingChamberGameTests {
             PlasticMoldingChamberBlockEntity.CLAY_SLOT,
             new ItemStack(Items.CLAY_BALL, 202)
         );
-        PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(MoldingPowerBridge.capacity(), false);
+        PlasticraftTestData.charge(chamber.energyStorage(), MoldingPowerBridge.capacity());
         check(chamber.requestLock().accepted(), "batch return model did not lock");
         tick(chamber, PlasticMoldingChamberBlockEntity.MOLD_FILL_TICKS);
 
-        IFluidHandler fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
+        PlasticraftTestData.FluidsView fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
         FluidStack melt = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 8000);
-        check(fluids.fill(melt.copyWithAmount(7400), IFluidHandler.FluidAction.EXECUTE) == 7400,
+        check(fluids.fill(melt.copyWithAmount(7400), FluidTransfer.EXECUTE) == 7400,
             "暂存罐未接收第一批熔体");
         tick(chamber, 1);
         check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 7150,
@@ -507,7 +506,7 @@ public final class PlasticMoldingChamberGameTests {
 
         check(chamber.requestLock().accepted(), "second batch return cycle did not lock");
         tick(chamber, PlasticMoldingChamberBlockEntity.MOLD_FILL_TICKS + 1);
-        check(fluids.fill(melt.copyWithAmount(600), IFluidHandler.FluidAction.EXECUTE) == 600,
+        check(fluids.fill(melt.copyWithAmount(600), FluidTransfer.EXECUTE) == 600,
             "第二次注模释放的暂存空间未接受补料");
         PlasticMoldingChamberBlockEntity.MachineOutcome rejected = chamber.unlock();
         check(!rejected.accepted() && rejected.reason().equals("drain_batch_first"),
@@ -528,7 +527,7 @@ public final class PlasticMoldingChamberGameTests {
             PlasticMoldingChamberBlockEntity.CLAY_SLOT,
             new ItemStack(Items.CLAY_BALL, 64)
         );
-        PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(MoldingPowerBridge.energyPerWorkingTick(), false);
+        PlasticraftTestData.charge(chamber.energyStorage(), MoldingPowerBridge.energyPerWorkingTick());
         ServerPlayer blocker = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
         blocker.setPos(PlasticMoldingChamberStructure.regionBounds(
             chamber.getBlockPos(),
@@ -567,14 +566,14 @@ public final class PlasticMoldingChamberGameTests {
         PlasticMoldingChamberBlockEntity chamber = placeChamber(helper, new BlockPos(4, 2, 2));
         check(chamber.replaceEditableModel(cubeModel(48.0D), chamber.revision()).accepted(),
             "maximum model was rejected");
-        PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(MoldingPowerBridge.capacity(), false);
+        PlasticraftTestData.charge(chamber.energyStorage(), MoldingPowerBridge.capacity());
         check(chamber.requestLock().accepted(), "maximum model did not lock");
         tick(chamber, PlasticMoldingChamberBlockEntity.MOLD_FILL_TICKS);
         check(chamber.batchFluidCapacity() == 27648, "maximum model batch capacity was not 27648 mB");
 
-        IFluidHandler fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
+        PlasticraftTestData.FluidsView fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
         FluidStack melt = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 8000);
-        check(fluids.fill(melt, IFluidHandler.FluidAction.EXECUTE) == 8000,
+        check(fluids.fill(melt, FluidTransfer.EXECUTE) == 8000,
             "maximum model staging tank did not fill");
         int previousBatch = 0;
         int guard = 0;
@@ -584,7 +583,7 @@ public final class PlasticMoldingChamberGameTests {
             check(transferred > 0 && transferred <= PlasticMoldingChamberBlockEntity.MOLDING_PUMP_RATE,
                 "maximum model exceeded or stalled the fixed pump rate");
             previousBatch = chamber.batchFluidAmount();
-            fluids.fill(melt, IFluidHandler.FluidAction.EXECUTE);
+            fluids.fill(melt, FluidTransfer.EXECUTE);
         }
         check(chamber.batchFluidAmount() == 27648 && chamber.stagingFluidAmount() == 8000,
             "maximum model did not retain 35648 mB across independent tanks");
@@ -690,7 +689,7 @@ public final class PlasticMoldingChamberGameTests {
             tx.commit();
         }
         var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        player.setPos(chamber.getBlockPos().getCenter());
+        player.setPos(Vec3.atCenterOf(chamber.getBlockPos()));
         chamber.openMenu(player);
         var slot = player.containerMenu.getSlot(PlasticMoldingChamberBlockEntity.CLAY_SLOT);
         check(slot.getMaxStackSize() == 100 && slot.safeInsert(new ItemStack(Items.CLAY_BALL, 101)).getCount() == 1
@@ -701,7 +700,7 @@ public final class PlasticMoldingChamberGameTests {
 
     private static void checkClayMenuTransfers(ExtendedGameTestHelper helper, PlasticMoldingChamberBlockEntity chamber) {
         var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        player.setPos(chamber.getBlockPos().getCenter());
+        player.setPos(Vec3.atCenterOf(chamber.getBlockPos()));
         chamber.openMenu(player);
         var menu = (PlasticMoldingChamberMenu) player.containerMenu;
         int clay = PlasticMoldingChamberBlockEntity.CLAY_SLOT;
@@ -782,7 +781,7 @@ public final class PlasticMoldingChamberGameTests {
             PlasticMoldingChamberBlockEntity.CLAY_SLOT,
             new ItemStack(Items.CLAY_BALL, 64)
         );
-        PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(MoldingPowerBridge.capacity(), false);
+        PlasticraftTestData.charge(chamber.energyStorage(), MoldingPowerBridge.capacity());
         check(
             helper.getLevel().getBlockState(chamber.getBlockPos().above())
                 .getValue(Plastic3DPrintingComponentBlock.POWERED),
@@ -794,7 +793,7 @@ public final class PlasticMoldingChamberGameTests {
         check(chamber.batchFluidCapacity() == 333, "printing model did not calculate its full 333 mB batch");
         check(PlasticraftTestData.fluids(chamber.fluidHandler()).fill(
             new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 333),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         ) == 333, "printing staging tank rejected its melt");
 
         tick(chamber, 1);
@@ -874,7 +873,7 @@ public final class PlasticMoldingChamberGameTests {
             int rate = 250 * speed;
             int pumpTicks = Math.ceilDiv(capacity, rate);
             int budget = (fillTicks + pumpTicks) * cost;
-            PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(budget, false);
+            PlasticraftTestData.charge(chamber.energyStorage(), budget);
             for (int step = 1; step <= fillTicks; step++) {
                 tick(chamber, 1);
                 int progress = Math.min(12, step * speed);
@@ -968,12 +967,12 @@ public final class PlasticMoldingChamberGameTests {
             PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.get().defaultBlockState()
         );
         ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        player.setPos(componentPos.getCenter());
+        player.setPos(Vec3.atCenterOf(componentPos));
         check(
             helper.getLevel().getBlockState(componentPos).useWithoutItem(
                 helper.getLevel(),
                 player,
-                new BlockHitResult(componentPos.getCenter(), Direction.NORTH, componentPos, false)
+                new BlockHitResult(Vec3.atCenterOf(componentPos), Direction.NORTH, componentPos, false)
             ).consumesAction(),
             "printing component interaction was not consumed"
         );
@@ -993,7 +992,7 @@ public final class PlasticMoldingChamberGameTests {
         BlockPos pos = chamber.getBlockPos();
         BlockPos componentPos = pos.above();
         ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        player.setPos(pos.getCenter().add(0, 0, -2));
+        player.setPos(Vec3.atCenterOf(pos).add(0, 0, -2));
         for (GameType mode : List.of(GameType.SURVIVAL, GameType.CREATIVE)) {
             player.setGameMode(mode);
             for (Direction face : Direction.values()) {
@@ -1004,7 +1003,7 @@ public final class PlasticMoldingChamberGameTests {
                         player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
                         ItemStack stack = new ItemStack(PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.asItem(), 2);
                         player.setItemInHand(hand, stack);
-                        BlockHitResult hit = new BlockHitResult(pos.getCenter().relative(face, 0.5), face, pos, false);
+                        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos).relative(face, 0.5), face, pos, false);
                         if (hand == InteractionHand.OFF_HAND) {
                             check(!player.gameMode.useItemOn(player, helper.getLevel(), player.getMainHandItem(),
                                 InteractionHand.MAIN_HAND, hit).consumesAction(), "main hand swallowed offhand installation");
@@ -1028,7 +1027,7 @@ public final class PlasticMoldingChamberGameTests {
         player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
         ItemStack stack = new ItemStack(PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.asItem(), 2);
         player.setItemInHand(InteractionHand.MAIN_HAND, stack);
-        BlockHitResult hit = new BlockHitResult(pos.getCenter(), Direction.NORTH, pos, false);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.NORTH, pos, false);
         helper.getLevel().setBlockAndUpdate(componentPos, Blocks.STONE.defaultBlockState());
         check(player.gameMode.useItemOn(player, helper.getLevel(), stack, InteractionHand.MAIN_HAND, hit)
             == InteractionResult.FAIL, "blocked installation did not fail");
@@ -1294,14 +1293,14 @@ public final class PlasticMoldingChamberGameTests {
             Plastic3DPrintingComponentBlockEntity.CAPACITY
         );
         check(Plastic3DPrintingComponentBlockEntity.CAPACITY == 8192
-                && component.fillFromChamber(fullComponent, IFluidHandler.FluidAction.EXECUTE) == 8192
+                && component.fillFromChamber(fullComponent, FluidTransfer.EXECUTE) == 8192
                 && component.fluidAmount() == 8192
                 && component.fillFromChamber(
                     fullComponent.copyWithAmount(1),
-                    IFluidHandler.FluidAction.EXECUTE
+                    FluidTransfer.EXECUTE
                 ) == 0,
             "printing component did not enforce its exact 8192 mB capacity");
-        check(component.consumeForPrinting(8192, IFluidHandler.FluidAction.EXECUTE).getAmount() == 8192,
+        check(component.consumeForPrinting(8192, FluidTransfer.EXECUTE).getAmount() == 8192,
             "printing component could not drain its full 8192 mB capacity");
         var plane = EditableMoldingModel.empty().withElements(List.of(MoldingElement.cube(
             "底部平面", new MoldingVec3(8, 1, 8), new MoldingVec3(40, 1, 40))));
@@ -1375,7 +1374,7 @@ public final class PlasticMoldingChamberGameTests {
     static void blueprintDiskAtomicStoreAndOfflineLoad(ExtendedGameTestHelper helper) throws BlueprintException {
         PlasticMoldingChamberBlockEntity chamber = placeChamber(helper, new BlockPos(4, 2, 2));
         ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        player.setPos(chamber.getBlockPos().getCenter());
+        player.setPos(Vec3.atCenterOf(chamber.getBlockPos()));
         MoldingSessionSnapshot session = chamber.openSession(player, true);
         check(!chamber.inventory().canPlaceItem(
             PlasticMoldingChamberBlockEntity.DISK_SLOT,
@@ -1514,7 +1513,7 @@ public final class PlasticMoldingChamberGameTests {
 
         MoldingBlueprintLibrary.delete(player, stored.selectedFileId(), stored.fileRevision());
         FluidStack melt = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 500);
-        check(PlasticraftTestData.fluids(chamber.fluidHandler()).fill(melt, IFluidHandler.FluidAction.EXECUTE) == 500,
+        check(PlasticraftTestData.fluids(chamber.fluidHandler()).fill(melt, FluidTransfer.EXECUTE) == 500,
             "staging tank rejected the disk-load preservation fluid");
         String diskToken = MoldingBlueprintDisk.stateToken(restoredDisk);
         var hidden = new MoldingElement(originalElement.id(), originalElement.name(), originalElement.groupId(), originalElement.from(),
@@ -1626,7 +1625,7 @@ public final class PlasticMoldingChamberGameTests {
     static void resourceFiltersApplyToMenuAndAutomation(ExtendedGameTestHelper helper) {
         var chamber = placeChamber(helper, new BlockPos(4, 2, 2));
         var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        player.setPos(chamber.getBlockPos().getCenter());
+        player.setPos(Vec3.atCenterOf(chamber.getBlockPos()));
         chamber.openMenu(player);
         var menu = (PlasticMoldingChamberMenu) player.containerMenu;
         int index = PlasticMoldingChamberBlockEntity.RESOURCE_SLOT;
@@ -1697,7 +1696,7 @@ public final class PlasticMoldingChamberGameTests {
         helper.getLevel().setBlockAndUpdate(chamber.getBlockPos().above(),
             PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.getDefaultState());
         var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        player.setPos(chamber.getBlockPos().getCenter());
+        player.setPos(Vec3.atCenterOf(chamber.getBlockPos()));
         chamber.openMenu(player);
         var menu = (PlasticMoldingChamberMenu) player.containerMenu;
         var other = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
@@ -1717,7 +1716,7 @@ public final class PlasticMoldingChamberGameTests {
     static void resourceLimitAndPersistence(ExtendedGameTestHelper helper) {
         var chamber = placeChamber(helper, new BlockPos(4, 2, 2));
         var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        player.setPos(chamber.getBlockPos().getCenter());
+        player.setPos(Vec3.atCenterOf(chamber.getBlockPos()));
         chamber.openMenu(player);
         var menu = (PlasticMoldingChamberMenu) player.containerMenu;
         var port = Objects.requireNonNull(helper.getLevel().getCapability(Capabilities.Item.BLOCK, chamber.getBlockPos(), Direction.SOUTH));
@@ -1831,11 +1830,11 @@ public final class PlasticMoldingChamberGameTests {
         PlasticMeltColor.set(meltBucket, DyeColor.RED);
         chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2, meltBucket);
         ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        player.setPos(chamber.getBlockPos().getCenter());
+        player.setPos(Vec3.atCenterOf(chamber.getBlockPos()));
         chamber.openMenu(player);
         chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT, ModItems.CAPACITOR.asStack(2));
         tick(chamber, 1);
-        check(chamber.stagingFluidAmount() == FluidType.BUCKET_VOLUME,
+        check(chamber.stagingFluidAmount() == FluidInstance.BUCKET_VOLUME,
             "resource-slot melt bucket did not fill staging");
         check(chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT_2).is(Items.BUCKET),
             "resource-slot melt bucket did not leave an empty bucket");
@@ -1859,7 +1858,7 @@ public final class PlasticMoldingChamberGameTests {
         player.discard();
 
         ServerPlayer fullPlayer = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        fullPlayer.setPos(chamber.getBlockPos().getCenter());
+        fullPlayer.setPos(Vec3.atCenterOf(chamber.getBlockPos()));
         chamber.openMenu(fullPlayer);
         for (int slot = 0; slot < fullPlayer.getInventory().getContainerSize(); slot++) {
             fullPlayer.getInventory().setItem(slot, new ItemStack(Items.STONE, 64));
@@ -1998,7 +1997,7 @@ public final class PlasticMoldingChamberGameTests {
         check(chamber.inventory().getItem(second).getCount() == 2
             && ItemStack.matches(chamber.inventory().getItem(first), ModItems.MULTIPHASE_TRANSCENDIUM.asStack()),
             "创造覆写在开始加工之前消耗了发电机或合金");
-        check(PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(MoldingPowerBridge.capacity(), false)
+        check(PlasticraftTestData.charge(chamber.energyStorage(), MoldingPowerBridge.capacity())
                 == MoldingPowerBridge.capacity(),
             "creative processing test could not charge the chamber");
 
@@ -2031,32 +2030,32 @@ public final class PlasticMoldingChamberGameTests {
     @TestHolder(description = "Vertical faces expose only fluid while GUI cursor buckets ignore the main hand")
     static void verticalFluidCapabilitiesAndCursorBucket(ExtendedGameTestHelper helper) {
         PlasticMoldingChamberBlockEntity chamber = placeChamber(helper, new BlockPos(4, 2, 2));
-        IFluidHandler top = PlasticraftTestData.fluids(helper.getLevel().getCapability(
+        PlasticraftTestData.FluidsView top = PlasticraftTestData.fluids(helper.getLevel().getCapability(
             Capabilities.Fluid.BLOCK,
             chamber.getBlockPos(),
             Direction.UP
         ));
-        IFluidHandler bottom = PlasticraftTestData.fluids(helper.getLevel().getCapability(
+        PlasticraftTestData.FluidsView bottom = PlasticraftTestData.fluids(helper.getLevel().getCapability(
             Capabilities.Fluid.BLOCK,
             chamber.getBlockPos(),
             Direction.DOWN
         ));
-        IFluidHandler horizontal = PlasticraftTestData.fluids(helper.getLevel().getCapability(
+        PlasticraftTestData.FluidsView horizontal = PlasticraftTestData.fluids(helper.getLevel().getCapability(
             Capabilities.Fluid.BLOCK,
             chamber.getBlockPos(),
             Direction.NORTH
         ));
-        IItemHandler topItems = PlasticraftTestData.items(helper.getLevel().getCapability(
+        final PlasticraftTestData.ItemsView topItems = PlasticraftTestData.items(helper.getLevel().getCapability(
             Capabilities.Item.BLOCK,
             chamber.getBlockPos(),
             Direction.UP
         ));
-        IItemHandler bottomItems = PlasticraftTestData.items(helper.getLevel().getCapability(
+        final PlasticraftTestData.ItemsView bottomItems = PlasticraftTestData.items(helper.getLevel().getCapability(
             Capabilities.Item.BLOCK,
             chamber.getBlockPos(),
             Direction.DOWN
         ));
-        IItemHandler horizontalItems = PlasticraftTestData.items(helper.getLevel().getCapability(
+        final PlasticraftTestData.ItemsView horizontalItems = PlasticraftTestData.items(helper.getLevel().getCapability(
             Capabilities.Item.BLOCK,
             chamber.getBlockPos(),
             Direction.NORTH
@@ -2068,16 +2067,16 @@ public final class PlasticMoldingChamberGameTests {
         check(horizontalItems != null, "horizontal face did not expose the chamber item capability");
 
         FluidStack verticalMelt = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 500);
-        check(top.fill(verticalMelt, IFluidHandler.FluidAction.EXECUTE) == 500
-                && bottom.drain(500, IFluidHandler.FluidAction.EXECUTE).getAmount() == 500,
+        check(top.fill(verticalMelt, FluidTransfer.EXECUTE) == 500
+                && bottom.drain(500, FluidTransfer.EXECUTE).getAmount() == 500,
             "top input or bottom output failed");
-        check(bottom.fill(verticalMelt, IFluidHandler.FluidAction.EXECUTE) == 500
-                && top.drain(500, IFluidHandler.FluidAction.EXECUTE).getAmount() == 500,
+        check(bottom.fill(verticalMelt, FluidTransfer.EXECUTE) == 500
+                && top.drain(500, FluidTransfer.EXECUTE).getAmount() == 500,
             "bottom input or top output failed");
         check(chamber.stagingFluidAmount() == 0, "vertical capability round trips changed the staging amount");
 
         ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        player.setPos(chamber.getBlockPos().getCenter());
+        player.setPos(Vec3.atCenterOf(chamber.getBlockPos()));
         MoldingSessionSnapshot session = chamber.openSession(player, true);
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE));
         ItemStack filledBucket = PlasticraftItems.UNIVERSAL_PLASTIC_MELT_BUCKET.asStack();
@@ -2424,7 +2423,7 @@ public final class PlasticMoldingChamberGameTests {
         helper.getLevel().setBlockAndUpdate(chamber.getBlockPos().above(),
             PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.getDefaultState());
         var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
-        player.setPos(chamber.getBlockPos().getCenter());
+        player.setPos(Vec3.atCenterOf(chamber.getBlockPos()));
         chamber.openMenu(player);
         var menu = (PlasticMoldingChamberMenu) player.containerMenu;
         var id = menu.sessionId();
@@ -2436,15 +2435,15 @@ public final class PlasticMoldingChamberGameTests {
         var fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
         var redMelt = new FluidStack(PlasticMaterial.UNIVERSAL.melt(), 1);
         PlasticMeltColor.set(redMelt, DyeColor.RED);
-        check(fluids.fill(redMelt, IFluidHandler.FluidAction.EXECUTE) == 1 && menu.imprintBaseColor() == DyeColor.RED
+        check(fluids.fill(redMelt, FluidTransfer.EXECUTE) == 1 && menu.imprintBaseColor() == DyeColor.RED
             && menu.pigmentMask() == 0 && chamber.editImprint(player, id, chamber.revision(), pattern, false).accepted(),
             "暂存槽中的红色熔体未独立解锁红色笔画");
-        menu.setCarried(new ItemStack(Items.RED_DYE, 2));
+        menu.setCarried(new ItemStack(Items.DYE.pick(DyeColor.RED), 2));
         check(chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.ADD_PIGMENT, 0).accepted(),
             "颜料罐未接受红色染料");
         check(!chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.ADD_PIGMENT, 0).accepted()
             && menu.getCarried().getCount() == 1, "重复加入的染料被消耗");
-        check(fluids.drain(1, IFluidHandler.FluidAction.EXECUTE).getAmount() == 1
+        check(fluids.drain(1, FluidTransfer.EXECUTE).getAmount() == 1
             && menu.imprintBaseColor() == null, "排空红色熔体后菜单仍提供底色");
         var smoothRed = new ImprintPattern(1, 1, new int[]{0xFFE02A22});
         var smoothBlue = new ImprintPattern(1, 1, new int[]{0xFF314AE4});
@@ -2452,7 +2451,7 @@ public final class PlasticMoldingChamberGameTests {
         check(!chamber.editImprint(player, id, chamber.revision(), smoothBlue, false).accepted(), "仅加入红色染料却能使用蓝色色域");
         int playerSlot = PlasticMoldingChamberMenu.PLAYER_SLOT_START;
         var dyeSlot = menu.getSlot(playerSlot);
-        dyeSlot.set(new ItemStack(Items.BLUE_DYE, 3));
+        dyeSlot.set(new ItemStack(Items.DYE.pick(DyeColor.BLUE), 3));
         check(menu.quickMoveStack(player, playerSlot).isEmpty() && dyeSlot.getItem().getCount() == 2,
             "快捷投入蓝色染料未精确消耗一份并结束快捷移动");
         check(chamber.editImprint(player, id, chamber.revision(), smoothBlue, false).accepted(), "快捷投入染料后蓝色色域仍未解锁");
@@ -2460,9 +2459,12 @@ public final class PlasticMoldingChamberGameTests {
             "再次快捷投入已解锁的蓝色染料消耗了剩余物品");
         var imported = new ImprintPattern(1, 1, new int[]{0x80345678});
         check(!chamber.editImprint(player, id, chamber.revision(), imported, false).accepted(), "颜料不全时接受了自定义颜色");
-        var intermediateDyes = List.of(Items.BLACK_DYE, Items.GRAY_DYE, Items.LIGHT_GRAY_DYE,
-            Items.BROWN_DYE, Items.ORANGE_DYE, Items.YELLOW_DYE, Items.LIME_DYE, Items.GREEN_DYE, Items.CYAN_DYE,
-            Items.LIGHT_BLUE_DYE, Items.PURPLE_DYE, Items.MAGENTA_DYE, Items.PINK_DYE);
+        var intermediateDyes = List.of(Items.DYE.pick(DyeColor.BLACK), Items.DYE.pick(DyeColor.GRAY), Items.DYE.pick(DyeColor.LIGHT_GRAY),
+            Items.DYE.pick(DyeColor.BROWN), Items.DYE.pick(DyeColor.ORANGE),
+                Items.DYE.pick(DyeColor.YELLOW), Items.DYE.pick(DyeColor.LIME),
+                Items.DYE.pick(DyeColor.GREEN), Items.DYE.pick(DyeColor.CYAN),
+            Items.DYE.pick(DyeColor.LIGHT_BLUE), Items.DYE.pick(DyeColor.PURPLE),
+                Items.DYE.pick(DyeColor.MAGENTA), Items.DYE.pick(DyeColor.PINK));
         for (var dye : intermediateDyes) {
             menu.setCarried(new ItemStack(dye));
             check(chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.ADD_PIGMENT, 0).accepted(),
@@ -2473,14 +2475,14 @@ public final class PlasticMoldingChamberGameTests {
         check(menu.effectivePigmentMask() == ImprintPalette.ALL_PIGMENTS
             && chamber.editImprint(player, id, chamber.revision(), imported, false).accepted(), "白色熔体未补齐第十六种颜色");
         check(chamber.editImprint(player, id, chamber.revision(), ImprintPattern.EMPTY, false).accepted()
-            && fluids.drain(1, IFluidHandler.FluidAction.EXECUTE).getAmount() == 1
+            && fluids.drain(1, FluidTransfer.EXECUTE).getAmount() == 1
             && !chamber.editImprint(player, id, chamber.revision(), imported, false).accepted(),
             "排空白色熔体后仍可新增半透明像素");
         fillStagingMelt(chamber, 1);
-        menu.setCarried(new ItemStack(Items.WHITE_DYE));
+        menu.setCarried(new ItemStack(Items.DYE.pick(DyeColor.WHITE)));
         check(chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.ADD_PIGMENT, 0).accepted(),
             "颜料罐未接受最后一份白色染料");
-        check(fluids.drain(1, IFluidHandler.FluidAction.EXECUTE).getAmount() == 1
+        check(fluids.drain(1, FluidTransfer.EXECUTE).getAmount() == 1
             && menu.pigmentMask() == ImprintPalette.ALL_PIGMENTS, "排空熔体后第十六份永久颜料丢失");
         check(chamber.editImprint(player, id, chamber.revision(), imported, true).accepted(), "颜料齐全时无法载入半透明像素");
         var diskSlot = menu.getSlot(PlasticMoldingChamberBlockEntity.DISK_SLOT);
@@ -2518,7 +2520,7 @@ public final class PlasticMoldingChamberGameTests {
         PlasticraftTestData.read(registries, component.saveWithoutMetadata(registries), restoredComponent::loadWithComponents);
         check(restoredComponent.pigmentMask() == ImprintPalette.ALL_PIGMENTS, "单独重载压印组件后未保留十六色颜料");
 
-        player.setPos(controllerPos.getCenter().relative(Direction.NORTH, 2));
+        player.setPos(Vec3.atCenterOf(controllerPos).relative(Direction.NORTH, 2));
         check(level.destroyBlock(componentPos, true) && menu.pigmentMask() == 0, "拆除压印组件后菜单仍提供颜料");
         var componentItem = PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.asStack();
         var drops = level.getEntitiesOfClass(ItemEntity.class, new AABB(componentPos).inflate(1),
@@ -2527,7 +2529,7 @@ public final class PlasticMoldingChamberGameTests {
         var recovered = drops.getFirst().getItem().copy();
         drops.getFirst().discard();
         player.setItemInHand(InteractionHand.MAIN_HAND, recovered);
-        var hit = new BlockHitResult(controllerPos.getCenter().relative(Direction.NORTH, 0.5), Direction.NORTH, controllerPos, false);
+        var hit = new BlockHitResult(Vec3.atCenterOf(controllerPos).relative(Direction.NORTH, 0.5), Direction.NORTH, controllerPos, false);
         check(player.gameMode.useItemOn(player, level, recovered, InteractionHand.MAIN_HAND, hit).consumesAction()
             && level.getBlockState(componentPos).is(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get())
             && menu.pigmentMask() == 0, "重新安装掉落的压印组件后颜料未清空");
@@ -2535,12 +2537,12 @@ public final class PlasticMoldingChamberGameTests {
             && chamber.editImprint(player, id, chamber.revision(), ImprintPattern.EMPTY, true).accepted(), "更换组件后草图丢失或无法清空");
         check(!chamber.editImprint(player, id, chamber.revision(), imported, true).accepted()
             && !chamber.editImprint(player, id, chamber.revision(), smoothRed, true).accepted(), "空组件接受了半透明自定义颜色或红色笔画");
-        menu.setCarried(new ItemStack(Items.RED_DYE));
+        menu.setCarried(new ItemStack(Items.DYE.pick(DyeColor.RED)));
         check(chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.ADD_PIGMENT, 0).accepted()
             && chamber.editImprint(player, id, chamber.revision(), smoothRed, true).accepted()
             && !chamber.editImprint(player, id, chamber.revision(), imported, true).accepted(), "重新加入红色染料后解锁的色域有误");
         var remainingDyes = new ArrayList<>(intermediateDyes);
-        remainingDyes.addAll(List.of(Items.BLUE_DYE, Items.WHITE_DYE));
+        remainingDyes.addAll(List.of(Items.DYE.pick(DyeColor.BLUE), Items.DYE.pick(DyeColor.WHITE)));
         for (var dye : remainingDyes) {
             menu.setCarried(new ItemStack(dye));
             check(chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.ADD_PIGMENT, 0).accepted(),
@@ -2567,35 +2569,35 @@ public final class PlasticMoldingChamberGameTests {
         var pattern = new ImprintPattern(5, 2, new int[]{0, 0, 0, 0, 0, 0, color, 0, color, 0});
         check(!chamber.editImprint(player, id, chamber.revision(), pattern, false).accepted(), "未安装组件时接受了压印草图");
         var pos = chamber.getBlockPos();
-        player.setPos(pos.getCenter().relative(front, 2));
+        player.setPos(Vec3.atCenterOf(pos).relative(front, 2));
         var component = PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.asStack();
         player.setItemInHand(InteractionHand.MAIN_HAND, component);
-        var hit = new BlockHitResult(pos.getCenter().relative(front, 0.5), front, pos, false);
+        var hit = new BlockHitResult(Vec3.atCenterOf(pos).relative(front, 0.5), front, pos, false);
         check(player.gameMode.useItemOn(player, helper.getLevel(), component, InteractionHand.MAIN_HAND, hit).consumesAction()
             && component.isEmpty() && chamber.formingMode() == MoldingFormingMode.IMPRINTING, "从控制器侧面未成功安装压印组件");
         check(helper.getLevel().getBlockState(pos.above()).getValue(PlasticImprintingComponentBlock.FACING) == front,
             "压印组件未对齐下方控制器朝向");
-        PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(MoldingPowerBridge.capacity(), false);
+        PlasticraftTestData.charge(chamber.energyStorage(), MoldingPowerBridge.capacity());
         check(helper.getLevel().getBlockState(pos.above()).getValue(PlasticImprintingComponentBlock.POWERED),
             "成型舱通电后压印组件未亮起");
         assertImprintPlatformSelectionShapes(chamber);
         var fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
-        fluids.fill(melt.copy(), IFluidHandler.FluidAction.EXECUTE);
+        fluids.fill(melt.copy(), FluidTransfer.EXECUTE);
         check(chamber.editImprint(player, id, chamber.revision(), pattern, false).accepted(), "熔体默认色无法绘制");
         check(!chamber.editImprint(player, id, chamber.revision() - 1, ImprintPattern.EMPTY, true).accepted(),
             "过期修订覆盖了已保存的笔画");
         check(!chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.TOGGLE_LOCK, 0).accepted()
             && chamber.stagingFluidAmount() == 1, "熔体不足时压印仍然扣料");
-        fluids.fill(melt.copyWithAmount(2), IFluidHandler.FluidAction.EXECUTE);
+        fluids.fill(melt.copyWithAmount(2), FluidTransfer.EXECUTE);
         check(chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.TOGGLE_LOCK, 0).accepted()
             && chamber.machineState() == PlasticMoldingMachineState.PROCESSING
             && chamber.cycleFormingMode() == MoldingFormingMode.IMPRINTING
             && chamber.stagingFluidAmount() == 1, "压印启动时未按像素扣料或未进入加工态");
-        player.containerMenu.setCarried(new ItemStack(Items.RED_DYE));
+        player.containerMenu.setCarried(new ItemStack(Items.DYE.pick(DyeColor.RED)));
         check(!chamber.editImprint(player, id, chamber.revision(), ImprintPattern.EMPTY, true).accepted()
             && !chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.ADD_PIGMENT, 0).accepted()
             && !chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.TOGGLE_LOCK, 0).accepted()
-            && player.containerMenu.getCarried().is(Items.RED_DYE) && chamber.stagingFluidAmount() == 1,
+            && player.containerMenu.getCarried().is(Items.DYE.pick(DyeColor.RED)) && chamber.stagingFluidAmount() == 1,
             "压印过程中允许修改草图、加颜料或重复扣料");
         var bounds = new AABB(pos).inflate(2);
         var expected = new ImprintPattern(3, 1, new int[]{color, 0, color});
@@ -2622,7 +2624,7 @@ public final class PlasticMoldingChamberGameTests {
                 "贴纸丢失图案边界、透明孔洞、材质或颜色");
             check(chamber.editImprint(player, id, chamber.revision(), pattern, true).accepted(), "无法切换至墙纸类型");
             chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT, ModBlocks.SPACETIME_SUPERCOMPUTER.asStack());
-            fluids.fill(melt.copy(), IFluidHandler.FluidAction.EXECUTE);
+            fluids.fill(melt.copy(), FluidTransfer.EXECUTE);
             check(chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.TOGGLE_LOCK, 0).accepted()
                 && chamber.stagingFluidAmount() == 0, "切换墙纸后压印失败");
             var cycle = chamber.imprintCycle();
@@ -2631,7 +2633,7 @@ public final class PlasticMoldingChamberGameTests {
             var registries = helper.getLevel().registryAccess();
             PlasticraftTestData.read(registries, chamber.saveWithoutMetadata(registries), restored::loadWithComponents);
             check(cycle != null && cycle.equals(restored.imprintCycle()), "重载未保留加速压印快照");
-            fluids.fill(new FluidStack(PlasticMaterial.CLEAR.melt(), 2), IFluidHandler.FluidAction.EXECUTE);
+            fluids.fill(new FluidStack(PlasticMaterial.CLEAR.melt(), 2), FluidTransfer.EXECUTE);
         });
         helper.runAfterDelay(ImprintCycle.DURATION + 1 + 14, () -> {
             check(chamber.isLocked() && helper.getLevel().getEntitiesOfClass(ItemEntity.class, bounds,
@@ -2757,7 +2759,7 @@ public final class PlasticMoldingChamberGameTests {
     private static void assertLockedImprintMenu(
         PlasticMoldingChamberBlockEntity chamber, ServerPlayer player, ImprintPattern pattern, String phase
     ) {
-        player.setPos(chamber.getBlockPos().east(3).getBottomCenter());
+        player.setPos(Vec3.atBottomCenterOf(chamber.getBlockPos().east(3)));
         chamber.openMenu(player);
         if (!(player.containerMenu instanceof PlasticMoldingChamberMenu menu)) {
             throw new PlasticraftTestFailure(phase + "无法打开成型舱菜单");
@@ -2788,7 +2790,7 @@ public final class PlasticMoldingChamberGameTests {
 
     private static void fillStagingMelt(PlasticMoldingChamberBlockEntity chamber, int amount) {
         var melt = new FluidStack(PlasticMaterial.UNIVERSAL.melt(), amount);
-        check(PlasticraftTestData.fluids(chamber.fluidHandler()).fill(melt, IFluidHandler.FluidAction.EXECUTE) == amount,
+        check(PlasticraftTestData.fluids(chamber.fluidHandler()).fill(melt, FluidTransfer.EXECUTE) == amount,
             "暂存槽未收齐本轮熔体");
     }
 
@@ -2836,7 +2838,7 @@ public final class PlasticMoldingChamberGameTests {
     }
 
     private static ItemEntity addItem(ExtendedGameTestHelper helper, BlockPos pos, ItemStack stack) {
-        Vec3 center = pos.getCenter();
+        Vec3 center = Vec3.atCenterOf(pos);
         ItemEntity entity = new ItemEntity(helper.getLevel(), center.x, center.y, center.z, stack);
         helper.getLevel().addFreshEntity(entity);
         return entity;
@@ -2857,7 +2859,7 @@ public final class PlasticMoldingChamberGameTests {
         var printer = PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.getDefaultState();
         helper.getLevel().setBlockAndUpdate(chamber.getBlockPos().above(), printer);
         fillStagingMelt(chamber, chamber.batchFluidCapacity());
-        PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(MoldingPowerBridge.capacity(), false);
+        PlasticraftTestData.charge(chamber.energyStorage(), MoldingPowerBridge.capacity());
         check(chamber.requestLock().accepted() && chamber.cycleFormingMode() == MoldingFormingMode.PRINTING, "安装组件后瓶盖未进入打印");
         for (int i = 0; i < 600 && !chamber.printingDischargeOpen(); i++) {
             tick(chamber, 1);
@@ -2881,7 +2883,8 @@ public final class PlasticMoldingChamberGameTests {
         chamber.inventory().setItem(first, bucket.copy());
         chamber.inventory().setItem(second, bucket.copy());
         tick(chamber, 1);
-        check(chamber.stagingFluidAmount() == 2 * FluidType.BUCKET_VOLUME && PlasticMeltColor.get(chamber.stagingFluid()) == DyeColor.RED
+        check(chamber.stagingFluidAmount() == 2 * FluidInstance.BUCKET_VOLUME
+            && PlasticMeltColor.get(chamber.stagingFluid()) == DyeColor.RED
             && chamber.inventory().getItem(first).is(Items.BUCKET) && chamber.inventory().getItem(second).is(Items.BUCKET),
             "双格同色熔体桶未在同刻注入两桶并分别返还空桶");
         chamber.inventory().setItem(first, ModItems.CAPACITOR.asStack());

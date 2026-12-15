@@ -7,7 +7,6 @@ import net.minecraft.client.particle.SingleQuadParticle;
 import net.minecraft.client.particle.SpriteSet;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.util.LightCoordsUtil;
-import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 
 /** 在逸散原油的出口短暂绘制原版灵魂火贴图。 */
@@ -24,8 +23,8 @@ public final class GaseousOilFlameParticle extends SingleQuadParticle {
         super(level, x, y, z, sprites.first());
         this.hasPhysics = false;
         this.lifetime = 2;
-        float clampedHalfWidth = Mth.clamp((float) halfWidth, 0.16F, 0.34F);
-        float clampedHeightScale = Mth.clamp((float) heightScale, 0.55F, 1.0F);
+        float clampedHalfWidth = Math.clamp((float) halfWidth, 0.16F, 0.34F);
+        float clampedHeightScale = Math.clamp((float) heightScale, 0.55F, 1f);
         this.quadSize = Math.max(clampedHalfWidth, clampedHeightScale * 0.5F);
         this.setSize(this.quadSize * 2.0F, clampedHeightScale * 2.0F);
         this.setPos(x, y + this.quadSize, z);

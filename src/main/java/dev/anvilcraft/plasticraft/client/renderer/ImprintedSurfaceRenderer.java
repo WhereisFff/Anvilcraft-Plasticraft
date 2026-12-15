@@ -1,6 +1,7 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.vertex.SectionBufferBuilder;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.lib.v2.cube.client.CubeSelection;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
@@ -12,13 +13,14 @@ import dev.anvilcraft.plasticraft.molding.imprint.ImprintPlacement;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.data.AtlasIds;
@@ -29,6 +31,7 @@ import net.minecraft.util.context.ContextKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
@@ -46,6 +49,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ExtractLevelRenderStateEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
+import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -105,12 +109,12 @@ public final class ImprintedSurfaceRenderer {
 
     static void renderSection(BlockPos origin, List<ImprintTile> tiles, Map<BlockPos, List<ImprintTile>> nearby, TextureAtlasSprite ink,
                               Function<Identifier, TextureAtlasSprite> materialSprites, BlockStateModelSet models,
-                              BlockAndTintGetter region, Function<ChunkSectionLayer, VertexConsumer> getBuffer) {
+                              BlockAndTintGetter region, Function<ChunkSectionLayer, SectionBufferBuilder> getBuffer) {
         var section = new ImprintCorners.Section(nearby);
         var occlusion = new ImprintOcclusion();
         Map<BlockPos, Host> hosts = new HashMap<>();
-        Map<ChunkSectionLayer, VertexConsumer> layers = new EnumMap<>(ChunkSectionLayer.class);
-        Function<ChunkSectionLayer, VertexConsumer> buffers = layer -> layers.computeIfAbsent(layer, getBuffer);
+        Map<ChunkSectionLayer, SectionBufferBuilder> layers = new EnumMap<>(ChunkSectionLayer.class);
+        Function<ChunkSectionLayer, SectionBufferBuilder> buffers = layer -> layers.computeIfAbsent(layer, getBuffer);
         Map<Identifier, TextureAtlasSprite> materials = new HashMap<>();
         float[] shades = new float[DIRECTIONS.length];
         int[] tints = new int[DIRECTIONS.length];
@@ -182,16 +186,16 @@ public final class ImprintedSurfaceRenderer {
     }
 
     private static int[] lights(BlockAndTintGetter region, BlockPos pos) {
-        int center = LevelRenderer.getLightCoords(region, pos);
+        int center = LightCoordsUtil.getLightCoords(region, pos);
         int[] result = new int[DIRECTIONS.length];
         for (Direction side : DIRECTIONS) {
-            result[side.ordinal()] = LightCoordsUtil.max(center, LevelRenderer.getLightCoords(region, pos.relative(side)));
+            result[side.ordinal()] = LightCoordsUtil.max(center, LightCoordsUtil.getLightCoords(region, pos.relative(side)));
         }
         return result;
     }
 
     static void renderTile(ImprintTile tile, Vec3 offset, TextureAtlasSprite ink, TextureAtlasSprite material,
-                           ImprintCorners.Section section, Function<ChunkSectionLayer, VertexConsumer> buffers,
+                           ImprintCorners.Section section, Function<ChunkSectionLayer, SectionBufferBuilder> buffers,
                            int[] lights, int[] tints, float frontShade, boolean hideBack) {
         Direction front = tile.face();
         float u = ink.getU(0.5f);
@@ -204,7 +208,7 @@ public final class ImprintedSurfaceRenderer {
         for (var edge : section.rim(tile)) {
             var buffer = buffers.apply(inkLayer(edge.color()));
             int tint = ARGB.scaleRGB(edge.color(), frontShade);
-            corners.emit(tile, edge, SURFACE_BIAS, face -> inkFace(buffer, face, offset, tint, u, v, light));
+            corners.emit(tile, edge, SURFACE_BIAS, face -> inkFace(buffer, front, face, offset, tint, u, v, light));
         }
         if (hideBack) {
             return;
@@ -226,12 +230,13 @@ public final class ImprintedSurfaceRenderer {
     }
 
     private static void drawInk(ImprintTile tile, List<ImprintTile.Area> areas, ImprintCorners corners, Vec3 offset,
-                                Function<ChunkSectionLayer, VertexConsumer> buffers, double bias, float shade,
+                                Function<ChunkSectionLayer, SectionBufferBuilder> buffers, double bias, float shade,
                                 int light, float u, float v) {
         for (var area : areas) {
             var buffer = buffers.apply(inkLayer(area.color()));
             int tint = ARGB.scaleRGB(area.color(), shade);
-            corners.front(tile, corners(tile, area, tile.depth() + bias), bias, patch -> inkFace(buffer, patch, offset, tint, u, v, light));
+            corners.front(tile, corners(tile, area, tile.depth() + bias), bias,
+                patch -> inkFace(buffer, tile.face(), patch, offset, tint, u, v, light));
         }
     }
 
@@ -239,10 +244,18 @@ public final class ImprintedSurfaceRenderer {
         return color >>> 24 == 255 ? ChunkSectionLayer.SOLID : ChunkSectionLayer.TRANSLUCENT;
     }
 
-    private static void inkFace(VertexConsumer buffer, Vec3[] corners, Vec3 offset, int tint, float u, float v, int light) {
-        for (Vec3 p : corners) {
-            vertex(buffer, p, offset, tint, u, v, light);
-        }
+    private static void inkFace(
+        SectionBufferBuilder buffer, Direction face, Vec3[] corners, Vec3 offset, int tint, float u, float v, int light
+    ) {
+        long uv = UVPair.pack(u, v);
+        var quad = new BakedQuad(point(corners[0]), point(corners[1]), point(corners[2]), point(corners[3]),
+            uv, uv, uv, uv, face, null);
+        buffer.addFluidQuad((float) offset.x, (float) offset.y, (float) offset.z, quad, tint, 255, light);
+    }
+
+    private static Vector3f point(Vec3 local) {
+        // 区块缓冲区单独量化方块位置，面内坐标保留倒角和壁纸叠层的精度。
+        return new Vector3f(coordinate(local.x, 0), coordinate(local.y, 0), coordinate(local.z, 0));
     }
 
     private static Vec3[] corners(ImprintTile tile, ImprintTile.Area area, double depth) {
@@ -250,37 +263,42 @@ public final class ImprintedSurfaceRenderer {
             tile.point(area.endX(), area.endY(), depth), tile.point(area.endX(), area.y(), depth)};
     }
 
-    private static void materialFace(VertexConsumer buffer, TextureAtlasSprite sprite, Direction face, Vec3[] corners, boolean reverse,
-                                     Vec3 offset, int tint, int light) {
-        var layout = UniversalPlasticShape.TEXTURE_LAYOUT;
-        var region = UniversalPlasticShape.uv(face);
-        for (int i = 0; i < corners.length; i++) {
-            Vec3 p = corners[reverse ? corners.length - 1 - i : i];
-            double u = switch (face) {
-                case NORTH -> 1 - p.x;
-                case EAST -> 1 - p.z;
-                case WEST -> p.z;
-                default -> p.x;
-            };
-            double v = switch (face) {
-                case UP -> p.z;
-                case DOWN -> 1 - p.z;
-                default -> 1 - p.y;
-            };
-            float atlasU = (float) ((region.x() + Math.clamp(u, 0, 1) * region.width()) / layout.atlasWidth());
-            float atlasV = (float) ((region.y() + Math.clamp(v, 0, 1) * region.height()) / layout.atlasHeight());
-            vertex(buffer, p, offset, tint, sprite.getU(atlasU), sprite.getV(atlasV), light);
-        }
+    private static void materialFace(
+        SectionBufferBuilder buffer, TextureAtlasSprite sprite, Direction face, Vec3[] corners, boolean reverse,
+        Vec3 offset, int tint, int light
+    ) {
+        Vec3 a = corners[reverse ? 3 : 0];
+        Vec3 b = corners[reverse ? 2 : 1];
+        Vec3 c = corners[reverse ? 1 : 2];
+        Vec3 d = corners[reverse ? 0 : 3];
+        var quad = new BakedQuad(point(a), point(b), point(c), point(d),
+            materialUv(sprite, face, a), materialUv(sprite, face, b),
+            materialUv(sprite, face, c), materialUv(sprite, face, d), face, null);
+        buffer.addFluidQuad((float) offset.x, (float) offset.y, (float) offset.z, quad, tint, 255, light);
     }
 
-    private static void vertex(VertexConsumer buffer, Vec3 p, Vec3 offset, int tint, float u, float v, int light) {
-        buffer.addVertex(coordinate(p.x, offset.x), coordinate(p.y, offset.y), coordinate(p.z, offset.z))
-            .setColor(tint).setUv(u, v).setLight(light);
+    private static long materialUv(TextureAtlasSprite sprite, Direction face, Vec3 p) {
+        var layout = UniversalPlasticShape.TEXTURE_LAYOUT;
+        var region = UniversalPlasticShape.uv(face);
+        double u = switch (face) {
+            case NORTH -> 1 - p.x;
+            case EAST -> 1 - p.z;
+            case WEST -> p.z;
+            default -> p.x;
+        };
+        double v = switch (face) {
+            case UP -> p.z;
+            case DOWN -> 1 - p.z;
+            default -> 1 - p.y;
+        };
+        float atlasU = (float) ((region.x() + Math.clamp(u, 0, 1) * region.width()) / layout.atlasWidth());
+        float atlasV = (float) ((region.y() + Math.clamp(v, 0, 1) * region.height()) / layout.atlasHeight());
+        return UVPair.pack(sprite.getU(atlasU), sprite.getV(atlasV));
     }
 
     private static @Nullable UseOnContext aim(Minecraft minecraft) {
         var player = minecraft.player;
-        if (player == null || player.isSpectator() || minecraft.screen != null || !minecraft.isWindowActive()) {
+        if (player == null || player.isSpectator() || minecraft.gui.screen() != null || !minecraft.isWindowActive()) {
             clearEntityAim();
             return null;
         }
@@ -346,8 +364,9 @@ public final class ImprintedSurfaceRenderer {
         var hit = new BlockHitResult(context.getClickLocation(), context.getClickedFace(), context.getClickedPos(), context.isInside());
         // 复用原版方块交互包，服务器仍以当前手持物、距离及世界形状决定是否放置。
         var result = minecraft.gameMode.useItemOn(player, context.getHand(), hit);
-        if (swing && result instanceof InteractionResult.Success success && success.swingSource() == InteractionResult.SwingSource.CLIENT) {
-            player.swing(context.getHand());
+        if (swing && result instanceof InteractionResult.Success success
+            && success.swingSource() == InteractionResult.SwingSource.PREDICTED) {
+            player.swing(context.getHand(), SwingAnimation.DEFAULT, false);
         }
     }
 
@@ -397,7 +416,7 @@ public final class ImprintedSurfaceRenderer {
     @SubscribeEvent
     public static void extract(ExtractLevelRenderStateEvent event) {
         var minecraft = Minecraft.getInstance();
-        if (!minecraft.options.hideGui && EntityStickerAim.plasticHit(minecraft)) {
+        if (!minecraft.gui.hud.isHidden() && EntityStickerAim.plasticHit(minecraft)) {
             var preview = ENTITY_AIM.preview(minecraft, event.getCamera().position());
             if (preview != null) {
                 event.getRenderState().setRenderData(PREVIEW, preview);
@@ -406,7 +425,7 @@ public final class ImprintedSurfaceRenderer {
             }
         }
         var context = aim(minecraft);
-        if (context == null || minecraft.options.hideGui || minecraft.player == null) {
+        if (context == null || minecraft.gui.hud.isHidden() || minecraft.player == null) {
             cached = null;
             return;
         }
@@ -425,7 +444,7 @@ public final class ImprintedSurfaceRenderer {
         }
         int color = cached.valid ? 0xFF85EBAB : 0xFFEC5951;
         var geometry = new PlasticRenderGeometry();
-        VertexConsumer lines = geometry.getBuffer(RenderTypes.lines());
+        VertexConsumer lines = geometry.getBuffer(RenderTypes.linesTranslucentNoDepthWrite());
         Vec3 offset = Vec3.atLowerCornerOf(frame.pos()).subtract(event.getCamera().position());
         double endX = frame.x() + pattern.width();
         double endY = frame.y() + pattern.height();

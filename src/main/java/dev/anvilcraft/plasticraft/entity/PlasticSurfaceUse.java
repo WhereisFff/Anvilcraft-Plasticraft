@@ -21,6 +21,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.MinecartItem;
 import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.item.StandingAndWallBlockItem;
+import net.minecraft.world.item.component.TypedEntityData;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
@@ -58,8 +59,8 @@ public final class PlasticSurfaceUse extends UseOnContext {
             return null;
         }
         if (stack.getItem() instanceof SpawnEggItem) {
-            EntityType<?> type = SpawnEggItem.getType(stack);
-            if (type == null || !level.getBlockState(target).canBeReplaced()) {
+            EntityType<?> type = TypedEntityData.getType(stack);
+            if (type == null || !type.canSpawn(level) || !level.getBlockState(target).canBeReplaced()) {
                 return null;
             }
             Vec3 spawn = Vec3.atBottomCenterOf(target);

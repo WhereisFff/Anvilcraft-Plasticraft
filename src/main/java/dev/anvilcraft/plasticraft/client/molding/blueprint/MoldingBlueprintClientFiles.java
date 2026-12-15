@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.client.molding.blueprint;
 
+import com.mojang.blaze3d.Blaze3D;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.gui.screen.PlasticMoldingChamberScreen;
 import dev.anvilcraft.plasticraft.inventory.PlasticMoldingChamberMenu;
@@ -16,7 +17,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Util;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
@@ -54,7 +54,7 @@ public final class MoldingBlueprintClientFiles {
         boolean openFolder
     ) {
         var minecraft = Minecraft.getInstance();
-        if (!(minecraft.screen instanceof PlasticMoldingChamberScreen screen)
+        if (!(minecraft.gui.screen() instanceof PlasticMoldingChamberScreen screen)
             || !(player.containerMenu instanceof PlasticMoldingChamberMenu menu)
             || !menu.isForChamber(chamberPos) || !menu.sessionId().equals(sessionId)) {
             return;
@@ -78,7 +78,7 @@ public final class MoldingBlueprintClientFiles {
                 if (!fileId.isEmpty()) {
                     export(exports, fileId, text);
                 }
-                Util.getPlatform().openFile(imports.toFile());
+                Blaze3D.openPath(imports);
                 return;
             }
             int remaining = MoldingBlueprintLibrary.MAX_LIBRARY_FILES - menu.blueprints().size();
@@ -93,7 +93,7 @@ public final class MoldingBlueprintClientFiles {
                 }
             }
             CompletableFuture.supplyAsync(() -> scan(imports, known, remaining)).whenCompleteAsync((batch, error) -> {
-                if (request != scanId || minecraft.screen != screen || player.containerMenu != menu
+                if (request != scanId || minecraft.gui.screen() != screen || player.containerMenu != menu
                     || !menu.sessionId().equals(sessionId)) {
                     return;
                 }
@@ -174,7 +174,7 @@ public final class MoldingBlueprintClientFiles {
             message.append("\n").append(Component.translatable(MESSAGE + "import_more"));
         }
         int next = last;
-        minecraft.setScreen(new ConfirmScreen(accepted -> {
+        minecraft.gui.setScreen(new ConfirmScreen(accepted -> {
             if (minecraft.player == null || minecraft.player.containerMenu != menu || !menu.sessionId().equals(sessionId)) {
                 return;
             }
@@ -182,7 +182,7 @@ public final class MoldingBlueprintClientFiles {
                 confirm(minecraft, screen, menu, sessionId, target, batch, next);
                 return;
             }
-            minecraft.setScreen(screen);
+            minecraft.gui.setScreen(screen);
             if (accepted) {
                 ClientPacketDistributor.sendToServer(new MoldingBlueprintUploadPacket(menu.chamberPos(), sessionId,
                     batch.models().stream().map(Candidate::model).toList()));
@@ -194,9 +194,9 @@ public final class MoldingBlueprintClientFiles {
             public void tick() {
                 super.tick();
                 if (minecraft.player == null || minecraft.player.containerMenu != menu) {
-                    minecraft.setScreen(null);
+                    minecraft.gui.setScreen(null);
                 } else if (!menu.sessionId().equals(sessionId)) {
-                    minecraft.setScreen(screen);
+                    minecraft.gui.setScreen(screen);
                 } else if (menu.writable() && ++this.ticks % 20 == 0) {
                     ClientPacketDistributor.sendToServer(new MoldingHeartbeatPacket(menu.chamberPos(), sessionId, menu.revision()));
                 }

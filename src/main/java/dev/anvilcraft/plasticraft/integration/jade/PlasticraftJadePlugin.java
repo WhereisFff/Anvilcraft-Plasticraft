@@ -27,7 +27,7 @@ import snownee.jade.api.WailaPlugin;
 public final class PlasticraftJadePlugin implements IWailaPlugin {
     @Override
     public void register(IWailaCommonRegistration registration) {
-        registration.blockOperations().pick(ModBlocks.BIG_RED_BUTTON.getKey());
+        registration.blockOperations().pick(ModBlocks.BIG_RED_BUTTON.key());
         registration.registerEntityDataProvider(PlasticEntityProvider.INSTANCE, AbstractPlasticEntity.class);
         registration.registerEntityDataProvider(BondedEntityProvider.INSTANCE, Entity.class);
         registration.registerBlockDataProvider(BondedBlockProvider.INSTANCE, Block.class);

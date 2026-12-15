@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:fast_cooking/harden_magnetic_resin_anvil"
+        "recipes": "anvilcraftplasticraft:fast_cooking/harden_magnetic_resin_anvil"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

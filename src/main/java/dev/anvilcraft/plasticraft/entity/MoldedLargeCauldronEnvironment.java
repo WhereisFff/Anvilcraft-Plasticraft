@@ -4,6 +4,7 @@ import dev.anvilcraft.plasticraft.block.IgnitedFluidEffects;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.UniversalPlasticMeltBlockEntity;
 import dev.anvilcraft.plasticraft.entity.collision.BondedPlasticShapeIndex;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.dubhe.anvilcraft.AnvilCraft;
@@ -27,11 +28,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
+import net.neoforged.neoforge.fluids.FluidInstance;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidType;
-import net.neoforged.neoforge.fluids.FluidUtil;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.fluids.capability.wrappers.BucketPickupHandlerWrapper;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import net.neoforged.neoforge.transfer.fluid.FluidUtil;
+import net.neoforged.neoforge.transfer.transaction.Transaction;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -63,17 +64,18 @@ public final class MoldedLargeCauldronEnvironment {
             if (fluid.isEmpty() || !fluid.isSource() || !(state.getBlock() instanceof BucketPickup pickup)) {
                 continue;
             }
-            FluidStack bucket = new FluidStack(fluid.getType(), FluidType.BUCKET_VOLUME);
             if (level.getBlockEntity(pos) instanceof UniversalPlasticMeltBlockEntity melt) {
-                // 默认取桶包装只保留流体类型，预检和执行都要带上源方块的颜色。
+                // 原版流体状态不携带染色组件，必须在移除熔体方块前构造带色的流体资源。
+                FluidStack bucket = new FluidStack(fluid.getType(), FluidInstance.BUCKET_VOLUME);
                 PlasticMeltColor.set(bucket, melt.getColor());
-                if (handler.fill(bucket, IFluidHandler.FluidAction.SIMULATE) == bucket.getAmount()
-                    && !pickup.pickupBlock(null, level, pos, state).isEmpty()) {
-                    handler.fill(bucket, IFluidHandler.FluidAction.EXECUTE);
+                try (var tx = Transaction.openRoot()) {
+                    if (handler.insert(FluidResource.of(bucket), bucket.getAmount(), tx) == bucket.getAmount()
+                        && !pickup.pickupBlock(null, level, pos, state).isEmpty()) {
+                        tx.commit();
+                    }
                 }
             } else {
-                IFluidHandler source = new BucketPickupHandlerWrapper(null, pickup, level, pos);
-                FluidUtil.tryFluidTransfer(handler, source, bucket, true);
+                FluidUtil.tryPickupFluid(handler, null, level, pos, null);
             }
         }
     }
@@ -124,7 +126,7 @@ public final class MoldedLargeCauldronEnvironment {
                     if (fluid.is(ModFluids.EXP_FLUID.get())) {
                         experience = fluid;
                     }
-                    if (water.isEmpty() && entity.canFluidExtinguish(fluid.getFluidType())) {
+                    if (water.isEmpty() && entity.canFluidExtinguish(fluid.getFluid())) {
                         water = fluid;
                     }
                 }
@@ -142,10 +144,10 @@ public final class MoldedLargeCauldronEnvironment {
                     fluids = pot.getMoldedFluidHandler().copyFluids();
                 }
             } else if (!experience.isEmpty() && entity instanceof Player player) {
-                int buckets = Math.min(9, experience.getAmount() / FluidType.BUCKET_VOLUME);
+                int buckets = Math.min(9, experience.getAmount() / FluidInstance.BUCKET_VOLUME);
                 if (buckets > 0) {
-                    int used = consume(pot, experience, buckets * FluidType.BUCKET_VOLUME);
-                    player.giveExperiencePoints(used / FluidType.BUCKET_VOLUME * AnvilCraft.CONFIG.world.expFluidXpPerBlock);
+                    int used = consume(pot, experience, buckets * FluidInstance.BUCKET_VOLUME);
+                    player.giveExperiencePoints(used / FluidInstance.BUCKET_VOLUME * AnvilCraft.CONFIG.world.expFluidXpPerBlock);
                     fluids = pot.getMoldedFluidHandler().copyFluids();
                 }
             } else if (!experience.isEmpty() && entity instanceof ItemEntity item) {
@@ -160,7 +162,7 @@ public final class MoldedLargeCauldronEnvironment {
     }
 
     private static int consume(UniversalPlasticEntity pot, FluidStack layer, int amount) {
-        return pot.getMoldedFluidHandler().drain(layer.copyWithAmount(amount), IFluidHandler.FluidAction.EXECUTE).getAmount();
+        return pot.getMoldedFluidHandler().drain(layer.copyWithAmount(amount), FluidTransfer.EXECUTE).getAmount();
     }
 
     private static void repairInputs(UniversalPlasticEntity pot, ServerLevel level) {

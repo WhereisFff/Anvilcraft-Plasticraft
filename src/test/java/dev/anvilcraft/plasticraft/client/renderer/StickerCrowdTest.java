@@ -117,7 +117,7 @@ class StickerCrowdTest {
         double depth = 12 + second * (intersect ? 0.25 : 3);
         pose.translate((lane % 4 - 1.5) * 0.2 * depth, (lane / 4 - 1.5) * 0.2 * depth, -depth);
         if (second != 0) {
-            pose.mulPose(Axis.YP.rotationDegrees(27));
+            pose.rotate(Axis.YP.rotationDegrees(27));
         }
         pose.translate(-0.5, -0.5, -0.5);
     }

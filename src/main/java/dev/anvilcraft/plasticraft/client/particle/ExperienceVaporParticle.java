@@ -5,7 +5,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleProvider;
 import net.minecraft.client.particle.SingleQuadParticle;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.data.AtlasIds;
 import net.minecraft.resources.Identifier;
@@ -19,7 +18,7 @@ public final class ExperienceVaporParticle extends SingleQuadParticle {
     private static final Identifier TEXTURE = Identifier.withDefaultNamespace(
         "textures/entity/experience/experience_orb.png"
     );
-    private static final Layer RENDER_TYPE = new Layer(true, TEXTURE, RenderPipelines.TRANSLUCENT_PARTICLE);
+    private static final Layer RENDER_TYPE = new Layer(true, TEXTURE, Layer.TRANSLUCENT.pipelineProvider());
 
     private final float u0;
     private final float u1;

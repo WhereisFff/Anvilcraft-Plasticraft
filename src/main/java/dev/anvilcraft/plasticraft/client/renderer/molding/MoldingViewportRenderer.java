@@ -1,23 +1,24 @@
 package dev.anvilcraft.plasticraft.client.renderer.molding;
 
 import com.mojang.blaze3d.ProjectionType;
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.ColorTargetState;
-import com.mojang.blaze3d.pipeline.DepthStencilState;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.TextureTarget;
-import com.mojang.blaze3d.platform.CompareOp;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.molding.scene.EditorDrawPhase;
 import dev.anvilcraft.plasticraft.client.molding.scene.EditorDrawState;
@@ -27,37 +28,45 @@ import dev.anvilcraft.plasticraft.client.molding.scene.EditorVertex;
 import dev.anvilcraft.plasticraft.client.molding.scene.PrintingViewportScene;
 import dev.anvilcraft.plasticraft.client.molding.scene.ViewportFrame;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticBlockModel;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.Plastic3DPrintingComponentRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.PlasticMoldingChamberRenderer;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingPrinterMotion;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.ProjectionMatrixBuffer;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.client.renderer.Sheets;
+import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.oit.OitStage;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.DebugPrimitiveRenderPipelineVariant;
 import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.util.ARGB;
 import net.minecraft.util.LightCoordsUtil;
 import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+import org.jspecify.annotations.Nullable;
 
 import java.util.EnumMap;
-import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.OptionalDouble;
-import java.util.OptionalInt;
 
 /** 在离屏颜色与深度附件中绘制成型视口，按阶段缓存静态顶点。 */
 public final class MoldingViewportRenderer implements MoldingViewportBackend {
-    private static final int BLOCK_BUFFER_CAPACITY = 786432;
+    private final SubmitNodeStorage nodes = new SubmitNodeStorage();
+    private @Nullable ViewportTransparency transparency;
+    private int maxIndexCount;
     private final Map<EditorDrawPhase, CachedBuffer> buffers = new EnumMap<>(EditorDrawPhase.class);
     private static final Map<EditorDrawState, RenderPipeline> PIPELINES = new EnumMap<>(EditorDrawState.class);
     private final ProjectionMatrixBuffer projection = new ProjectionMatrixBuffer("Plastic molding viewport");
@@ -65,50 +74,44 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
     static {
         for (EditorDrawState state : EditorDrawState.values()) {
             boolean solid = isSolid(state);
-            var builder = RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
+            var builder = RenderPipelines.debugPrimitive(new RenderPipelines.DebugPrimitiveParameters(
+                    DebugPrimitiveRenderPipelineVariant.QUADS, null)).toBuilder()
                 .withLocation(AnvilcraftPlasticraft.of("pipeline/editor_" + state.name().toLowerCase(Locale.ROOT)))
-                .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS)
                 .withCull(state == EditorDrawState.OPAQUE)
                 .withColorTargetState(solid ? ColorTargetState.DEFAULT : new ColorTargetState(BlendFunction.TRANSLUCENT));
             if (state == EditorDrawState.ALWAYS_VISIBLE) {
                 builder.withDepthStencilState(Optional.empty());
             } else {
-                builder.withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, solid));
+                builder.withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, solid));
             }
             PIPELINES.put(state, builder.build());
         }
     }
 
     public static void register(RegisterRenderPipelinesEvent event) {
-        PIPELINES.values().forEach(event::registerPipeline);
+        PIPELINES.values().forEach(pipeline -> event.registerStaticPipeline(pipeline, RenderPassLayouts.COLOR_DEPTH));
     }
-    private final ByteBufferBuilder blockBuffer = new ByteBufferBuilder(BLOCK_BUFFER_CAPACITY);
-    private final ByteBufferBuilder translucentBuffer = new ByteBufferBuilder(Sheets.translucentBlockSheet().bufferSize());
-    private final MultiBufferSource.BufferSource blockBuffers = MultiBufferSource.immediateWithBuffers(
-        new LinkedHashMap<>(Map.of(Sheets.translucentBlockSheet(), this.translucentBuffer)), this.blockBuffer
-    );
-    // 模型的透明方块面与熔体共用批次，让上传时的面排序也能比较玻璃和液面。
-    private final MultiBufferSource modelBuffers = type -> this.blockBuffers.getBuffer(
-        type == Sheets.translucentBlockItemSheet() ? Sheets.translucentBlockSheet() : type
-    );
+
     private final MoldingViewportTargetLifecycle<TextureTarget> targetLifecycle =
         new MoldingViewportTargetLifecycle<>(new MoldingViewportTargetLifecycle.Adapter<>() {
             @Override
             public TextureTarget create(int width, int height) {
-                return new TextureTarget("Plastic molding viewport", width, height, true);
+                return new TextureTarget("Plastic molding viewport", width, height, GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
             }
 
             @Override
             public void resize(TextureTarget target, int width, int height) {
+                releaseTransparency();
                 target.resize(width, height);
             }
 
             @Override
             public void release(TextureTarget target) {
+                releaseTransparency();
                 target.destroyBuffers();
             }
         });
-    private EditorSceneMesh uploadedMesh;
+    private @Nullable EditorSceneMesh uploadedMesh;
     private boolean closed;
 
     public MoldingViewportRenderer() {
@@ -126,26 +129,39 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
     public void updateMesh(EditorSceneMesh mesh) {
         requireOpen();
         RenderSystem.assertOnRenderThread();
-        if (this.uploadedMesh == mesh) return;
+        if (this.uploadedMesh == mesh) {
+            return;
+        }
+        this.uploadedMesh = null;
         Map<EditorDrawPhase, EditorScenePart> replacements = new EnumMap<>(EditorDrawPhase.class);
-        for (EditorScenePart part : mesh.parts()) replacements.put(part.phase(), part);
+        for (EditorScenePart part : mesh.parts()) {
+            replacements.put(part.phase(), part);
+        }
         this.buffers.entrySet().removeIf(entry -> {
-            if (replacements.containsKey(entry.getKey())) return false;
+            if (replacements.containsKey(entry.getKey())) {
+                return false;
+            }
             entry.getValue().close();
             return true;
         });
         for (Map.Entry<EditorDrawPhase, EditorScenePart> entry : replacements.entrySet()) {
             CachedBuffer current = this.buffers.get(entry.getKey());
             EditorScenePart replacement = entry.getValue();
-            if (current != null && current.part == replacement) continue;
+            if (current != null && current.part == replacement) {
+                continue;
+            }
             long fingerprint = fingerprint(replacement);
             if (current != null && current.fingerprint == fingerprint) {
                 current.part = replacement;
                 continue;
             }
-            if (current != null) current.close();
-            this.buffers.put(entry.getKey(), upload(replacement, fingerprint));
+            var uploaded = upload(replacement, fingerprint);
+            this.buffers.put(entry.getKey(), uploaded);
+            if (current != null) {
+                current.close();
+            }
         }
+        this.maxIndexCount = this.buffers.values().stream().mapToInt(batch -> batch.indexCount).max().orElse(0);
         this.uploadedMesh = mesh;
     }
 
@@ -158,72 +174,108 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
             "Viewport target was not allocated"
         );
         this.updateMesh(frame.scene());
-        var encoder = RenderSystem.getDevice().createCommandEncoder();
-        encoder.clearColorAndDepthTextures(target.getColorTexture(), frame.clearColor(), target.getDepthTexture(), 1);
-        var previousColor = RenderSystem.outputColorTextureOverride;
-        var previousDepth = RenderSystem.outputDepthTextureOverride;
-        RenderSystem.outputColorTextureOverride = target.getColorTextureView();
-        RenderSystem.outputDepthTextureOverride = target.getDepthTextureView();
+        var gameRenderer = Minecraft.getInstance().gameRenderer;
+        boolean oit = gameRenderer.useImprovedTransparency();
+        if (oit && this.transparency == null) {
+            this.transparency = new ViewportTransparency(target.width, target.height);
+        } else if (!oit) {
+            releaseTransparency();
+        }
+        this.nodes.setUseImprovedTransparency(oit);
+        RenderSystem.getDevice().createCommandEncoder().clearColorAndDepthTextures(
+            Objects.requireNonNull(target.getColorTexture()), ARGB.vector4fFromARGB32(frame.clearColor()),
+            Objects.requireNonNull(target.getDepthTexture()), 0);
         RenderSystem.backupProjectionMatrix();
         var modelView = RenderSystem.getModelViewStack();
         modelView.pushMatrix();
         try {
             modelView.identity();
-            Matrix4f projectionMatrix = frame.transform().projectionMatrix();
-            if (RenderSystem.getDevice().isZZeroToOne()) {
-                projectionMatrix = new Matrix4f().translation(0, 0, 0.5f).scale(1, 1, 0.5f).mul(projectionMatrix);
-            }
+            var transform = frame.transform();
+            Matrix4f projectionMatrix = reversedProjection(transform.projectionMatrix(),
+                RenderSystem.getDevice().getDeviceInfo().isZZeroToOne());
             RenderSystem.setProjectionMatrix(this.projection.getBuffer(projectionMatrix),
-                frame.transform().perspective() ? ProjectionType.PERSPECTIVE : ProjectionType.ORTHOGRAPHIC);
+                transform.perspective() ? ProjectionType.PERSPECTIVE : ProjectionType.ORTHOGRAPHIC);
+            var view = transform.viewMatrix();
+            final var uniforms = RenderSystem.getDynamicUniforms().writeTransform(view, new Vector4f(1), new Vector3f(), new Matrix4f());
             PoseStack pose = new PoseStack();
-            pose.mulPose(frame.transform().viewMatrix());
-            var transform = RenderSystem.getDynamicUniforms().writeTransform(frame.transform().viewMatrix(),
-                new Vector4f(1), new Vector3f(), new Matrix4f());
-            drawScene(target, transform, true);
+            pose.mulPose(view);
+            var models = new PlasticRenderGeometry();
             if (frame.controllerState() != null) {
-                renderController(frame, pose);
+                renderController(frame, pose, models);
             }
             if (frame.printingScene() != null) {
-                renderPrinterOpaque(frame, pose);
+                renderPrinterOpaque(frame, pose, models);
             }
-            this.blockBuffers.endBatch();
-            drawScene(target, transform, false);
+            models.submit(new PoseStack(), this.nodes, gameRenderer.gameRenderState().levelRenderState.cameraRenderState);
+            var indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+            indices.requestIndexCount(this.maxIndexCount);
+            try (var features = gameRenderer.featureRenderDispatcher().prepareFrame(this.nodes)) {
+                indices.resizeToRequestedIndexCount();
+                try (var pass = colorPass(target)) {
+                    drawScene(pass, uniforms, EditorDrawState.OPAQUE, null);
+                    drawScene(pass, uniforms, EditorDrawState.DOUBLE_SIDED, null);
+                    features.executeSolid(pass);
+                    if (this.transparency == null) {
+                        features.executeTranslucent(pass);
+                        drawScene(pass, uniforms, EditorDrawState.TRANSLUCENT, null);
+                        drawScene(pass, uniforms, EditorDrawState.ALWAYS_VISIBLE, null);
+                    }
+                }
+                if (this.transparency != null) {
+                    this.transparency.render(target, (pass, stage) -> {
+                        features.executeOit(stage, pass);
+                        drawScene(pass, uniforms, EditorDrawState.TRANSLUCENT, stage);
+                    });
+                    try (var pass = colorPass(target)) {
+                        drawScene(pass, uniforms, EditorDrawState.ALWAYS_VISIBLE, null);
+                    }
+                }
+            }
         } finally {
             modelView.popMatrix();
             RenderSystem.restoreProjectionMatrix();
-            RenderSystem.outputColorTextureOverride = previousColor;
-            RenderSystem.outputDepthTextureOverride = previousDepth;
         }
+    }
+
+    // 拾取与投影共用标准裁剪坐标，只在提交图形设备前反转深度。
+    static Matrix4f reversedProjection(Matrix4f projection, boolean zeroToOne) {
+        return zeroToOne
+            ? new Matrix4f().translation(0, 0, 0.5f).scale(1, 1, -0.5f).mul(projection)
+            : new Matrix4f().scaling(1, 1, -1).mul(projection);
+    }
+
+    private static RenderPass colorPass(TextureTarget target) {
+        return RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+            () -> "Plastic molding viewport", RenderPassLayouts.COLOR_DEPTH,
+            Objects.requireNonNull(target.getColorTextureView()), Objects.requireNonNull(target.getDepthTextureView()));
     }
 
     private static boolean isSolid(EditorDrawState state) {
         return state == EditorDrawState.OPAQUE || state == EditorDrawState.DOUBLE_SIDED;
     }
 
-    private void drawScene(TextureTarget target, GpuBufferSlice transform, boolean solid) {
-        int maxIndexCount = this.buffers.entrySet().stream()
-            .filter(entry -> isSolid(entry.getKey().drawState()) == solid)
-            .mapToInt(entry -> entry.getValue().indexCount).max().orElse(0);
-        if (maxIndexCount == 0) {
-            return;
-        }
-        var indices = RenderSystem.getSequentialBuffer(VertexFormat.Mode.QUADS);
-        var indexBuffer = indices.getBuffer(maxIndexCount);
-        var encoder = RenderSystem.getDevice().createCommandEncoder();
-        try (var pass = encoder.createRenderPass(() -> "Plastic molding mesh", target.getColorTextureView(),
-                OptionalInt.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
-            for (EditorDrawPhase phase : EditorDrawPhase.values()) {
-                var batch = this.buffers.get(phase);
-                if (batch == null || isSolid(phase.drawState()) != solid) {
-                    continue;
-                }
-                pass.setPipeline(PIPELINES.get(phase.drawState()));
-                RenderSystem.bindDefaultUniforms(pass);
-                pass.setUniform("DynamicTransforms", transform);
-                pass.setVertexBuffer(0, batch.buffer);
-                pass.setIndexBuffer(indexBuffer, indices.type());
-                pass.drawIndexed(0, 0, batch.indexCount, 1);
+    private void drawScene(RenderPass pass, GpuBufferSlice transform, EditorDrawState state, @Nullable OitStage stage) {
+        var pipeline = stage == null ? PIPELINES.get(state) : RenderPipelines.debugPrimitive(
+            new RenderPipelines.DebugPrimitiveParameters(DebugPrimitiveRenderPipelineVariant.QUADS, stage));
+        var indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+        for (var entry : this.buffers.entrySet()) {
+            if (entry.getKey().drawState() != state) {
+                continue;
             }
+            final var batch = entry.getValue();
+            pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
+            RenderSystem.bindDefaultUniforms(pass);
+            pass.setUniform("DynamicTransforms", transform);
+            pass.setVertexBuffer(0, batch.buffer.slice());
+            pass.setIndexBuffer(indices.getBuffer(), indices.type());
+            pass.drawIndexed(batch.indexCount, 1, 0, 0, 0);
+        }
+    }
+
+    private void releaseTransparency() {
+        if (this.transparency != null) {
+            this.transparency.close();
+            this.transparency = null;
         }
     }
 
@@ -232,7 +284,8 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         requireOpen();
         TextureTarget target = this.targetLifecycle.target();
         if (target != null) {
-            graphics.blit(target.getColorTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR),
+            graphics.blit(Objects.requireNonNull(target.getColorTextureView()),
+                RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR),
                 x, y, x + width, y + height, 0, 1, 1, 0);
         }
     }
@@ -251,8 +304,6 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         this.closed = true;
         releaseBuffers();
         this.targetLifecycle.close();
-        this.blockBuffer.close();
-        this.translucentBuffer.close();
         this.projection.close();
         MoldingViewportResources.INSTANCE.unregister(this);
     }
@@ -272,7 +323,7 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         if (this.closed) throw new IllegalStateException("Viewport backend is closed");
     }
 
-    private void renderController(ViewportFrame frame, PoseStack rootPose) {
+    private void renderController(ViewportFrame frame, PoseStack rootPose, PlasticRenderGeometry models) {
         PoseStack pose = copyPose(rootPose);
         Vector3d controllerOrigin = Objects.requireNonNull(frame.controllerOrigin());
         pose.translate(controllerOrigin.x, controllerOrigin.y, controllerOrigin.z);
@@ -280,13 +331,14 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         PlasticBlockModel.render(
             frame.controllerState(),
             pose,
-            this.modelBuffers,
+            type -> models.getBuffer(type == Sheets.translucentBlockItemSheet()
+                ? RenderTypes.entityTranslucentCull(TextureAtlas.LOCATION_BLOCKS) : type),
             frame.controllerLight(),
             OverlayTexture.NO_OVERLAY
         );
     }
 
-    private void renderPrinterOpaque(ViewportFrame frame, PoseStack rootPose) {
+    private void renderPrinterOpaque(ViewportFrame frame, PoseStack rootPose, PlasticRenderGeometry models) {
         PrintingViewportScene scene = Objects.requireNonNull(frame.printingScene());
         Vector3d componentOrigin = scene.controllerOrigin().add(0.0D, 16.0D, 0.0D);
         PoseStack componentPose = copyPose(rootPose);
@@ -295,7 +347,8 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         PlasticBlockModel.render(
             scene.componentState(),
             componentPose,
-            this.modelBuffers,
+            type -> models.getBuffer(type == Sheets.translucentBlockItemSheet()
+                ? RenderTypes.entityTranslucentCull(TextureAtlas.LOCATION_BLOCKS) : type),
             scene.packedLight(),
             OverlayTexture.NO_OVERLAY
         );
@@ -303,51 +356,51 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
             scene.componentState(),
             scene.componentFluid(),
             componentPose,
-            this.blockBuffers,
+            models,
             scene.packedLight()
         );
 
         renderPrinterModel(
-            rootPose, scene, PlasticMoldingChamberRenderer.PRINTER_GUI_MODEL,
+            rootPose, models, PlasticMoldingChamberRenderer.PRINTER_GUI_MODEL,
             PlasticMoldingChamberRenderer.PRINTER_MODEL_ORIGIN,
-            scene.packedLight(), Sheets.cutoutBlockSheet()
+            scene.packedLight(), RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS)
         );
         MoldingVec3 head = scene.headPosition();
         MoldingVec3 movement = head.subtract(MoldingPrinterMotion.DEFAULT_POSITION);
         MoldingVec3 modelOrigin = PlasticMoldingChamberRenderer.PRINTER_MODEL_ORIGIN;
         renderPrinterModel(
-            rootPose, scene, PlasticMoldingChamberRenderer.PRINTER_Y_MODEL,
+            rootPose, models, PlasticMoldingChamberRenderer.PRINTER_Y_MODEL,
             modelOrigin.add(new MoldingVec3(0.0D, movement.y(), 0.0D)),
-            scene.packedLight(), Sheets.cutoutBlockSheet()
+            scene.packedLight(), RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS)
         );
         renderPrinterModel(
-            rootPose, scene, PlasticMoldingChamberRenderer.PRINTER_X_MODEL,
+            rootPose, models, PlasticMoldingChamberRenderer.PRINTER_X_MODEL,
             modelOrigin.add(new MoldingVec3(movement.x(), movement.y(), 0.0D)),
-            scene.packedLight(), Sheets.cutoutBlockSheet()
+            scene.packedLight(), RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS)
         );
         renderPrinterModel(
-            rootPose, scene, PlasticMoldingChamberRenderer.PRINTER_Z_MODEL,
-            modelOrigin.add(movement), scene.packedLight(), Sheets.cutoutBlockSheet()
+            rootPose, models, PlasticMoldingChamberRenderer.PRINTER_Z_MODEL,
+            modelOrigin.add(movement), scene.packedLight(), RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS)
         );
         renderPrinterModel(
-            rootPose, scene, PlasticMoldingChamberRenderer.PRINTER_Z_EYE_MODEL,
-            modelOrigin.add(movement), LightCoordsUtil.pack(15, 0), Sheets.cutoutBlockSheet()
+            rootPose, models, PlasticMoldingChamberRenderer.PRINTER_Z_EYE_MODEL,
+            modelOrigin.add(movement), LightCoordsUtil.pack(15, 0), RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS)
         );
         renderPrinterModel(
-            rootPose, scene, PlasticMoldingChamberRenderer.PRINTER_DOOR_LEFT_MODEL,
+            rootPose, models, PlasticMoldingChamberRenderer.PRINTER_DOOR_LEFT_MODEL,
             modelOrigin.add(new MoldingVec3(scene.doorProgress() * 16.0D, 0.0D, 0.0D)),
-            scene.packedLight(), Sheets.cutoutBlockSheet()
+            scene.packedLight(), RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS)
         );
         renderPrinterModel(
-            rootPose, scene, PlasticMoldingChamberRenderer.PRINTER_DOOR_RIGHT_MODEL,
+            rootPose, models, PlasticMoldingChamberRenderer.PRINTER_DOOR_RIGHT_MODEL,
             modelOrigin.add(new MoldingVec3(scene.doorProgress() * -16.0D, 0.0D, 0.0D)),
-            scene.packedLight(), Sheets.cutoutBlockSheet()
+            scene.packedLight(), RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS)
         );
     }
 
     private void renderPrinterModel(
         PoseStack rootPose,
-        PrintingViewportScene scene,
+        PlasticRenderGeometry models,
         PlasticBlockModel location,
         MoldingVec3 origin,
         int packedLight,
@@ -359,7 +412,7 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         pose.scale(16.0F, 16.0F, 16.0F);
         PlasticBlockModel.render(
             pose.last(),
-            this.blockBuffers.getBuffer(renderType),
+            models.getBuffer(renderType),
             model,
             1.0F,
             1.0F,
@@ -376,15 +429,18 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
     }
 
     private static CachedBuffer upload(EditorScenePart part, long fingerprint) {
-        BufferBuilder builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        for (int index : part.indices()) {
-            EditorVertex vertex = part.vertices().get(index);
-            builder.addVertex(vertex.x(), vertex.y(), vertex.z()).setColor(vertex.color());
-        }
-        try (MeshData mesh = builder.buildOrThrow()) {
-            GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> "Molding " + part.phase(),
-                GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer());
-            return new CachedBuffer(part, fingerprint, buffer, mesh.drawState().indexCount());
+        int[] indices = part.indices();
+        try (var memory = new ByteBufferBuilder(indices.length * DefaultVertexFormat.POSITION_COLOR.getVertexSize())) {
+            var builder = new BufferBuilder(memory, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_COLOR);
+            for (int index : indices) {
+                EditorVertex vertex = part.vertices().get(index);
+                builder.addVertex(vertex.x(), vertex.y(), vertex.z()).setColor(vertex.color());
+            }
+            try (MeshData mesh = builder.buildOrThrow()) {
+                GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> "Molding " + part.phase(),
+                    GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer());
+                return new CachedBuffer(part, fingerprint, buffer, mesh.drawState().indexCount());
+            }
         }
     }
 

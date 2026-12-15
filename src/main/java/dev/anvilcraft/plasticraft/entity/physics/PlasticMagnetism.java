@@ -28,7 +28,7 @@ public final class PlasticMagnetism {
             BlockState state = entity.level().getBlockState(pos);
             if (!state.is(ModBlockTags.MAGNET) && !(state.getBlock() instanceof MagnetBlock)) continue;
             if (state.hasProperty(MagnetBlock.LIT) && state.getValue(MagnetBlock.LIT)) continue;
-            Vec3 offset = pos.getCenter().subtract(center);
+            Vec3 offset = Vec3.atCenterOf(pos).subtract(center);
             double distanceSqr = offset.lengthSqr();
             if (distanceSqr > (double) radius * radius || distanceSqr <= EPSILON_SQR) continue;
             double distance = Math.sqrt(distanceSqr);

@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:solid_liquid/dye_universal_plastic_melt_magenta"
+        "recipes": "anvilcraftplasticraft:solid_liquid/dye_universal_plastic_melt_magenta"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

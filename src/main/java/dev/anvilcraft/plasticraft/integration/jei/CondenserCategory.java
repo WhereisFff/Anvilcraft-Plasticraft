@@ -15,8 +15,8 @@ import mezz.jei.api.gui.widgets.IRecipeExtrasBuilder;
 import mezz.jei.api.helpers.IGuiHelper;
 import mezz.jei.api.recipe.IFocusGroup;
 import mezz.jei.api.recipe.RecipeIngredientRole;
-import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.category.IRecipeCategory;
+import mezz.jei.api.recipe.types.IRecipeHolderType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -87,7 +87,7 @@ public final class CondenserCategory implements IRecipeCategory<RecipeHolder<Con
     }
 
     @Override
-    public RecipeType<RecipeHolder<CondenserRecipe>> getRecipeType() {
+    public IRecipeHolderType<CondenserRecipe> getRecipeType() {
         return PlasticraftJeiPlugin.CONDENSER;
     }
 
@@ -123,11 +123,11 @@ public final class CondenserCategory implements IRecipeCategory<RecipeHolder<Con
             return;
         }
         builder.addSlot(RecipeIngredientRole.OUTPUT, OUTPUT_SLOT_X, OUTPUT_SLOT_Y)
-            .addFluidStack(fluid, recipe.produce());
+            .add(fluid, recipe.produce());
         // JEI 分别索引流体与物品，补充桶的检索入口，同时保留实际流体产量的显示。
-        ItemStack bucket = new ItemStack(fluid.getBucket());
+        ItemStack bucket = new ItemStack(BuiltInRegistries.ITEM.getOrThrow(fluid.getBucket()));
         if (!bucket.isEmpty()) {
-            builder.addInvisibleIngredients(RecipeIngredientRole.OUTPUT).addItemStack(bucket);
+            builder.addInvisibleIngredients(RecipeIngredientRole.OUTPUT).add(bucket);
         }
     }
 

@@ -21,7 +21,6 @@ import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticGeometry;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
@@ -112,7 +111,7 @@ public final class UniversalPlasticItemRenderer implements SpecialModelRenderer<
         }
         PlasticRenderGeometry geometry = new PlasticRenderGeometry();
         this.renderItem(stack, new PoseStack(), geometry, light, overlay);
-        geometry.submit(parent, collector, Minecraft.getInstance().gameRenderer.getGameRenderState().levelRenderState.cameraRenderState);
+        geometry.submit(parent, collector, Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.cameraRenderState);
     }
 
     private void renderItem(Appearance stack, PoseStack pose, PlasticRenderGeometry buffers, int packedLight, int packedOverlay) {
@@ -233,7 +232,7 @@ public final class UniversalPlasticItemRenderer implements SpecialModelRenderer<
     private static void renderClearPlasticBlock(
         BlockState state,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
         int packedOverlay
     ) {

@@ -5,6 +5,7 @@ import dev.anvilcraft.plasticraft.block.UniversalPlasticMeltCauldronBlock;
 import dev.anvilcraft.plasticraft.entity.HardenedResinAnvilEntity;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
@@ -28,10 +29,10 @@ import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.DyeColor;
@@ -49,8 +50,6 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.network.connection.ConnectionType;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
 import net.neoforged.testframework.annotation.TestHolder;
@@ -78,7 +77,7 @@ public final class UniversalPlasticProductionGameTests {
     static void resinItemsAndProcessorProductsCatalyzeColdOil(ExtendedGameTestHelper helper) {
         List<ItemStack> catalysts = List.of(
             ModItems.RESIN.asStack(),
-            ModItems.HARDEND_RESIN.asStack(),
+            ModItems.HARDENED_RESIN.asStack(),
             ModBlocks.RESIN_BLOCK.asStack(),
             PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack(),
             PlasticraftBlocks.HIGH_VISCOSITY_RESIN_BLOCK.asStack(),
@@ -137,7 +136,7 @@ public final class UniversalPlasticProductionGameTests {
         helper.setBlock(cauldronPos.below(), Blocks.STONE);
         HardenedResinCauldronEntity cauldron = spawnCauldron(helper, cauldronPos);
         check(PlasticraftTestData.fluids(cauldron.getFluidHandler()).fill(
-            new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), 750), IFluidHandler.FluidAction.EXECUTE
+            new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), 750), FluidTransfer.EXECUTE
         ) == 750, "树脂锅未接受自催化所需的塑料油");
 
         helper.startSequence()
@@ -172,8 +171,8 @@ public final class UniversalPlasticProductionGameTests {
         var second = spawnCauldron(helper, resized);
         var oil = new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), 750);
         var secondTank = PlasticraftTestData.fluids(second.getFluidHandler());
-        helper.assertTrue(PlasticraftTestData.fluids(old.getFluidHandler()).fill(oil, IFluidHandler.FluidAction.EXECUTE) == 750
-            && secondTank.fill(oil, IFluidHandler.FluidAction.EXECUTE) == 750, "准备塑料油失败");
+        helper.assertTrue(PlasticraftTestData.fluids(old.getFluidHandler()).fill(oil, FluidTransfer.EXECUTE) == 750
+            && secondTank.fill(oil, FluidTransfer.EXECUTE) == 750, "准备塑料油失败");
         helper.runAfterDelay(350, () -> {
             var progress = old.getCatalysisProgress();
             helper.assertTrue(progress != null, "未记录实体锅反应进度");
@@ -201,8 +200,8 @@ public final class UniversalPlasticProductionGameTests {
             helper.assertTrue(helper.getLevel().addFreshEntity(loaded), "无法在移动后恢复原锅");
             var fresh = spawnCauldron(helper, origin);
             var freshTank = PlasticraftTestData.fluids(fresh.getFluidHandler());
-            helper.assertTrue(freshTank.fill(oil, IFluidHandler.FluidAction.EXECUTE) == 750, "新锅加入同量油失败");
-            helper.assertTrue(secondTank.drain(150, IFluidHandler.FluidAction.EXECUTE).getAmount() == 150, "修改另一锅的油量失败");
+            helper.assertTrue(freshTank.fill(oil, FluidTransfer.EXECUTE) == 750, "新锅加入同量油失败");
+            helper.assertTrue(secondTank.drain(150, FluidTransfer.EXECUTE).getAmount() == 150, "修改另一锅的油量失败");
             helper.startSequence()
                 .thenExecuteAfter(70, () -> {
                     helper.assertTrue(FluidStack.matches(freshTank.getFluidInTank(0), oil), "新锅继承了旧锅的催化进度");
@@ -263,7 +262,7 @@ public final class UniversalPlasticProductionGameTests {
                 helper.setBlock(paused.below(), Blocks.STONE);
                 helper.setBlock(rerouted.below(), ModBlocks.BURNING_HEATER.getDefaultState());
                 var heater = (BurningHeaterBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(rerouted.below()));
-                helper.assertTrue(heater != null && IItemHandler.of(heater.getItemHandler())
+                helper.assertTrue(heater != null && PlasticraftTestData.items(heater.getItemHandler())
                     .insertItem(0, Items.LAVA_BUCKET.getDefaultInstance(), false).isEmpty(), "无法给加热器添加燃料");
             })
             .thenExecuteAfter(80, () -> {
@@ -336,7 +335,8 @@ public final class UniversalPlasticProductionGameTests {
         helper.setBlock(cauldronPos.below(), ModBlocks.BURNING_HEATER.getDefaultState());
         check(
             helper.getLevel().getBlockEntity(helper.absolutePos(cauldronPos.below())) instanceof BurningHeaterBlockEntity heater
-                && IItemHandler.of(heater.getItemHandler()).insertItem(0, Items.LAVA_BUCKET.getDefaultInstance(), false).isEmpty(),
+                && PlasticraftTestData.items(heater.getItemHandler()).insertItem(0,
+                    Items.LAVA_BUCKET.getDefaultInstance(), false).isEmpty(),
             "failed to fuel the burning heater"
         );
         helper.setBlock(
@@ -418,9 +418,9 @@ public final class UniversalPlasticProductionGameTests {
             var blue = new FluidStack(material.melt(), 1000);
             PlasticMeltColor.set(blue, DyeColor.BLUE);
             var empty = PlasticraftTestData.fluids(level.getCapability(Capabilities.Fluid.BLOCK, pos, Direction.DOWN));
-            helper.assertTrue(empty != null && empty.fill(blue, IFluidHandler.FluidAction.SIMULATE) == 1000
+            helper.assertTrue(empty != null && empty.fill(blue, FluidTransfer.SIMULATE) == 1000
                 && level.getBlockState(pos).is(Blocks.CAULDRON), "模拟注入有色熔体改变了空锅");
-            helper.assertTrue(empty.fill(blue, IFluidHandler.FluidAction.EXECUTE) == 1000, material.key() + "未装入空锅");
+            helper.assertTrue(empty.fill(blue, FluidTransfer.EXECUTE) == 1000, material.key() + "未装入空锅");
             var handler = PlasticraftTestData.fluids(level.getCapability(Capabilities.Fluid.BLOCK, pos, Direction.DOWN));
             helper.assertTrue(handler != null && FluidStack.matches(handler.getFluidInTank(0), blue), "空锅注入熔体后丢色");
             var top = level.getCapability(Capabilities.Fluid.BLOCK, pos, Direction.UP);
@@ -433,11 +433,11 @@ public final class UniversalPlasticProductionGameTests {
             var red = blue.copyWithAmount(250);
             PlasticMeltColor.set(red, DyeColor.RED);
             helper.assertTrue(top.isValid(0, FluidResource.of(red)), "锅内已有蓝色熔体时错误拒绝红色资源类型");
-            helper.assertTrue(handler.drain(red, IFluidHandler.FluidAction.EXECUTE).isEmpty(), "管道按错误颜色抽出了熔体");
-            helper.assertTrue(FluidStack.matches(handler.drain(250, IFluidHandler.FluidAction.EXECUTE), blue.copyWithAmount(250))
+            helper.assertTrue(handler.drain(red, FluidTransfer.EXECUTE).isEmpty(), "管道按错误颜色抽出了熔体");
+            helper.assertTrue(FluidStack.matches(handler.drain(250, FluidTransfer.EXECUTE), blue.copyWithAmount(250))
                 && FluidStack.matches(handler.getFluidInTank(0), blue.copyWithAmount(750)), "部分抽取后输出或剩余熔体丢色");
-            helper.assertTrue(handler.fill(red, IFluidHandler.FluidAction.EXECUTE) == 0, "混入了另一种颜色的熔体");
-            helper.assertTrue(FluidStack.matches(handler.drain(blue, IFluidHandler.FluidAction.EXECUTE), blue.copyWithAmount(750))
+            helper.assertTrue(handler.fill(red, FluidTransfer.EXECUTE) == 0, "混入了另一种颜色的熔体");
+            helper.assertTrue(FluidStack.matches(handler.drain(blue, FluidTransfer.EXECUTE), blue.copyWithAmount(750))
                 && level.getBlockState(pos).is(Blocks.CAULDRON), "排空后熔体数量或锅状态错误");
         }
         var pipe = level.getCapability(Capabilities.Fluid.BLOCK, pos, Direction.DOWN);
@@ -454,7 +454,7 @@ public final class UniversalPlasticProductionGameTests {
         helper.assertTrue(level.getBlockState(pos).is(Blocks.STONE), "管道提交覆盖了已被替换的方块");
         level.setBlockAndUpdate(pos, Blocks.CAULDRON.defaultBlockState());
         var water = PlasticraftTestData.fluids(level.getCapability(Capabilities.Fluid.BLOCK, pos, Direction.DOWN));
-        helper.assertTrue(water != null && water.fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE) == 1000
+        helper.assertTrue(water != null && water.fill(new FluidStack(Fluids.WATER, 1000), FluidTransfer.EXECUTE) == 1000
             && level.getBlockState(pos).is(Blocks.WATER_CAULDRON), "熔体接口妨碍了普通空锅装水");
         helper.succeed();
     }
@@ -465,7 +465,7 @@ public final class UniversalPlasticProductionGameTests {
     static void mixedGranulesKeepTheirReservedColor(ExtendedGameTestHelper helper) {
         for (int mode = 0; mode < 3; mode++) {
             var pot = placeLargeCauldron(helper, new BlockPos(3 + mode * 6, 2, 4));
-            var output = IItemHandler.of(pot.getOutputHandler());
+            var output = PlasticraftTestData.items(pot.getOutputHandler());
             var red = coloredMelt(1000, DyeColor.RED);
             var water = new FluidStack(Fluids.WATER, 1000);
             if (mode == 2) {
@@ -501,12 +501,12 @@ public final class UniversalPlasticProductionGameTests {
             var blue = coloredMelt(500, DyeColor.BLUE);
             var red = coloredMelt(1000, DyeColor.RED);
             pot.getFluids().setFluids(mode == 0 ? List.of(blue, red) : List.of(red, blue));
-            var input = IItemHandler.of(pot.getInputHandler());
+            var input = PlasticraftTestData.items(pot.getInputHandler());
             helper.assertTrue(input.insertItem(0, new ItemStack(Items.ICE), false).isEmpty(), "无法向大锅加入冰块");
             processLargeCauldron(pot);
             helper.assertTrue(input.getStackInSlot(0).isEmpty() && pot.getFluids().getTotalAmount() == 500,
                 "本体大锅遗漏了足量的非底层熔体");
-            assertInventoryGranules(IItemHandler.of(pot.getOutputHandler()), DyeColor.RED, "大锅固液冷却");
+            assertInventoryGranules(PlasticraftTestData.items(pot.getOutputHandler()), DyeColor.RED, "大锅固液冷却");
         }
         helper.succeed();
     }
@@ -520,8 +520,8 @@ public final class UniversalPlasticProductionGameTests {
             var blue = coloredMelt(1000, DyeColor.BLUE);
             var red = coloredMelt(mode == 2 ? LargeCauldronFluidHandler.tankCapacity() : 500, DyeColor.RED);
             pot.getFluids().setFluids(mode == 0 ? List.of(red) : List.of(blue, red));
-            var input = IItemHandler.of(pot.getInputHandler());
-            helper.assertTrue(input.insertItem(0, new ItemStack(Items.RED_DYE, 2), false).isEmpty(), "无法向大锅加入染料");
+            var input = PlasticraftTestData.items(pot.getInputHandler());
+            helper.assertTrue(input.insertItem(0, new ItemStack(Items.DYE.pick(DyeColor.RED), 2), false).isEmpty(), "无法向大锅加入染料");
             int dyes = pot.getRecipePreviews().stream().mapToInt(preview -> preview.inputCounts().getOrDefault(0, 0)).sum();
             helper.assertTrue(dyes == (mode == 1 ? 1 : 0), "染料消耗预览和可染层数不符，情形 " + mode + "，用量 " + dyes);
             processLargeCauldron(pot);
@@ -550,7 +550,7 @@ public final class UniversalPlasticProductionGameTests {
             ModBlocks.GIANT_ANVIL.get().getMainPartPos(impactPos, giantAnvil).equals(impactPos),
             "synthetic giant-anvil impact was not placed at its main part"
         );
-        FallingBlockEntity impactEntity = new FallingBlockEntity(EntityType.FALLING_BLOCK, level);
+        FallingBlockEntity impactEntity = new FallingBlockEntity(EntityTypes.FALLING_BLOCK, level);
         check(
             cauldron.handleGiantAnvilImpact(new AnvilEvent.OnLand(level, impactPos, impactEntity, 1.0F)),
             "large cauldron rejected its giant-anvil impact"
@@ -644,7 +644,7 @@ public final class UniversalPlasticProductionGameTests {
         check(helper.getLevel().addFreshEntity(catalyst), "failed to spawn catalyst " + stack.getItem());
     }
 
-    private static void assertInventoryGranules(IItemHandler inventory, DyeColor color, String path) {
+    private static void assertInventoryGranules(PlasticraftTestData.ItemsView inventory, DyeColor color, String path) {
         int count = 0;
         for (int slot = 0; slot < inventory.getSlots(); slot++) {
             ItemStack stack = inventory.getStackInSlot(slot);

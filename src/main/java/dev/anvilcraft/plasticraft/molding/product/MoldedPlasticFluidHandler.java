@@ -1,10 +1,9 @@
 package dev.anvilcraft.plasticraft.molding.product;
 
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticStorageHandle;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
-import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandlerItem;
 import net.neoforged.neoforge.transfer.TransferPreconditions;
 import net.neoforged.neoforge.transfer.access.ItemAccess;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
@@ -23,40 +22,24 @@ import java.util.function.Supplier;
  * 与 AnvilCraft 大型炼药锅的分层顺序一致。储罐不限层数，炼药锅按
  * {@link PlasticCauldronLayout} 限制层数与单层容量。
  */
-public final class MoldedPlasticFluidHandler implements MoldedFluidLayers, IFluidHandlerItem {
+public final class MoldedPlasticFluidHandler implements MoldedFluidLayers {
     private final MoldedPlasticStorageHandle handle;
-    private final Supplier<ItemStack> container;
     private final MoldedFluidLayers bottomAccess = new LayeredAccess(true, 0);
     private final MoldedFluidLayers topAccess = new LayeredAccess(false, Integer.MAX_VALUE);
 
     public MoldedPlasticFluidHandler(ItemAccess access) {
         this.handle = new MoldedPlasticStorageHandle(access);
-        this.container = () -> access.getResource().toStack(access.getAmount());
     }
 
     public MoldedPlasticFluidHandler(
         Supplier<Optional<MoldedPlasticData>> data,
         Consumer<MoldedPlasticData> update
     ) {
-        this(data, update, () -> ItemStack.EMPTY);
+        this(new MoldedPlasticStorageHandle(data, update));
     }
 
-    public MoldedPlasticFluidHandler(
-        Supplier<Optional<MoldedPlasticData>> data,
-        Consumer<MoldedPlasticData> update,
-        Supplier<ItemStack> container
-    ) {
-        this(new MoldedPlasticStorageHandle(data, update), container);
-    }
-
-    public MoldedPlasticFluidHandler(MoldedPlasticStorageHandle handle, Supplier<ItemStack> container) {
+    public MoldedPlasticFluidHandler(MoldedPlasticStorageHandle handle) {
         this.handle = handle;
-        this.container = container;
-    }
-
-    @Override
-    public ItemStack getContainer() {
-        return this.container.get();
     }
 
     @Override
@@ -239,7 +222,7 @@ public final class MoldedPlasticFluidHandler implements MoldedFluidLayers, IFlui
     }
 
     @Override
-    public FluidStack drain(int amount, FluidAction action) {
+    public FluidStack drain(int amount, FluidTransfer action) {
         return this.topAccess.drain(amount, action);
     }
 

@@ -11,6 +11,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.util.Prediction;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
@@ -37,7 +38,7 @@ public record SwitchPlacedButtonPacket(BlockPos pos, Vec3 hit, boolean wasBare) 
         var material = ButtonCaps.material(button.components());
         ButtonCaps.set(button, this.wasBare ? null : ButtonCap.BASE, null, null);
         if (material != null) {
-            player.getInventory().placeItemBackInInventory(material.create());
+            player.getInventory().placeItemBackInInventory(material.create(), Prediction.SERVER_ONLY);
         }
     }
 }

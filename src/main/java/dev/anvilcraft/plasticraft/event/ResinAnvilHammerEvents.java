@@ -124,7 +124,7 @@ public final class ResinAnvilHammerEvents {
             .scale(-ResinAnvilHammerItem.KNOCKBACK_STRENGTH);
         player.setDeltaMovement(player.getDeltaMovement().scale(0.5D).add(recoil));
         player.needsSync = true;
-        player.hurtMarked = true;
+        player.syncVelocity = true;
     }
 
     /** 使用原版击退附魔的方向与强度换算：击退 V 对应 5 * 0.5。 */

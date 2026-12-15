@@ -32,7 +32,7 @@ public final class BondedPistonReactions {
         BlockState state,
         @Nullable Direction pushDirection
     ) {
-        return state.getPistonPushReaction() == PushReaction.DESTROY
+        return state.getPistonPushReaction() == PushReaction.POPPED
             && groupedAdhesion(level, pos, state, pushDirection) != null;
     }
 
@@ -47,8 +47,8 @@ public final class BondedPistonReactions {
         PushReaction original,
         @Nullable Direction pushDirection
     ) {
-        return original == PushReaction.DESTROY && groupedAdhesion(level, pos, state, pushDirection) != null
-            ? PushReaction.NORMAL
+        return original == PushReaction.POPPED && groupedAdhesion(level, pos, state, pushDirection) != null
+            ? PushReaction.PUSH_PULL
             : original;
     }
 
@@ -117,7 +117,7 @@ public final class BondedPistonReactions {
     /** 活塞先搬走支撑时，源位置上的胶粘 DESTROY 方块不能再按原版打碎掉落。 */
     public static boolean shouldSuppressMovementBreakDrop(Level level, BlockPos pos) {
         if (!PistonAdhesionController.isMovingPosition(level, pos)) return false;
-        return level.getBlockState(pos).getPistonPushReaction() == PushReaction.DESTROY;
+        return level.getBlockState(pos).getPistonPushReaction() == PushReaction.POPPED;
     }
 
     private static @Nullable BlockAdhesionState groupedAdhesion(

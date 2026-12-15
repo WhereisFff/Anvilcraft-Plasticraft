@@ -168,7 +168,7 @@ public final class EscapingVaporEffects {
         for (OilVaporCloud cloud : activeClouds(level, level.getGameTime()).values()) {
             for (BlockPos outlet : cloud.outlets) {
                 if (!isInEffectRange(position, outlet, belowOutlet)) continue;
-                double distance = position.distanceToSqr(outlet.getCenter());
+                double distance = position.distanceToSqr(Vec3.atCenterOf(outlet));
                 if (distance >= closestDistance) continue;
                 closestDistance = distance;
                 closest = cloud;
@@ -201,7 +201,7 @@ public final class EscapingVaporEffects {
         if (state.getBlock() instanceof CampfireBlock
             && state.hasProperty(BlockStateProperties.LIT)
             && state.getValue(BlockStateProperties.LIT)) {
-            CampfireBlock.dowse(null, level, pos, state);
+            CampfireBlock.douse(null, level, pos, state);
             level.setBlockAndUpdate(pos, state.setValue(BlockStateProperties.LIT, false));
             level.playSound(null, pos, SoundEvents.GENERIC_EXTINGUISH_FIRE, SoundSource.BLOCKS, 1.0F, 1.0F);
             return;
@@ -213,7 +213,7 @@ public final class EscapingVaporEffects {
         for (OilVaporCloud cloud : activeClouds(level, level.getGameTime()).values()) {
             if (!cloud.ignited) continue;
             boolean inRange = cloud.outlets.stream().anyMatch(oilOutlet -> waterOutlets.stream()
-                .anyMatch(waterOutlet -> isInEffectRange(oilOutlet.getCenter(), waterOutlet, 0.0D)));
+                .anyMatch(waterOutlet -> isInEffectRange(Vec3.atCenterOf(oilOutlet), waterOutlet, 0d)));
             if (inRange) cloud.ignited = false;
         }
     }
@@ -232,7 +232,7 @@ public final class EscapingVaporEffects {
         );
         for (int index = 0; index < count; index++) {
             BlockPos outlet = cloud.outlets.get(Math.floorMod(phase + index, cloud.outlets.size()));
-            Vec3 center = outlet.getBottomCenter();
+            Vec3 center = Vec3.atBottomCenterOf(outlet);
             level.sendParticles(
                 PlasticraftParticles.GASEOUS_OIL_FLAME.get(),
                 center.x,

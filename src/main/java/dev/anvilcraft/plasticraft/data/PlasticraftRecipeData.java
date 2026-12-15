@@ -40,11 +40,14 @@ import dev.dubhe.anvilcraft.recipe.multiblock.MultiblockConversionRecipe;
 import dev.dubhe.anvilcraft.recipe.multiblock.MultiblockRecipe;
 import net.minecraft.advancements.Advancement;
 import net.minecraft.advancements.AdvancementHolder;
-import net.minecraft.advancements.criterion.DataComponentMatchers;
+import net.minecraft.advancements.predicates.DataComponentMatchers;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderGetter;
+import net.minecraft.core.Registry;
 import net.minecraft.core.component.DataComponentExactPredicate;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.component.DataComponentPatch;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.data.recipes.RecipeCategory;
@@ -71,6 +74,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /** 只负责 Plasticraft 配方数据的注册与构建。 */
 public final class PlasticraftRecipeData {
@@ -122,10 +126,10 @@ public final class PlasticraftRecipeData {
             .pattern("L")
             .pattern("R")
             .define('A', Ingredient.of(PlasticraftBlocks.RESIN_ANVIL.asItem()))
-            .define('L', Ingredient.of(Items.LIGHTNING_ROD))
-            .define('R', Ingredient.of(ModItems.HARDEND_RESIN.get()))
+            .define('L', Ingredient.of(Items.LIGHTNING_ROD.weathering().unaffected()))
+            .define('R', Ingredient.of(ModItems.HARDENED_RESIN.get()))
             .unlockedBy("has_resin_anvil", provider.has(PlasticraftBlocks.RESIN_ANVIL.asItem()))
-            .unlockedBy("has_hardend_resin", provider.has(ModItems.HARDEND_RESIN))
+            .unlockedBy("has_hardend_resin", provider.has(ModItems.HARDENED_RESIN))
             .save(provider);
 
         ItemStackTemplate magneticResult = PlasticItemData.resinProductTemplate(PlasticraftBlocks.RESIN_ANVIL, "resin", true);
@@ -175,8 +179,8 @@ public final class PlasticraftRecipeData {
             .pattern("H H")
             .pattern("H H")
             .pattern("HHH")
-            .define('H', Ingredient.of(ModItems.HARDEND_RESIN.get()))
-            .unlockedBy("has_hardend_resin", provider.has(ModItems.HARDEND_RESIN))
+            .define('H', Ingredient.of(ModItems.HARDENED_RESIN.get()))
+            .unlockedBy("has_hardend_resin", provider.has(ModItems.HARDENED_RESIN))
             .save(provider);
 
         // 有序合成：以储罐、结构扫描仪和超级电容器构成核心，输出继承电容器的满电或空电状态。
@@ -230,8 +234,8 @@ public final class PlasticraftRecipeData {
             .pattern("H H")
             .pattern("HHH")
             .define('M', Ingredient.of(ModItems.MAGNET_INGOT.get()))
-            .define('H', Ingredient.of(ModItems.HARDEND_RESIN.get()))
-            .unlockedBy("has_hardend_resin", provider.has(ModItems.HARDEND_RESIN))
+            .define('H', Ingredient.of(ModItems.HARDENED_RESIN.get()))
+            .unlockedBy("has_hardend_resin", provider.has(ModItems.HARDENED_RESIN))
             .unlockedBy("has_magnet_ingot", provider.has(ModItems.MAGNET_INGOT))
             .save(provider, AnvilcraftPlasticraft.of("magnetic_hardend_resin_cauldron").toString());
 
@@ -319,7 +323,7 @@ public final class PlasticraftRecipeData {
 
     private static BlockStatePredicate.Builder condenserTrapdoor(Half half) {
         return BlockStatePredicate.builder()
-            .of(Blocks.COPPER_TRAPDOOR)
+            .of(Blocks.COPPER_TRAPDOOR.weathering().unaffected())
             .with(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH)
             .with(BlockStateProperties.OPEN, false)
             .with(TrapDoorBlock.HALF, half)
@@ -349,8 +353,13 @@ public final class PlasticraftRecipeData {
             }
 
             @Override
-            public void includeRootAdvancement() {
-                output.includeRootAdvancement();
+            public <S> HolderGetter<S> lookup(ResourceKey<? extends Registry<? extends S>> key) {
+                return output.lookup(key);
+            }
+
+            @Override
+            public <S> Stream<Holder.Reference<S>> listContextElements(ResourceKey<? extends Registry<? extends S>> key) {
+                return output.listContextElements(key);
             }
 
             @Override
@@ -431,40 +440,40 @@ public final class PlasticraftRecipeData {
     private static void generateFluidMixingRecipes(RegistrumRecipeProvider provider) {
         // 带流体产物的两条增产配方使用数据包 JSON，避免数据生成阶段构造需要完整注册组件的 FluidStack。
         // 流体混合配方：一桶通用塑料熔体与一桶水冷却混合，凝固为 16 个通用塑料颗粒。
-        FluidMixingRecipe.builder(provider.getRegistries().lookupOrThrow(Registries.FLUID))
+        FluidMixingRecipe.builder(provider.getRegistries().lookup(Registries.FLUID))
             .requires(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 1000)
             .requires(Fluids.WATER, 1000)
             .result(PlasticraftItems.UNIVERSAL_PLASTIC_GRANULE, 16)
             .save(provider, AnvilcraftPlasticraft.of("fluid_mixing/universal_plastic_melt_with_water"));
 
         // 流体混合配方：一桶通用塑料熔体与一桶细雪冷却混合，同样凝固为 16 个塑料颗粒。
-        FluidMixingRecipe.builder(provider.getRegistries().lookupOrThrow(Registries.FLUID))
+        FluidMixingRecipe.builder(provider.getRegistries().lookup(Registries.FLUID))
             .requires(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 1000)
             .requires(ModFluids.POWDER_SNOW.get(), 1000)
             .result(PlasticraftItems.UNIVERSAL_PLASTIC_GRANULE, 16)
             .save(provider, AnvilcraftPlasticraft.of("fluid_mixing/universal_plastic_melt_with_powder_snow"));
 
         // 流体混合配方：一桶工程塑料熔体与一桶水冷却混合，凝固为 16 个工程塑料颗粒。
-        FluidMixingRecipe.builder(provider.getRegistries().lookupOrThrow(Registries.FLUID))
+        FluidMixingRecipe.builder(provider.getRegistries().lookup(Registries.FLUID))
             .requires(PlasticraftFluids.ENGINEERING_PLASTIC_MELT.get(), 1000)
             .requires(Fluids.WATER, 1000)
             .result(PlasticraftItems.ENGINEERING_PLASTIC_GRANULE, 16)
             .save(provider, AnvilcraftPlasticraft.of("fluid_mixing/engineering_plastic_melt_with_water"));
 
         // 流体混合配方：一桶工程塑料熔体与一桶细雪冷却混合，同样凝固为 16 个工程塑料颗粒。
-        FluidMixingRecipe.builder(provider.getRegistries().lookupOrThrow(Registries.FLUID))
+        FluidMixingRecipe.builder(provider.getRegistries().lookup(Registries.FLUID))
             .requires(PlasticraftFluids.ENGINEERING_PLASTIC_MELT.get(), 1000)
             .requires(ModFluids.POWDER_SNOW.get(), 1000)
             .result(PlasticraftItems.ENGINEERING_PLASTIC_GRANULE, 16)
             .save(provider, AnvilcraftPlasticraft.of("fluid_mixing/engineering_plastic_melt_with_powder_snow"));
 
-        FluidMixingRecipe.builder(provider.getRegistries().lookupOrThrow(Registries.FLUID))
+        FluidMixingRecipe.builder(provider.getRegistries().lookup(Registries.FLUID))
             .requires(PlasticraftFluids.HEAT_RESISTANT_PLASTIC_MELT.get(), 1000)
             .requires(Fluids.WATER, 1000)
             .result(PlasticraftItems.HEAT_RESISTANT_PLASTIC_GRANULE, 16)
             .save(provider, AnvilcraftPlasticraft.of("fluid_mixing/heat_resistant_plastic_melt_with_water"));
 
-        FluidMixingRecipe.builder(provider.getRegistries().lookupOrThrow(Registries.FLUID))
+        FluidMixingRecipe.builder(provider.getRegistries().lookup(Registries.FLUID))
             .requires(PlasticraftFluids.HEAT_RESISTANT_PLASTIC_MELT.get(), 1000)
             .requires(ModFluids.POWDER_SNOW.get(), 1000)
             .result(PlasticraftItems.HEAT_RESISTANT_PLASTIC_GRANULE, 16)
@@ -472,27 +481,27 @@ public final class PlasticraftRecipeData {
                 "fluid_mixing/heat_resistant_plastic_melt_with_powder_snow"
             ));
 
-        FluidMixingRecipe.builder(provider.getRegistries().lookupOrThrow(Registries.FLUID))
+        FluidMixingRecipe.builder(provider.getRegistries().lookup(Registries.FLUID))
             .requires(PlasticraftFluids.CLEAR_PLASTIC_MELT.get(), 1000)
             .requires(Fluids.WATER, 1000)
             .result(PlasticraftItems.CLEAR_PLASTIC_GRANULE, 16)
             .save(provider, AnvilcraftPlasticraft.of("fluid_mixing/clear_plastic_melt_with_water"));
 
-        FluidMixingRecipe.builder(provider.getRegistries().lookupOrThrow(Registries.FLUID))
+        FluidMixingRecipe.builder(provider.getRegistries().lookup(Registries.FLUID))
             .requires(PlasticraftFluids.CLEAR_PLASTIC_MELT.get(), 1000)
             .requires(ModFluids.POWDER_SNOW.get(), 1000)
             .result(PlasticraftItems.CLEAR_PLASTIC_GRANULE, 16)
             .save(provider, AnvilcraftPlasticraft.of("fluid_mixing/clear_plastic_melt_with_powder_snow"));
 
         // 流体混合配方：一桶弹性塑料熔体与一桶水冷却混合，凝固为 16 个弹性塑料颗粒。
-        FluidMixingRecipe.builder(provider.getRegistries().lookupOrThrow(Registries.FLUID))
+        FluidMixingRecipe.builder(provider.getRegistries().lookup(Registries.FLUID))
             .requires(PlasticraftFluids.ELASTIC_PLASTIC_MELT.get(), 1000)
             .requires(Fluids.WATER, 1000)
             .result(PlasticraftItems.ELASTIC_PLASTIC_GRANULE, 16)
             .save(provider, AnvilcraftPlasticraft.of("fluid_mixing/elastic_plastic_melt_with_water"));
 
         // 流体混合配方：一桶弹性塑料熔体与一桶细雪冷却混合，同样凝固为 16 个弹性塑料颗粒。
-        FluidMixingRecipe.builder(provider.getRegistries().lookupOrThrow(Registries.FLUID))
+        FluidMixingRecipe.builder(provider.getRegistries().lookup(Registries.FLUID))
             .requires(PlasticraftFluids.ELASTIC_PLASTIC_MELT.get(), 1000)
             .requires(ModFluids.POWDER_SNOW.get(), 1000)
             .result(PlasticraftItems.ELASTIC_PLASTIC_GRANULE, 16)

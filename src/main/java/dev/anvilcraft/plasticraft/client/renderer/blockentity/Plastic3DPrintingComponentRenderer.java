@@ -7,13 +7,14 @@ import dev.anvilcraft.plasticraft.block.entity.Plastic3DPrintingComponentBlockEn
 import dev.anvilcraft.plasticraft.client.renderer.FluidRenderOpacity;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticBlockModel;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticVertexSource;
 import dev.dubhe.anvilcraft.client.support.FluidRenderHelper;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.core.Direction;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
@@ -65,7 +66,7 @@ public final class Plastic3DPrintingComponentRenderer
         BlockState state,
         FluidStack fluid,
         PoseStack poseStack,
-        MultiBufferSource bufferSource,
+        PlasticVertexSource bufferSource,
         int packedLight
     ) {
         Direction facing = state.hasProperty(Plastic3DPrintingComponentBlock.FACING)
@@ -78,9 +79,9 @@ public final class Plastic3DPrintingComponentRenderer
         renderMelt(fluid, poseStack, bufferSource, packedLight);
         if (powered) {
             renderStandaloneModel(
-                poseStack, bufferSource, SCREEN_MODEL, Sheets.translucentBlockSheet()
+                poseStack, bufferSource, SCREEN_MODEL, RenderTypes.entityTranslucentCull(TextureAtlas.LOCATION_BLOCKS)
             );
-            renderStandaloneModel(poseStack, bufferSource, EYE_MODEL, Sheets.cutoutBlockSheet());
+            renderStandaloneModel(poseStack, bufferSource, EYE_MODEL, RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS));
         }
         poseStack.popPose();
     }
@@ -98,13 +99,13 @@ public final class Plastic3DPrintingComponentRenderer
     private static void renderMelt(
         FluidStack fluid,
         PoseStack poseStack,
-        MultiBufferSource bufferSource,
+        PlasticVertexSource bufferSource,
         int packedLight
     ) {
         if (fluid.isEmpty()) {
             return;
         }
-        float fill = Mth.clamp(
+        float fill = Math.clamp(
             (float) fluid.getAmount() / Plastic3DPrintingComponentBlockEntity.CAPACITY,
             0.0F,
             1.0F
@@ -125,7 +126,7 @@ public final class Plastic3DPrintingComponentRenderer
 
     private static void renderStandaloneModel(
         PoseStack poseStack,
-        MultiBufferSource bufferSource,
+        PlasticVertexSource bufferSource,
         PlasticBlockModel location,
         RenderType renderType
     ) {

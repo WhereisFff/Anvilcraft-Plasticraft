@@ -6,7 +6,7 @@ import dev.anvilcraft.plasticraft.inventory.PlasticMoldingChamberMenu;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingProductionMode;
 import net.minecraft.client.ScrollWheelHandler;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
 
@@ -196,7 +196,7 @@ final class MoldingModeRoller {
             drawColumn(graphics, x, y, col, offset, ROLLER_TEXTURE, u, SECTOR_TEX_WIDTH, HEIGHT, writable);
         }
         if (this.position == this.target) {
-            graphics.blit(RenderPipelines.GUI_TEXTURED, ICONS[Math.floorMod(this.target, ICONS.length)],
+            graphics.blit(GuiPipeline.TEXTURED, ICONS[Math.floorMod(this.target, ICONS.length)],
                 x + 15, y + 1, 0, 0, ICON_SIZE, ICON_SIZE, ICON_SIZE, ICON_SIZE, tint(255, writable));
         } else {
             for (int slot = -1; slot <= 1; slot++) {
@@ -233,7 +233,7 @@ final class MoldingModeRoller {
         graphics.pose().pushMatrix();
         graphics.pose().translate(x0, y);
         graphics.pose().scale(width, 1);
-        graphics.blit(RenderPipelines.GUI_TEXTURED, texture, 0, 0, u, 0, 1, height, textureWidth, height, color);
+        graphics.blit(GuiPipeline.TEXTURED, texture, 0, 0, u, 0, 1, height, textureWidth, height, color);
         graphics.pose().popMatrix();
     }
 

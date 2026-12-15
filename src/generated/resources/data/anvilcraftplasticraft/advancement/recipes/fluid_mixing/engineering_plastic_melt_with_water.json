@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:fluid_mixing/engineering_plastic_melt_with_water"
+        "recipes": "anvilcraftplasticraft:fluid_mixing/engineering_plastic_melt_with_water"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

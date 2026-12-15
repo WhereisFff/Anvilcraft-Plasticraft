@@ -23,8 +23,8 @@ import mezz.jei.api.gui.widgets.IRecipeExtrasBuilder;
 import mezz.jei.api.helpers.IGuiHelper;
 import mezz.jei.api.recipe.IFocusGroup;
 import mezz.jei.api.recipe.RecipeIngredientRole;
-import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.category.IRecipeCategory;
+import mezz.jei.api.recipe.types.IRecipeHolderType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -34,7 +34,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemStackTemplate;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
+import net.minecraft.world.level.storage.loot.providers.number.ints.ConstantValue;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
@@ -125,7 +125,7 @@ public final class PlasmaJetBlastingCategory implements IRecipeCategory<RecipeHo
     }
 
     @Override
-    public RecipeType<RecipeHolder<PlasmaJetBlastingRecipe>> getRecipeType() {
+    public IRecipeHolderType<PlasmaJetBlastingRecipe> getRecipeType() {
         return PlasticraftJeiPlugin.PLASMA_JET_BLASTING;
     }
 
@@ -202,7 +202,7 @@ public final class PlasmaJetBlastingCategory implements IRecipeCategory<RecipeHo
                 RecipeIngredientRole.OUTPUT,
                 position.x() + 1,
                 position.y() + 1
-            ).addItemStack(stack);
+            ).add(stack);
             JeiRecipeUtil.addTooltips(resultSlot, result.getMaxCount(), result.count());
         }
         // 虚拟气体输出没有可注册的流体槽位，由 draw 阶段用动态蒸汽图标绘制。

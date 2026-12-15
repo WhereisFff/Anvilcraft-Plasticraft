@@ -22,9 +22,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Prediction;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -170,7 +172,7 @@ public final class MoldedTrayRedstoneRuntime {
             this.blockEntity,
             player.level()
         );
-        player.getInventory().placeItemBackInInventory(result);
+        player.getInventory().placeItemBackInInventory(result, Prediction.SERVER_ONLY);
         this.host.plasticraft$clearTrayComponent(this.cell);
         this.remove();
         this.manager.publish();
@@ -245,13 +247,16 @@ public final class MoldedTrayRedstoneRuntime {
                 }
                 return null;
             }
+
+            @Override
+            public void writeClientSideData(ServerPlayer opener, AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
+                buffer.writeBlockPos(menuPosition);
+                buffer.writeVarInt(MoldedTrayRedstoneRuntime.this.host.getId());
+                buffer.writeVarInt(MoldedTrayRedstoneRuntime.this.cell.index());
+                MoldedTrayComponent.STREAM_CODEC.encode(buffer, MoldedTrayRedstoneRuntime.this.snapshot());
+            }
         };
-        serverPlayer.openMenu(provider, buffer -> {
-            buffer.writeBlockPos(menuPosition);
-            buffer.writeVarInt(this.host.getId());
-            buffer.writeVarInt(this.cell.index());
-            MoldedTrayComponent.STREAM_CODEC.encode(buffer, this.snapshot());
-        });
+        serverPlayer.openMenu(provider);
         return InteractionResult.CONSUME;
     }
 

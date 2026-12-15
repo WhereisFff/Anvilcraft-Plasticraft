@@ -20,7 +20,7 @@ import java.util.ArrayList;
 abstract class PlasticJewelerTradesMixin {
     @ModifyExpressionValue(
         method = "addOffersFromTradeSet",
-        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/trading/TradeSet;getTrades()Lnet/minecraft/core/HolderSet;")
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/trading/TradeSet;trades()Lnet/minecraft/core/HolderSet;")
     )
     private HolderSet<VillagerTrade> addGranulePurchase(
         HolderSet<VillagerTrade> trades, @Local(argsOnly = true) ResourceKey<TradeSet> key, @Local LootContext context

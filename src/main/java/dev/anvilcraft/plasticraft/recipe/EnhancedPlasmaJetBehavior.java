@@ -100,7 +100,7 @@ public final class EnhancedPlasmaJetBehavior implements PlasmaJetBehavior {
             || stateAbove.getValue(LargeCauldronBlock.HALF).getOffsetY() != 0) {
             return;
         }
-        Vec3 start = jetPos.getBottomCenter().add(0.0D, 0.05D, 0.0D);
+        Vec3 start = Vec3.atBottomCenterOf(jetPos).add(0d, 0.05D, 0d);
         RandomSource random = level.getRandom();
         ParticleOptions particle = EnhancedPlasmaJets.isEnhanced(jet)
             ? PlasticraftParticles.ENHANCED_PLASMA_JETS.get()

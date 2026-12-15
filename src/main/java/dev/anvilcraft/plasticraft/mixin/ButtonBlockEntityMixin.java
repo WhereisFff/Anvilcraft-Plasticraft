@@ -9,7 +9,7 @@ import dev.dubhe.anvilcraft.api.power.PowerGrid;
 import dev.dubhe.anvilcraft.block.entity.BigRedButtonBlockEntity;
 import dev.dubhe.anvilcraft.block.utility.redstone.BigRedButtonBlock;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
@@ -22,6 +22,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -61,7 +62,7 @@ abstract class ButtonBlockEntityMixin extends BlockEntity implements ButtonDispl
         }
         var mounted = MountedButtonBlock.get(this.components());
         this.plasticraft$powered = mounted != null && mounted.usesGridPower()
-            && PowerGrid.findPowerGridContains(this.level, this.worldPosition.getCenter()).filter(PowerGrid::isWorking).isPresent();
+            && PowerGrid.findPowerGridContains(this.level, Vec3.atCenterOf(this.worldPosition)).filter(PowerGrid::isWorking).isPresent();
         this.plasticraft$powerChecked = true;
     }
 
@@ -94,7 +95,7 @@ abstract class ButtonBlockEntityMixin extends BlockEntity implements ButtonDispl
     }
 
     @Override
-    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+    public CompoundTag getUpdateTag(HolderGetter.Provider registries) {
         CompoundTag tag = this.saveWithoutMetadata(registries);
         tag.putBoolean("GridPowered", this.plasticraft$powered);
         tag.putFloat("plasticraft_cap_travel", this.plasticraft$plasticCap().currentProgress());

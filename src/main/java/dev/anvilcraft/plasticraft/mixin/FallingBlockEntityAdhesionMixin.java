@@ -125,18 +125,17 @@ abstract class FallingBlockEntityAdhesionMixin {
         method = "tick",
         at = @At(
             value = "INVOKE",
-            target = "Lnet/minecraft/world/level/Level;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z"
+            target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"
         )
     )
     private boolean plasticraft$retainBondAfterLanding(
         Level level,
         BlockPos pos,
         BlockState state,
-        int flags,
         Operation<Boolean> original
     ) {
         FallingBlockEntity entity = (FallingBlockEntity) (Object) this;
-        boolean placed = original.call(level, pos, state, flags);
+        boolean placed = original.call(level, pos, state);
         if (placed && level instanceof ServerLevel serverLevel) {
             this.plasticraft$settledImpact = true;
             AdhesiveFallingBlockBehavior.afterLanding(serverLevel, entity, pos);

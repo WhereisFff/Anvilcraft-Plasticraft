@@ -15,7 +15,6 @@ import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
@@ -32,15 +31,13 @@ import java.util.function.Supplier;
 /**
  * 运行时制品共享的 CPU 生成结果与 GPU 动态纹理生命周期。
  *
- * <p>同一 (形状, 材质) 的十六种颜色纵向堆叠进同一张动态纹理，使十六色制品共用一个
- * {@code RenderType}。vanilla 的 {@code MultiBufferSource.BufferSource} 对非 {@code fixedBuffers}
- * 的 {@code RenderType} 只保留一个共享缓冲，切换即强制刷写，逐色独立纹理会把批次打散成颜色数量的倍数。</p>
+ * <p>同一形状和材质的十六种颜色共享图集，以便不同颜色的制品按材质合批。只上传首次使用的颜色行。</p>
  */
 public final class DynamicPlasticTextureManager implements ResourceManagerReloadListener {
     public static final DynamicPlasticTextureManager INSTANCE = new DynamicPlasticTextureManager();
 
     private final Map<AtlasKey, ColorAtlas> atlases = new HashMap<>();
-    private final Map<AtlasKey, Map<DyeColor, Identifier>> oversizedTextures = new HashMap<>();
+    private final Map<AtlasKey, Map<DyeColor, PlasticTexture>> oversizedTextures = new HashMap<>();
     private final Map<PlasticMaterial, ResourceInputs> resources = new HashMap<>();
 
     private DynamicPlasticTextureManager() {
@@ -71,7 +68,7 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
 
         // 安全阀：堆叠后的高度超过生成器上限时退回逐色单张纹理，复杂形状不会因为超限抛异常。
         if (layout.atlasHeight() * rowCount > PlasticTextureGenerator.MAX_ATLAS_SIZE) {
-            Identifier oversized = this.oversizedTextures
+            PlasticTexture oversized = this.oversizedTextures
                 .computeIfAbsent(key, ignored -> new HashMap<>())
                 .computeIfAbsent(color, ignored -> this.createOversizedTexture(
                     shapeHash,
@@ -81,7 +78,7 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
                     currentResources,
                     paletteRow
                 ));
-            return new MoldedTextureRef(oversized, 0, 1);
+            return new MoldedTextureRef(oversized.id(), 0, 1);
         }
 
         ColorAtlas atlas = this.atlases.get(key);
@@ -99,7 +96,7 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
                 paletteRow
             ));
         }
-        return new MoldedTextureRef(atlas.id, paletteRow, rowCount);
+        return new MoldedTextureRef(atlas.texture.id(), paletteRow, rowCount);
     }
 
     /** 只需要纹理标识、不关心颜色行的调用方入口（物品模型、实体渲染器纹理契约）。 */
@@ -113,14 +110,11 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
     }
 
     public synchronized void clear() {
-        Minecraft minecraft = Minecraft.getInstance();
         for (ColorAtlas atlas : this.atlases.values()) {
-            minecraft.getTextureManager().release(atlas.id);
+            atlas.texture.close();
         }
-        for (Map<DyeColor, Identifier> byColor : this.oversizedTextures.values()) {
-            for (Identifier texture : byColor.values()) {
-                minecraft.getTextureManager().release(texture);
-            }
+        for (var byColor : this.oversizedTextures.values()) {
+            byColor.values().forEach(PlasticTexture::close);
         }
         this.atlases.clear();
         this.oversizedTextures.clear();
@@ -133,21 +127,14 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
         PlasticTextureLayout layout,
         int rowCount
     ) {
-        // 按满尺寸分配，未填充的行保持透明；calloc 保证未生成的行不会读到未初始化内存。
-        NativeImage image = new NativeImage(
-            layout.atlasWidth(),
-            layout.atlasHeight() * rowCount,
-            true
-        );
         Identifier id = AnvilcraftPlasticraft.of(
             "dynamic/molded_" + material.key() + "_" + shapeHash
         );
-        DynamicTexture texture = new DynamicTexture(id::toString, image);
-        Minecraft.getInstance().getTextureManager().register(id, texture);
-        return new ColorAtlas(id, texture, layout.atlasHeight(), rowCount);
+        var texture = PlasticTexture.empty(id, layout.atlasWidth(), layout.atlasHeight() * rowCount);
+        return new ColorAtlas(texture, layout.atlasHeight(), rowCount);
     }
 
-    private Identifier createOversizedTexture(
+    private PlasticTexture createOversizedTexture(
         String shapeHash,
         List<PlasticSurface> surfaces,
         DyeColor color,
@@ -162,21 +149,22 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
             resourceInputs,
             paletteRow
         );
-        NativeImage image = new NativeImage(
-            generated.layout().atlasWidth(),
-            generated.layout().atlasHeight(),
-            false
+        Identifier id = AnvilcraftPlasticraft.of(
+            "dynamic/molded_" + material.key() + "_" + shapeHash + "_" + color.getName()
         );
+        try (var image = pixels(generated)) {
+            return new PlasticTexture(id, image);
+        }
+    }
+
+    private static NativeImage pixels(GeneratedPlasticTexture generated) {
+        var image = new NativeImage(generated.layout().atlasWidth(), generated.layout().atlasHeight(), false);
         for (int y = 0; y < image.getHeight(); y++) {
             for (int x = 0; x < image.getWidth(); x++) {
                 image.setPixel(x, y, generated.argbAt(x, y));
             }
         }
-        Identifier id = AnvilcraftPlasticraft.of(
-            "dynamic/molded_" + material.key() + "_" + shapeHash + "_" + color.getName()
-        );
-        Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(id::toString, image));
-        return id;
+        return image;
     }
 
     private GeneratedPlasticTexture generate(
@@ -248,13 +236,11 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
 
     /** 一张 (形状, 材质) 图集，纵向堆叠全部颜色行，按需填充。 */
     private static final class ColorAtlas {
-        private final Identifier id;
-        private final DynamicTexture texture;
+        private final PlasticTexture texture;
         private final int rowHeight;
         private final boolean[] filledRows;
 
-        private ColorAtlas(Identifier id, DynamicTexture texture, int rowHeight, int rowCount) {
-            this.id = id;
+        private ColorAtlas(PlasticTexture texture, int rowHeight, int rowCount) {
             this.texture = texture;
             this.rowHeight = rowHeight;
             this.filledRows = new boolean[rowCount];
@@ -266,21 +252,10 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
 
         private void fillRow(int row, Supplier<GeneratedPlasticTexture> generator) {
             if (this.filledRows[row]) return;
-            NativeImage image = this.texture.getPixels();
-            if (image == null) return;
-            GeneratedPlasticTexture generated = generator.get();
-            int baseY = row * this.rowHeight;
-            for (int y = 0; y < this.rowHeight; y++) {
-                for (int x = 0; x < image.getWidth(); x++) {
-                    image.setPixel(
-                        x,
-                        baseY + y,
-                        generated.argbAt(x, y)
-                    );
-                }
+            try (var image = pixels(generator.get())) {
+                this.texture.upload(image, 0, row * this.rowHeight);
+                this.filledRows[row] = true;
             }
-            this.filledRows[row] = true;
-            this.texture.upload();
         }
     }
 

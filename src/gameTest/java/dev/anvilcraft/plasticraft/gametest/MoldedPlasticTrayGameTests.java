@@ -48,7 +48,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntitySpawnReason;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -825,17 +825,17 @@ public final class MoldedPlasticTrayGameTests {
         tray.getMoldedTrayRuntime().tick();
         check(detectorOutput(tray) == 15, "反向模式的物品探测器未对空范围输出信号");
         mounted.setOutputMode(ItemDetectorBlockEntity.OutputMode.NORMAL);
-        var cart = EntityType.CHEST_MINECART.create(helper.getLevel(), EntitySpawnReason.COMMAND);
+        var cart = EntityTypes.CHEST_MINECART.create(helper.getLevel(), EntitySpawnReason.COMMAND);
         if (cart == null) {
             helper.fail("未能创建箱子矿车");
             return;
         }
-        cart.setPos(first.getBottomCenter().add(0, 0.1, 0));
+        cart.setPos(Vec3.atBottomCenterOf(first).add(0, 0.1, 0));
         cart.setItem(0, new ItemStack(Items.DIAMOND, 64));
         check(helper.getLevel().addFreshEntity(cart), "箱子矿车未加入世界");
         tray.getMoldedTrayRuntime().tick();
         check(detectorOutput(tray) == 15, "支架物品探测器未读取箱子矿车的物品");
-        cart.setPos(second.getCenter());
+        cart.setPos(Vec3.atCenterOf(second));
 
         outside.discard();
         spawnItem(helper, first);

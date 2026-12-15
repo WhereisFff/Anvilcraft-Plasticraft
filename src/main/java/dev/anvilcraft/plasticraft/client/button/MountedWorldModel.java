@@ -49,7 +49,8 @@ final class MountedWorldModel extends LitBlockRenderState {
         }
 
         private static BlockAndTintGetter view(BlockAndTintGetter level, BakedQuad quad) {
-            return level instanceof MountedBlockView mounted ? mounted.forLighting(quad.materialInfo().shade()) : level;
+            return level instanceof MountedBlockView mounted
+                ? mounted.forLighting(quad.materialInfo().shadeDirectionOverride() == null) : level;
         }
 
         @Override

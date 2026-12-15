@@ -31,7 +31,7 @@ public record HammerWheelAxes(BlockPos pos, List<BlockStateModelPart> parts) {
     @SubscribeEvent
     public static void extract(ExtractLevelRenderStateEvent event) {
         var client = Minecraft.getInstance();
-        if (IrisState.isRenderingShadows() || !(client.screen instanceof WheelScreenAccessor wheel)) {
+        if (IrisState.isRenderingShadows() || !(client.gui.screen() instanceof WheelScreenAccessor wheel)) {
             return;
         }
         var model = wheel.plasticraft$model();

@@ -5,17 +5,18 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.plasticraft.block.entity.CondenserTowerBlockEntity;
 import dev.anvilcraft.plasticraft.client.renderer.FluidRenderOpacity;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticVertexSource;
 import dev.dubhe.anvilcraft.client.support.FluidRenderHelper;
 import dev.dubhe.anvilcraft.util.LiquidEnchantmentClientFluidTypeExtension;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
-import net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtensions;
+import net.neoforged.neoforge.client.extensions.common.IClientFluidExtensions;
 import net.neoforged.neoforge.common.NeoForgeMod;
 import net.neoforged.neoforge.fluids.FluidStack;
 
@@ -45,7 +46,7 @@ public final class CondenserTowerBlockEntityRenderer extends PlasticBlockEntityR
         FluidStack fluid = tower.getStoredFluid();
         if (fluid.isEmpty()) return;
 
-        float fill = Mth.clamp((float) fluid.getAmount() / CondenserTowerBlockEntity.CAPACITY, 0.0F, 1.0F);
+        float fill = Math.clamp((float) fluid.getAmount() / CondenserTowerBlockEntity.CAPACITY, 0f, 1f);
         float fluidTop = Mth.lerp(fill, MIN_Y, MAX_Y);
         renderFluidRing(fluid, MIN_Y, fluidTop, pose, buffers, packedLight);
     }
@@ -60,13 +61,13 @@ public final class CondenserTowerBlockEntityRenderer extends PlasticBlockEntityR
         float minY,
         float maxY,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight
     ) {
-        IClientFluidTypeExtensions properties = IClientFluidTypeExtensions.of(fluid.getFluid());
+        IClientFluidExtensions properties = IClientFluidExtensions.of(fluid.getFluid());
         TextureAtlasSprite texture = FluidRenderOpacity.model(fluid).stillMaterial().sprite();
         RenderType layer = fluid.is(NeoForgeMod.MILK.value())
-            ? Sheets.cutoutBlockSheet()
+            ? RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS)
             : FluidRenderOpacity.renderType(fluid);
         VertexConsumer vertices = FluidRenderOpacity.vertices(buffers, layer);
         int light = withFluidLight(packedLight, fluid);
@@ -154,7 +155,7 @@ public final class CondenserTowerBlockEntityRenderer extends PlasticBlockEntityR
     }
 
     private static int withFluidLight(int packedLight, FluidStack fluid) {
-        int blockLight = Math.max(packedLight >> 4 & 0xF, fluid.getFluidType().getLightLevel());
+        int blockLight = Math.max(packedLight >> 4 & 0xF, fluid.getFluid().getLightEmission());
         return packedLight & 0xF00000 | blockLight << 4;
     }
 }

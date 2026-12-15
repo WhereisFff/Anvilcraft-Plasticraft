@@ -1,7 +1,7 @@
 package dev.anvilcraft.plasticraft.block;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -48,7 +48,7 @@ public record BondedFallingChunkData(
         (buffer, data) -> buffer.writeNbt(data.save()),
         buffer -> {
             CompoundTag tag = buffer.readNbt();
-            return tag == null ? empty() : load(tag, buffer.registryAccess());
+            return tag == null ? empty() : load(tag, buffer.registries());
         }
     );
 
@@ -120,7 +120,7 @@ public record BondedFallingChunkData(
         return tag;
     }
 
-    private static BondedFallingChunkData load(CompoundTag tag, HolderLookup.Provider provider) {
+    private static BondedFallingChunkData load(CompoundTag tag, HolderGetter.Provider provider) {
         Map<BlockPos, BondedFallingBlockInfo> entries = new LinkedHashMap<>();
         ListTag entriesTag = tag.getListOrEmpty(TAG_ENTRIES);
         for (int i = 0; i < entriesTag.size(); i++) {

@@ -1,6 +1,5 @@
 package dev.anvilcraft.plasticraft.block;
 
-import com.mojang.serialization.MapCodec;
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -24,7 +23,6 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** 按当前加工舱或铸模高度提供选取、交互和碰撞的区域部件。 */
 public class PlasticMoldingRegionBlock extends Block {
-    public static final MapCodec<PlasticMoldingRegionBlock> CODEC = simpleCodec(PlasticMoldingRegionBlock::new);
     public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final EnumProperty<MoldingRegionPart> PART = EnumProperty.create("part", MoldingRegionPart.class);
     private static final int VALIDATION_DELAY = 40;
@@ -37,11 +35,6 @@ public class PlasticMoldingRegionBlock extends Block {
         this.registerDefaultState(this.stateDefinition.any()
             .setValue(FACING, Direction.NORTH)
             .setValue(PART, MoldingRegionPart.D1_R0_U0));
-    }
-
-    @Override
-    protected MapCodec<? extends PlasticMoldingRegionBlock> codec() {
-        return CODEC;
     }
 
     @Override

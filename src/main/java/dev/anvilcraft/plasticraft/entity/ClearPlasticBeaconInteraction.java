@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.entity;
 
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.CommonColors;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 
@@ -67,7 +68,7 @@ public final class ClearPlasticBeaconInteraction {
                 maximumHeight = Math.max(maximumHeight, (int) Math.ceil(bounds.maxY));
                 int minimumY = Math.max(level.getMinY(), (int) Math.floor(bounds.minY));
                 int maximumY = Math.min(level.getMaxY() + 1, (int) Math.ceil(bounds.maxY));
-                int color = entity.getDisplayState().getValue(DyeableMaterial.COLOR).getTextureDiffuseColor();
+                int color = CommonColors.TEXTURE_TINT_COLORS.pick(entity.getDisplayState().getValue(DyeableMaterial.COLOR));
                 for (int y = minimumY; y < maximumY; y++) {
                     colors.putIfAbsent(y, color);
                 }

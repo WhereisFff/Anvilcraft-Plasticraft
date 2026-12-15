@@ -9,16 +9,17 @@ import dev.anvilcraft.plasticraft.client.renderer.IgnitedFluidFlameRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticBlockModel;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticOilCatalysisRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticVertexSource;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronEntity;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.dubhe.anvilcraft.api.itemhandler.ItemHandlerUtil;
 import dev.dubhe.anvilcraft.client.support.FluidRenderHelper;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
@@ -81,11 +82,9 @@ public class HardenedResinCauldronRenderer extends PlasticEntityRenderer<Hardene
         PlasticEntityRenderTransforms.apply(pose, entity, partialTick);
         PlasticEntityRenderHelper.renderBlock(entity, pose, buffers, packedLight);
         this.renderOutlet(entity, pose, buffers, packedLight, false, true);
-        flush(buffers);
         if (!items.isEmpty() && !gravityAlignedItems && !entity.shouldEjectStoredItems()) {
             this.renderItems(entity, items, fill, false, false, pose, buffers, packedLight);
         }
-        flush(buffers);
         if (!fluid.isEmpty()) {
             float innerMin = 0.126F;
             float innerMax = 0.874F;
@@ -114,7 +113,6 @@ public class HardenedResinCauldronRenderer extends PlasticEntityRenderer<Hardene
                 true,
                 false
             );
-            flush(buffers);
         }
         if (entity.anvilcraft$isIgnited()) {
             if (fluid.is(PlasticraftFluids.HIGH_HEAT_FUEL.get())) {
@@ -134,13 +132,11 @@ public class HardenedResinCauldronRenderer extends PlasticEntityRenderer<Hardene
                     OverlayTexture.NO_OVERLAY
                 );
             }
-            flush(buffers);
         }
         pose.popPose();
         if (gravityAlignedItems) {
             pose.pushPose();
             this.renderItems(entity, items, fill, true, itemsAtDownwardOpening, pose, buffers, packedLight);
-            flush(buffers);
             pose.popPose();
         }
     }
@@ -148,7 +144,7 @@ public class HardenedResinCauldronRenderer extends PlasticEntityRenderer<Hardene
     private void renderOutlet(
         HardenedResinCauldronEntity entity,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
         boolean preview,
         boolean previewValid
@@ -166,7 +162,7 @@ public class HardenedResinCauldronRenderer extends PlasticEntityRenderer<Hardene
 
         pose.pushPose();
         pose.translate(0.5D, 0.5D, 0.5D);
-        pose.mulPose(Axis.YP.rotationDegrees(rotation));
+        pose.rotate(Axis.YP.rotationDegrees(rotation));
         pose.translate(-0.5D, -0.5D, -0.5D);
         BlockStateModel model = OUTLET_MODEL.baked();
         if (preview) {
@@ -182,7 +178,7 @@ public class HardenedResinCauldronRenderer extends PlasticEntityRenderer<Hardene
         }
         PlasticBlockModel.render(
             pose.last(),
-            buffers.getBuffer(Sheets.cutoutBlockSheet()),
+            buffers.getBuffer(RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS)),
             model,
             1.0F,
             1.0F,
@@ -193,12 +189,6 @@ public class HardenedResinCauldronRenderer extends PlasticEntityRenderer<Hardene
         pose.popPose();
     }
 
-    private static void flush(MultiBufferSource buffers) {
-        if (buffers instanceof MultiBufferSource.BufferSource source) {
-            source.endBatch();
-        }
-    }
-
     private void renderItems(
         HardenedResinCauldronEntity entity,
         List<ItemStack> items,
@@ -206,7 +196,7 @@ public class HardenedResinCauldronRenderer extends PlasticEntityRenderer<Hardene
         boolean gravityAligned,
         boolean itemsAtDownwardOpening,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight
     ) {
         this.random.setSeed(ItemHandlerUtil.hash(entity.getSyncedItemHandler()));
@@ -214,7 +204,7 @@ public class HardenedResinCauldronRenderer extends PlasticEntityRenderer<Hardene
         float centerX = gravityAligned ? 0.0F : 0.5F;
         float centerY = gravityAligned
             ? itemsAtDownwardOpening ? 0.08F : 0.19F
-            : Mth.clamp(0.31F + fluidFill * 0.56F, 0.31F, 0.81F);
+            : Math.clamp(0.31F + fluidFill * 0.56F, 0.31F, 0.81F);
         float centerZ = gravityAligned ? 0.0F : 0.5F;
         int itemCount = items.size();
         float partAngle = 360.0F / itemCount;
@@ -229,7 +219,7 @@ public class HardenedResinCauldronRenderer extends PlasticEntityRenderer<Hardene
                 centerY,
                 centerZ + Mth.sin(angle) * radius
             );
-            pose.mulPose(
+            pose.rotate(
                 new Quaternionf()
                     .rotateY((angleDegrees + randomOffset + 35.0F) * Mth.DEG_TO_RAD)
                     .rotateX(65.0F * Mth.DEG_TO_RAD)
@@ -269,9 +259,12 @@ public class HardenedResinCauldronRenderer extends PlasticEntityRenderer<Hardene
         Frustum frustum,
         double cameraX,
         double cameraY,
-        double cameraZ
+        double cameraZ,
+        float partialTick
     ) {
-        if (super.shouldRender(entity, frustum, cameraX, cameraY, cameraZ)) return true;
+        if (super.shouldRender(entity, frustum, cameraX, cameraY, cameraZ, partialTick)) {
+            return true;
+        }
         AABB flameBounds = entity.getBoundingBox().inflate(2.0D);
         return frustum.isVisible(flameBounds);
     }

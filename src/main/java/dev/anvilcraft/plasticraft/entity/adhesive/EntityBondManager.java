@@ -497,7 +497,7 @@ public final class EntityBondManager {
         entity.setDeltaMovement(Vec3.ZERO);
         entity.fallDistance = 0.0F;
         entity.needsSync = true;
-        entity.hurtMarked = true;
+        entity.syncVelocity = true;
     }
 
     public static @Nullable Entity resolve(Level level, EntityBondLink link) {
@@ -581,7 +581,7 @@ public final class EntityBondManager {
                 if (neighbor.position().distanceToSqr(targetPosition) > 1.0E-10D) {
                     neighbor.setPos(targetPosition);
                     neighbor.needsSync = true;
-                    neighbor.hurtMarked = true;
+                    neighbor.syncVelocity = true;
                 }
                 pending.addLast(neighbor);
             }
@@ -599,7 +599,7 @@ public final class EntityBondManager {
         if (follower.level().isClientSide()) alignClientInterpolation(follower, leader, state.offsetFromLeader());
         if (follower.position().distanceToSqr(expected) > 1.0E-10D) follower.setPos(expected);
         follower.needsSync = true;
-        follower.hurtMarked = true;
+        follower.syncVelocity = true;
     }
 
     /** 让从属实体使用与基准相同的客户端插值区间，避免按逻辑刻跳动。 */

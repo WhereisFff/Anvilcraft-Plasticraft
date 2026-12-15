@@ -7,6 +7,7 @@ import io.netty.buffer.ByteBuf;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
+import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -17,9 +18,9 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -44,15 +45,17 @@ public final class ImprintedSurfaces {
     public static final Codec<ImprintedSurfaces> CODEC = ImprintTile.CODEC.listOf()
         .xmap(ImprintedSurfaces::new, data -> data.tiles);
     // NeoForge 负责拆分大包，每个裁片分别使用有界 NBT 解码，避免把整个区块记入同一份读取限额。
-    private static final StreamCodec<ByteBuf, List<ImprintTile>> NETWORK = ByteBufCodecs.fromCodec(ImprintTile.CODEC)
+    private static final StreamCodec<ByteBuf, List<ImprintTile>> NETWORK = ByteBufCodecs.fromCodec(ImprintTile.CODEC,
+        NbtAccounter::defaultQuota)
         .apply(ByteBufCodecs.list());
+    private static final StreamCodec<ByteBuf, Set<BlockPos>> POSITIONS = ByteBufCodecs.collection(HashSet::new, BlockPos.STREAM_CODEC);
     public static final AttachmentSyncHandler<ImprintedSurfaces> SYNC = new AttachmentSyncHandler<>() {
         @Override
         public void write(RegistryFriendlyByteBuf buf, ImprintedSurfaces data, boolean initialSync) {
             boolean delta = !initialSync && !data.changedPositions.isEmpty();
             buf.writeBoolean(delta);
             if (delta) {
-                buf.writeCollection(data.changedPositions, (out, pos) -> out.writeBlockPos(pos));
+                POSITIONS.encode(buf, data.changedPositions);
                 NETWORK.encode(buf, data.changedPositions.stream().flatMap(pos -> data.tilesAt(pos).stream()).toList());
             } else {
                 NETWORK.encode(buf, data.tiles);
@@ -62,7 +65,7 @@ public final class ImprintedSurfaces {
         @Override
         public ImprintedSurfaces read(IAttachmentHolder holder, RegistryFriendlyByteBuf buf, @Nullable ImprintedSurfaces old) {
             boolean delta = buf.readBoolean();
-            Set<BlockPos> replaced = delta ? new HashSet<>(buf.readList(input -> input.readBlockPos())) : Set.of();
+            Set<BlockPos> replaced = delta ? POSITIONS.decode(buf) : Set.of();
             List<ImprintTile> decoded = NETWORK.decode(buf);
             if (delta && old != null) {
                 List<ImprintTile> merged = new ArrayList<>(old.tiles.size());

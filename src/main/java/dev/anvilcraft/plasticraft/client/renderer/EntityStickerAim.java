@@ -16,6 +16,7 @@ import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -59,7 +60,8 @@ final class EntityStickerAim {
 
     @Nullable Contact resolve(Minecraft minecraft, InteractionHand selected) {
         var player = minecraft.player;
-        if (player == null || player.isSpectator() || minecraft.screen != null || !minecraft.isWindowActive() || !plasticHit(minecraft)) {
+        if (player == null || player.isSpectator() || minecraft.gui.screen() != null
+            || !minecraft.isWindowActive() || !plasticHit(minecraft)) {
             clear();
             return null;
         }
@@ -142,7 +144,7 @@ final class EntityStickerAim {
         ClientPacketDistributor.sendToServer(new EntityStickerPacket(target.entity().getId(), block == null ? null : block.getBlockPos(),
             selected, contact.plane(), right, down, !frozen && !minecraft.hasControlDown(), axe));
         if (swing) {
-            player.swing(selected);
+            player.swing(selected, SwingAnimation.DEFAULT, false);
         }
         return true;
     }
@@ -180,7 +182,7 @@ final class EntityStickerAim {
 
     private static PlasticRenderGeometry frame(Plane plane, Point center, ImprintPattern pattern, PoseStack pose, int color) {
         var geometry = new PlasticRenderGeometry();
-        var lines = geometry.getBuffer(RenderTypes.lines());
+        var lines = geometry.getBuffer(RenderTypes.linesTranslucentNoDepthWrite());
         double width = pattern.width() / 32d;
         double height = pattern.height() / 32d;
         var bias = plane.normal().scale(StickerMesh.BIAS * 2);

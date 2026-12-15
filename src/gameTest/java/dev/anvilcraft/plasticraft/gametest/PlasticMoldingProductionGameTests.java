@@ -16,6 +16,7 @@ import dev.anvilcraft.plasticraft.entity.adhesive.AdhesivePathPlanner;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveTransit;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
 import dev.anvilcraft.plasticraft.entity.redstone.MoldedPlasticRedstoneConductor;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
@@ -78,7 +79,6 @@ import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
@@ -814,7 +814,7 @@ public final class PlasticMoldingProductionGameTests {
             MoldedPlasticData.set(stack, baseData);
             PlasticMeltColor.set(stack, DyeColor.MAGENTA);
             player.setItemInHand(InteractionHand.MAIN_HAND, stack);
-            BlockHitResult hit = new BlockHitResult(absoluteSupport.getCenter(), face, absoluteSupport, false);
+            BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(absoluteSupport), face, absoluteSupport, false);
             InteractionResult placement = stack.useOn(new UseOnContext(helper.getLevel(), player, InteractionHand.MAIN_HAND, stack, hit));
             check(placement.consumesAction(), "dynamic product placement failed for " + String.valueOf(face));
             UniversalPlasticEntity entity = onlyPlasticEntity(helper, new AABB(absoluteSupport).inflate(4.0));
@@ -844,7 +844,9 @@ public final class PlasticMoldingProductionGameTests {
         MoldedPlasticData.set(planeStack, planeData);
         PlasticMeltColor.set(planeStack, DyeColor.YELLOW);
         player.setItemInHand(InteractionHand.MAIN_HAND, planeStack);
-        InteractionResult planePlacement = planeStack.useOn(new UseOnContext(helper.getLevel(), player, InteractionHand.MAIN_HAND, planeStack, new BlockHitResult(absoluteSupport.getCenter(), Direction.UP, absoluteSupport, false)));
+        InteractionResult planePlacement = planeStack.useOn(new UseOnContext(helper.getLevel(),
+            player, InteractionHand.MAIN_HAND, planeStack, new BlockHitResult(Vec3.atCenterOf(absoluteSupport),
+            Direction.UP, absoluteSupport, false)));
         check(planePlacement.consumesAction(), "zero-thickness product could not be placed");
         UniversalPlasticEntity plane = onlyPlasticEntity(helper, new AABB(absoluteSupport).inflate(4.0));
         plane.setNoGravity(true);
@@ -1464,10 +1466,10 @@ public final class PlasticMoldingProductionGameTests {
         );
         check(chamber.formingMode() == MoldingFormingMode.PRINTING,
             "printing component did not select automatic printing");
-        PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(MoldingPowerBridge.capacity(), false);
+        PlasticraftTestData.charge(chamber.energyStorage(), MoldingPowerBridge.capacity());
         check(PlasticraftTestData.fluids(chamber.fluidHandler()).fill(
             melt(meltAmount, DyeColor.WHITE),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         ) == meltAmount, "automatic printer rejected its staged melt");
         return chamber;
     }
@@ -1540,17 +1542,20 @@ public final class PlasticMoldingProductionGameTests {
         check(chamber.bakedModel().analysis().clayBallRequirement() == clayBalls, "production model did not require the expected clay total");
         check(chamber.setProductionMode(mode, chamber.revision()).accepted(), "production mode was rejected");
         chamber.inventory().setItem(0, new ItemStack(Items.CLAY_BALL, clayBalls));
-        check(PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(MoldingPowerBridge.capacity(), false) == MoldingPowerBridge.capacity(), "production chamber did not accept a full energy buffer");
+        check(PlasticraftTestData.charge(chamber.energyStorage(), MoldingPowerBridge.capacity()) == MoldingPowerBridge.capacity(),
+            "production chamber did not accept a full energy buffer");
         check(chamber.requestLock().accepted(), "production model could not be locked");
         tick(chamber, 12);
         check(chamber.machineState() == PlasticMoldingMachineState.MOLD_READY, "production mold did not finish in twelve active ticks");
         check(chamber.moldedClayBalls() == clayBalls, "production mold did not reserve exact clay");
-        IFluidHandler fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
-        check(fluids.fill(melt(material, 250, color), IFluidHandler.FluidAction.EXECUTE) == 250, "production chamber did not accept its minimum batch melt");
+        PlasticraftTestData.FluidsView fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
+        check(fluids.fill(melt(material, 250, color), FluidTransfer.EXECUTE) == 250,
+            "production chamber did not accept its minimum batch melt");
         tick(chamber, 1);
         check(chamber.machineState() == PlasticMoldingMachineState.PROCESS_READY, "minimum batch melt did not make the chamber process-ready");
         check(chamber.batchFluidAmount() == 250, "minimum batch did not transfer exactly 250 mB");
-        check(fluids.fill(melt(material, STAGING_RESERVE, color), IFluidHandler.FluidAction.EXECUTE) == STAGING_RESERVE, "production chamber did not accept independent staging reserve");
+        check(fluids.fill(melt(material, STAGING_RESERVE, color), FluidTransfer.EXECUTE) == STAGING_RESERVE,
+            "production chamber did not accept independent staging reserve");
         BlockPos topCenter = topCenter(chamber.getBlockPos(), front);
         placeTopStructure(helper.getLevel(), topCenter, outputMode);
         AABB bounds = PlasticMoldingChamberStructure.regionBounds(chamber.getBlockPos(), front);

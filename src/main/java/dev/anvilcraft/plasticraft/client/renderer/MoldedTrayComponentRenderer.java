@@ -9,7 +9,6 @@ import dev.anvilcraft.plasticraft.molding.product.MoldedTrayComponentGeometry;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTrayComponentPlacement;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -26,7 +25,7 @@ public final class MoldedTrayComponentRenderer {
     public static void render(
         MoldedPlasticData data,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
         int packedOverlay
     ) {
@@ -38,7 +37,7 @@ public final class MoldedTrayComponentRenderer {
         Map<MoldedTrayCell, BlockEntity> blockEntities,
         float partialTick,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
         int packedOverlay
     ) {
@@ -62,7 +61,7 @@ public final class MoldedTrayComponentRenderer {
             if (blockEntity != null
                 && blockEntity.getBlockState().getBlock() == state.getBlock()) {
                 var dispatcherEntity = Minecraft.getInstance().getBlockEntityRenderDispatcher();
-                var stateEntity = dispatcherEntity.tryExtractRenderState(blockEntity, partialTick, null, null);
+                var stateEntity = dispatcherEntity.tryExtractRenderState(blockEntity, partialTick, null, false, null);
                 if (stateEntity != null) {
                     ((PlasticRenderGeometry) buffers).nested(pose, (parent, collector, camera) ->
                         dispatcherEntity.submit(stateEntity, parent, collector, camera));
@@ -84,7 +83,7 @@ public final class MoldedTrayComponentRenderer {
     public static void renderPreview(
         MoldedPlasticData data,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         boolean valid
     ) {
         for (MoldedTrayComponentPlacement placement : trayComponents(data)) {

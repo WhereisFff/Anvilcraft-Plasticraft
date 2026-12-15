@@ -4,7 +4,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.QuadInstance;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
@@ -63,7 +62,7 @@ public record PlasticBlockModel(Identifier id, StandaloneModelKey<BlockStateMode
         }
     }
 
-    public static void render(BlockState state, PoseStack pose, MultiBufferSource buffers, int light, int overlay) {
+    public static void render(BlockState state, PoseStack pose, PlasticVertexSource buffers, int light, int overlay) {
         QuadInstance instance = new QuadInstance();
         instance.setLightCoords(light);
         instance.setOverlayCoords(overlay);

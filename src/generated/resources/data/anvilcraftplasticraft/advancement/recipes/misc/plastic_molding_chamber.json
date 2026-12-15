@@ -43,7 +43,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:plastic_molding_chamber"
+        "recipes": "anvilcraftplasticraft:plastic_molding_chamber"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

@@ -80,14 +80,14 @@ public final class PlasticMoldingAnvilProcessor {
                 if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)) return null;
                 if (x == 0 && z == 0) continue;
                 if (!level.getBlockState(pos)
-                    .is(Tags.Blocks.PLAYER_WORKSTATIONS_CRAFTING_TABLES)) {
+                    .is(Tags.BlockItems.PLAYER_WORKSTATIONS_CRAFTING_TABLES.block())) {
                     return null;
                 }
             }
         }
         BlockState centerState = level.getBlockState(topCenter);
         if (centerState.is(ModBlocks.SPACE_OVERCOMPRESSOR)) return OutputMode.ITEM;
-        return centerState.is(Tags.Blocks.PLAYER_WORKSTATIONS_CRAFTING_TABLES)
+        return centerState.is(Tags.BlockItems.PLAYER_WORKSTATIONS_CRAFTING_TABLES.block())
             ? OutputMode.ENTITY
             : null;
     }
@@ -439,7 +439,7 @@ public final class PlasticMoldingAnvilProcessor {
         level.playSound(
             null,
             BlockPos.containing(center),
-            SoundEvents.STONE_BREAK,
+            SoundEvents.STONE.breakSound().orElseThrow(),
             SoundSource.BLOCKS,
             1.0F,
             0.75F

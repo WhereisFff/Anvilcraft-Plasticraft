@@ -1,6 +1,5 @@
 package dev.anvilcraft.plasticraft.block;
 
-import com.mojang.serialization.MapCodec;
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
@@ -39,7 +38,6 @@ import org.jspecify.annotations.Nullable;
 
 /** 塑料成型舱控制器，正面方向由水平 FACING 保存。 */
 public class PlasticMoldingChamberBlock extends BaseEntityBlock {
-    public static final MapCodec<PlasticMoldingChamberBlock> CODEC = simpleCodec(PlasticMoldingChamberBlock::new);
     public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final BooleanProperty LOCKED = BlockStateProperties.LOCKED;
     public static final BooleanProperty POWERED = BlockStateProperties.POWERED;
@@ -50,11 +48,6 @@ public class PlasticMoldingChamberBlock extends BaseEntityBlock {
             .setValue(FACING, Direction.NORTH)
             .setValue(LOCKED, false)
             .setValue(POWERED, false));
-    }
-
-    @Override
-    protected MapCodec<? extends PlasticMoldingChamberBlock> codec() {
-        return CODEC;
     }
 
     @Nullable

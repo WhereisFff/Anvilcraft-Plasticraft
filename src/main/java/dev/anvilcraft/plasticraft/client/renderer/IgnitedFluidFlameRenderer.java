@@ -2,9 +2,9 @@ package dev.anvilcraft.plasticraft.client.renderer;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.LightCoordsUtil;
 
@@ -25,7 +25,7 @@ public final class IgnitedFluidFlameRenderer {
 
     public static void renderOrdinary(
         PoseStack poseStack,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         float surfaceY,
         float scale,
         int packedOverlay
@@ -43,7 +43,7 @@ public final class IgnitedFluidFlameRenderer {
 
     public static void renderBlue(
         PoseStack poseStack,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         float surfaceY,
         float scale,
         int packedOverlay
@@ -61,7 +61,7 @@ public final class IgnitedFluidFlameRenderer {
 
     private static void render(
         PoseStack poseStack,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         float surfaceY,
         float scale,
         int packedOverlay,
@@ -75,7 +75,7 @@ public final class IgnitedFluidFlameRenderer {
         poseStack.scale(scale, scale, scale);
         PlasticBlockModel.render(
             poseStack.last(),
-            buffers.getBuffer(Sheets.cutoutBlockSheet()),
+            buffers.getBuffer(RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS)),
             model,
             1.0F,
             1.0F,

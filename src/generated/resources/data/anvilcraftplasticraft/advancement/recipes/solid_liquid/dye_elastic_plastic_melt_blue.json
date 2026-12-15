@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:solid_liquid/dye_elastic_plastic_melt_blue"
+        "recipes": "anvilcraftplasticraft:solid_liquid/dye_elastic_plastic_melt_blue"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

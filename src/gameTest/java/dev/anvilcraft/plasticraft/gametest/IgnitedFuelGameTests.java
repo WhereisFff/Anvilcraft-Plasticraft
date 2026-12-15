@@ -5,6 +5,7 @@ import dev.anvilcraft.plasticraft.block.HighHeatFuelCauldronBlock;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
@@ -29,7 +30,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.InsideBlockEffectApplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
@@ -45,7 +46,6 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
 import net.neoforged.neoforge.transfer.fluid.FluidStacksResourceHandler;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
@@ -73,9 +73,9 @@ public final class IgnitedFuelGameTests {
         BlockState layeredState = PlasticraftBlocks.HIGH_HEAT_FUEL_CAULDRON.get().fullFilled()
             .setValue(HighHeatFuelCauldronBlock.IGNITED, true);
         level.setBlock(layeredPos, layeredState, Block.UPDATE_ALL);
-        var layeredTarget = helper.spawnWithNoFreeWill(EntityType.CREEPER, new Vec3(2.5D, 2.1D, 3.5D));
+        var layeredTarget = helper.spawnWithNoFreeWill(EntityTypes.CREEPER, new Vec3(2.5D, 2.1D, 3.5D));
         layeredTarget.setNoGravity(true);
-        layeredTarget.invulnerableTime = 0;
+        layeredTarget.setInvulnerableTime(0);
         PlasticraftBlocks.HIGH_HEAT_FUEL_CAULDRON.get().entityInside(
             layeredState,
             level,
@@ -90,14 +90,15 @@ public final class IgnitedFuelGameTests {
         check(level.getBlockEntity(absoluteFishTankPos) instanceof FishTankBlockEntity,
             "fish tank block entity was not created");
         FishTankBlockEntity fishTank = (FishTankBlockEntity) level.getBlockEntity(absoluteFishTankPos);
-        IFluidHandler.of(fishTank.getFluidHandler()).fill(
-            new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), IFluidHandler.of(fishTank.getFluidHandler()).getTankCapacity(0)),
-            IFluidHandler.FluidAction.EXECUTE
+        PlasticraftTestData.fluids(fishTank.getFluidHandler()).fill(
+            new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(),
+                PlasticraftTestData.fluids(fishTank.getFluidHandler()).getTankCapacity(0)),
+            FluidTransfer.EXECUTE
         );
         fishTank.setIgnited(true);
-        var fishTarget = helper.spawnWithNoFreeWill(EntityType.CREEPER, new Vec3(7.5D, 2.1D, 3.5D));
+        var fishTarget = helper.spawnWithNoFreeWill(EntityTypes.CREEPER, new Vec3(7.5D, 2.1D, 3.5D));
         fishTarget.setNoGravity(true);
-        fishTarget.invulnerableTime = 0;
+        fishTarget.setInvulnerableTime(0);
         var effects = new InsideBlockEffectApplier.StepBasedCollector();
         fishTank.entityInsideFluidContent(level, absoluteFishTankPos, fishTarget, effects);
         effects.applyAndClear(fishTarget);
@@ -114,13 +115,13 @@ public final class IgnitedFuelGameTests {
         plasticCauldron.setNoGravity(true);
         PlasticraftTestData.fluids(plasticCauldron.getFluidHandler()).fill(
             new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), HardenedResinCauldronEntity.CAPACITY),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         );
         check(level.addFreshEntity(plasticCauldron), "failed to add Plasticraft cauldron");
         plasticCauldron.anvilcraft$setIgnited(true);
-        var plasticTarget = helper.spawnWithNoFreeWill(EntityType.CREEPER, new Vec3(12.5D, 2.3D, 3.5D));
+        var plasticTarget = helper.spawnWithNoFreeWill(EntityTypes.CREEPER, new Vec3(12.5D, 2.3D, 3.5D));
         plasticTarget.setNoGravity(true);
-        plasticTarget.invulnerableTime = 0;
+        plasticTarget.setInvulnerableTime(0);
         plasticCauldron.tick();
         checkHealth(plasticTarget.getHealth(), HIGH_HEAT_TARGET_HEALTH, "high-heat-fuel Plasticraft cauldron");
 
@@ -130,9 +131,9 @@ public final class IgnitedFuelGameTests {
             LargeCauldronFluidHandler.tankCapacity()
         )));
         largeCauldron.setIgnited(true);
-        var largeTarget = helper.spawnWithNoFreeWill(EntityType.CREEPER, new Vec3(17.5D, 2.55D, 3.5D));
+        var largeTarget = helper.spawnWithNoFreeWill(EntityTypes.CREEPER, new Vec3(17.5D, 2.55D, 3.5D));
         largeTarget.setNoGravity(true);
-        largeTarget.invulnerableTime = 0;
+        largeTarget.setInvulnerableTime(0);
         LargeCauldronBlockEntity.serverTick(
             level,
             largeCauldron.getBlockPos(),
@@ -155,7 +156,7 @@ public final class IgnitedFuelGameTests {
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         BlockPos clickedPos = cauldron.getBlockPos();
         BlockState clickedState = helper.getLevel().getBlockState(clickedPos);
-        BlockHitResult hit = new BlockHitResult(clickedPos.getCenter(), Direction.UP, clickedPos, false);
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(clickedPos), Direction.UP, clickedPos, false);
 
         ItemStack flintAndSteel = new ItemStack(Items.FLINT_AND_STEEL);
         player.setItemInHand(InteractionHand.MAIN_HAND, flintAndSteel);
@@ -233,11 +234,11 @@ public final class IgnitedFuelGameTests {
         var current = PlasticraftTestData.fluids(level.getCapability(Capabilities.Fluid.BLOCK, pot, Direction.DOWN));
         helper.assertTrue(current != null, "已耗尽锅的流体接口丢失");
         for (var handler : List.of(cached, current)) {
-            helper.assertTrue(handler.getFluidInTank(0).isEmpty() && handler.drain(1000, IFluidHandler.FluidAction.SIMULATE).isEmpty()
-                && handler.drain(1000, IFluidHandler.FluidAction.EXECUTE).isEmpty(), "已扣除的最后一层仍能被管道提取");
+            helper.assertTrue(handler.getFluidInTank(0).isEmpty() && handler.drain(1000, FluidTransfer.SIMULATE).isEmpty()
+                && handler.drain(1000, FluidTransfer.EXECUTE).isEmpty(), "已扣除的最后一层仍能被管道提取");
             var fuel = new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 250);
-            helper.assertTrue(handler.fill(fuel, IFluidHandler.FluidAction.SIMULATE) == 0
-                && handler.fill(fuel, IFluidHandler.FluidAction.EXECUTE) == 0, "喷流尚未结束时接受了补液");
+            helper.assertTrue(handler.fill(fuel, FluidTransfer.SIMULATE) == 0
+                && handler.fill(fuel, FluidTransfer.EXECUTE) == 0, "喷流尚未结束时接受了补液");
         }
         HighHeatFuelCauldronBlock.clearSpent(level, pot);
         helper.assertTrue(level.getBlockState(pot).is(Blocks.CAULDRON), "喷流结束后未恢复空锅");
@@ -319,9 +320,9 @@ public final class IgnitedFuelGameTests {
             PlasmaJetsBlockEntity jet = (PlasmaJetsBlockEntity) level.getBlockEntity(jetPos);
             EnhancedPlasmaJets.setEnhanced(jet, true);
             EnhancedPlasmaJets.setUsesLayeredFuel(jet, true);
-            player.snapTo(jetPos.getBottomCenter());
+            player.snapTo(Vec3.atBottomCenterOf(jetPos));
             player.clearFire();
-            player.invulnerableTime = 0;
+            player.setInvulnerableTime(0);
             player.setHealth(100.0F);
             PlasmaJetsBlockEntity.tick(level, jetPos, level.getBlockState(jetPos), jet);
             checkHealth(player.getHealth(), 68.0F, "enhanced plasma jet");
@@ -391,12 +392,12 @@ public final class IgnitedFuelGameTests {
             HardenedResinCauldronEntity cauldron = new HardenedResinCauldronEntity(
                 PlasticraftEntities.HARDEND_RESIN_CAULDRON.get(),
                 level,
-                pos.getBottomCenter(),
+                Vec3.atBottomCenterOf(pos),
                 PlasticraftBlocks.HARDEND_RESIN_CAULDRON.get().defaultBlockState(),
                 PlasticraftBlocks.HARDEND_RESIN_CAULDRON.asStack(),
                 PlasticEntityOrientation.DEFAULT
             );
-            IFluidHandler handler;
+            PlasticraftTestData.FluidsView handler;
             if (bondedForm) {
                 level.setBlock(pos, cauldron.getDisplayState().setValue(AbstractPlasticEntityBlock.BONDED, true),
                     Block.UPDATE_ALL);
@@ -412,7 +413,7 @@ public final class IgnitedFuelGameTests {
                 handler = PlasticraftTestData.fluids(cauldron.getFluidHandler());
             }
             int initialAmount = Math.min(HardenedResinCauldronEntity.CAPACITY, amount * 2);
-            check(handler.fill(new FluidStack(ModFluids.OIL.get(), initialAmount), IFluidHandler.FluidAction.EXECUTE)
+            check(handler.fill(new FluidStack(ModFluids.OIL.get(), initialAmount), FluidTransfer.EXECUTE)
                     == initialAmount, form + " could not store the fuel test oil");
             FluidStack beforeSimulation = handler.getFluidInTank(0).copy();
             check(PlasmaJetAddonFuels.RESIN_CAULDRON.tryConsumeOnce(level, pos, true).orElse(-1) == duration,
@@ -423,16 +424,16 @@ public final class IgnitedFuelGameTests {
                 form + " executed fuel with the wrong burn duration");
             check(handler.getFluidInTank(0).getAmount() == initialAmount - amount,
                 form + " execution consumed the wrong amount of oil");
-            handler.drain(Integer.MAX_VALUE, IFluidHandler.FluidAction.EXECUTE);
-            handler.fill(new FluidStack(ModFluids.OIL.get(), amount - 1), IFluidHandler.FluidAction.EXECUTE);
+            handler.drain(Integer.MAX_VALUE, FluidTransfer.EXECUTE);
+            handler.fill(new FluidStack(ModFluids.OIL.get(), amount - 1), FluidTransfer.EXECUTE);
             FluidStack insufficient = handler.getFluidInTank(0).copy();
             for (boolean simulate : new boolean[]{true, false}) {
                 check(PlasmaJetAddonFuels.RESIN_CAULDRON.tryConsumeOnce(level, pos, simulate).isEmpty()
                         && FluidStack.matches(insufficient, handler.getFluidInTank(0)),
                     form + " accepted or consumed insufficient oil while simulate=" + simulate);
             }
-            handler.drain(Integer.MAX_VALUE, IFluidHandler.FluidAction.EXECUTE);
-            handler.fill(new FluidStack(Fluids.WATER, amount), IFluidHandler.FluidAction.EXECUTE);
+            handler.drain(Integer.MAX_VALUE, FluidTransfer.EXECUTE);
+            handler.fill(new FluidStack(Fluids.WATER, amount), FluidTransfer.EXECUTE);
             FluidStack nonFuel = handler.getFluidInTank(0).copy();
             for (boolean simulate : new boolean[]{true, false}) {
                 check(PlasmaJetAddonFuels.RESIN_CAULDRON.tryConsumeOnce(level, pos, simulate).isEmpty()

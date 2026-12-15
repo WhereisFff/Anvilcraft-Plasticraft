@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:condenser/gaseous_oil_to_high_heat_fuel"
+        "recipes": "anvilcraftplasticraft:condenser/gaseous_oil_to_high_heat_fuel"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

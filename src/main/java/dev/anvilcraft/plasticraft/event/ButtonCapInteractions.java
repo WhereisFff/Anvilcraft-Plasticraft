@@ -26,7 +26,7 @@ public final class ButtonCapInteractions {
 
     @SubscribeEvent
     public static void buttonModel(ModifyDefaultComponentsEvent event) {
-        event.modify(ModBlocks.BIG_RED_BUTTON, builder ->
+        event.modify(ModBlocks.BIG_RED_BUTTON, (builder, context, item) ->
             builder.set(DataComponents.ITEM_MODEL, AnvilcraftPlasticraft.of("big_red_button")));
     }
 

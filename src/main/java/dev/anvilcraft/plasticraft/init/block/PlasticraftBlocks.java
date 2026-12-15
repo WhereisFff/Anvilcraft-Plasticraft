@@ -41,16 +41,16 @@ import dev.anvilcraft.plasticraft.item.HardenedResinCauldronItem;
 import dev.anvilcraft.plasticraft.item.HeatResistantPlasticBlockItem;
 import dev.anvilcraft.plasticraft.item.HighViscosityResinBlockItem;
 import dev.anvilcraft.plasticraft.item.Plastic3DPrintingComponentItem;
-import dev.anvilcraft.plasticraft.item.PlasticMoldingComponentItem;
 import dev.anvilcraft.plasticraft.item.PlasticMoldingChamberItem;
+import dev.anvilcraft.plasticraft.item.PlasticMoldingComponentItem;
 import dev.anvilcraft.plasticraft.item.ResinAnvilItem;
 import dev.anvilcraft.plasticraft.item.UniversalPlasticBlockItem;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.dubhe.anvilcraft.block.cauldron.Layered4LevelCauldronBlock;
 import dev.dubhe.anvilcraft.block.multipart.SimpleMultiPartBlock;
 import dev.dubhe.anvilcraft.block.state.Cube3x3PartHalf;
-import dev.dubhe.anvilcraft.init.block.ModBlockTags;
 import dev.dubhe.anvilcraft.client.renderer.item.HasMobBlockItemRenderer;
+import dev.dubhe.anvilcraft.init.block.ModBlockTags;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.item.block.SimpleMultiPartBlockItem;
 import dev.dubhe.anvilcraft.util.registrater.DataGenUtil;
@@ -58,8 +58,8 @@ import net.minecraft.client.data.models.BlockModelGenerators;
 import net.minecraft.client.data.models.blockstates.MultiVariantGenerator;
 import net.minecraft.client.data.models.blockstates.PropertyDispatch;
 import net.minecraft.client.data.models.model.ItemModelUtils;
-import net.minecraft.client.data.models.model.ModelTemplate;
 import net.minecraft.client.data.models.model.ModelLocationUtils;
+import net.minecraft.client.data.models.model.ModelTemplate;
 import net.minecraft.client.data.models.model.TextureMapping;
 import net.minecraft.client.data.models.model.TextureSlot;
 import net.minecraft.client.renderer.item.ItemModel;
@@ -76,17 +76,17 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomModelData;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.DispenserBlock;
 import net.minecraft.world.level.block.LiquidBlock;
-import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import net.minecraft.world.level.material.FlowingFluid;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
+import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
 import net.neoforged.neoforge.client.model.generators.template.ElementBuilder;
 
-import java.util.Optional;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /** Plasticraft 可移动制品的方块和物品注册。 */
@@ -97,8 +97,8 @@ public final class PlasticraftBlocks {
         .properties(properties -> properties
             .noOcclusion()
             .strength(5.0F, 1200.0F)
-            .sound(SoundType.METAL)
-            .pushReaction(PushReaction.BLOCK))
+            .sound(BlockSoundSets.METAL)
+            .pushReaction(PushReaction.IMMOVEABLE))
         .lang("Plastic Molding Chamber")
         .tag(BlockTags.MINEABLE_WITH_PICKAXE)
         .loot(RegistrumBlockLootTables::dropSelf)
@@ -115,8 +115,8 @@ public final class PlasticraftBlocks {
             .properties(properties -> properties
                 .noOcclusion()
                 .strength(5.0F, 1200.0F)
-                .sound(SoundType.METAL)
-                .pushReaction(PushReaction.BLOCK))
+                .sound(BlockSoundSets.METAL)
+                .pushReaction(PushReaction.IMMOVEABLE))
             .lang("Plastic 3D Printing Component")
             .tag(BlockTags.MINEABLE_WITH_PICKAXE)
             .loot(RegistrumBlockLootTables::dropSelf)
@@ -129,7 +129,7 @@ public final class PlasticraftBlocks {
     public static final BlockEntry<PlasticImprintingComponentBlock> PLASTIC_IMPRINTING_COMPONENT = AnvilcraftPlasticraft.REGISTRUM
         .block("plastic_imprinting_component", PlasticImprintingComponentBlock::new)
         .initialProperties(() -> Blocks.IRON_BLOCK)
-        .properties(properties -> properties.noOcclusion().strength(5, 1200).pushReaction(PushReaction.BLOCK))
+        .properties(properties -> properties.noOcclusion().strength(5, 1200).pushReaction(PushReaction.IMMOVEABLE))
         .lang("Plastic Imprinting Component")
         .tag(BlockTags.MINEABLE_WITH_PICKAXE)
         .loot(RegistrumBlockLootTables::dropSelf)
@@ -146,7 +146,7 @@ public final class PlasticraftBlocks {
             .mapColor(MapColor.NONE)
             .noOcclusion()
             .strength(-1.0F, 3600000.0F)
-            .pushReaction(PushReaction.BLOCK)
+            .pushReaction(PushReaction.IMMOVEABLE)
             .noLootTable())
         .lang("Plastic Molding Region")
         .blockstate(() -> (ctx, gen) -> gen.create(ctx.get(), Identifier.withDefaultNamespace("block/barrier")))
@@ -158,7 +158,7 @@ public final class PlasticraftBlocks {
         .properties(properties -> properties
             .noOcclusion()
             .strength(5.0F, 1200.0F)
-            .sound(SoundType.METAL))
+            .sound(BlockSoundSets.METAL))
         .lang("Condenser Tower")
         .loot(SimpleMultiPartBlock::loot)
         .blockstate(DataGenUtil::noExtraModelOrState)
@@ -175,10 +175,11 @@ public final class PlasticraftBlocks {
         .properties(properties -> properties
             .mapColor(MapColor.COLOR_ORANGE)
             .noOcclusion()
-            .sound(SoundType.HONEY_BLOCK))
+            .sound(BlockSoundSets.HONEY_BLOCK))
         .lang("High-Viscosity Resin Block")
         .blockstate(() -> (ctx, gen) -> gen.create(ctx.get(), gen.modLoc("block/high_viscosity_resin")))
         .item(HighViscosityResinBlockItem::new)
+        .properties(ResinDispenseBehavior.BLOCK::apply)
         .model(() -> (ctx, gen) -> gen.itemModelOutput.accept(ctx.get(), ItemModelUtils.specialModel(
             gen.modLoc("block/high_viscosity_resin"), new HasMobBlockItemRenderer.Unbaked(ctx.get().getBlock())
         )))
@@ -205,10 +206,10 @@ public final class PlasticraftBlocks {
             .mapColor(MapColor.COLOR_ORANGE)
             .replaceable()
             .noCollision()
-            .pushReaction(PushReaction.DESTROY)
+            .pushReaction(PushReaction.POPPED)
             .noLootTable()
             .liquid()
-            .sound(SoundType.EMPTY)
+            .noSound()
             .strength(100.0F))
         .lang("Liquid High-Viscosity Resin")
         .blockstate(() -> (ctx, gen) -> fluidModel(gen, ctx.get(), "fluid/liquid_high_viscosity_resin"))
@@ -259,10 +260,10 @@ public final class PlasticraftBlocks {
             .mapColor(MapColor.SNOW)
             .replaceable()
             .noCollision()
-            .pushReaction(PushReaction.DESTROY)
+            .pushReaction(PushReaction.POPPED)
             .noLootTable()
             .liquid()
-            .sound(SoundType.EMPTY)
+            .noSound()
             .strength(100.0F))
         .lang("Universal Plastic Melt")
         .blockstate(() -> (ctx, gen) -> fluidModel(gen, ctx.get(), "fluid/universal_plastic_melt"))
@@ -281,13 +282,13 @@ public final class PlasticraftBlocks {
         .register();
     public static final BlockEntry<UniversalPlasticBlock> UNIVERSAL_PLASTIC = AnvilcraftPlasticraft.REGISTRUM
         .block("universal_plastic", UniversalPlasticBlock::new)
-        .initialProperties(() -> Blocks.WHITE_CONCRETE)
+        .initialProperties(() -> Blocks.CONCRETE.pick(DyeColor.WHITE))
         .properties(properties -> properties
             .mapColor(MapColor.SNOW)
             .noOcclusion()
             .strength(1.5F, 3.0F)
-            .sound(SoundType.BONE_BLOCK)
-            .pushReaction(PushReaction.NORMAL))
+            .sound(BlockSoundSets.BONE_BLOCK)
+            .pushReaction(PushReaction.PUSH_PULL))
         .lang("Universal Plastic Block")
         .tag(
             BlockTags.MINEABLE_WITH_PICKAXE,
@@ -326,10 +327,10 @@ public final class PlasticraftBlocks {
                 .mapColor(MapColor.COLOR_LIGHT_BLUE)
                 .replaceable()
                 .noCollision()
-                .pushReaction(PushReaction.DESTROY)
+                .pushReaction(PushReaction.POPPED)
                 .noLootTable()
                 .liquid()
-                .sound(SoundType.EMPTY)
+                .noSound()
                 .strength(100.0F))
             .lang("Engineering Plastic Melt")
             .blockstate(() -> (ctx, gen) -> fluidModel(gen, ctx.get(), "fluid/engineering_plastic_melt"))
@@ -349,13 +350,13 @@ public final class PlasticraftBlocks {
             .register();
     public static final BlockEntry<EngineeringPlasticBlock> ENGINEERING_PLASTIC = AnvilcraftPlasticraft.REGISTRUM
         .block("engineering_plastic", EngineeringPlasticBlock::new)
-        .initialProperties(() -> Blocks.LIGHT_BLUE_CONCRETE)
+        .initialProperties(() -> Blocks.CONCRETE.pick(DyeColor.LIGHT_BLUE))
         .properties(properties -> properties
             .mapColor(MapColor.COLOR_LIGHT_BLUE)
             .noOcclusion()
             .strength(2.5F, 6.0F)
-            .sound(SoundType.BONE_BLOCK)
-            .pushReaction(PushReaction.NORMAL))
+            .sound(BlockSoundSets.BONE_BLOCK)
+            .pushReaction(PushReaction.PUSH_PULL))
         .lang("Engineering Plastic Block")
         .tag(
             BlockTags.MINEABLE_WITH_PICKAXE,
@@ -394,10 +395,10 @@ public final class PlasticraftBlocks {
                 .mapColor(MapColor.COLOR_YELLOW)
                 .replaceable()
                 .noCollision()
-                .pushReaction(PushReaction.DESTROY)
+                .pushReaction(PushReaction.POPPED)
                 .noLootTable()
                 .liquid()
-                .sound(SoundType.EMPTY)
+                .noSound()
                 .strength(100.0F))
             .lang("Heat-Resistant Plastic Melt")
             .blockstate(() -> (ctx, gen) -> fluidModel(gen, ctx.get(), "fluid/heat_resistant_plastic_melt"))
@@ -418,13 +419,13 @@ public final class PlasticraftBlocks {
     public static final BlockEntry<HeatResistantPlasticBlock> HEAT_RESISTANT_PLASTIC =
         AnvilcraftPlasticraft.REGISTRUM
             .block("heat_resistant_plastic", HeatResistantPlasticBlock::new)
-            .initialProperties(() -> Blocks.YELLOW_CONCRETE)
+            .initialProperties(() -> Blocks.CONCRETE.pick(DyeColor.YELLOW))
             .properties(properties -> properties
                 .mapColor(MapColor.COLOR_YELLOW)
                 .noOcclusion()
                 .strength(3.5F, 10.0F)
-                .sound(SoundType.BONE_BLOCK)
-                .pushReaction(PushReaction.NORMAL))
+                .sound(BlockSoundSets.BONE_BLOCK)
+                .pushReaction(PushReaction.PUSH_PULL))
             .lang("Heat-Resistant Plastic Block")
             .tag(
                 BlockTags.MINEABLE_WITH_PICKAXE,
@@ -464,10 +465,10 @@ public final class PlasticraftBlocks {
                 .mapColor(MapColor.NONE)
                 .replaceable()
                 .noCollision()
-                .pushReaction(PushReaction.DESTROY)
+                .pushReaction(PushReaction.POPPED)
                 .noLootTable()
                 .liquid()
-                .sound(SoundType.EMPTY)
+                .noSound()
                 .strength(100.0F))
             .lang("Clear Plastic Melt")
             .blockstate(() -> (ctx, gen) -> fluidModel(gen, ctx.get(), "fluid/clear_plastic_melt"))
@@ -489,8 +490,8 @@ public final class PlasticraftBlocks {
             .mapColor(MapColor.NONE)
             .noOcclusion()
             .strength(1.5F, 3.0F)
-            .sound(SoundType.BONE_BLOCK)
-            .pushReaction(PushReaction.NORMAL))
+            .sound(BlockSoundSets.BONE_BLOCK)
+            .pushReaction(PushReaction.PUSH_PULL))
         .lang("Clear Plastic Block")
         .tag(
             BlockTags.MINEABLE_WITH_PICKAXE,
@@ -531,10 +532,10 @@ public final class PlasticraftBlocks {
                 .mapColor(MapColor.NONE)
                 .replaceable()
                 .noCollision()
-                .pushReaction(PushReaction.DESTROY)
+                .pushReaction(PushReaction.POPPED)
                 .noLootTable()
                 .liquid()
-                .sound(SoundType.EMPTY)
+                .noSound()
                 .strength(100.0F))
             .lang("Elastic Plastic Melt")
             .blockstate(() -> (ctx, gen) -> fluidModel(gen, ctx.get(), "fluid/elastic_plastic_melt"))
@@ -560,8 +561,8 @@ public final class PlasticraftBlocks {
             .noOcclusion()
             .friction(0.6F)
             .strength(1.5F, 3.0F)
-            .sound(SoundType.SLIME_BLOCK)
-            .pushReaction(PushReaction.NORMAL))
+            .sound(BlockSoundSets.SLIME_BLOCK)
+            .pushReaction(PushReaction.PUSH_PULL))
         .lang("Elastic Plastic Block")
         .tag(
             BlockTags.MINEABLE_WITH_PICKAXE,
@@ -600,7 +601,7 @@ public final class PlasticraftBlocks {
         .properties(properties -> properties
             .noOcclusion()
             .strength(5.0F, 1200.0F)
-            .pushReaction(PushReaction.NORMAL))
+            .pushReaction(PushReaction.PUSH_PULL))
         .lang("Hardened Resin Anvil")
         .tag(
             BlockTags.MINEABLE_WITH_PICKAXE,
@@ -627,7 +628,7 @@ public final class PlasticraftBlocks {
         .properties(properties -> properties
             .noOcclusion()
             .strength(2.0F, 20.0F)
-            .pushReaction(PushReaction.NORMAL))
+            .pushReaction(PushReaction.PUSH_PULL))
         .lang("Hardened Resin Cauldron")
         .tag(
             BlockTags.MINEABLE_WITH_PICKAXE,
@@ -653,7 +654,8 @@ public final class PlasticraftBlocks {
         .properties(properties -> properties
             .noOcclusion()
             .strength(4.0F, 80.0F)
-            .pushReaction(PushReaction.NORMAL))
+            .bounceRestitution(1)
+            .pushReaction(PushReaction.PUSH_PULL))
         .lang("Resin Anvil")
         .tag(
             BlockTags.MINEABLE_WITH_PICKAXE,
@@ -665,7 +667,7 @@ public final class PlasticraftBlocks {
         .blockstate(DataGenUtil::noExtraModelOrState)
         .item((block, properties) -> new ResinAnvilItem(
             block,
-            properties.component(
+            ResinDispenseBehavior.ANVIL.apply(properties).component(
                 DataComponents.CUSTOM_MODEL_DATA,
                 new CustomModelData(List.of(0f), List.of(), List.of(), List.of())
             ),
@@ -694,10 +696,10 @@ public final class PlasticraftBlocks {
                 .mapColor(mapColor)
                 .replaceable()
                 .noCollision()
-                .pushReaction(PushReaction.DESTROY)
+                .pushReaction(PushReaction.POPPED)
                 .noLootTable()
                 .liquid()
-                .sound(SoundType.EMPTY))
+                .noSound())
             .lang(name)
             .blockstate(() -> (ctx, gen) -> fluidModel(gen, ctx.get(), "fluid/" + textureName))
             .register();
@@ -797,14 +799,13 @@ public final class PlasticraftBlocks {
         });
     }
 
-    public static void register() {
-        // 类加载时，静态条目会挂接到 Registrum 事件总线。
+    public static void register(IEventBus modEventBus) {
+        modEventBus.addListener(ResinDispenseBehavior::register);
+        modEventBus.addListener(PlasticraftBlocks::registerCauldronInteractions);
     }
 
-    public static void registerDispenserBehavior(FMLLoadCompleteEvent event) {
+    private static void registerCauldronInteractions(FMLLoadCompleteEvent event) {
         event.enqueueWork(() -> {
-            DispenserBlock.registerBehavior(RESIN_ANVIL.asItem(), ResinAnvilItem::dispense);
-            DispenserBlock.registerBehavior(HIGH_VISCOSITY_RESIN_BLOCK.asItem(), HighViscosityResinBlockItem::dispense);
             HighViscosityResinCauldronBlock.registerInteractions();
             HighHeatFuelCauldronBlock.registerInteractions();
             PlasticOilCauldronBlock.registerInteractions();

@@ -22,6 +22,7 @@ import dev.anvilcraft.plasticraft.entity.physics.PlasticEntityPhysics;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticFluidPhysics;
 import dev.anvilcraft.plasticraft.entity.physics.ResinShockDropBehavior;
 import dev.anvilcraft.plasticraft.event.ResinAnvilHammerEvents;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
@@ -91,6 +92,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.EquipmentSlotGroup;
 import net.minecraft.world.entity.InsideBlockEffectApplier;
@@ -109,6 +111,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.hurtingprojectile.WitherSkull;
 import net.minecraft.world.entity.vehicle.boat.Boat;
 import net.minecraft.world.entity.vehicle.minecart.Minecart;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -135,8 +138,6 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
@@ -208,7 +209,7 @@ public final class PlasticAnvilGameTests {
         helper.setBlock(clicked, Blocks.STONE);
         BlockPos absoluteClicked = helper.absolutePos(clicked);
         for (Direction face : Direction.values()) {
-            Vec3 faceCenter = absoluteClicked.getCenter()
+            Vec3 faceCenter = Vec3.atCenterOf(absoluteClicked)
                 .add(Vec3.atLowerCornerOf(face.getUnitVec3i()).scale(0.5D));
             for (Direction longAxis : Direction.values()) {
                 if (longAxis.getAxis() == face.getAxis()) continue;
@@ -366,7 +367,7 @@ public final class PlasticAnvilGameTests {
     @EmptyTemplate(value = "5x7x5", floor = true)
     @TestHolder(description = "An entity head supports a falling plastic anvil without converting it to a block")
     static void entityHeadSupportsFallingAnvil(ExtendedGameTestHelper helper) {
-        Zombie support = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 1.0D, 2.5D));
+        Zombie support = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 1d, 2.5D));
         support.setNoGravity(true);
         HardenedResinAnvilEntity anvil = createAnvil(helper, new Vec3(2.5D, 4.3D, 2.5D));
         helper.runAfterDelay(30, () -> {
@@ -433,7 +434,7 @@ public final class PlasticAnvilGameTests {
         helper.setBlock(zombieFluidPos, PlasticraftBlocks.LIQUID_HIGH_VISCOSITY_RESIN.get());
         helper.setBlock(playerFluidPos, PlasticraftBlocks.LIQUID_HIGH_VISCOSITY_RESIN.get());
         BlockState fluidState = PlasticraftBlocks.LIQUID_HIGH_VISCOSITY_RESIN.get().defaultBlockState();
-        Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 1.0D, 2.5D));
+        Zombie zombie = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 1d, 2.5D));
         zombie.setDeltaMovement(0.8D, 0.4D, -0.6D);
         HighViscosityResinFluidBlock.stickEntity(fluidState, zombie);
         Vec3 zombieStart = zombie.position();
@@ -473,11 +474,11 @@ public final class PlasticAnvilGameTests {
         );
         FishTankBlockEntity fishTank = (FishTankBlockEntity) helper.getLevel()
             .getBlockEntity(absoluteFishTankPos);
-        IFluidHandler.of(fishTank.getFluidHandler()).fill(resin, IFluidHandler.FluidAction.EXECUTE);
+        PlasticraftTestData.fluids(fishTank.getFluidHandler()).fill(resin, FluidTransfer.EXECUTE);
         BlockState fishTankState = helper.getLevel().getBlockState(absoluteFishTankPos);
 
         Zombie fishTankZombie = helper.spawnWithNoFreeWill(
-            EntityType.ZOMBIE,
+            EntityTypes.ZOMBIE,
             new Vec3(2.5D, 1.1D, 2.5D)
         );
         fishTankZombie.setNoGravity(true);
@@ -509,14 +510,14 @@ public final class PlasticAnvilGameTests {
         );
         LargeCauldronBlockEntity largeCauldron = (LargeCauldronBlockEntity) helper.getLevel()
             .getBlockEntity(absoluteLargeCauldronPos);
-        int tankCapacity = IFluidHandler.of(largeCauldron.getFluidHandler()).getTankCapacity(0);
-        IFluidHandler.of(largeCauldron.getFluidHandler()).fill(
+        int tankCapacity = PlasticraftTestData.fluids(largeCauldron.getFluidHandler()).getTankCapacity(0);
+        PlasticraftTestData.fluids(largeCauldron.getFluidHandler()).fill(
             resin.copyWithAmount(tankCapacity),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         );
         BlockState actualLargeCauldronState = helper.getLevel().getBlockState(absoluteLargeCauldronPos);
         Zombie largeCauldronZombie = helper.spawnWithNoFreeWill(
-            EntityType.ZOMBIE,
+            EntityTypes.ZOMBIE,
             new Vec3(6.5D, 1.55D, 6.5D)
         );
         largeCauldronZombie.setNoGravity(true);
@@ -617,7 +618,7 @@ public final class PlasticAnvilGameTests {
     @TestHolder(description = "Large hostile mobs ignore resin size limits but still require Weakness")
     static void highViscosityResinCapturesLargeMobs(ExtendedGameTestHelper helper) {
         Ravager ravager = helper.spawnWithNoFreeWill(
-            EntityType.RAVAGER,
+            EntityTypes.RAVAGER,
             new Vec3(1.5D, 1.0D, 1.5D)
         );
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
@@ -665,7 +666,7 @@ public final class PlasticAnvilGameTests {
             BlockPos resinPos = new BlockPos(3, 2, dangerous ? 4 : 2);
             helper.setBlock(resinPos, PlasticraftBlocks.HIGH_VISCOSITY_RESIN_BLOCK.get());
             helper.setBlock(resinPos.above(), Blocks.GLASS);
-            WitherSkull skull = new WitherSkull(EntityType.WITHER_SKULL, helper.getLevel());
+            WitherSkull skull = new WitherSkull(EntityTypes.WITHER_SKULL, helper.getLevel());
             skull.setDangerous(dangerous);
             skull.setPos(helper.absoluteVec(Vec3.atCenterOf(resinPos).add(-2.0D, 0.0D, 0.0D)));
             skull.setDeltaMovement(2.0D, 0.0D, 0.0D);
@@ -701,7 +702,7 @@ public final class PlasticAnvilGameTests {
         DispenserBlockEntity dispenser = (DispenserBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(pos));
         ItemStack resin = new ItemStack(PlasticraftBlocks.HIGH_VISCOSITY_RESIN_BLOCK.asItem(), 2);
         dispenser.setItem(0, resin);
-        WitherSkull skull = new WitherSkull(EntityType.WITHER_SKULL, helper.getLevel());
+        WitherSkull skull = new WitherSkull(EntityTypes.WITHER_SKULL, helper.getLevel());
         skull.setPos(helper.absoluteVec(Vec3.atCenterOf(pos.east())));
         check(helper.getLevel().addFreshEntity(skull), "failed to spawn dispenser target");
         ItemStack remaining = HighViscosityResinBlockItem.dispense(new BlockSource(
@@ -711,7 +712,7 @@ public final class PlasticAnvilGameTests {
         ItemStack captured = dispenser.getItem(1);
         check(HasMobBlockItem.getMobFromItem(helper.getLevel(), captured) instanceof WitherSkull,
             "dispenser did not retain the captured skull");
-        WitherSkull other = new WitherSkull(EntityType.WITHER_SKULL, helper.getLevel());
+        WitherSkull other = new WitherSkull(EntityTypes.WITHER_SKULL, helper.getLevel());
         GameTestPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.CREATIVE);
         check(HighViscosityResinBlockItem.useEntity(player, other, captured) == InteractionResult.PASS,
             "filled resin overwrote its contents in creative mode");
@@ -727,7 +728,7 @@ public final class PlasticAnvilGameTests {
         player.setYRot(-90.0F);
         player.setXRot(0.0F);
         Vec3 eye = player.getEyePosition();
-        WitherSkull lookedAt = new WitherSkull(EntityType.WITHER_SKULL, helper.getLevel());
+        WitherSkull lookedAt = new WitherSkull(EntityTypes.WITHER_SKULL, helper.getLevel());
         lookedAt.setPos(eye.add(2.0D, -0.1D, 0.0D));
         check(helper.getLevel().addFreshEntity(lookedAt), "failed to spawn player target");
         ItemStack held = PlasticraftBlocks.HIGH_VISCOSITY_RESIN_BLOCK.asStack();
@@ -961,7 +962,7 @@ public final class PlasticAnvilGameTests {
         helper.setBlock(resin, PlasticraftBlocks.HIGH_VISCOSITY_RESIN_BLOCK.get());
         helper.setBlock(resin.above(), Blocks.GOLD_BLOCK);
         helper.setBlock(resin.north(), Blocks.IRON_BLOCK);
-        helper.setBlock(resin.south(), Blocks.COPPER_BLOCK);
+        helper.setBlock(resin.south(), Blocks.COPPER_BLOCK.weathering().unaffected());
 
         PistonStructureResolver resolver = new PistonStructureResolver(
             helper.getLevel(),
@@ -1110,8 +1111,8 @@ public final class PlasticAnvilGameTests {
         );
         target.setNoGravity(true);
         target.setDeltaMovement(Vec3.ZERO);
-        Zombie middle = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(4.5D, 2.0D, 3.5D));
-        Zombie last = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(5.5D, 2.0D, 3.5D));
+        Zombie middle = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(4.5D, 2d, 3.5D));
+        Zombie last = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(5.5D, 2d, 3.5D));
         middle.setNoGravity(true);
         last.setNoGravity(true);
         check(EntityBondManager.connect(
@@ -1127,7 +1128,7 @@ public final class PlasticAnvilGameTests {
         AtomicInteger resinSoundCount = new AtomicInteger();
         AtomicInteger anvilSoundCount = new AtomicInteger();
         Identifier resinImpactSound = ModBlocks.RESIN_BLOCK
-            .getDefaultState().getSoundType().getHitSound().location();
+            .getDefaultState().getSounds(helper.getLevel()).hitSound().orElseThrow().value().location();
         BlockPos impactPos = target.blockPosition();
         helper.addTemporaryListener((AnvilEvent.OnLand event) -> {
             if (event.getPos().equals(impactPos.above())
@@ -1359,7 +1360,7 @@ public final class PlasticAnvilGameTests {
         AtomicInteger resinSoundCount = new AtomicInteger();
         AtomicInteger anvilSoundCount = new AtomicInteger();
         Identifier resinImpactSound = ModBlocks.RESIN_BLOCK
-            .getDefaultState().getSoundType().getHitSound().location();
+            .getDefaultState().getSounds(helper.getLevel()).hitSound().orElseThrow().value().location();
         helper.addTemporaryListener((AnvilEvent.OnLand event) -> {
             if (event.getPos().equals(target.above())
                 && event.getEntity().getBlockState().is(PlasticraftBlocks.RESIN_ANVIL.get())) {
@@ -1446,7 +1447,7 @@ public final class PlasticAnvilGameTests {
     @TestHolder(description = "A resin hammer helmet launches a headbutted entity and loses one durability")
     static void resinAnvilHammerHelmetLaunchesEntity(ExtendedGameTestHelper helper) {
         GameTestPlayer player = makeResinHammerHelmetPlayer(helper, new Vec3(3.5D, 1.0D, 3.5D));
-        Zombie target = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 2.85D, 3.5D));
+        Zombie target = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 2.85D, 3.5D));
         target.setNoGravity(true);
         target.setDeltaMovement(Vec3.ZERO);
         ItemStack hammer = player.getItemBySlot(EquipmentSlot.HEAD);
@@ -1465,8 +1466,8 @@ public final class PlasticAnvilGameTests {
     @TestHolder(description = "A resin hammer helmet routes a follower headbutt impulse through its bonded leader")
     static void resinAnvilHammerHelmetLaunchesBondedGroupThroughFollower(ExtendedGameTestHelper helper) {
         GameTestPlayer player = makeResinHammerHelmetPlayer(helper, new Vec3(3.5D, 1.0D, 3.5D));
-        Zombie follower = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 2.85D, 3.5D));
-        Zombie leader = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 4.65D, 3.5D));
+        Zombie follower = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 2.85D, 3.5D));
+        Zombie leader = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 4.65D, 3.5D));
         follower.setNoGravity(true);
         leader.setNoGravity(true);
         follower.setDeltaMovement(Vec3.ZERO);
@@ -1509,7 +1510,7 @@ public final class PlasticAnvilGameTests {
         helper.runAfterDelay(61, () -> {
             Vec3 position = helper.absoluteVec(new Vec3(3.5D, 2.0D, 3.5D));
             player.snapTo(position.x, position.y, position.z);
-            player.invulnerableTime = 0;
+            player.setInvulnerableTime(0);
             player.setYRot(-90.0F);
             player.setXRot(0.0F);
             player.setOnGround(false);
@@ -1628,7 +1629,7 @@ public final class PlasticAnvilGameTests {
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         ItemStack resinAnvil = PlasticraftBlocks.RESIN_ANVIL.asStack();
         player.setItemInHand(InteractionHand.MAIN_HAND, resinAnvil);
-        Entity capturedMob = helper.spawnWithNoFreeWill(EntityType.COW, new Vec3(2.5, 2, 2.5));
+        Entity capturedMob = helper.spawnWithNoFreeWill(EntityTypes.COW, new Vec3(2.5, 2, 2.5));
         InteractionResult captureResult = resinAnvil.interactLivingEntity(
             player,
             (LivingEntity) capturedMob,
@@ -1643,7 +1644,7 @@ public final class PlasticAnvilGameTests {
         player.setShiftKeyDown(true);
         player.setItemInHand(InteractionHand.MAIN_HAND, capturedStack);
         BlockHitResult hit = new BlockHitResult(
-            helper.absolutePos(support).getCenter(),
+            Vec3.atCenterOf(helper.absolutePos(support)),
             face,
             helper.absolutePos(support),
             false
@@ -1777,7 +1778,7 @@ public final class PlasticAnvilGameTests {
             double lane = 2.5D + form * 4.0D;
             AbstractPlasticEntity product = createElasticCollisionProduct(helper, new BlockPos(3, 2, (int) lane), form);
             product.setNoGravity(true);
-            Creeper target = helper.spawnWithNoFreeWill(EntityType.CREEPER, new Vec3(4.35D, 2.0D, lane));
+            Creeper target = helper.spawnWithNoFreeWill(EntityTypes.CREEPER, new Vec3(4.35D, 2d, lane));
             target.setNoGravity(true);
             healthBefore.add(target.getHealth());
             product.setDeltaMovement(0.32D, 0.0D, 0.0D);
@@ -2116,7 +2117,7 @@ public final class PlasticAnvilGameTests {
         );
         pot.setNoGravity(true);
         pot.setDeltaMovement(0.3D, 0.0D, 0.0D);
-        Vec3 railCenter = helper.absolutePos(railPos).getCenter().add(0.0D, 0.5D, 0.0D);
+        Vec3 railCenter = Vec3.atCenterOf(helper.absolutePos(railPos)).add(0d, 0.5D, 0d);
 
         helper.runAfterDelay(4, () -> {
             check(pot.getDeltaMovement().horizontalDistanceSqr() < EPSILON, "activator rail released the pot too early");
@@ -2138,7 +2139,7 @@ public final class PlasticAnvilGameTests {
     static void hardenedResinAnvilHammerImpactDealsTenDamage(ExtendedGameTestHelper helper) {
         HardenedResinAnvilEntity anvil = createAnvil(helper, new Vec3(3.0D, 2.0D, 3.5D));
         anvil.setNoGravity(true);
-        var target = helper.spawnWithNoFreeWill(EntityType.CREEPER, new Vec3(5.0D, 2.0D, 3.5D));
+        var target = helper.spawnWithNoFreeWill(EntityTypes.CREEPER, new Vec3(5d, 2d, 3.5D));
         target.setNoGravity(true);
         AtomicInteger eventCount = new AtomicInteger();
         float[] eventDamage = {0.0F};
@@ -2170,7 +2171,7 @@ public final class PlasticAnvilGameTests {
     @EmptyTemplate(value = "7x11x7", floor = true)
     @TestHolder(description = "A hardened resin anvil begins dealing one damage after a five-block fall")
     static void hardenedResinAnvilFiveBlockFallStartsAtOneDamage(ExtendedGameTestHelper helper) {
-        var target = helper.spawnWithNoFreeWill(EntityType.CREEPER, new Vec3(3.5D, 1.0D, 3.5D));
+        var target = helper.spawnWithNoFreeWill(EntityTypes.CREEPER, new Vec3(3.5D, 1d, 3.5D));
         target.setNoGravity(true);
         double startY = 1.0D + target.getBbHeight() + 5.0D;
         HardenedResinAnvilEntity anvil = createAnvil(helper, new Vec3(3.5D, startY, 3.5D));
@@ -2236,28 +2237,33 @@ public final class PlasticAnvilGameTests {
             BlockPos pos = new BlockPos(7, 2, lane);
             BlockState state = product.getDisplayState().setValue(AbstractPlasticEntityBlock.BONDED, true);
             helper.setBlock(pos, state);
-            Zombie falling = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(7.5D, 3.0D, lane + 0.5D));
+            Zombie falling = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(7.5D, 3d, lane + 0.5D));
             float health = falling.getHealth();
             state.getBlock().fallOn(helper.getLevel(), state, helper.absolutePos(pos), falling, 10.0F);
             check(close(falling.getHealth(), health), name + " block form dealt fall damage");
             falling.setDeltaMovement(0.0D, -0.75D, 0.0D);
-            state.getBlock().updateEntityMovementAfterFallOn(helper.getLevel(), falling);
+            falling.move(MoverType.SELF, falling.getDeltaMovement());
             check(falling.getDeltaMovement().y > (form == 0 ? 0.70D : 0.59D),
                 name + " block form did not rebound a falling entity");
             check(state.getBlock().isSlimeBlock(state), name + " block form was not marked as a slime block");
+            falling.setPos(falling.position().add(0, 0.1, 0));
+            falling.setDeltaMovement(0, -0.2, 0);
+            falling.move(MoverType.SELF, falling.getDeltaMovement());
+            check(Math.abs(falling.getDeltaMovement().y - (form == 0 ? 0.2 : 0.16)) < 1e-6,
+                name + " 非零落差下的回弹速度发生偏移 " + falling.getDeltaMovement().y);
             if (form > 0) {
                 Vec3 walking = new Vec3(0.18D, 0.0D, -0.12D);
                 falling.setDeltaMovement(walking);
                 state.getBlock().stepOn(helper.getLevel(), helper.absolutePos(pos), state, falling);
                 check(falling.getDeltaMovement().equals(walking), name + " block form slowed surface walking");
                 falling.setDeltaMovement(0.18D, -0.0784D, 0.0D);
-                state.getBlock().updateEntityMovementAfterFallOn(helper.getLevel(), falling);
+                falling.move(MoverType.SELF, falling.getDeltaMovement());
                 check(falling.getDeltaMovement().y == 0.0D,
                     name + " block form rebounded a resting entity");
             }
             falling.setShiftKeyDown(true);
             falling.setDeltaMovement(0.0D, -0.75D, 0.0D);
-            state.getBlock().updateEntityMovementAfterFallOn(helper.getLevel(), falling);
+            falling.move(MoverType.SELF, falling.getDeltaMovement());
             check(falling.getDeltaMovement().y <= 0.0D, name + " block form rebounded a sneaking entity");
         }
         helper.succeed();
@@ -2286,7 +2292,8 @@ public final class PlasticAnvilGameTests {
             check(!player.onGround(), "elastic rebound kept the player grounded");
             player.discard();
             Vec3 spawn = new Vec3(bounds.getCenter().x, bounds.maxY + 3.0D, bounds.getCenter().z);
-            Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, spawn.subtract(Vec3.atLowerCornerOf(helper.absolutePos(BlockPos.ZERO))));
+            Zombie zombie = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE,
+                spawn.subtract(Vec3.atLowerCornerOf(helper.absolutePos(BlockPos.ZERO))));
             zombie.setDeltaMovement(0.0D, -0.1D, 0.0D);
             falling.add(zombie);
             surfaceY[index] = bounds.maxY;
@@ -2800,8 +2807,8 @@ public final class PlasticAnvilGameTests {
         helper.setBlock(target, Blocks.OAK_SLAB.defaultBlockState().setValue(BlockStateProperties.WATERLOGGED, true));
         var pot = createPot(helper, new Vec3(3.5, 2, 3.5), new PlasticEntityOrientation(Direction.EAST, 0));
         pot.setNoGravity(true);
-        var fluids = IFluidHandler.of(pot.getFluidHandler());
-        fluids.fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE);
+        var fluids = PlasticraftTestData.fluids(pot.getFluidHandler());
+        fluids.fill(new FluidStack(Fluids.WATER, 1000), FluidTransfer.EXECUTE);
         pot.tick();
         check(helper.getBlockState(target).is(Blocks.OAK_SLAB) && fluids.getFluidInTank(0).getAmount() == 1000,
             "倾倒时破坏了含水台阶或扣除了被封住的水");
@@ -2925,7 +2932,7 @@ public final class PlasticAnvilGameTests {
         player.attack(pot);
         check(countItem(PlasticraftTestData.items(pot.getInput()), ModItems.RESIN.get()) == 0,
             "hardened resin cauldron retained resin after the campfire hammer recipe");
-        check(countItem(PlasticraftTestData.items(pot.getOutput()), ModItems.HARDEND_RESIN.get()) == 1,
+        check(countItem(PlasticraftTestData.items(pot.getOutput()), ModItems.HARDENED_RESIN.get()) == 1,
             "hardened resin cauldron did not produce hardened resin from the campfire hammer recipe");
         player.discard();
         pot.discard();
@@ -2975,12 +2982,12 @@ public final class PlasticAnvilGameTests {
             if (pot == struck) {
                 check(countItem(PlasticraftTestData.items(pot.getInput()), ModItems.RESIN.get()) == 0,
                     "struck resin cauldron retained resin after the hammer impact");
-                check(countItem(PlasticraftTestData.items(pot.getOutput()), ModItems.HARDEND_RESIN.get()) == 64,
+                check(countItem(PlasticraftTestData.items(pot.getOutput()), ModItems.HARDENED_RESIN.get()) == 64,
                     "struck resin cauldron did not turn its full resin stack into hardened resin");
             } else {
                 check(countItem(PlasticraftTestData.items(pot.getInput()), ModItems.RESIN.get()) == 64,
                     "unstruck resin cauldron " + index + " was processed by the hammer impact");
-                check(countItem(PlasticraftTestData.items(pot.getOutput()), ModItems.HARDEND_RESIN.get()) == 0,
+                check(countItem(PlasticraftTestData.items(pot.getOutput()), ModItems.HARDENED_RESIN.get()) == 0,
                     "unstruck resin cauldron " + index + " produced hardened resin");
             }
             pot.discard();
@@ -3023,7 +3030,7 @@ public final class PlasticAnvilGameTests {
         }
 
         ServerLevel level = helper.getLevel();
-        FallingBlockEntity anvil = new FallingBlockEntity(EntityType.FALLING_BLOCK, level);
+        FallingBlockEntity anvil = new FallingBlockEntity(EntityTypes.FALLING_BLOCK, level);
         anvil.blockState = Blocks.ANVIL.defaultBlockState();
         AnvilEvent.OnLand event = new AnvilEvent.OnLand(
             level,
@@ -3037,7 +3044,7 @@ public final class PlasticAnvilGameTests {
             HardenedResinCauldronEntity pot = pots.get(index);
             check(countItem(PlasticraftTestData.items(pot.getInput()), ModItems.RESIN.get()) == 0,
                 "cauldron " + index + " retained resin after the shared anvil impact");
-            check(countItem(PlasticraftTestData.items(pot.getOutput()), ModItems.HARDEND_RESIN.get()) == 64,
+            check(countItem(PlasticraftTestData.items(pot.getOutput()), ModItems.HARDENED_RESIN.get()) == 64,
                 "cauldron " + index + " did not turn its full resin stack into hardened resin");
             pot.discard();
         }
@@ -3057,7 +3064,7 @@ public final class PlasticAnvilGameTests {
                     String name = (vanilla ? "原版铁砧" : "硬化树脂铁砧") + "，锅位 " + pos;
                     if (i < blockCount) {
                         helper.setBlock(pos, Blocks.CAULDRON);
-                        Vec3 center = helper.absolutePos(pos).getCenter();
+                        Vec3 center = Vec3.atCenterOf(helper.absolutePos(pos));
                         ItemEntity input = new ItemEntity(helper.getLevel(), center.x, center.y + 0.125, center.z,
                             new ItemStack(Items.STICK, 2), 0, 0, 0);
                         input.setNoGravity(true);
@@ -3071,7 +3078,7 @@ public final class PlasticAnvilGameTests {
                                 .mapToInt(item -> item.getItem().getCount()).sum() == 1, name + " 应产出一颗钻石");
                         });
                     } else {
-                        HardenedResinCauldronEntity pot = createPot(helper, pos.getBottomCenter(), PlasticEntityOrientation.DEFAULT);
+                        HardenedResinCauldronEntity pot = createPot(helper, Vec3.atBottomCenterOf(pos), PlasticEntityOrientation.DEFAULT);
                         pot.setNoGravity(true);
                         if (blockCount == 2 && i == 2) {
                             helper.setBlock(pos, pot.getDisplayState().setValue(AbstractPlasticEntityBlock.BONDED, true));
@@ -3140,7 +3147,7 @@ public final class PlasticAnvilGameTests {
         check(center != null, "test setup did not create the center cauldron");
 
         ServerLevel level = helper.getLevel();
-        FallingBlockEntity anvil = new FallingBlockEntity(EntityType.FALLING_BLOCK, level);
+        FallingBlockEntity anvil = new FallingBlockEntity(EntityTypes.FALLING_BLOCK, level);
         anvil.blockState = Blocks.ANVIL.defaultBlockState();
         AnvilEvent.OnLand event = new AnvilEvent.OnLand(
             level,
@@ -3154,12 +3161,12 @@ public final class PlasticAnvilGameTests {
             if (pot == center) {
                 check(countItem(PlasticraftTestData.items(pot.getInput()), ModItems.RESIN.get()) == 0,
                     "center cauldron retained resin after the anvil impact");
-                check(countItem(PlasticraftTestData.items(pot.getOutput()), ModItems.HARDEND_RESIN.get()) == 1,
+                check(countItem(PlasticraftTestData.items(pot.getOutput()), ModItems.HARDENED_RESIN.get()) == 1,
                     "center cauldron did not produce hardened resin");
             } else {
                 check(countItem(PlasticraftTestData.items(pot.getInput()), ModItems.RESIN.get()) == 1,
                     "adjacent cauldron was processed outside the landing cell");
-                check(countItem(PlasticraftTestData.items(pot.getOutput()), ModItems.HARDEND_RESIN.get()) == 0,
+                check(countItem(PlasticraftTestData.items(pot.getOutput()), ModItems.HARDENED_RESIN.get()) == 0,
                     "adjacent cauldron produced a recipe result outside the landing cell");
             }
             pot.discard();
@@ -3230,7 +3237,7 @@ public final class PlasticAnvilGameTests {
         target.setNoGravity(true);
         PlasticraftTestData.fluids(source.getFluidHandler()).fill(
             new FluidStack(Fluids.WATER, 375),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         );
 
         BlockState pipe = ModBlocks.PIPE_STRAIGHT.get().defaultBlockState()
@@ -3338,7 +3345,8 @@ public final class PlasticAnvilGameTests {
             new PlasticEntityOrientation(Direction.EAST, 0)
         );
         side.setNoGravity(true);
-        PlasticraftTestData.fluids(side.getFluidHandler()).fill(new FluidStack(Fluids.WATER, HardenedResinCauldronEntity.CAPACITY), IFluidHandler.FluidAction.EXECUTE);
+        PlasticraftTestData.fluids(side.getFluidHandler()).fill(new FluidStack(Fluids.WATER,
+            HardenedResinCauldronEntity.CAPACITY), FluidTransfer.EXECUTE);
 
         HardenedResinCauldronEntity magnetic = createPot(
             helper,
@@ -3347,7 +3355,8 @@ public final class PlasticAnvilGameTests {
         );
         magnetic.setNoGravity(true);
         magnetic.setMagnetized(true);
-        PlasticraftTestData.fluids(magnetic.getFluidHandler()).fill(new FluidStack(Fluids.WATER, HardenedResinCauldronEntity.CAPACITY), IFluidHandler.FluidAction.EXECUTE);
+        PlasticraftTestData.fluids(magnetic.getFluidHandler()).fill(new FluidStack(Fluids.WATER,
+            HardenedResinCauldronEntity.CAPACITY), FluidTransfer.EXECUTE);
 
         HardenedResinCauldronEntity partial = createPot(
             helper,
@@ -3355,7 +3364,7 @@ public final class PlasticAnvilGameTests {
             new PlasticEntityOrientation(Direction.DOWN, 0)
         );
         partial.setNoGravity(true);
-        PlasticraftTestData.fluids(partial.getFluidHandler()).fill(new FluidStack(Fluids.WATER, 250), IFluidHandler.FluidAction.EXECUTE);
+        PlasticraftTestData.fluids(partial.getFluidHandler()).fill(new FluidStack(Fluids.WATER, 250), FluidTransfer.EXECUTE);
 
         helper.runAfterDelay(3, () -> {
             BlockPos sideTarget = BlockPos.containing(side.getBoundingBox().getCenter()).relative(Direction.EAST);
@@ -3448,7 +3457,7 @@ public final class PlasticAnvilGameTests {
         PlasticraftTestData.items(blocked.getInput()).insertItem(0, new ItemStack(Items.COBBLESTONE, 2), false);
         PlasticraftTestData.fluids(blocked.getFluidHandler()).fill(
             new FluidStack(Fluids.WATER, HardenedResinCauldronEntity.CAPACITY),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         );
 
         BlockPos partialSupport = new BlockPos(9, 3, 3);
@@ -3508,7 +3517,7 @@ public final class PlasticAnvilGameTests {
         original.setNoGravity(true);
         original.setMagnetized(true);
         PlasticraftTestData.items(original.getInput()).insertItem(0, new ItemStack(Items.COBBLESTONE, 3), false);
-        PlasticraftTestData.fluids(original.getFluidHandler()).fill(new FluidStack(Fluids.WATER, 500), IFluidHandler.FluidAction.EXECUTE);
+        PlasticraftTestData.fluids(original.getFluidHandler()).fill(new FluidStack(Fluids.WATER, 500), FluidTransfer.EXECUTE);
 
         CompoundTag saved = PlasticraftTestData.save(original);
         HardenedResinCauldronEntity loaded = new HardenedResinCauldronEntity(PlasticraftEntities.HARDEND_RESIN_CAULDRON.get(), helper.getLevel());
@@ -3634,7 +3643,7 @@ public final class PlasticAnvilGameTests {
     @EmptyTemplate("7x7x7")
     @TestHolder(description = "A supported plastic anvil follows tangential motion but separates from a falling carrier")
     static void followsThenSeparatesFromEntityHead(ExtendedGameTestHelper helper) {
-        Zombie support = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 1.0D, 2.5D));
+        Zombie support = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 1d, 2.5D));
         support.setNoGravity(true);
         Vec3 anvilPosition = helper.absoluteVec(new Vec3(2.5D, 1.0D + support.getBbHeight(), 2.5D));
         HardenedResinAnvilEntity anvil = createAnvilAbsolute(helper, anvilPosition);
@@ -3664,7 +3673,7 @@ public final class PlasticAnvilGameTests {
                 }
             }
         }
-        Zombie support = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 3.0D, 3.5D));
+        Zombie support = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 3d, 3.5D));
         support.setNoGravity(true);
         Vec3 supportPosition = support.position();
         Vec3 anvilPosition = new Vec3(
@@ -3711,7 +3720,7 @@ public final class PlasticAnvilGameTests {
     @TestHolder(description = "Top contact does not trigger horizontal soft-push geometry")
     static void topContactIsNotSideContact(ExtendedGameTestHelper helper) {
         HardenedResinAnvilEntity anvil = createAnvil(helper, new Vec3(1.5D, 1.0D, 1.5D));
-        Zombie top = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(1.5D, 1.98D, 1.5D));
+        Zombie top = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(1.5D, 1.98D, 1.5D));
         top.setNoGravity(true);
         check(!PlasticEntityPhysics.isSideContact(anvil, top), "top face was classified as a side contact");
         top.setPos(anvil.getX(), anvil.getBoundingBox().maxY - 0.005D, anvil.getZ());
@@ -3729,7 +3738,7 @@ public final class PlasticAnvilGameTests {
     @EmptyTemplate("7x7x7")
     @TestHolder(description = "A supporting head moving into the anvil carries it instead of being collision-clipped")
     static void carrierNormalMovementTransfersToAnvil(ExtendedGameTestHelper helper) {
-        Zombie support = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 1.0D, 3.5D));
+        Zombie support = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 1d, 3.5D));
         support.setNoGravity(true);
         Vec3 anvilPosition = helper.absoluteVec(new Vec3(3.5D, 1.0D + support.getBbHeight(), 3.5D));
         HardenedResinAnvilEntity anvil = createAnvilAbsolute(helper, anvilPosition);
@@ -3774,7 +3783,7 @@ public final class PlasticAnvilGameTests {
     @TestHolder(description = "A carrier cannot pass through its anvil when the anvil is blocked by a solid ceiling")
     static void blockedCarrierRemainsBelowAnvil(ExtendedGameTestHelper helper) {
         helper.setBlock(3, 4, 3, Blocks.STONE);
-        Zombie support = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 1.0D, 3.5D));
+        Zombie support = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 1d, 3.5D));
         support.setNoGravity(true);
         HardenedResinAnvilEntity anvil = createAnvilAbsolute(
             helper,
@@ -3802,9 +3811,9 @@ public final class PlasticAnvilGameTests {
         helper.setBlock(3, 1, 3, Blocks.STONE_SLAB);
         helper.setBlock(3, 1, 5, Blocks.STONE_SLAB);
         helper.setBlock(3, 4, 3, Blocks.STONE);
-        Zombie baseline = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 1.0D, 5.5D));
+        Zombie baseline = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 1d, 5.5D));
         baseline.setNoGravity(true);
-        Zombie support = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 1.0D, 3.5D));
+        Zombie support = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 1d, 3.5D));
         support.setNoGravity(true);
         HardenedResinAnvilEntity anvil = createAnvilAbsolute(
             helper,
@@ -3848,7 +3857,7 @@ public final class PlasticAnvilGameTests {
     @TestHolder(description = "Vehicle collision overrides still participate in plastic-anvil carrier movement")
     static void vehicleOverridesCarryAnvil(ExtendedGameTestHelper helper) {
         Vec3 boatPosition = helper.absoluteVec(new Vec3(2.5D, 1.0D, 2.5D));
-        Boat boat = EntityType.OAK_BOAT.create(helper.getLevel(), EntitySpawnReason.TRIGGERED);
+        Boat boat = EntityTypes.OAK_BOAT.create(helper.getLevel(), EntitySpawnReason.TRIGGERED);
         check(boat != null, "failed to create boat carrier");
         boat.snapTo(boatPosition);
         boat.setNoGravity(true);
@@ -3859,7 +3868,7 @@ public final class PlasticAnvilGameTests {
         );
 
         Vec3 minecartPosition = helper.absoluteVec(new Vec3(6.5D, 1.0D, 6.5D));
-        Minecart minecart = new Minecart(EntityType.MINECART, helper.getLevel());
+        Minecart minecart = new Minecart(EntityTypes.MINECART, helper.getLevel());
         minecart.snapTo(minecartPosition);
         minecart.setNoGravity(true);
         check(helper.getLevel().addFreshEntity(minecart), "failed to add minecart carrier");
@@ -3888,7 +3897,7 @@ public final class PlasticAnvilGameTests {
     @EmptyTemplate("7x7x7")
     @TestHolder(description = "No-gravity plastic anvils immediately release their previous support relationship")
     static void noGravityReleasesCarrier(ExtendedGameTestHelper helper) {
-        Zombie support = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 1.0D, 3.5D));
+        Zombie support = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 1d, 3.5D));
         support.setNoGravity(true);
         Vec3 anvilPosition = helper.absoluteVec(new Vec3(3.5D, 1.0D + support.getBbHeight(), 3.5D));
         HardenedResinAnvilEntity anvil = createAnvilAbsolute(helper, anvilPosition);
@@ -3907,7 +3916,7 @@ public final class PlasticAnvilGameTests {
     @TestHolder(description = "The effective gravity face is never classified as a lateral soft-push face")
     static void sixAxisSupportFacesAreNotSideContacts(ExtendedGameTestHelper helper) {
         HardenedResinAnvilEntity anvil = createAnvil(helper, new Vec3(1.5D, 1.0D, 1.5D));
-        Zombie other = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(1.5D, 1.0D, 1.5D));
+        Zombie other = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(1.5D, 1d, 1.5D));
         other.setNoGravity(true);
         for (Direction gravity : Direction.values()) {
             AABB box = anvil.getBoundingBox();
@@ -4146,7 +4155,7 @@ public final class PlasticAnvilGameTests {
         }
         HardenedResinAnvilEntity anvil = createAnvil(helper, new Vec3(5.5D, 2.0D, 5.5D));
         anvil.setNoGravity(true);
-        Zombie pusher = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 5.5D));
+        Zombie pusher = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 5.5D));
         pusher.setNoGravity(true);
 
         helper.runAfterDelay(3, () -> {
@@ -4824,8 +4833,8 @@ public final class PlasticAnvilGameTests {
         player.setItemInHand(InteractionHand.MAIN_HAND, Items.ANVIL.getDefaultInstance());
         AtomicInteger placementSounds = new AtomicInteger();
         Identifier placementSound = Blocks.ANVIL.defaultBlockState()
-            .getSoundType()
-            .getPlaceSound()
+            .getSounds(helper.getLevel())
+            .placeSound().orElseThrow().value()
             .location();
         helper.addTemporaryListener((PlayLevelSoundEvent.AtPosition event) -> {
             if (event.getLevel() == helper.getLevel()
@@ -4912,15 +4921,15 @@ public final class PlasticAnvilGameTests {
         HardenedResinAnvilEntity anvil = createAnvil(helper, new Vec3(2.5D, 5.0D, 2.5D));
         // 1.375 格落差会先进入宽支撑探针，下一刻才被碰撞裁剪，必须等到真正接触后加工。
         HardenedResinAnvilEntity settlingAnvil = createAnvil(helper, new Vec3(6.5D, 3.375D, 2.5D));
-        helper.setBlock(new BlockPos(2, 1, 2), Blocks.RED_CONCRETE);
-        helper.setBlock(new BlockPos(6, 1, 2), Blocks.RED_CONCRETE);
+        helper.setBlock(new BlockPos(2, 1, 2), Blocks.CONCRETE.pick(DyeColor.RED));
+        helper.setBlock(new BlockPos(6, 1, 2), Blocks.CONCRETE.pick(DyeColor.RED));
         List<AbstractPlasticEntity> shortFalls = new ArrayList<>();
         List<BlockPos> shortTargets = new ArrayList<>();
         int[] shortEvents = new int[4];
         for (int index = 0; index < 4; index++) {
             double gap = index % 2 == 0 ? 0.001D : 0.025D;
             BlockPos target = new BlockPos(2 + index * 4, 1, 6);
-            helper.setBlock(target, Blocks.RED_CONCRETE);
+            helper.setBlock(target, Blocks.CONCRETE.pick(DyeColor.RED));
             Vec3 position = new Vec3(target.getX() + 0.5D, 2.0D + gap, 6.5D);
             shortFalls.add(index < 2
                 ? createAnvil(helper, position)
@@ -4930,8 +4939,8 @@ public final class PlasticAnvilGameTests {
         HardenedResinAnvilEntity resting = createAnvil(helper, new Vec3(10.5D, 2.0D, 2.5D));
         HardenedResinAnvilEntity hovering = createAnvil(helper, new Vec3(14.5D, 2.025D, 2.5D));
         hovering.setNoGravity(true);
-        helper.setBlock(new BlockPos(10, 1, 2), Blocks.RED_CONCRETE);
-        helper.setBlock(new BlockPos(14, 1, 2), Blocks.RED_CONCRETE);
+        helper.setBlock(new BlockPos(10, 1, 2), Blocks.CONCRETE.pick(DyeColor.RED));
+        helper.setBlock(new BlockPos(14, 1, 2), Blocks.CONCRETE.pick(DyeColor.RED));
         AtomicInteger eventCount = new AtomicInteger();
         AtomicInteger settlingEventCount = new AtomicInteger();
         double[] fallDistance = {0.0F};
@@ -4962,18 +4971,18 @@ public final class PlasticAnvilGameTests {
                 "expected one landing edge event for the 1.375 drop, got " + settlingEventCount.get());
             check(settlingFallDistance[0] > 1.3F,
                 "1.375 drop reported only " + settlingFallDistance[0] + " fall distance");
-            check(helper.getBlockState(new BlockPos(2, 1, 2)).is(Blocks.LIME_CONCRETE),
+            check(helper.getBlockState(new BlockPos(2, 1, 2)).is(Blocks.CONCRETE.pick(DyeColor.LIME)),
                 "long fall did not process the struck block");
-            check(helper.getBlockState(new BlockPos(6, 1, 2)).is(Blocks.LIME_CONCRETE),
+            check(helper.getBlockState(new BlockPos(6, 1, 2)).is(Blocks.CONCRETE.pick(DyeColor.LIME)),
                 "probe-before-contact fall did not process the struck block");
             for (int index = 0; index < shortFalls.size(); index++) {
                 check(shortEvents[index] == 1, "short-fall specimen " + index + " published " + shortEvents[index] + " impacts");
-                check(helper.getBlockState(shortTargets.get(index)).is(Blocks.LIME_CONCRETE),
+                check(helper.getBlockState(shortTargets.get(index)).is(Blocks.CONCRETE.pick(DyeColor.LIME)),
                     "short-fall specimen " + index + " did not process its struck block");
             }
-            check(helper.getBlockState(new BlockPos(10, 1, 2)).is(Blocks.RED_CONCRETE),
+            check(helper.getBlockState(new BlockPos(10, 1, 2)).is(Blocks.CONCRETE.pick(DyeColor.RED)),
                 "resting plastic anvil processed its support block");
-            check(helper.getBlockState(new BlockPos(14, 1, 2)).is(Blocks.RED_CONCRETE),
+            check(helper.getBlockState(new BlockPos(14, 1, 2)).is(Blocks.CONCRETE.pick(DyeColor.RED)),
                 "suspended plastic anvil processed before touching its support block");
             helper.succeed();
         });
@@ -4995,9 +5004,9 @@ public final class PlasticAnvilGameTests {
         helper.addEndListener(ignored -> GravityManager.GravitySourceManager.removeSource(helper.getLevel(), sourceId));
 
         Zombie support = helper.spawnWithNoFreeWill(
-            EntityType.ZOMBIE,
+            EntityTypes.ZOMBIE,
             new Vec3(
-                3.5D - AbstractPlasticEntity.COLLISION_SIZE * 0.5D - EntityType.ZOMBIE.getWidth() * 0.5D,
+                3.5D - AbstractPlasticEntity.COLLISION_SIZE * 0.5D - EntityTypes.ZOMBIE.getWidth() * 0.5D,
                 1.0D,
                 3.5D
             )
@@ -5038,7 +5047,7 @@ public final class PlasticAnvilGameTests {
     }
 
     private static CraftingInput hardenedResinCauldronCraftingInput(ItemStack topCorner) {
-        ItemStack hardenedResin = ModItems.HARDEND_RESIN.asStack();
+        ItemStack hardenedResin = ModItems.HARDENED_RESIN.asStack();
         return CraftingInput.of(3, 3, List.of(
             topCorner.copy(), ItemStack.EMPTY, topCorner.copy(),
             hardenedResin.copy(), ItemStack.EMPTY, hardenedResin.copy(),
@@ -5072,8 +5081,7 @@ public final class PlasticAnvilGameTests {
         AbstractPlasticEntity anvil,
         SuperHeatingRecipe recipe
     ) {
-        Vec3 recipeOrigin = CauldronImpactRecipeProcessor.recipePotCell(cauldron)
-            .getCenter()
+        Vec3 recipeOrigin = Vec3.atCenterOf(CauldronImpactRecipeProcessor.recipePotCell(cauldron))
             .add(0.0D, 0.5D, 0.0D);
         InWorldRecipeContext context = new InWorldRecipeContext(level, recipeOrigin, anvil);
         cauldron.beginRecipeProcessing();
@@ -5125,7 +5133,7 @@ public final class PlasticAnvilGameTests {
 
     private static void postStandardAnvilImpact(ExtendedGameTestHelper helper, BlockPos potCell) {
         ServerLevel level = helper.getLevel();
-        FallingBlockEntity anvil = new FallingBlockEntity(EntityType.FALLING_BLOCK, level);
+        FallingBlockEntity anvil = new FallingBlockEntity(EntityTypes.FALLING_BLOCK, level);
         anvil.blockState = Blocks.ANVIL.defaultBlockState();
         NeoForge.EVENT_BUS.post(new AnvilEvent.OnLand(level, helper.absolutePos(potCell).above(), anvil, 1.0F));
     }
@@ -5479,7 +5487,7 @@ public final class PlasticAnvilGameTests {
     ) {
         BlockPos pos = new BlockPos(3, 3, 3);
         BlockPos absolutePos = helper.absolutePos(pos);
-        Vec3 blockCenter = absolutePos.getCenter();
+        Vec3 blockCenter = Vec3.atCenterOf(absolutePos);
         Vec3 sourceCenter = blockCenter.add(Vec3.atLowerCornerOf(direction.getUnitVec3i()).scale(3.0D));
         BlockPos sourceId = BlockPos.containing(sourceCenter);
         GravityManager.GravitySourceType sourceType = new GravityManager.GravitySourceType(20.0D, 8, 0.0D);
@@ -5558,7 +5566,7 @@ public final class PlasticAnvilGameTests {
             var input = PlasticraftTestData.items(cauldron.getInput());
             var fluids = PlasticraftTestData.fluids(cauldron.getFluidHandler());
             check(input.insertItem(0, new ItemStack(Items.COBBLESTONE, 3), false).isEmpty(), "could not fill cauldron input");
-            check(fluids.fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE) == 1000,
+            check(fluids.fill(new FluidStack(Fluids.WATER, 1000), FluidTransfer.EXECUTE) == 1000,
                 "could not fill cauldron with water");
             AABB bounds = cauldron.getBoundingBox().inflate(1);
             var attack = level.damageSources().playerAttack(helper.makeMockPlayer(mode));
@@ -5590,7 +5598,7 @@ public final class PlasticAnvilGameTests {
         helper.succeed();
     }
 
-    private static int countItem(IItemHandler handler, Item item) {
+    private static int countItem(PlasticraftTestData.ItemsView handler, Item item) {
         int count = 0;
         for (int slot = 0; slot < handler.getSlots(); slot++) {
             ItemStack stack = handler.getStackInSlot(slot);
@@ -5608,7 +5616,7 @@ public final class PlasticAnvilGameTests {
         return count;
     }
 
-    private static boolean isEmpty(IItemHandler handler) {
+    private static boolean isEmpty(PlasticraftTestData.ItemsView handler) {
         for (int slot = 0; slot < handler.getSlots(); slot++) {
             if (!handler.getStackInSlot(slot).isEmpty()) return false;
         }

@@ -25,7 +25,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ExtractLevelRenderStateEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -36,7 +36,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
-/** 在世界半透明内容提交后绘制透明塑料方块和实体，确保共享面使用同一套剔除与明暗规则。 */
+/** 统一提取透明方块和实体的接触面，让容器、贴纸和流体参与原版的世界透明合成。 */
 @EventBusSubscriber(modid = AnvilcraftPlasticraft.MOD_ID, value = Dist.CLIENT)
 public final class ClearPlasticEntityRenderer {
     private static final Set<BondedEntityBlockEntity> DEFERRED_BLOCK_ENTITIES = Collections.newSetFromMap(
@@ -78,10 +78,13 @@ public final class ClearPlasticEntityRenderer {
         if (plastics.isEmpty()) {
             return;
         }
-        plastics.sort(Comparator.comparingDouble(DeferredPlastic::cameraDistance).reversed());
+        boolean oit = event.getOptionsRenderState().improvedTransparency && !event.getRenderState().renderWireframeTerrain;
+        if (!oit) {
+            plastics.sort(Comparator.comparingDouble(DeferredPlastic::cameraDistance).reversed());
+        }
         PlasticRenderGeometry contents = new PlasticRenderGeometry();
         PlasticRenderGeometry shells = new PlasticRenderGeometry();
-        if (plastics.stream().anyMatch(entry -> !entry.entity.stickers().isEmpty())) {
+        if (!oit && plastics.stream().anyMatch(entry -> !entry.entity.stickers().isEmpty())) {
             shells.trackCubes();
         }
         var dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
@@ -117,31 +120,21 @@ public final class ClearPlasticEntityRenderer {
             }
         }
         contents.groupOpaqueMaterials();
-        shells.sortWorldStickers(event.getRenderState().cameraRenderState.viewRotationMatrix);
+        if (!oit) {
+            shells.sortWorldStickers(event.getRenderState().cameraRenderState.viewRotationMatrix);
+        }
         event.getRenderState().setRenderData(CONTENTS, contents);
         event.getRenderState().setRenderData(SHELLS, shells);
     }
 
     @SubscribeEvent
-    public static void renderContents(RenderLevelStageEvent.AfterOpaqueFeatures event) {
+    public static void submit(SubmitCustomGeometryEvent event) {
         var state = event.getLevelRenderState();
         var contents = state.getRenderData(CONTENTS);
-        if (contents != null) {
-            var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
-            contents.draw(event.getPoseStack(), buffers, state.cameraRenderState);
-            // 原版在此事件结束后复制主深度，预绘必须在回调内完成刷批。
-            buffers.endBatch();
-        }
-    }
-
-    @SubscribeEvent
-    public static void renderShells(RenderLevelStageEvent.AfterTranslucentBlocks event) {
-        var state = event.getLevelRenderState();
         var shells = state.getRenderData(SHELLS);
-        if (shells != null) {
-            var buffers = Minecraft.getInstance().renderBuffers().bufferSource();
-            shells.draw(event.getPoseStack(), buffers, state.cameraRenderState);
-            buffers.endBatch();
+        if (contents != null && shells != null) {
+            contents.submitParts(event.getPoseStack(), event.getSubmitNodeCollector(), state.cameraRenderState);
+            shells.submitWorldLayers(event.getPoseStack(), event.getSubmitNodeCollector(), state.cameraRenderState);
         }
     }
 

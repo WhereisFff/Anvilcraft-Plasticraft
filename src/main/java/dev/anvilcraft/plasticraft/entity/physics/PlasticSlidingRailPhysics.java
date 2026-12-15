@@ -286,7 +286,7 @@ public final class PlasticSlidingRailPhysics {
 
     private static void accelerateAndCenter(AbstractPlasticEntity entity, BlockPos railPos, Direction facing) {
         Direction.Axis centerAxis = facing.getClockWise().getAxis();
-        double center = coordinate(railPos.getCenter(), centerAxis);
+        double center = coordinate(Vec3.atCenterOf(railPos), centerAxis);
         double offset = center - coordinate(entity.plasticraft$getRotationCenter(), centerAxis);
         double centeredVelocity = coordinate(entity.getDeltaMovement(), centerAxis) * POWERED_CENTER_RETENTION
             + offset * POWERED_CENTER_PULL;
@@ -297,7 +297,7 @@ public final class PlasticSlidingRailPhysics {
     }
 
     private static void brakeAndCenter(AbstractPlasticEntity entity, BlockPos railPos) {
-        Vec3 center = railPos.getCenter();
+        Vec3 center = Vec3.atCenterOf(railPos);
         Vec3 position = entity.plasticraft$getRotationCenter();
         Vec3 velocity = entity.getDeltaMovement();
         moveHorizontally(entity, new Vec3(
@@ -308,7 +308,7 @@ public final class PlasticSlidingRailPhysics {
     }
 
     private static void holdAtCenter(AbstractPlasticEntity entity, BlockPos railPos) {
-        Vec3 center = railPos.getCenter();
+        Vec3 center = Vec3.atCenterOf(railPos);
         Vec3 rotationCenter = entity.plasticraft$getRotationCenter();
         entity.setPos(entity.position().add(center.x - rotationCenter.x, 0.0D, center.z - rotationCenter.z));
         moveHorizontally(entity, Vec3.ZERO);
@@ -320,7 +320,7 @@ public final class PlasticSlidingRailPhysics {
         if (next.equals(current)) return;
         entity.setDeltaMovement(next);
         entity.needsSync = true;
-        entity.hurtMarked = true;
+        entity.syncVelocity = true;
     }
 
     private static Direction horizontalDirection(Vec3 movement, Direction fallback) {
