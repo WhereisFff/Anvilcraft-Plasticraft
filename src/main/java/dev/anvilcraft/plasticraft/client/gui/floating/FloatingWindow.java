@@ -63,6 +63,7 @@ final class FloatingWindow {
             this.parent.hidden.put(this.screen, new Placement(this.parent.bounds, this.bounds));
         }
         ((FloatingScreenAccessor) this.screen).plasticraft$executor(this.originalExecutor);
+        this.screen.setFocused(null);
         this.screen.removed();
     }
 
@@ -104,9 +105,8 @@ final class FloatingWindow {
         this.screen.extractBackground(window, localX, localY, partialTick);
         graphics.nextStratum();
         this.screen.extractRenderState(window, localX, localY, partialTick);
-        if (hovered) {
-            window.extractDeferredElements(localX, localY, partialTick);
-        }
+        // 输入法的预编辑文字跟随键盘焦点，鼠标移出窗口后也要继续绘制。
+        window.extractDeferredElements(localX, localY, partialTick);
     }
 
     void drawLink(GuiGraphicsExtractor graphics) {

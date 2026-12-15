@@ -84,6 +84,7 @@
     "FloatingMouseMixin",
     "FloatingScreenAccessor",
     "FloatingScreenMixin",
+    "FloatingTextInputMixin",
     "InventoryCrateScreenMixin",
     "InventoryWindowSlotAccessor",
     "PulseGeneratorScreenAccessor",

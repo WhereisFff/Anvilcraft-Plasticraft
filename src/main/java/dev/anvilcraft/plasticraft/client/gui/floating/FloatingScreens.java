@@ -474,11 +474,12 @@ public final class FloatingScreens {
             // 原版容器会把输入框未处理的字母键当成关窗键，文字仍由后续字符事件输入。
             input.keyPressed(key);
             event.setCanceled(true);
-        } else if (key.isEscape() || inventoryKey) {
+        } else if (key.isEscape() || inventoryKey && focus != null) {
             event.setCanceled(true);
             closeKey = key.key();
             dismissFocused(event.getScreen());
         } else {
+            // 焦点回到宿主后，让原界面判断配方书等内嵌输入框是否占用物品栏键。
             Screen owner = KEY_OWNERS.computeIfAbsent(key.key(), ignored -> target);
             if (owner != event.getScreen()) {
                 if (contains(owner)) {
