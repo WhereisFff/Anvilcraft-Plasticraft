@@ -25,6 +25,20 @@ class WindowFadeTest {
     }
 
     @Test
+    void lateContentsCannotBrightenWhileTheWindowCloses() {
+        var window = new WindowFade();
+        var contents = new WindowFade();
+        window.opacity(0);
+        window.opacity(200);
+        contents.contentOpacity(200, window);
+        float partial = contents.contentOpacity(220, window);
+        window.close(230);
+        assertEquals(partial, contents.contentOpacity(254, window));
+        assertTrue(window.opacity(254) * partial < partial);
+        assertEquals(0, new WindowFade().contentOpacity(255, window));
+    }
+
+    @Test
     void unopenedAndFullyOpenedWindowsCloseWithoutFlashing() {
         var unseen = new WindowFade();
         unseen.close(200);

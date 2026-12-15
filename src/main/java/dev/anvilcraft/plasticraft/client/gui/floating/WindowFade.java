@@ -41,6 +41,11 @@ final class WindowFade {
         return this.opacity;
     }
 
+    // 关窗时冻结首批物品的淡入进度，之后只随整窗一起变暗。
+    float contentOpacity(long now, WindowFade window) {
+        return window.closing() ? this.opacity : this.opacity(now);
+    }
+
     void close(long now) {
         if (!this.closing()) {
             this.closingAt = now;

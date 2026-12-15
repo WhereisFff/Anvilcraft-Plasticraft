@@ -133,13 +133,16 @@ final class FloatingWindow {
 
     boolean revealContents(GuiGraphics graphics, Runnable draw) {
         if (this.contents == null) {
-            if (this.opacity < 0.75f || this.fade.closing()) {
+            if (this.fade.closing()) {
+                return false;
+            }
+            if (this.opacity < 0.75f) {
                 draw.run();
                 return true;
             }
             this.contents = new WindowFade();
         }
-        float alpha = this.contents.opacity(Util.getMillis());
+        float alpha = this.contents.contentOpacity(Util.getMillis(), this.fade);
         if (alpha == 1) {
             this.contents.release();
             this.contents = null;

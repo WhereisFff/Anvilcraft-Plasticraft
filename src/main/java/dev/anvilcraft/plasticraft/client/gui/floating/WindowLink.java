@@ -103,7 +103,7 @@ final class WindowLink {
         rect(buffer, matrix, 0, 0, w, 1, color);
         rect(buffer, matrix, 0, 1, 1, h - 1, alpha | 0xDDDDDD);
         rect(buffer, matrix, w - 1, 1, w, h - 1, alpha | 0xC6C6C6);
-        rect(buffer, matrix, 0, h - 1, w, h, alpha | 0x8B8B8B);
+        rect(buffer, matrix, 0, h - 1, w, h, alpha | 0xA8A8A8);
         pose.popPose();
     }
 

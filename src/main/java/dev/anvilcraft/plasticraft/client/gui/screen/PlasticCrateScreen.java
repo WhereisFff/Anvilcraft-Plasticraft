@@ -17,9 +17,10 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.world.item.DyeColor;
 
-/** 塑料板条箱共用仓储背景，仅在分类栏底板的外沿显示制品材质。 */
+/** 塑料板条箱共用仓储背景，仅在分类栏底板露出的区域显示制品材质。 */
 public class PlasticCrateScreen extends StorageScreen {
     private static final ResourceLocation PANEL = AnvilcraftPlasticraft.of("textures/gui/background/inventory_crate.png");
+    private static final ResourceLocation CRAFTING_FLIPPED = ScreenMode.CRAFTING.getBackground(true);
     private final PlasticMaterial material;
     private final DyeColor dye;
     private final ResourceLocation pattern;
@@ -48,13 +49,14 @@ public class PlasticCrateScreen extends StorageScreen {
         } else {
             graphics.blit(background, this.leftPos, this.topPos, 0, 0, 300, 222, 512, 256);
         }
+        boolean crafting = background.equals(flipped ? CRAFTING_FLIPPED : ScreenMode.CRAFTING.getBackground(false));
         int color = PlasticPaletteTintManager.INSTANCE.tint(this.material, this.dye);
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         graphics.setColor(FastColor.ARGB32.red(color) / 255f, FastColor.ARGB32.green(color) / 255f,
             FastColor.ARGB32.blue(color) / 255f, 1);
         try {
-            graphics.blit(this.pattern, this.leftPos + category, this.topPos, 0, 0, 106, 222, 106, 222);
+            graphics.blit(this.pattern, this.leftPos + category, this.topPos, 0, crafting ? 222 : 0, 106, 222, 106, 444);
         } finally {
             graphics.setColor(1, 1, 1, 1);
             RenderSystem.disableBlend();

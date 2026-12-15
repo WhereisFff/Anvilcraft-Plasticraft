@@ -61,7 +61,7 @@ abstract class InventoryCrateScreenMixin {
     private void plasticraft$revealItems(StorageScreen screen, GuiGraphics graphics, int x, int y, Operation<Void> original) {
         if (screen instanceof InventoryCrateScreen && !this.plasticraft$contentsVisible && !screen.getContents().isEmpty()) {
             this.plasticraft$contentsVisible = FloatingScreens.revealContents(screen, graphics,
-                () -> original.call(screen, graphics, x, y));
+                () -> original.call(screen, graphics, -10000, -10000));
         } else {
             original.call(screen, graphics, x, y);
         }
