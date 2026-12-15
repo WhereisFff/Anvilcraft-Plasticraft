@@ -2,9 +2,11 @@ package dev.anvilcraft.plasticraft.client.renderer;
 
 import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.CompactVectorArray;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexSorting;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticConvexShape;
 import net.minecraft.client.Minecraft;
@@ -39,10 +41,31 @@ import java.util.function.Consumer;
 /** 在提取阶段完成凸面裁剪和材质选择，提交阶段只读取顶点及嵌套模型的渲染状态。 */
 public final class PlasticRenderGeometry implements PlasticVertexSource {
     private final List<Part> parts = new ArrayList<>();
+    private final boolean guiItem;
+    private final boolean sortGui;
     private @Nullable Batch batch;
     private @Nullable List<EntityStickerRenderer.Prepared> appearances;
     private boolean pendingStickerSort;
     private @Nullable List<Cube> cubes;
+
+    public PlasticRenderGeometry() {
+        this(false);
+    }
+
+    private PlasticRenderGeometry(boolean guiItem) {
+        this.guiItem = guiItem;
+        // 开启世界的顺序无关透明度会跳过所有上传排序，但物品图集仍按普通混合绘制。
+        this.sortGui = guiItem && Minecraft.getInstance().gameRenderer.useImprovedTransparency();
+    }
+
+    /** 特殊物品模型也用于手持和掉落物，只有普通混合的正交图标需要单独处理深度。 */
+    public static PlasticRenderGeometry forItem(SubmitNodeCollector collector) {
+        return new PlasticRenderGeometry(RenderSystem.getProjectionType() == ProjectionType.ORTHOGRAPHIC && !usesOit(collector));
+    }
+
+    boolean isGuiItem() {
+        return this.guiItem;
+    }
 
     public void trackCubes() {
         cubes = new ArrayList<>();
@@ -107,7 +130,7 @@ public final class PlasticRenderGeometry implements PlasticVertexSource {
         public void submit(PoseStack parent, SubmitNodeCollector collector, CameraRenderState camera) {
             parent.pushPose();
             parent.mulPose(local.pose());
-            collector.submitCustomGeometry(parent, type, this::emit);
+            collector.submitCustomGeometry(parent, type, guiLayer(type, this::emit));
             parent.popPose();
         }
 
@@ -142,7 +165,7 @@ public final class PlasticRenderGeometry implements PlasticVertexSource {
         var inverse = new Matrix4f(pose.last().pose()).invert();
         boolean ortho = RenderSystem.getProjectionType() == ProjectionType.ORTHOGRAPHIC;
         var eye = ortho ? inverse.transformDirection(new Vector3f(0, 0, 1)) : inverse.transformPosition(new Vector3f());
-        var ordered = new PlasticRenderGeometry();
+        var ordered = new PlasticRenderGeometry(guiItem);
         ordered.appearances = this.appearances;
         ordered.sortPolygons(this.parts, new StickerLayers.View(new Vec3(eye), ortho));
         ordered.submitParts(pose, collector, camera);
@@ -156,8 +179,25 @@ public final class PlasticRenderGeometry implements PlasticVertexSource {
 
     void submitParts(PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
         for (Part part : this.parts) {
-            part.submit(pose, collector, camera);
+            if (sortGui && part instanceof Batch mesh && mesh.type.sortOnUpload()) {
+                collector.order(mesh.order).submitCustomGeometry(pose, mesh.type, mesh::emitSorted);
+            } else {
+                part.submit(pose, collector, camera);
+            }
         }
+    }
+
+    private SubmitNodeCollector.CustomGeometryRenderer guiLayer(RenderType type, SubmitNodeCollector.CustomGeometryRenderer draw) {
+        if (!sortGui || !type.sortOnUpload()) {
+            return draw;
+        }
+        // 贴纸平面会把斜面切成多片，必须按裁切后实际提交的四边形排序，保留各层之间的顺序。
+        return (pose, out) -> {
+            var mesh = new Batch(type, 0);
+            draw.render(pose, mesh);
+            mesh.emitSorted(new PoseStack().last(), out);
+            Reference.reachabilityFence(appearances);
+        };
     }
 
     void submitWorldLayers(PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
@@ -375,7 +415,7 @@ public final class PlasticRenderGeometry implements PlasticVertexSource {
 
         @Override
         public void submit(PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
-            collector.order(order).submitCustomGeometry(pose, type, this::emit);
+            collector.order(order).submitCustomGeometry(pose, type, guiLayer(type, this::emit));
         }
 
         private void emit(PoseStack.Pose pose, VertexConsumer out) {
@@ -458,6 +498,26 @@ public final class PlasticRenderGeometry implements PlasticVertexSource {
             return size / STRIDE;
         }
 
+        void emitSorted(PoseStack.Pose pose, VertexConsumer out) {
+            int count = vertexCount() / 4;
+            if (count <= 1) {
+                emit(pose, out);
+                return;
+            }
+            var centers = new CompactVectorArray(count);
+            var first = new Vector3f();
+            var opposite = new Vector3f();
+            for (int quad = 0; quad < count; quad++) {
+                int a = quad * 4 * STRIDE;
+                int b = a + 2 * STRIDE;
+                // 与原版上传时一致，先变换两个对角顶点再求中点，避免近乎共面的斜撑因舍入改变顺序。
+                pose.pose().transformPosition(value(a), value(a + 1), value(a + 2), first);
+                pose.pose().transformPosition(value(b), value(b + 1), value(b + 2), opposite);
+                centers.set(quad, first.add(opposite).mul(0.5f));
+            }
+            emit(pose, out, VertexSorting.ORTHOGRAPHIC_Z.sort(centers));
+        }
+
         private Batch toLocal(PoseStack.Pose inverse) {
             var local = new Batch(type, order);
             local.vertices = Arrays.copyOf(vertices, size);
@@ -483,10 +543,15 @@ public final class PlasticRenderGeometry implements PlasticVertexSource {
         }
 
         private void emit(PoseStack.Pose pose, VertexConsumer out) {
+            emit(pose, out, null);
+        }
+
+        private void emit(PoseStack.Pose pose, VertexConsumer out, int @Nullable [] quadOrder) {
             var position = new Vector3f();
             var normal = new Vector3f();
             boolean glint = type.format().contains(DefaultVertexFormat.UV3_SEMANTIC_NAME);
-            for (int index = 0; index < this.size; index += STRIDE) {
+            for (int vertex = 0, count = vertexCount(); vertex < count; vertex++) {
+                int index = (quadOrder == null ? vertex : quadOrder[vertex / 4] * 4 + vertex % 4) * STRIDE;
                 pose.pose().transformPosition(value(index), value(index + 1), value(index + 2), position);
                 pose.transformNormal(value(index + 8), value(index + 9), value(index + 10), normal);
                 if (type.primitiveTopology() == PrimitiveTopology.QUADS) {

@@ -109,6 +109,7 @@
     "CreativeModeInventoryScreenMixin",
     "CreativeModeInventoryScreenAccessor",
     "CreativeModeTabAccessor",
+    "PlasticGranuleLayerMixin",
     "EntityRenderDispatcherMixin",
     "PlasticEntitySelectionMixin",
     "PlasticPositionSyncMixin",

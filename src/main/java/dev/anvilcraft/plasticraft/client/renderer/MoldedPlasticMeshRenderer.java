@@ -99,9 +99,7 @@ public final class MoldedPlasticMeshRenderer {
     ) {
         MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data, magnetized);
         PreparedMesh mesh = preparedMesh(data);
-        RenderType renderType = translucent
-            ? ClearPlasticRenderTypes.molded(textureRef.texture())
-            : RenderTypes.entityCutout(textureRef.texture());
+        RenderType renderType = renderType(textureRef, translucent, buffers);
         if (PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC) {
             renderMesh(mesh.coreVertices(data), pose, buffers.getBuffer(renderType), packedLight,
                 ARGB.multiply(color, 0xFFD8D8D8), true, textureRef);
@@ -114,6 +112,17 @@ public final class MoldedPlasticMeshRenderer {
         renderMesh(mesh.zeroThicknessVertices, pose, consumer, packedLight, color, false, textureRef);
         TransparentPlasticFaceCullingVertexConsumer.finish(consumer);
         return renderType;
+    }
+
+    private static RenderType renderType(MoldedTextureRef texture, boolean translucent, PlasticVertexSource buffers) {
+        if (!translucent) {
+            return RenderTypes.entityCutout(texture.texture());
+        }
+        // 图标沿用物品的深度写入，遮住与前壁交叠的后脚。世界中的透明壳体仍需透出内容物。
+        if (buffers instanceof PlasticRenderGeometry geometry && geometry.isGuiItem()) {
+            return RenderTypes.entityTranslucentCull(texture.texture());
+        }
+        return ClearPlasticRenderTypes.molded(texture.texture());
     }
 
     public static RenderType renderPreview(
@@ -163,9 +172,7 @@ public final class MoldedPlasticMeshRenderer {
         }
         OutletGeometry outlet = OutletGeometry.get(data, localDirection);
         MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data.materialView(), outlet.geometry, magnetized);
-        RenderType renderType = translucent
-            ? ClearPlasticRenderTypes.molded(textureRef.texture())
-            : RenderTypes.entityCutout(textureRef.texture());
+        RenderType renderType = renderType(textureRef, translucent, buffers);
         renderMesh(
             outlet.vertices,
             pose,

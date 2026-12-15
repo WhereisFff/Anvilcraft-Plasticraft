@@ -87,7 +87,7 @@ final class BottleCapModel {
                                               EntityStickerRenderer.@Nullable Surface stickers, boolean world, Body body) {
         var local = modelPose(fit, orientation);
         return (pose, collector, camera, light, overlay, outline) -> {
-            var geometry = new PlasticRenderGeometry();
+            var geometry = world ? new PlasticRenderGeometry() : PlasticRenderGeometry.forItem(collector);
             body.render(local, geometry, light, overlay);
             if (stickers != null) {
                 var depth = world ? new PlasticRenderGeometry() : null;

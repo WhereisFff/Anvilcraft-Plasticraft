@@ -71,7 +71,7 @@ public final class StickerItemRenderer implements SpecialModelRenderer<StickerIt
         if (ink == null) {
             return;
         }
-        PlasticRenderGeometry geometry = new PlasticRenderGeometry();
+        var geometry = PlasticRenderGeometry.forItem(collector);
         var local = new PoseStack();
         var outlines = new PlasticRenderGeometry();
         if (!this.shell.isEmpty()) {

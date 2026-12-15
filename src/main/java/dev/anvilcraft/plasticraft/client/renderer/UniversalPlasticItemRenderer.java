@@ -109,7 +109,7 @@ public final class UniversalPlasticItemRenderer implements SpecialModelRenderer<
         if (stack == null) {
             return;
         }
-        PlasticRenderGeometry geometry = new PlasticRenderGeometry();
+        var geometry = PlasticRenderGeometry.forItem(collector);
         this.renderItem(stack, new PoseStack(), geometry, light, overlay);
         geometry.submit(parent, collector, Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.cameraRenderState);
     }
