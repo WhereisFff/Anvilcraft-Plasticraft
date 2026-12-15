@@ -1,38 +1,36 @@
 ---
 navigation:
-  title: "Resin Anvils"
+  title: "Resin anvils"
   icon: "anvilcraftplasticraft:resin_anvil"
 items:
   - anvilcraftplasticraft:resin_anvil
   - anvilcraftplasticraft:hardend_resin_anvil
 ---
 
-# Resin Anvils
+# Resin anvils
+
+A resin anvil bounces after impact. Drop it base first onto a processing table to work the recipe on each landing. Creatures landing on it bounce too.
 
 <row halign="center">
 <recipe id="anvilcraftplasticraft:resin_anvil"/>
 <recipe id="anvilcraftplasticraft:magnetic_resin_anvil"/>
 </row>
 
-A Resin Anvil is an anvil that bounces. It and the Hardened Resin Anvil are both entities affected by gravity and buoyancy, and both attach to any block face — four rotations per face, 24 orientations in all, sideways or upside down included
+Use a magnet ingot in the center of the recipe to let magnets pull the anvil.
 
-- An actual block impact with the bottom face pointing down performs anvil processing, with no minimum falling height; hovering nearby or resting on a block does not repeatedly process it. A sideways Resin Anvil can also strike a sideways cauldron with its bottom face
-- Sneak-use either anvil with any Anvil Hammer to retrieve it; magnetism is preserved, and a mob captured inside comes along too
-- A Resin Anvil rebounds from blocks and entities, while a Hardened Resin Anvil does not
-- A falling block landing on a Resin Anvil bounces once before settling; using a Resin Anvil with an empty hand does not open the vanilla anvil menu
-- Both anvils keep their natural resin color, and dye does nothing to them
+## Carry a creature
 
-## Capture and hardening
+Hold a resin anvil and right-click a small creature to capture it. Weaken monsters first. Right-click open ground to release the creature, or sneak and right-click to place the anvil with the creature inside.
 
-Everything a Resin Block can do, a Resin Anvil can do too: capture mobs, hold spawners, take part in time-warp recipes. Mobs must meet the Resin Block size limit, and hostile mobs need Weakness first
+Right-click the placed anvil with an empty hand to release its passenger. Sneak and right-click with an anvil hammer to pack them up together.
 
-A Resin Anvil with no mob inside hardens by fast cooking in a dry cauldron, and magnetism survives the trip
+## A repair station
+
+Use an anvil with no creature inside. [Fast-cook](index.md) it in a dry cauldron. It keeps its magnetism and loses its bounce.
 
 <row halign="center">
 <recipe id="anvilcraftplasticraft:fast_cooking/harden_resin_anvil"/>
 <recipe id="anvilcraftplasticraft:fast_cooking/harden_magnetic_resin_anvil"/>
 </row>
 
-## Hardened Resin Anvil
-
-Hardening trades the elastic bounce for the vanilla anvil menu. Repair and enchantment merging follow vanilla rules; renaming alone costs no experience and does not increase the prior-work penalty
+Right-click the hardened anvil to repair gear or combine enchantments. Renaming alone costs no levels. Repairing a [resin anvil hammer](030_resin_anvil_hammer.md) with resin is free here too.

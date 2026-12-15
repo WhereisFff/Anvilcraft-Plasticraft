@@ -2,15 +2,26 @@
 navigation:
   title: "塑料成型"
   icon: "anvilcraftplasticraft:plastic_molding_chamber"
+items:
+  - anvilcraftplasticraft:plastic_molding_chamber
 ---
 
-# 塑料成型
+# 摆好塑料成型舱
 
-成型舱做的事很简单：把你在编辑器里搭的 Cube 模型，变成世界里的塑料实体或塑料制品。流程也就三步——备好成型舱，做好模型，再按模型挑铸造成型还是 3D 打印
+面向预留的空地放下成型舱。屏幕朝向你，背后留出宽、深、高各 3 格的成型区，机器上方再空出一格装组件。
 
-## 使用顺序
+<recipe id="anvilcraftplasticraft:plastic_molding_chamber"/>
 
-1. [准备成型舱](000_molding_chamber.md)
-2. [编辑、导入与保存模型](010_model_editor_and_import.md)
-3. [铸造与 3D 打印](020_casting_and_printing.md)
-4. [生产模式、平台与物流](030_production_modes.md)
+## 选择工艺
+
+- [铸造](020_casting.md)用粘土做模，巨型铁砧脱模。适合大件，也能直接做成物品。
+- [3D打印](030_printing.md)自动做出小件，省去粘土和巨型铁砧。
+- [压印](../006_imprinting/index.md)能把画好的图案做成墙纸或贴纸。
+
+## 接电和加料
+
+铸造和打印需要 256kW 供电。可以接入电网，也可以把充好的电容器放在左下方的资源槽里。合成时用满电的超级电容器，机器也会带电。
+
+拿着[熔体桶](../003_plastic/000_catalysis.md)点击左下角的方形液槽。做第一件时，把旁边的滚轮拨到**单次加工**。
+
+[试做一张矮凳](010_stool.md)　[导入模型](050_blueprints.md)　[连续生产](060_production.md)

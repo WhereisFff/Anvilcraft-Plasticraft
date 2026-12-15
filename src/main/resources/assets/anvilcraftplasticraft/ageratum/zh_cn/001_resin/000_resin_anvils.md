@@ -1,37 +1,36 @@
 ---
 navigation:
-  title: "树脂铁砧"
+  title: "两种树脂铁砧"
   icon: "anvilcraftplasticraft:resin_anvil"
 items:
   - anvilcraftplasticraft:resin_anvil
   - anvilcraftplasticraft:hardend_resin_anvil
 ---
 
-# 树脂铁砧
+# 两种树脂铁砧
+
+想让铁砧落下后再弹起来，就用树脂铁砧。让底面朝下撞上加工台，它每次落地都能加工。站上去的生物也会被弹起。
 
 <row halign="center">
 <recipe id="anvilcraftplasticraft:resin_anvil"/>
 <recipe id="anvilcraftplasticraft:magnetic_resin_anvil"/>
 </row>
 
-树脂铁砧是一块会蹦的铁砧。它和硬化树脂铁砧都是实体，受重力和浮力影响，还能贴在任意方块面上——每个面四种转角，一共 24 种姿态，横着贴、倒着挂都行
+合成时在中央放一块磁铁锭，磁铁就能牵引这座砧。
 
-- 底面朝下真正砸到方块即可加工，不限制下落高度；悬空接近或静置在方块上不会反复加工。横着的树脂铁砧用底面砸到倒下的锅也可以加工
-- 手持任意铁砧锤潜行右击就能收回包里；磁化状态保留，捕获的生物也一起带走
-- 树脂铁砧撞方块和实体会反弹，硬化版本不会
-- 实体落在树脂铁砧上会弹弹弹~就和落在树脂块上差不多，不过下落方块也会弹几下！
-- 它软软的所以并不能作为真正的铁砧使用，没有铁砧界面
+## 带走生物
 
-## 捕获与硬化
+手持树脂铁砧右击小型生物即可捕获。遇到怪物，先让它虚弱。对准空地右击放出，潜行右击则连同生物一起放下铁砧。
 
-树脂块那套本事树脂铁砧一样有：捕获生物、装刷怪笼、参与时移。生物得符合树脂块的体型限制，敌对生物还要先吃到虚弱
+空手右击放好的砧可以放出生物。想连砧带走，就用铁砧锤潜行右击。
 
-肚子里没关生物的树脂铁砧，扔进干锅快速烹饪就能硬化，磁化状态不会丢
+## 硬化后用来修理
+
+把没有捕获生物的树脂铁砧放进干锅，像[硬化树脂](index.md)一样快速烹饪。磁性会保留，弹性会消失。
+
 <row halign="center">
 <recipe id="anvilcraftplasticraft:fast_cooking/harden_resin_anvil"/>
 <recipe id="anvilcraftplasticraft:fast_cooking/harden_magnetic_resin_anvil"/>
 </row>
 
-## 硬化树脂铁砧
-
-硬化之后弹性没了，换来的是能打开铁砧界面。修复和附魔合并照原版规则走；不过在硬化树脂铁砧中，可以免费改名字，改名字也不会加重附魔惩罚~
+右击硬化树脂铁砧即可修理装备、合并附魔。单独改名或用树脂修补[树脂铁砧锤](030_resin_anvil_hammer.md)都不耗经验。

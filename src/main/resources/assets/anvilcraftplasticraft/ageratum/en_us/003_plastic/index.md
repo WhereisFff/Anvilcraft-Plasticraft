@@ -1,18 +1,26 @@
 ---
 navigation:
-  title: "Plastic Materials and Products"
-  icon: "anvilcraftplasticraft:universal_plastic"
+  title: "Materials"
+  icon: "anvilcraftplasticraft:elastic_plastic"
 ---
 
-Plastic Melt left to cool becomes a block; sent through [Plastic Molding](../004_molding/index.md) it becomes a crate, tank, cauldron, anvil, tray, or bottle cap. All five materials share molding and placement rules, with Elastic Plastic also bouncing on collision. Material differences are collected in [Material Comparison](000_material_comparison.md)
+# Choose a plastic
 
-## Reading order
+![Universal, engineering, clear, heat-resistant and elastic plastic](../../textures/materials.png)
 
-1. [Material Comparison](000_material_comparison.md)
-2. [Shared Movable-Product Rules](010_movable_products.md)
-3. [Plastic Crates, Tanks and Cauldrons](020_plastic_containers.md)
-4. [Plastic Anvils](030_plastic_anvils.md)
-5. [Redstone Trays](040_plastic_components.md)
-6. [Plastic Bottle Caps and Big Buttons](050_bottle_caps.md)
+From left to right you can see universal, engineering, clear, heat-resistant and elastic plastic. All five take [16 colors](020_color.md) and can make the same [products](../005_products/index.md).
 
-For where melts come from and how to catalyze them, look back at [Plastic Melts](../002_refining/010_plastic_melts.md); for editing and processing models, look ahead to [Plastic Molding](../004_molding/index.md)
+## Directly from plastic oil
+
+- **Universal** suits furniture, decorations and first attempts.
+- **Clear** lets lasers through. A tinted product also colors a beacon beam passing through it.
+- **Elastic** bounces off blocks and launches creatures that land on it. Sneak to keep your footing.
+
+[Make these three melts](000_catalysis.md)
+
+## From universal melt
+
+- **Engineering** is stronger. An anvil made from it gives Silk Touch drops when mining with a stonecutter.
+- **Heat-resistant** withstands fire around lava. Use it for an anvil to get smelted drops with a stonecutter.
+
+[Make the two upgraded melts](010_processing.md)

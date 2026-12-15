@@ -1,0 +1,31 @@
+---
+navigation:
+  title: "制品图册"
+  icon: "anvilcraftplasticraft:engineering_plastic"
+items:
+  - anvilcraftplasticraft:universal_plastic
+  - anvilcraftplasticraft:clear_plastic
+  - anvilcraftplasticraft:engineering_plastic
+  - anvilcraftplasticraft:heat_resistant_plastic
+  - anvilcraftplasticraft:elastic_plastic
+---
+
+# 形状决定用途
+
+在[成型舱](../004_molding/index.md)里点左侧的类型图标，选好用途再建模。同一个空心外壳，选板条箱就能装物品，选储罐就能装液体。
+
+- [板条箱和储罐](000_storage.md)要把内腔封严。
+- [炼药锅](010_cauldron.md)敞口，开口足够大就能做[大锅](020_large_cauldron.md)。
+- [铁砧](030_anvils.md)要有平底、窄腰和厚顶。
+- [红石支架](040_tray.md)用薄板带着元件走。
+- [瓶盖](050_caps.md)能装到大按钮底座上。
+
+[一桶熔体能做什么？查看示例用料](060_supplies.md)
+
+## 放下、转向和搬走
+
+制品会下落，也能推着走。手持铁砧锤长按右键转向，潜行右击则整件收起，容器里的东西也跟着走。想固定在墙上，用[树脂胶](../001_resin/040_bonding.md)。
+
+## 特殊外形
+
+想让实心雕像也能装东西？把<ref item="anvilcraft:multiphase_transcendium"/>放入资源槽，选板条箱或储罐。形状不合格时，锁定会消耗一份合金，按整个外包尺寸计算容量。成型尺寸限制仍然有效。
