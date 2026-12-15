@@ -1,13 +1,13 @@
 package dev.anvilcraft.plasticraft.api.texture;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * 与方块、实体和成型舱解耦的任意表面塑料贴图生成器。
@@ -16,7 +16,7 @@ import java.util.Set;
  * 全部量化到统一的 0 至 15 灰度空间，再由指定色板行着色。</p>
  */
 public final class PlasticTextureGenerator {
-    public static final int VERSION = 10;
+    public static final int VERSION = 11;
 
     private static final int PADDING = 1;
     public static final int MAX_ATLAS_SIZE = 4096;
@@ -152,13 +152,14 @@ public final class PlasticTextureGenerator {
 
     /** 模型和动态网格共用与材质无关的布局。 */
     public static PlasticTextureLayout layout(List<PlasticSurface> surfaces) {
-        List<PlasticSurface> canonical = canonicalSurfaces(surfaces);
-        Set<String> ids = new HashSet<>();
+        if (surfaces == null || surfaces.isEmpty()) {
+            throw new IllegalArgumentException("Plastic texture layout requires at least one surface");
+        }
         long paddedArea = 0L;
         int widestTile = 0;
-        for (PlasticSurface surface : canonical) {
-            if (!ids.add(surface.id())) {
-                throw new IllegalArgumentException("Duplicate plastic surface id: " + surface.id());
+        for (PlasticSurface surface : surfaces) {
+            if (Math.max(surface.pixelWidth(), surface.pixelHeight()) > MAX_ATLAS_SIZE - PADDING * 2) {
+                throw new IllegalArgumentException("Plastic surface exceeds atlas dimensions: " + surface.id());
             }
             int tileWidth = surface.pixelWidth() + PADDING * 2;
             int tileHeight = surface.pixelHeight() + PADDING * 2;
@@ -166,16 +167,26 @@ public final class PlasticTextureGenerator {
             widestTile = Math.max(widestTile, tileWidth);
         }
 
-        int atlasWidth = nextPowerOfTwo(Math.max(widestTile, (int) Math.ceil(Math.sqrt(paddedArea))));
-        if (atlasWidth > MAX_ATLAS_SIZE) {
-            throw new IllegalArgumentException("Plastic texture atlas exceeds " + MAX_ATLAS_SIZE + " pixels");
+        // 等高的面排在同一行，避免每根长条都把一排小端面撑到整根的高度。
+        List<PlasticSurface> ordered = new ArrayList<>(surfaces);
+        ordered.sort(Comparator.comparingInt(PlasticSurface::pixelHeight).reversed().thenComparing(PlasticSurface::id));
+        int width = nextPowerOfTwo(Math.max(widestTile, (int) Math.ceil(Math.sqrt(paddedArea))));
+        while (width <= MAX_ATLAS_SIZE) {
+            PlasticTextureLayout layout = packRows(ordered, width);
+            if (layout != null) {
+                return layout;
+            }
+            width *= 2;
         }
+        throw new IllegalArgumentException("Plastic texture atlas exceeds " + MAX_ATLAS_SIZE + " pixels");
+    }
 
+    private static @Nullable PlasticTextureLayout packRows(List<PlasticSurface> ordered, int atlasWidth) {
         Map<String, PlasticTextureLayout.UvRegion> regions = new LinkedHashMap<>();
         int cursorX = 0;
         int cursorY = 0;
         int rowHeight = 0;
-        for (PlasticSurface surface : canonical) {
+        for (PlasticSurface surface : ordered) {
             int tileWidth = surface.pixelWidth() + PADDING * 2;
             int tileHeight = surface.pixelHeight() + PADDING * 2;
             if (cursorX > 0 && cursorX + tileWidth > atlasWidth) {
@@ -183,23 +194,18 @@ public final class PlasticTextureGenerator {
                 cursorY += rowHeight;
                 rowHeight = 0;
             }
-            regions.put(
-                surface.id(),
-                new PlasticTextureLayout.UvRegion(
-                    cursorX + PADDING,
-                    cursorY + PADDING,
-                    surface.pixelWidth(),
-                    surface.pixelHeight(),
-                    surface.doubleSided()
-                )
-            );
+            if (cursorY + tileHeight > MAX_ATLAS_SIZE) {
+                return null;
+            }
+            var region = new PlasticTextureLayout.UvRegion(
+                cursorX + PADDING, cursorY + PADDING, surface.pixelWidth(), surface.pixelHeight(), surface.doubleSided());
+            if (regions.put(surface.id(), region) != null) {
+                throw new IllegalArgumentException("Duplicate plastic surface id: " + surface.id());
+            }
             cursorX += tileWidth;
             rowHeight = Math.max(rowHeight, tileHeight);
         }
         int atlasHeight = nextPowerOfTwo(cursorY + rowHeight);
-        if (atlasHeight > MAX_ATLAS_SIZE) {
-            throw new IllegalArgumentException("Plastic texture atlas exceeds " + MAX_ATLAS_SIZE + " pixels");
-        }
         return new PlasticTextureLayout(atlasWidth, atlasHeight, regions);
     }
 
@@ -232,19 +238,14 @@ public final class PlasticTextureGenerator {
         return (first * (255 - secondWeight) + second * secondWeight + 127) / 255;
     }
 
-    private static List<PlasticSurface> canonicalSurfaces(List<PlasticSurface> surfaces) {
-        if (surfaces == null || surfaces.isEmpty()) {
-            throw new IllegalArgumentException("Plastic texture layout requires at least one surface");
-        }
-        List<PlasticSurface> canonical = new ArrayList<>(surfaces);
-        canonical.sort(Comparator.comparing(PlasticSurface::id));
-        return List.copyOf(canonical);
-    }
-
     private static int nextPowerOfTwo(int value) {
-        if (value <= 1) return 1;
+        if (value <= 1) {
+            return 1;
+        }
         int highest = Integer.highestOneBit(value - 1);
-        if (highest > MAX_ATLAS_SIZE / 2) return MAX_ATLAS_SIZE + 1;
+        if (highest > MAX_ATLAS_SIZE / 2) {
+            return MAX_ATLAS_SIZE + 1;
+        }
         return highest << 1;
     }
 }

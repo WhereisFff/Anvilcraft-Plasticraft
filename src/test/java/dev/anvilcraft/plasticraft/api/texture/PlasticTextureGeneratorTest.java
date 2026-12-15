@@ -5,11 +5,13 @@ import org.junit.jupiter.api.Test;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -164,6 +166,49 @@ class PlasticTextureGeneratorTest {
         assertTrue((rim >>> 24) < 255 && (body >>> 24) > 0);
         assertEquals(rim >>> 24, shadow >>> 24);
         assertTrue((rim & 0xFFFFFF) > (shadow & 0xFFFFFF));
+    }
+
+    @Test
+    void tallAndWideRibsFitTogetherWithoutOverlappingGutters() {
+        List<PlasticSurface> panels = new ArrayList<>();
+        for (int i = 0; i < 128; i++) {
+            String prefix = "rib_" + i;
+            panels.add(surface(prefix + "_west", 4, 192, 0));
+            panels.add(surface(prefix + "_east", 192, 4, 0));
+            panels.add(surface(prefix + "_top", 3, 4, 0));
+            panels.add(surface(prefix + "_bottom", 4, 3, 0));
+            panels.add(surface(prefix + "_north", 192, 3, 0));
+            panels.add(surface(prefix + "_south", 3, 192, 0));
+        }
+        var layout = PlasticTextureGenerator.layout(panels);
+        assertEquals(layout, PlasticTextureGenerator.layout(panels.reversed()));
+        boolean[] occupied = new boolean[layout.atlasWidth() * layout.atlasHeight()];
+        for (var panel : panels) {
+            var tile = layout.regions().get(panel.id());
+            assertEquals(panel.pixelWidth(), tile.width());
+            assertEquals(panel.pixelHeight(), tile.height());
+            assertTrue(tile.x() > 0 && tile.x() + tile.width() < layout.atlasWidth());
+            assertTrue(tile.y() > 0 && tile.y() + tile.height() < layout.atlasHeight());
+            for (int y = tile.y() - 1; y <= tile.y() + tile.height(); y++) {
+                for (int x = tile.x() - 1; x <= tile.x() + tile.width(); x++) {
+                    int pixel = y * layout.atlasWidth() + x;
+                    assertFalse(occupied[pixel]);
+                    occupied[pixel] = true;
+                }
+            }
+        }
+    }
+
+    @Test
+    void fullHeightStripsCanShareARowButOversizedFacesAreRejected() {
+        int extent = PlasticTextureGenerator.MAX_ATLAS_SIZE - 2;
+        var strip = surface("strip", 1, extent, 0);
+        var ledge = surface("ledge", 1022, 1, 0);
+        var layout = PlasticTextureGenerator.layout(List.of(strip, ledge));
+        assertEquals(layout.regions().get("strip").y(), layout.regions().get("ledge").y());
+        assertThrows(IllegalArgumentException.class, () ->
+            PlasticTextureGenerator.layout(List.of(surface("oversized", Integer.MAX_VALUE, 1, 0))));
+        assertThrows(IllegalArgumentException.class, () -> PlasticTextureGenerator.layout(List.of(strip, strip)));
     }
 
     @Test
