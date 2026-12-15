@@ -38,6 +38,9 @@ import dev.dubhe.anvilcraft.block.laser.CreativeLaserBlock;
 import dev.dubhe.anvilcraft.block.logistics.sliding.SlidingRailBlock;
 import dev.dubhe.anvilcraft.block.power.consumer.HeaterBlock;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
+import dev.dubhe.anvilcraft.init.item.ModItems;
+import dev.dubhe.anvilcraft.item.tool.MultitoolItem;
+import dev.dubhe.anvilcraft.item.tool.MultitoolMode;
 import dev.dubhe.anvilcraft.util.AccelerateManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -562,6 +565,21 @@ public final class UniversalPlasticGameTests {
         );
         check(PlasticMeltColor.get(entity.getDropStack()) == DyeColor.MAGENTA, "placed entity drop lost its colour");
 
+        var menuBefore = player.containerMenu;
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        check(entity.interact(player, InteractionHand.MAIN_HAND) == InteractionResult.PASS, "entity consumed normal use");
+        check(player.containerMenu == menuBefore, "functionless universal product opened a menu");
+
+        check(!AccelerateManager.canBeAccelerated(entity), "unmagnetized universal product entered acceleration");
+        player.setItemInHand(InteractionHand.MAIN_HAND, ModItems.MAGNET.asStack());
+        entity.interact(player, InteractionHand.MAIN_HAND, Vec3.ZERO);
+        check(!entity.isMagnetized(), material.key() + " 未潜行时被磁化");
+        player.setShiftKeyDown(true);
+        check(entity.interact(player, InteractionHand.MAIN_HAND, Vec3.ZERO).consumesAction(), material.key() + " 未响应生存模式手持磁铁");
+        check(entity.getDisplayState().getValue(AbstractPlasticEntityBlock.MAGNETIZED), material.key() + " 磁化后未切换外观");
+        check(AccelerateManager.canBeAccelerated(entity), "magnetized universal product was rejected by acceleration");
+        check(PlasticItemData.isMagnetized(entity.getDropStack()), "magnetized state was absent from the drop");
+
         CompoundTag saved = PlasticraftTestData.save(entity);
         UniversalPlasticEntity loaded = material.entityType().create(helper.getLevel(), EntitySpawnReason.TRIGGERED);
         check(loaded != null, material.key() + " entity could not be created for reload");
@@ -574,17 +592,15 @@ public final class UniversalPlasticGameTests {
         check(PlasticItemData.getMaterial(loaded.getDropStack()).equals(material.key()),
             material.key() + " reload lost the saved material identity");
 
-        var menuBefore = player.containerMenu;
-        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-        check(entity.interact(player, InteractionHand.MAIN_HAND) == InteractionResult.PASS, "entity consumed normal use");
-        check(player.containerMenu == menuBefore, "functionless universal product opened a menu");
+        check(loaded.isMagnetized(), material.key() + " 重载后丢失磁性");
+        player.setItemInHand(InteractionHand.OFF_HAND, ModItems.MULTITOOL_ITEM.asStack());
+        MultitoolItem.setMode(player, InteractionHand.OFF_HAND, MultitoolMode.SHEARS);
+        loaded.interact(player, InteractionHand.OFF_HAND);
+        check(loaded.isMagnetized(), material.key() + " 被剪刀模式的多用途工具消磁");
+        MultitoolItem.setMode(player, InteractionHand.OFF_HAND, MultitoolMode.MAGNET);
+        check(loaded.interact(player, InteractionHand.OFF_HAND, Vec3.ZERO).consumesAction(), material.key() + " 未响应副手磁铁模式");
+        check(!loaded.isMagnetized() && !PlasticItemData.isMagnetized(loaded.getDropStack()), material.key() + " 消磁后仍有磁性");
 
-        check(!AccelerateManager.canBeAccelerated(entity), "unmagnetized universal product entered acceleration");
-        entity.setMagnetized(true);
-        check(AccelerateManager.canBeAccelerated(entity), "magnetized universal product was rejected by acceleration");
-        check(PlasticItemData.isMagnetized(entity.getDropStack()), "magnetized state was absent from the drop");
-
-        player.setShiftKeyDown(true);
         player.setItemInHand(InteractionHand.MAIN_HAND, PlasticraftItems.RESIN_ANVIL_HAMMER.asStack());
         check(entity.interact(player, InteractionHand.MAIN_HAND).consumesAction(), "hammer did not recover the product");
         ItemStack recovered = findInventoryStack(player, material.productBlock().asItem());

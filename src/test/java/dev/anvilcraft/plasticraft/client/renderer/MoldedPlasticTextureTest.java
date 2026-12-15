@@ -1,5 +1,9 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
+import com.mojang.blaze3d.platform.NativeImage;
+import dev.anvilcraft.plasticraft.api.texture.GeneratedPlasticTexture;
+import dev.anvilcraft.plasticraft.api.texture.PlasticSurface;
+import dev.anvilcraft.plasticraft.api.texture.PlasticTextureGenerator;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
@@ -14,17 +18,81 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
+import java.awt.geom.Path2D;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MoldedPlasticTextureTest {
     private static final int STRIDE = 8;
     private static final MoldingVec3 UP = new MoldingVec3(0, 1, 0);
     private static final MoldingVec3 FRONT = new MoldingVec3(0, 0, 1);
+
+    @Test
+    void magneticMarksStayOnCutFacesAndPreserveTransparencyAndSharedPixels() throws IOException {
+        var outline = List.of(
+            new PlasticSurface.Uv(0.25, 0), new PlasticSurface.Uv(0.75, 0), new PlasticSurface.Uv(1, 0.5),
+            new PlasticSurface.Uv(0.75, 1), new PlasticSurface.Uv(0.25, 1), new PlasticSurface.Uv(0, 0.5)
+        );
+        var polygon = new Path2D.Double();
+        polygon.moveTo(outline.getFirst().u(), outline.getFirst().v());
+        for (var point : outline) {
+            polygon.lineTo(point.u(), point.v());
+        }
+        polygon.closePath();
+        var cut = new PlasticSurface("cut", outline.stream().map(p -> new PlasticSurface.Point(p.u(), p.v(), 0)).toList(),
+            new PlasticSurface.Point(0, 0, 1), 48, 42, true, 0, 0, outline);
+        var outlet = MoldedPlasticMeshRenderer.outletSurfaces(new AABB(0, 0, 0, 3, 0.125, 11 / 16d));
+        var faces = new ArrayList<>(outlet.surfaces());
+        faces.add(cut);
+        var layout = PlasticTextureGenerator.layout(faces);
+        int[] pixels = new int[layout.atlasWidth() * layout.atlasHeight()];
+        Arrays.fill(pixels, 0x60CCCCCC);
+        var base = new GeneratedPlasticTexture(layout, pixels, new byte[pixels.length]);
+        String resource = "/assets/anvilcraftplasticraft/textures/entity/plastic_magnetic_overlay.png";
+        try (var stream = MoldedPlasticTextureTest.class.getResourceAsStream(resource);
+             var overlay = NativeImage.read(Objects.requireNonNull(stream));
+             var magnetic = PlasticTexture.pixels(base, faces, new MagneticOverlay(overlay));
+             var normal = PlasticTexture.pixels(base, faces, null)) {
+            assertArrayEquals(pixels, normal.getPixels());
+            for (var face : faces) {
+                var region = layout.regions().get(face.id());
+                int marks = 0;
+                for (int y = -1; y <= region.height(); y++) {
+                    for (int x = -1; x <= region.width(); x++) {
+                        int u = region.x() + x;
+                        int v = region.y() + y;
+                        int color = magnetic.getPixel(u, v);
+                        assertEquals(normal.getPixel(u, v) >>> 24, color >>> 24);
+                        int innerU = region.x() + Math.clamp(x, 0, region.width() - 1);
+                        int innerV = region.y() + Math.clamp(y, 0, region.height() - 1);
+                        assertEquals(magnetic.getPixel(innerU, innerV), color);
+                        if (color == normal.getPixel(u, v) || u != innerU || v != innerV) {
+                            continue;
+                        }
+                        marks++;
+                        if (face == cut) {
+                            assertTrue(polygon.contains((x + 0.5) / region.width(), (y + 0.5) / region.height()));
+                        } else {
+                            int oppositeU = region.x() + region.width() - 1 - x;
+                            int oppositeV = region.y() + region.height() - 1 - y;
+                            assertNotEquals(normal.getPixel(oppositeU, oppositeV), magnetic.getPixel(oppositeU, oppositeV));
+                        }
+                    }
+                }
+                assertTrue(marks > 0 && marks < region.width() * region.height(), face.id());
+            }
+        }
+    }
 
     @Test
     void moldedBoxMatchesTheSixVanillaBlockFaces() {

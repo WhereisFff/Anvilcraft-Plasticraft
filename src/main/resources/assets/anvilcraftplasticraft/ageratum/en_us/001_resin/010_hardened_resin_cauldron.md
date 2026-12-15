@@ -25,7 +25,7 @@ A cauldron you can carry away. Like a resin anvil it is an entity affected by gr
 - When facing up, catalysis, plasma jets, and every falling-anvil cauldron recipe search from the center and every covered part of the physical bottom face along current gravity for one block. A valid processing block below the center takes priority, then the remaining covered bottom cells are tried; that is why a small cauldron can share a cell with a campfire, and a cauldron taller than one block still reads the block beside its actual bottom
 - Striking a cauldron with an Anvil Hammer processes only the one you actually hit. A falling anvil instead processes every cauldron whose collision box actually enters its landing cell, never cauldrons in neighboring cells
 - Non-placeable fluids such as milk are still emptied, they simply leave no block behind
-- In Creative mode, sneak-use a Magnet or a magnet-mode multitool to magnetize the cauldron
+- Sneak-use a Magnet or a Multitool in Magnet mode on the cauldron to magnetize it. Repeat to demagnetize it
 
 <warning>
 A Hardened Resin Cauldron can store lava normally, but its body is not fire-resistant. Touching world lava still destroys the cauldron and its contents

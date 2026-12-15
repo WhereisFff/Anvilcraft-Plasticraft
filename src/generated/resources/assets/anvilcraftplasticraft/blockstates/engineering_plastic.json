@@ -1,52 +1,100 @@
 {
   "variants": {
-    "color=black": {
+    "color=black,magnetized=false": {
       "model": "anvilcraftplasticraft:block/engineering_plastic_black"
     },
-    "color=blue": {
+    "color=black,magnetized=true": {
+      "model": "anvilcraftplasticraft:block/engineering_plastic_black_magnetic"
+    },
+    "color=blue,magnetized=false": {
       "model": "anvilcraftplasticraft:block/engineering_plastic_blue"
     },
-    "color=brown": {
+    "color=blue,magnetized=true": {
+      "model": "anvilcraftplasticraft:block/engineering_plastic_blue_magnetic"
+    },
+    "color=brown,magnetized=false": {
       "model": "anvilcraftplasticraft:block/engineering_plastic_brown"
     },
-    "color=cyan": {
+    "color=brown,magnetized=true": {
+      "model": "anvilcraftplasticraft:block/engineering_plastic_brown_magnetic"
+    },
+    "color=cyan,magnetized=false": {
       "model": "anvilcraftplasticraft:block/engineering_plastic_cyan"
     },
-    "color=gray": {
+    "color=cyan,magnetized=true": {
+      "model": "anvilcraftplasticraft:block/engineering_plastic_cyan_magnetic"
+    },
+    "color=gray,magnetized=false": {
       "model": "anvilcraftplasticraft:block/engineering_plastic_gray"
     },
-    "color=green": {
+    "color=gray,magnetized=true": {
+      "model": "anvilcraftplasticraft:block/engineering_plastic_gray_magnetic"
+    },
+    "color=green,magnetized=false": {
       "model": "anvilcraftplasticraft:block/engineering_plastic_green"
     },
-    "color=light_blue": {
+    "color=green,magnetized=true": {
+      "model": "anvilcraftplasticraft:block/engineering_plastic_green_magnetic"
+    },
+    "color=light_blue,magnetized=false": {
       "model": "anvilcraftplasticraft:block/engineering_plastic_light_blue"
     },
-    "color=light_gray": {
+    "color=light_blue,magnetized=true": {
+      "model": "anvilcraftplasticraft:block/engineering_plastic_light_blue_magnetic"
+    },
+    "color=light_gray,magnetized=false": {
       "model": "anvilcraftplasticraft:block/engineering_plastic_light_gray"
     },
-    "color=lime": {
+    "color=light_gray,magnetized=true": {
+      "model": "anvilcraftplasticraft:block/engineering_plastic_light_gray_magnetic"
+    },
+    "color=lime,magnetized=false": {
       "model": "anvilcraftplasticraft:block/engineering_plastic_lime"
     },
-    "color=magenta": {
+    "color=lime,magnetized=true": {
+      "model": "anvilcraftplasticraft:block/engineering_plastic_lime_magnetic"
+    },
+    "color=magenta,magnetized=false": {
       "model": "anvilcraftplasticraft:block/engineering_plastic_magenta"
     },
-    "color=orange": {
+    "color=magenta,magnetized=true": {
+      "model": "anvilcraftplasticraft:block/engineering_plastic_magenta_magnetic"
+    },
+    "color=orange,magnetized=false": {
       "model": "anvilcraftplasticraft:block/engineering_plastic_orange"
     },
-    "color=pink": {
+    "color=orange,magnetized=true": {
+      "model": "anvilcraftplasticraft:block/engineering_plastic_orange_magnetic"
+    },
+    "color=pink,magnetized=false": {
       "model": "anvilcraftplasticraft:block/engineering_plastic_pink"
     },
-    "color=purple": {
+    "color=pink,magnetized=true": {
+      "model": "anvilcraftplasticraft:block/engineering_plastic_pink_magnetic"
+    },
+    "color=purple,magnetized=false": {
       "model": "anvilcraftplasticraft:block/engineering_plastic_purple"
     },
-    "color=red": {
+    "color=purple,magnetized=true": {
+      "model": "anvilcraftplasticraft:block/engineering_plastic_purple_magnetic"
+    },
+    "color=red,magnetized=false": {
       "model": "anvilcraftplasticraft:block/engineering_plastic_red"
     },
-    "color=white": {
+    "color=red,magnetized=true": {
+      "model": "anvilcraftplasticraft:block/engineering_plastic_red_magnetic"
+    },
+    "color=white,magnetized=false": {
       "model": "anvilcraftplasticraft:block/engineering_plastic_white"
     },
-    "color=yellow": {
+    "color=white,magnetized=true": {
+      "model": "anvilcraftplasticraft:block/engineering_plastic_white_magnetic"
+    },
+    "color=yellow,magnetized=false": {
       "model": "anvilcraftplasticraft:block/engineering_plastic_yellow"
+    },
+    "color=yellow,magnetized=true": {
+      "model": "anvilcraftplasticraft:block/engineering_plastic_yellow_magnetic"
     }
   }
 }

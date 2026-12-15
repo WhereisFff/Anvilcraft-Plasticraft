@@ -103,6 +103,7 @@ public final class PlasticEntityRenderHelper {
                 packedLight,
                 0xFFFFFFFF,
                 transparent,
+                universal.isMagnetized(),
                 universal
             );
             if (first >= 0 && output != null) {
@@ -166,7 +167,8 @@ public final class PlasticEntityRenderHelper {
                 universal.getMoldedData().orElseThrow(),
                 pose,
                 buffers,
-                valid
+                valid,
+                universal.isMagnetized()
             );
             return;
         }

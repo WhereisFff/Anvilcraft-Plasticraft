@@ -85,7 +85,8 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
                         outlet,
                         pose,
                         buffers,
-                        preview.valid()
+                        preview.valid(),
+                        entity.isMagnetized()
                     );
                 }
             });
@@ -274,7 +275,8 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
             pose,
             buffers,
             packedLight,
-            PlasticEntityRenderHelper.isTransparent(entity)
+            PlasticEntityRenderHelper.isTransparent(entity),
+            entity.isMagnetized()
         );
     }
 

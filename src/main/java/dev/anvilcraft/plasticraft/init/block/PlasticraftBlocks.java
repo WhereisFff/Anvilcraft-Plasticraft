@@ -5,6 +5,7 @@ import dev.anvilcraft.lib.v2.registrum.providers.generators.RegistrumItemModelGe
 import dev.anvilcraft.lib.v2.registrum.providers.loot.RegistrumBlockLootTables;
 import dev.anvilcraft.lib.v2.registrum.util.entry.BlockEntry;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.ClearPlasticBlock;
 import dev.anvilcraft.plasticraft.block.ClearPlasticMeltCauldronBlock;
 import dev.anvilcraft.plasticraft.block.CondenserTowerBlock;
@@ -767,25 +768,32 @@ public final class PlasticraftBlocks {
     private static void plasticBlockState(RegistrumBlockModelGenerator provider, Block block, String name, PlasticMaterial material) {
         if (material.hasColorState()) {
             provider.blockStateOutput.accept(MultiVariantGenerator.dispatch(block)
-                .with(PropertyDispatch.initial(DyeableMaterial.COLOR).generate(color ->
-                    BlockModelGenerators.plainVariant(plasticBlockModel(provider, name, material, color)))));
+                .with(PropertyDispatch.initial(DyeableMaterial.COLOR, AbstractPlasticEntityBlock.MAGNETIZED).generate((color, magnetic) ->
+                    BlockModelGenerators.plainVariant(plasticBlockModel(provider, name, material, color, magnetic)))));
         } else {
-            provider.create(block, plasticBlockModel(provider, name, material, DyeColor.WHITE));
+            provider.blockStateOutput.accept(MultiVariantGenerator.dispatch(block)
+                .with(PropertyDispatch.initial(AbstractPlasticEntityBlock.MAGNETIZED).generate(magnetic ->
+                    BlockModelGenerators.plainVariant(plasticBlockModel(provider, name, material, DyeColor.WHITE, magnetic)))));
         }
     }
 
-    private static Identifier plasticBlockModel(RegistrumBlockModelGenerator provider, String name, PlasticMaterial material, DyeColor color) {
-        Identifier sprite = material.sprite(color);
+    private static Identifier plasticBlockModel(
+        RegistrumBlockModelGenerator provider, String name, PlasticMaterial material, DyeColor color, boolean magnetic
+    ) {
+        Identifier model = provider.modLoc("block/" + name + "_" + color.getName());
+        Identifier sprite = magnetic ? material.magneticSprite(color) : material.sprite(color);
         TextureSlot plastic = TextureSlot.create("plastic");
-        return provider.getBuilder().texture(TextureSlot.PARTICLE, sprite, material.isTransparent())
-            .texture(plastic, sprite, material.isTransparent())
-            .transformTemplate(template -> {
-                template.element(element -> plasticCube(element, plastic, 0, 16));
-                if (material == PlasticMaterial.ELASTIC) {
-                    template.element(element -> plasticCube(element, plastic, 2, 14));
-                }
-            })
-            .build(provider.modLoc("block/" + name + "_" + color.getName()));
+        var builder = provider.getBuilder().texture(TextureSlot.PARTICLE, sprite, material.isTransparent())
+            .texture(plastic, sprite, material.isTransparent());
+        if (magnetic) {
+            return builder.parent(model).build(model.withSuffix("_magnetic"));
+        }
+        return builder.transformTemplate(template -> {
+            template.element(element -> plasticCube(element, plastic, 0, 16));
+            if (material == PlasticMaterial.ELASTIC) {
+                template.element(element -> plasticCube(element, plastic, 2, 14));
+            }
+        }).build(model);
     }
 
     private static void plasticCube(ElementBuilder cube, TextureSlot plastic, int min, int max) {

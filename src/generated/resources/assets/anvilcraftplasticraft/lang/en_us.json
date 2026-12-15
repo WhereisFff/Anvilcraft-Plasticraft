@@ -506,7 +506,7 @@
   "tooltip.anvilcraftplasticraft.item.engineering_plastic_melt_bucket": "Royal-steel-reinforced melt for molding engineering plastic products",
   "tooltip.anvilcraftplasticraft.item.engineering_plastic_melt_bucket.shift": "Convert universal plastic melt with any frost-metal item without external cooling\nRoyal-steel items instead require a cold block directly below the melt",
   "tooltip.anvilcraftplasticraft.item.hardend_resin_anvil": "A hardened resin anvil that functions as a complete anvil",
-  "tooltip.anvilcraftplasticraft.item.hardend_resin_anvil.shift": "Rename it for free; falling does not damage it\nAny actual bottom-face landing can process recipes, with no minimum drop\nInserting a magnet lets magnets pull it",
+  "tooltip.anvilcraftplasticraft.item.hardend_resin_anvil.shift": "Rename it for free; falling does not damage it\nAny actual bottom-face landing can process recipes, with no minimum drop\nMagnets can pull it when magnetized",
   "tooltip.anvilcraftplasticraft.item.hardend_resin_cauldron": "A portable resin cauldron that catalyzes plastic oil into elastic melt over a cold block",
   "tooltip.anvilcraftplasticraft.item.heat_resistant_plastic": "Heat-resistant plastic that blocks lasers and is immune to fire and laser damage",
   "tooltip.anvilcraftplasticraft.item.heat_resistant_plastic.shift": "Molded anvils break targets above stonecutters with Smelting\nThe anvil behaves like an Ember Anvil when it lands\nIt blocks lasers without taking laser damage",
@@ -521,7 +521,7 @@
   "tooltip.anvilcraftplasticraft.item.plastic_3d_printing_component": "Installed above the Plastic Molding Chamber, it prints precise plastic products",
   "tooltip.anvilcraftplasticraft.item.plastic_oil_bucket": "Can be converted into different plastic melts in several ways",
   "tooltip.anvilcraftplasticraft.item.resin_anvil": "A resin block kneaded into an anvil shape, full of elasticity",
-  "tooltip.anvilcraftplasticraft.item.resin_anvil.shift": "Its elasticity means it cannot repair equipment or enchantments\nAny actual bottom-face landing can process recipes, with no minimum drop\nInserting a magnet lets magnets pull it",
+  "tooltip.anvilcraftplasticraft.item.resin_anvil.shift": "Its elasticity means it cannot repair equipment or enchantments\nAny actual bottom-face landing can process recipes, with no minimum drop\nMagnets can pull it when magnetized",
   "tooltip.anvilcraftplasticraft.item.resin_anvil_hammer": "A lightweight anvil hammer made from an elastic resin anvil",
   "tooltip.anvilcraftplasticraft.item.resin_anvil_hammer.shift": "Attacks deal no damage but launch targets a long way; hitting a block launches you too\nCan be repaired with resin; repairs in a Hardened Resin Anvil cost no experience",
   "tooltip.anvilcraftplasticraft.item.universal_plastic": "Ordinary plastic that blocks lasers and breaks when hit by a level 5 or stronger beam",
@@ -565,5 +565,6 @@
   "tooltip.anvilcraftplasticraft.plastic_sticker": "Sticks to blocks and plastic entities. Remove with an axe.",
   "tooltip.anvilcraftplasticraft.plastic_wallpaper": "Rigid sheet, attaches wherever it fits; remove with an axe",
   "tooltip.anvilcraftplasticraft.resin_anvil.captured": "Contains: %s",
-  "tooltip.anvilcraftplasticraft.size": "Size: %1$s x %2$s x %3$s blocks"
+  "tooltip.anvilcraftplasticraft.size": "Size: %1$s x %2$s x %3$s blocks",
+  "tooltip.anvilcraftplasticraft.toggle_magnetization": "Sneak-use a Magnet to magnetize or demagnetize this product"
 }

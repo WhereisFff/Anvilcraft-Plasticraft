@@ -202,13 +202,17 @@ public final class UniversalPlasticItemRenderer implements SpecialModelRenderer<
             );
         }
         boolean translucent = transparent(stack);
+        boolean magnetized = stack.state.hasProperty(AbstractPlasticEntityBlock.MAGNETIZED)
+            && stack.state.getValue(AbstractPlasticEntityBlock.MAGNETIZED);
         MoldedPlasticMeshRenderer.render(
             data,
             pose,
             buffers,
             packedLight,
             0xFFFFFFFF,
-            translucent
+            translucent,
+            magnetized,
+            null
         );
         if (outlet != null) {
             MoldedPlasticMeshRenderer.renderCauldronOutlet(
@@ -217,7 +221,8 @@ public final class UniversalPlasticItemRenderer implements SpecialModelRenderer<
                 pose,
                 buffers,
                 packedLight,
-                translucent
+                translucent,
+                magnetized
             );
         }
         MoldedTrayComponentRenderer.render(

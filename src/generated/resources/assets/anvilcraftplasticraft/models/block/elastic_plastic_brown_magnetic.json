@@ -1,0 +1,13 @@
+{
+  "parent": "anvilcraftplasticraft:block/elastic_plastic_brown",
+  "textures": {
+    "particle": {
+      "force_translucent": true,
+      "sprite": "anvilcraftplasticraft:block/elastic_plastic/brown_magnetic"
+    },
+    "plastic": {
+      "force_translucent": true,
+      "sprite": "anvilcraftplasticraft:block/elastic_plastic/brown_magnetic"
+    }
+  }
+}

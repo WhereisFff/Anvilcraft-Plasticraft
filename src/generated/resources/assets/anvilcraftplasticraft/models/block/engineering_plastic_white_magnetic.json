@@ -1,0 +1,7 @@
+{
+  "parent": "anvilcraftplasticraft:block/engineering_plastic_white",
+  "textures": {
+    "particle": "anvilcraftplasticraft:block/engineering_plastic/white_magnetic",
+    "plastic": "anvilcraftplasticraft:block/engineering_plastic/white_magnetic"
+  }
+}

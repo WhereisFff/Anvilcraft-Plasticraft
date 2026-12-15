@@ -1,0 +1,7 @@
+{
+  "parent": "anvilcraftplasticraft:block/universal_plastic_red",
+  "textures": {
+    "particle": "anvilcraftplasticraft:block/universal_plastic/red_magnetic",
+    "plastic": "anvilcraftplasticraft:block/universal_plastic/red_magnetic"
+  }
+}

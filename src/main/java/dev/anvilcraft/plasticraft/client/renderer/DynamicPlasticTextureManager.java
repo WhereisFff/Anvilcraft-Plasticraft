@@ -27,12 +27,11 @@ import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
 
 /**
  * 运行时制品共享的 CPU 生成结果与 GPU 动态纹理生命周期。
  *
- * <p>同一形状和材质的十六种颜色共享图集，以便不同颜色的制品按材质合批。只上传首次使用的颜色行。</p>
+ * <p>形状、材质和磁化状态相同的十六种颜色共享图集。只上传首次使用的颜色行。</p>
  */
 public final class DynamicPlasticTextureManager implements ResourceManagerReloadListener {
     public static final DynamicPlasticTextureManager INSTANCE = new DynamicPlasticTextureManager();
@@ -40,6 +39,7 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
     private final Map<AtlasKey, ColorAtlas> atlases = new HashMap<>();
     private final Map<AtlasKey, Map<DyeColor, PlasticTexture>> oversizedTextures = new HashMap<>();
     private final Map<PlasticMaterial, ResourceInputs> resources = new HashMap<>();
+    private @Nullable MagneticOverlay magneticOverlay;
 
     private DynamicPlasticTextureManager() {
     }
@@ -49,11 +49,11 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
      *
      * <p>只有真正被请求到的颜色才会生成并上传对应行，避免首次见到新形状时付出十六倍的生成开销。</p>
      */
-    public MoldedTextureRef textureRef(MoldedPlasticData data) {
-        return this.textureRef(data.materialView(), data.textureSurfaces());
+    public MoldedTextureRef textureRef(MoldedPlasticData data, boolean magnetized) {
+        return this.textureRef(data.materialView(), data.textureSurfaces(), magnetized);
     }
 
-    synchronized MoldedTextureRef textureRef(FluidStack melt, AdaptedSurfaces geometry) {
+    synchronized MoldedTextureRef textureRef(FluidStack melt, AdaptedSurfaces geometry, boolean magnetized) {
         String shapeHash = geometry.shapeHash();
         DyeColor color = PlasticMeltColor.get(melt);
         PlasticMaterial resolved = PlasticMaterial.fromMeltOrNull(melt);
@@ -63,6 +63,7 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
         AtlasKey key = new AtlasKey(
             shapeHash,
             material,
+            magnetized,
             currentResources.baseHash,
             currentResources.paletteHash
         );
@@ -75,10 +76,9 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
             PlasticTexture oversized = this.oversizedTextures
                 .computeIfAbsent(key, ignored -> new HashMap<>())
                 .computeIfAbsent(color, ignored -> this.createOversizedTexture(
-                    shapeHash,
+                    key,
                     geometry.surfaces(),
                     color,
-                    material,
                     currentResources,
                     paletteRow
                 ));
@@ -87,30 +87,27 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
 
         ColorAtlas atlas = this.atlases.get(key);
         if (atlas == null) {
-            atlas = createAtlas(shapeHash, material, layout, rowCount);
+            atlas = createAtlas(key, layout, rowCount);
             this.atlases.put(key, atlas);
         }
-        // 行已填充时不进入生成分支，避免逐帧为已就绪的颜色行构造捕获式回调。
+        // 已上传的颜色行可以直接复用，换色或磁化时才按需混合贴图。
         if (!atlas.hasRow(paletteRow)) {
-            atlas.fillRow(paletteRow, () -> this.generate(
-                shapeHash,
-                geometry.surfaces(),
-                material,
-                currentResources,
-                paletteRow
-            ));
+            try (var image = this.pixels(key, geometry.surfaces(), currentResources, paletteRow)) {
+                atlas.fillRow(paletteRow, image);
+            }
         }
         return new MoldedTextureRef(atlas.texture.id(), paletteRow, rowCount);
     }
 
     /** 只需要纹理标识、不关心颜色行的调用方入口（物品模型、实体渲染器纹理契约）。 */
     public Identifier texture(MoldedPlasticData data) {
-        return this.textureRef(data).texture();
+        return this.textureRef(data, false).texture();
     }
 
     @Override
-    public void onResourceManagerReload(ResourceManager resourceManager) {
+    public synchronized void onResourceManagerReload(ResourceManager resourceManager) {
         this.clear();
+        this.magneticOverlay = MagneticOverlay.load(resourceManager);
     }
 
     public synchronized void clear() {
@@ -125,62 +122,34 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
         this.resources.clear();
     }
 
-    private static ColorAtlas createAtlas(
-        String shapeHash,
-        PlasticMaterial material,
-        PlasticTextureLayout layout,
-        int rowCount
-    ) {
-        Identifier id = AnvilcraftPlasticraft.of(
-            "dynamic/molded_" + material.key() + "_" + shapeHash
-        );
-        var texture = PlasticTexture.empty(id, layout.atlasWidth(), layout.atlasHeight() * rowCount);
+    private static ColorAtlas createAtlas(AtlasKey key, PlasticTextureLayout layout, int rowCount) {
+        var texture = PlasticTexture.empty(key.textureId(), layout.atlasWidth(), layout.atlasHeight() * rowCount);
         return new ColorAtlas(texture, layout.atlasHeight(), rowCount);
     }
 
     private PlasticTexture createOversizedTexture(
-        String shapeHash,
+        AtlasKey key,
         List<PlasticSurface> surfaces,
         DyeColor color,
-        PlasticMaterial material,
         ResourceInputs resourceInputs,
         int paletteRow
     ) {
-        GeneratedPlasticTexture generated = this.generate(
-            shapeHash,
-            surfaces,
-            material,
-            resourceInputs,
-            paletteRow
-        );
-        Identifier id = AnvilcraftPlasticraft.of(
-            "dynamic/molded_" + material.key() + "_" + shapeHash + "_" + color.getName()
-        );
-        try (var image = pixels(generated)) {
+        Identifier id = key.textureId().withSuffix("_" + color.getName());
+        try (var image = this.pixels(key, surfaces, resourceInputs, paletteRow)) {
             return new PlasticTexture(id, image);
         }
     }
 
-    private static NativeImage pixels(GeneratedPlasticTexture generated) {
-        var image = new NativeImage(generated.layout().atlasWidth(), generated.layout().atlasHeight(), false);
-        for (int y = 0; y < image.getHeight(); y++) {
-            for (int x = 0; x < image.getWidth(); x++) {
-                image.setPixel(x, y, generated.argbAt(x, y));
-            }
-        }
-        return image;
-    }
-
-    private GeneratedPlasticTexture generate(
-        String shapeHash,
+    private NativeImage pixels(
+        AtlasKey key,
         List<PlasticSurface> surfaces,
-        PlasticMaterial material,
         ResourceInputs resourceInputs,
         int paletteRow
     ) {
+        PlasticMaterial material = key.material;
         PlasticTextureInput input = new PlasticTextureInput(
             PlasticTextureGenerator.VERSION,
-            shapeHash,
+            key.shapeHash,
             surfaces,
             material.baseTexture(16).toString(),
             resourceInputs.baseHash,
@@ -188,15 +157,18 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
             resourceInputs.paletteHash,
             paletteRow
         );
-        return PlasticTextureCache.getOrGenerate(
+        GeneratedPlasticTexture generated = PlasticTextureCache.getOrGenerate(
             input,
             () -> {
-                if (!resourceInputs.available(material)) return PlasticTextureGenerator.placeholder(input);
+                if (!resourceInputs.available(material)) {
+                    return PlasticTextureGenerator.placeholder(input);
+                }
                 return material.isTransparent()
                     ? PlasticTextureGenerator.generateTransparent(input, resourceInputs.bases, resourceInputs.palette)
                     : PlasticTextureGenerator.generate(input, resourceInputs.bases, resourceInputs.palette);
             }
         );
+        return PlasticTexture.pixels(generated, surfaces, key.magnetized ? this.magneticOverlay : null);
     }
 
     private ResourceInputs loadResources(PlasticMaterial material) {
@@ -238,7 +210,7 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
         }
     }
 
-    /** 一张 (形状, 材质) 图集，纵向堆叠全部颜色行，按需填充。 */
+    /** 每张图集纵向堆叠全部颜色行，按需填充。 */
     private static final class ColorAtlas {
         private final PlasticTexture texture;
         private final int rowHeight;
@@ -254,21 +226,23 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
             return this.filledRows[row];
         }
 
-        private void fillRow(int row, Supplier<GeneratedPlasticTexture> generator) {
-            if (this.filledRows[row]) return;
-            try (var image = pixels(generator.get())) {
-                this.texture.upload(image, 0, row * this.rowHeight);
-                this.filledRows[row] = true;
-            }
+        private void fillRow(int row, NativeImage image) {
+            this.texture.upload(image, 0, row * this.rowHeight);
+            this.filledRows[row] = true;
         }
     }
 
     private record AtlasKey(
         String shapeHash,
         PlasticMaterial material,
+        boolean magnetized,
         String baseHash,
         String paletteHash
     ) {
+        private Identifier textureId() {
+            return AnvilcraftPlasticraft.of("dynamic/molded_" + this.material.key() + "_" + this.shapeHash
+                + (this.magnetized ? "_magnetic" : ""));
+        }
     }
 
     private record ResourceInputs(

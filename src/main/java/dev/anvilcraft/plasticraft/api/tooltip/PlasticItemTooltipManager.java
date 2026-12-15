@@ -167,7 +167,7 @@ public final class PlasticItemTooltipManager {
             """
                 Rename it for free; falling does not damage it
                 Any actual bottom-face landing can process recipes, with no minimum drop
-                Inserting a magnet lets magnets pull it"""
+                Magnets can pull it when magnetized"""
         );
         registerNormal(
             AnvilcraftPlasticraft.of("hardend_resin_cauldron"),
@@ -195,7 +195,7 @@ public final class PlasticItemTooltipManager {
             """
                 Its elasticity means it cannot repair equipment or enchantments
                 Any actual bottom-face landing can process recipes, with no minimum drop
-                Inserting a magnet lets magnets pull it"""
+                Magnets can pull it when magnetized"""
         );
     }
 
@@ -220,10 +220,15 @@ public final class PlasticItemTooltipManager {
         boolean demonstrationModel = specializedMoldedProduct
             && PlasticItemData.isDemonstrationModel(stack);
         boolean shiftDown = Minecraft.getInstance().hasShiftDown();
-        boolean showShiftHint = SHIFT.containsKey(itemId) || demonstrationModel || MoldingBlueprintDisk.hasBlueprintData(stack);
+        boolean canMagnetize = stack.getItem() instanceof AbstractPlasticEntityItem<?>;
+        boolean showShiftHint = canMagnetize || SHIFT.containsKey(itemId) || demonstrationModel
+            || MoldingBlueprintDisk.hasBlueprintData(stack);
         int dynamicTooltipIndex = 1;
         if (showShiftHint) {
             if (shiftDown) {
+                if (canMagnetize) {
+                    dynamicTooltipIndex += addTranslatedTooltip(tooltip, "tooltip.anvilcraftplasticraft.toggle_magnetization");
+                }
                 if (SHIFT.containsKey(itemId)) {
                     dynamicTooltipIndex += addTranslatedTooltip(tooltip, getTranslationKeyShift(itemId));
                 }

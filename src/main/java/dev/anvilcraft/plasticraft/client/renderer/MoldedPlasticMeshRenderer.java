@@ -93,21 +93,11 @@ public final class MoldedPlasticMeshRenderer {
         PlasticVertexSource buffers,
         int packedLight,
         int color,
-        boolean translucent
-    ) {
-        return render(data, pose, buffers, packedLight, color, translucent, null);
-    }
-
-    public static RenderType render(
-        MoldedPlasticData data,
-        PoseStack pose,
-        PlasticVertexSource buffers,
-        int packedLight,
-        int color,
         boolean translucent,
-        UniversalPlasticEntity cullingEntity
+        boolean magnetized,
+        @Nullable UniversalPlasticEntity cullingEntity
     ) {
-        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data);
+        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data, magnetized);
         PreparedMesh mesh = preparedMesh(data);
         RenderType renderType = translucent
             ? ClearPlasticRenderTypes.molded(textureRef.texture())
@@ -130,9 +120,10 @@ public final class MoldedPlasticMeshRenderer {
         MoldedPlasticData data,
         PoseStack pose,
         PlasticVertexSource buffers,
-        boolean valid
+        boolean valid,
+        boolean magnetized
     ) {
-        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data);
+        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data, magnetized);
         RenderType renderType = PlasticPreviewRenderTypes.moldedPreview(textureRef.texture());
         VertexConsumer consumer = buffers.getBuffer(renderType);
         PreparedMesh mesh = preparedMesh(data);
@@ -164,13 +155,14 @@ public final class MoldedPlasticMeshRenderer {
         PoseStack pose,
         PlasticVertexSource buffers,
         int packedLight,
-        boolean translucent
+        boolean translucent,
+        boolean magnetized
     ) {
         if (!localDirection.getAxis().isHorizontal()) {
             return;
         }
         OutletGeometry outlet = OutletGeometry.get(data, localDirection);
-        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data.materialView(), outlet.geometry);
+        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data.materialView(), outlet.geometry, magnetized);
         RenderType renderType = translucent
             ? ClearPlasticRenderTypes.molded(textureRef.texture())
             : RenderTypes.entityCutout(textureRef.texture());
@@ -191,13 +183,14 @@ public final class MoldedPlasticMeshRenderer {
         Direction localDirection,
         PoseStack pose,
         PlasticVertexSource buffers,
-        boolean valid
+        boolean valid,
+        boolean magnetized
     ) {
         if (!localDirection.getAxis().isHorizontal()) {
             return;
         }
         OutletGeometry outlet = OutletGeometry.get(data, localDirection);
-        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data.materialView(), outlet.geometry);
+        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data.materialView(), outlet.geometry, magnetized);
         RenderType renderType = PlasticPreviewRenderTypes.moldedPreview(textureRef.texture());
         renderMesh(
             outlet.vertices,
