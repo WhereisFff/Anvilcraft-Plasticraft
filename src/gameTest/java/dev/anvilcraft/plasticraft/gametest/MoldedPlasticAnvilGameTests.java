@@ -28,8 +28,11 @@ import dev.anvilcraft.plasticraft.recipe.CauldronImpactRecipeProcessor;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.dubhe.anvilcraft.AnvilCraft;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
+import dev.dubhe.anvilcraft.api.event.GiantAnvilEvent;
+import dev.dubhe.anvilcraft.block.GiantAnvilBlock;
 import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
+import dev.dubhe.anvilcraft.block.state.Cube3x3PartHalf;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.init.block.ModFluids;
 import dev.dubhe.anvilcraft.init.item.ModComponents;
@@ -290,7 +293,7 @@ public final class MoldedPlasticAnvilGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "13x9x13", floor = true)
-    @TestHolder(description = "A molded giant anvil crafts a 3 x 3 x 3 coal multiblock")
+    @TestHolder(description = "成型巨砧的落地事件提供中心实体，煤块多方块只合成一次且不生成额外巨砧")
     static void giantAnvilCraftsMultiblock(ExtendedGameTestHelper helper) {
         BlockPos platformCenter = new BlockPos(7, 5, 7);
         for (int x = -1; x <= 1; x++) {
@@ -306,8 +309,23 @@ public final class MoldedPlasticAnvilGameTests {
         }
         UniversalPlasticEntity anvil = createGiantProduct(helper, new BlockPos(2, 7, 2));
         anvil.setNoGravity(true);
+        BlockPos center = helper.absolutePos(platformCenter.above(2));
+        List<AnvilEvent.GiantOnLand> landings = new ArrayList<>();
+        helper.addTemporaryListener((GiantAnvilEvent.Multiblock event) -> {
+            if (event.getLanding().getPos().equals(center)) {
+                landings.add(event.getLanding());
+            }
+        });
 
         boolean consumed = handleGiantLanding(helper, anvil, platformCenter.above(), 4.0F);
+        check(landings.size() == 1, "巨砧多方块事件次数错误：" + landings.size());
+        var source = landings.getFirst().getEntity();
+        check(source != null && source.blockPosition().equals(center)
+                && source.getBlockState().is(ModBlocks.GIANT_ANVIL)
+                && source.getBlockState().getValue(GiantAnvilBlock.HALF) == Cube3x3PartHalf.MID_CENTER,
+            "巨砧多方块事件缺少位于中层中心格的巨砧实体");
+        check(helper.getLevel().getEntity(source.getId()) == null, "巨砧落地事件向世界额外生成了巨砧");
+        check(helper.getLevel().getEntity(anvil.getId()) == anvil, "巨砧落地事件移除或替换了塑料制品");
         check(!consumed, "multiblock landing was incorrectly consumed as a Large Cauldron impact");
         for (int x = -1; x <= 1; x++) {
             for (int z = -1; z <= 1; z++) {

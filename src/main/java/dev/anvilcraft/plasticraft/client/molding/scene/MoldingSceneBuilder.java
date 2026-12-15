@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -242,24 +243,16 @@ public final class MoldingSceneBuilder {
             model,
             SOURCE_COLOR,
             null,
+            hoveredElement,
             gizmoWorldUnitsPerPixel
         );
-        if (hoveredElement != null) {
-            addHoveredSurface(scene.accumulator(EditorDrawPhase.HOVER_SURFACE), model, hoveredElement);
-            addSourceOutlines(
-                scene.accumulator(EditorDrawPhase.HOVER_SURFACE),
-                model,
-                HOVER_COLOR,
-                new MoldingSelection(List.of(hoveredElement)),
-                gizmoWorldUnitsPerPixel
-            );
-        }
         int selectionColor = invalidPreview ? INVALID_COLOR : SELECTION_COLOR;
         addSourceOutlines(
             scene.accumulator(EditorDrawPhase.SELECTION),
             model,
             selectionColor,
             selection,
+            null,
             gizmoWorldUnitsPerPixel
         );
         if (!selection.isEmpty()) {
@@ -273,7 +266,7 @@ public final class MoldingSceneBuilder {
                 hoveredGizmoAxis
             );
         }
-        return scene.build(revision, dynamicRevision);
+        return scene.build(revision, dynamicRevision, hoveredElement);
     }
 
     public static EditorSceneMesh replaceViewDependent(
@@ -338,7 +331,7 @@ public final class MoldingSceneBuilder {
         for (EditorScenePart part : previous.parts()) {
             if (part.phase() == EditorDrawPhase.MANUFACTURING_SURFACE
                 || part.phase() == EditorDrawPhase.ZERO_THICKNESS_SURFACE) {
-                partsByPhase.put(part.phase(), part);
+                partsByPhase.put(part.phase(), part.withHover(hoveredElement));
             }
         }
         for (EditorScenePart part : dynamic.parts()) partsByPhase.put(part.phase(), part);
@@ -683,8 +676,9 @@ public final class MoldingSceneBuilder {
     private static void addSourceOutlines(
         MeshAccumulator mesh,
         EditableMoldingModel model,
-        int color,
+        int baseColor,
         @Nullable MoldingSelection selection,
+        @Nullable UUID hoveredElement,
         double worldUnitsPerPixel
     ) {
         Map<UUID, MoldingGroup> groups = model.groupMap();
@@ -694,6 +688,7 @@ public final class MoldingSceneBuilder {
                 || selectedElements != null && !selectedElements.contains(element.id())) {
                 continue;
             }
+            int color = element.id().equals(hoveredElement) ? EditorScenePart.highlight(baseColor) : baseColor;
             List<Vector3d> vertices = MoldingModelBaker.transformedVertices(model, element).stream()
                 .map(MoldingSceneBuilder::vector)
                 .toList();
@@ -740,24 +735,19 @@ public final class MoldingSceneBuilder {
         }
         MoldingAmbientOcclusion lighting = ambientOcclusion ? new MoldingAmbientOcclusion(faces) : null;
         for (MoldingElement element : model.elements()) {
-            if (!isVisible(element, groups)) continue;
+            if (!isVisible(element, groups)) {
+                continue;
+            }
             MeshAccumulator target = scene.accumulator(ambientOcclusion || element.hasVolume()
                 ? EditorDrawPhase.MANUFACTURING_SURFACE
                 : EditorDrawPhase.ZERO_THICKNESS_SURFACE);
+            int start = target.vertices.size();
             addElementSurface(target, model, element, SURFACE_COLOR, lighting);
+            if (ambientOcclusion) {
+                var vertices = target.vertices.subList(start, target.vertices.size());
+                target.surfaces.put(element.id(), new EditorScenePart.Surface(start, vertices));
+            }
         }
-    }
-
-    private static void addHoveredSurface(
-        MeshAccumulator mesh,
-        EditableMoldingModel model,
-        UUID hoveredElement
-    ) {
-        Map<UUID, MoldingGroup> groups = model.groupMap();
-        model.elements().stream()
-            .filter(element -> element.id().equals(hoveredElement) && isVisible(element, groups))
-            .findFirst()
-            .ifPresent(element -> addElementSurface(mesh, model, element, HOVER_COLOR, null));
     }
 
     private static void addElementSurface(
@@ -1122,10 +1112,16 @@ public final class MoldingSceneBuilder {
         }
 
         private EditorSceneMesh build(long staticRevision, long dynamicRevision) {
+            return build(staticRevision, dynamicRevision, null);
+        }
+
+        private EditorSceneMesh build(long staticRevision, long dynamicRevision, @Nullable UUID hoveredElement) {
             List<EditorScenePart> parts = new ArrayList<>();
             for (EditorDrawPhase phase : EditorDrawPhase.values()) {
                 MeshAccumulator accumulator = this.accumulators.get(phase);
-                if (accumulator != null && !accumulator.indices.isEmpty()) parts.add(accumulator.build(phase));
+                if (accumulator != null && !accumulator.indices.isEmpty()) {
+                    parts.add(accumulator.build(phase).withHover(hoveredElement));
+                }
             }
             return new EditorSceneMesh(staticRevision, dynamicRevision, parts);
         }
@@ -1134,6 +1130,7 @@ public final class MoldingSceneBuilder {
     private static final class MeshAccumulator {
         private final List<EditorVertex> vertices = new ArrayList<>();
         private final List<Integer> indices = new ArrayList<>();
+        private final Map<UUID, EditorScenePart.Surface> surfaces = new HashMap<>();
         private final Vector3d fallbackDirectionToCamera;
         private final double fallbackWorldUnitsPerPixel;
         @Nullable
@@ -1294,7 +1291,7 @@ public final class MoldingSceneBuilder {
 
         private EditorScenePart build(EditorDrawPhase phase) {
             int[] rawIndices = this.indices.stream().mapToInt(Integer::intValue).toArray();
-            return new EditorScenePart(phase, this.vertices, rawIndices);
+            return new EditorScenePart(phase, this.vertices, rawIndices, this.surfaces, null);
         }
 
         private static EditorVertex vertex(Vector3d value, int color) {

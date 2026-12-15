@@ -12,6 +12,7 @@ import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.ElasticPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.HardenedResinAnvilEntity;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronEntity;
+import dev.anvilcraft.plasticraft.entity.MoldedPlasticAnvilAbilities;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.ResinAnvilEntity;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
@@ -748,12 +749,8 @@ public final class PlasticAnvilGameTests {
                 helper.setBlock(center.offset(xOffset, 0, zOffset), PlasticraftBlocks.HIGH_VISCOSITY_RESIN_BLOCK.get());
             }
         }
-        ShockContext context = new ShockContext(
-            helper.getLevel(),
-            helper.absolutePos(center),
-            null,
-            List.of(),
-            0.0F
+        ShockContext context = ShockContext.inflate(
+            MoldedPlasticAnvilAbilities.createGiantLanding(helper.getLevel(), helper.absolutePos(center.above(2)), 0)
         );
         check(
             context.testCorner(ModBlockTags.RESIN_SHOCK_COMPATIBLE),
@@ -790,13 +787,8 @@ public final class PlasticAnvilGameTests {
             }
         }
 
-        ShockContext context = new ShockContext(
-            helper.getLevel(),
-            helper.absolutePos(center),
-            null,
-            List.of(helper.absolutePos(center.above())),
-            1.0F
-        );
+        var landing = MoldedPlasticAnvilAbilities.createGiantLanding(helper.getLevel(), helper.absolutePos(center.above(2)), 1);
+        ShockContext context = ShockContext.inflate(landing);
         check(
             context.testCorner(ModBlockTags.RESIN_SHOCK_COMPATIBLE),
             "resin anvil entities did not match the resin shock corners"
@@ -823,13 +815,7 @@ public final class PlasticAnvilGameTests {
         for (Direction direction : ShockContext.HORIZONTAL) {
             createHardenedResinAnvilInCell(helper, center.relative(direction));
         }
-        ShockContext hardenedContext = new ShockContext(
-            helper.getLevel(),
-            helper.absolutePos(center),
-            null,
-            List.of(helper.absolutePos(center.above())),
-            1.0F
-        );
+        ShockContext hardenedContext = ShockContext.inflate(landing);
         check(
             hardenedContext.getBorderAnvilBehavior().isPresent(),
             "hardened resin anvil entities did not form a shock border"
@@ -860,13 +846,8 @@ public final class PlasticAnvilGameTests {
                 helper.setBlock(center.offset(xOffset, 0, zOffset), bondedState);
             }
         }
-        ShockContext context = new ShockContext(
-            helper.getLevel(),
-            helper.absolutePos(center),
-            null,
-            List.of(),
-            0.0F
-        );
+        var landing = MoldedPlasticAnvilAbilities.createGiantLanding(helper.getLevel(), helper.absolutePos(center.above(2)), 2);
+        ShockContext context = ShockContext.inflate(landing);
         check(
             context.testCorner(ModBlockTags.RESIN_SHOCK_COMPATIBLE)
                 && context.testBorder(ModBlockTags.RESIN_SHOCK_COMPATIBLE),
@@ -879,12 +860,7 @@ public final class PlasticAnvilGameTests {
         helper.setBlock(freeInRange.below(), Blocks.STONE);
         helper.setBlock(bondedInRange, bondedState);
         helper.setBlock(freeInRange, PlasticraftBlocks.RESIN_ANVIL.get().defaultBlockState());
-        GiantAnvilShockEventListener.onLand(new AnvilEvent.GiantOnLand(
-            helper.getLevel(),
-            helper.absolutePos(center.above(2)),
-            null,
-            2.0F
-        ));
+        GiantAnvilShockEventListener.onLand(landing);
 
         check(
             helper.getBlockState(bondedInRange).is(PlasticraftBlocks.RESIN_ANVIL.get())
@@ -907,7 +883,8 @@ public final class PlasticAnvilGameTests {
                 range.add(center.above().offset(dx, 0, dz));
             }
         }
-        ShockContext context = new ShockContext(helper.getLevel(), center, null, range, 8.0F);
+        var landing = MoldedPlasticAnvilAbilities.createGiantLanding(helper.getLevel(), center.above(2), 8);
+        ShockContext context = new ShockContext(helper.getLevel(), center, landing.getEntity(), range, landing.getFallDistance());
         BlockPos near = center.above().offset(1, 0, 0);
         BlockPos edge = center.above().offset(8, 0, 0);
         Vec3 nearVelocity = ResinShockDropBehavior.calculateLaunchVelocity(context, near);

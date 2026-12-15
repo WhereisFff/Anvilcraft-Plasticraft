@@ -4,6 +4,7 @@ import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.CondenserTowerBlock;
 import dev.anvilcraft.plasticraft.block.entity.CondenserTowerBlockEntity;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronEntity;
+import dev.anvilcraft.plasticraft.entity.MoldedPlasticAnvilAbilities;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
@@ -20,7 +21,6 @@ import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.recipe.CondenserGas;
 import dev.anvilcraft.plasticraft.recipe.CondenserTowerProcess;
 import dev.anvilcraft.plasticraft.recipe.EscapingVaporEffects;
-import dev.dubhe.anvilcraft.api.event.AnvilEvent;
 import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
 import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
@@ -915,7 +915,7 @@ public final class CondenserTowerGameTests {
                     .map(BlockPos::immutable).toList();
                 List<BlockState> before = positions.stream().map(level::getBlockState).toList();
                 GiantAnvilLandingEventListener.handleMultiblock(
-                    new AnvilEvent.GiantOnLand(level, base.above(5), null, 2.0F)
+                    MoldedPlasticAnvilAbilities.createGiantLanding(level, base.above(5), 2)
                 );
                 String context = (conversion ? "conversion" : "crafting") + " invalid state " + invalidState;
                 check(before.equals(positions.stream().map(level::getBlockState).toList()),
@@ -940,7 +940,7 @@ public final class CondenserTowerGameTests {
                 placeCondenserIngredients(level, base, rotation, fittings);
                 placeCondenserCraftingTables(level, topCenter, conversion);
                 GiantAnvilLandingEventListener.handleMultiblock(
-                    new AnvilEvent.GiantOnLand(level, topCenter.above(2), null, 2.0F)
+                    MoldedPlasticAnvilAbilities.createGiantLanding(level, topCenter.above(2), 2)
                 );
                 List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, bounds,
                     entity -> entity.getItem().is(PlasticraftBlocks.CONDENSER_TOWER.asItem()));

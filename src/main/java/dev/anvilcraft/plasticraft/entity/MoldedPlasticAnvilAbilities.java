@@ -6,16 +6,21 @@ import dev.dubhe.anvilcraft.api.event.AnvilEvent;
 import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
 import dev.dubhe.anvilcraft.block.multipart.AbstractMultiPartBlock;
+import dev.dubhe.anvilcraft.entity.FallingGiantAnvilEntity;
 import dev.dubhe.anvilcraft.event.giantanvil.GiantAnvilLandingEventListener;
 import dev.dubhe.anvilcraft.event.giantanvil.shock.GiantAnvilShockEventListener;
+import dev.dubhe.anvilcraft.init.block.ModBlocks;
+import dev.dubhe.anvilcraft.init.entity.ModEntities;
 import dev.dubhe.anvilcraft.util.AnvilUtil;
 import dev.dubhe.anvilcraft.util.BlockMiningEffect;
 import dev.dubhe.anvilcraft.util.BreakBlockUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 
@@ -33,16 +38,21 @@ public final class MoldedPlasticAnvilAbilities {
         BlockPos centerPos,
         float fallDistance
     ) {
-        if (!entity.isMoldedGiantAnvil()) return;
-        // 巨型事件把实体类型固定为 FallingGiantAnvilEntity，直接复用公开处理器可避免伪造代理实体。
-        AnvilEvent.GiantOnLand giantEvent = new AnvilEvent.GiantOnLand(
-            entity.level(),
-            centerPos.above(),
-            null,
-            fallDistance
-        );
+        if (!entity.isMoldedGiantAnvil()) {
+            return;
+        }
+        AnvilEvent.GiantOnLand giantEvent = createGiantLanding(entity.level(), centerPos.above(), fallDistance);
         GiantAnvilLandingEventListener.handleMultiblock(giantEvent);
         GiantAnvilShockEventListener.onLand(giantEvent);
+    }
+
+    /** 航空级铁砧从事件实体读取支撑方向。用巨砧中层中心格构造落地来源，避免向世界额外生成巨砧。 */
+    public static AnvilEvent.GiantOnLand createGiantLanding(Level level, BlockPos origin, float fallDistance) {
+        var source = new FallingGiantAnvilEntity(ModEntities.FALLING_GIANT_ANVIL.get(), level);
+        source.blockState = ModBlocks.GIANT_ANVIL.get().getModelHolderState(ModBlocks.GIANT_ANVIL.getDefaultState());
+        source.setPos(Vec3.atBottomCenterOf(origin));
+        source.setStartPos(origin);
+        return new AnvilEvent.GiantOnLand(level, origin, source, fallDistance);
     }
 
     /** 返回该格的普通落砧事件是否已由大型炼药锅专用流程消费。 */

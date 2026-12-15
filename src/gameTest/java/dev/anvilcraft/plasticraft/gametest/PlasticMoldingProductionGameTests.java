@@ -8,8 +8,9 @@ import dev.anvilcraft.plasticraft.block.PlasticMoldingMachineState;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.block.piston.PlasticPistonOccupancy;
-import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.EngineeringPlasticEntity;
+import dev.anvilcraft.plasticraft.entity.MoldedPlasticAnvilAbilities;
+import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveBondingService;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesivePathPlanner;
@@ -39,7 +40,6 @@ import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
-import dev.dubhe.anvilcraft.api.event.AnvilEvent;
 import dev.dubhe.anvilcraft.event.giantanvil.GiantAnvilLandingEventListener;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import java.util.Comparator;
@@ -1599,7 +1599,7 @@ public final class PlasticMoldingProductionGameTests {
 
     private static void fireGiantAnvil(ExtendedGameTestHelper helper, BlockPos topCenter) {
         GiantAnvilLandingEventListener.handleMultiblock(
-            new AnvilEvent.GiantOnLand(helper.getLevel(), topCenter.above(2), null, 2.0f)
+            MoldedPlasticAnvilAbilities.createGiantLanding(helper.getLevel(), topCenter.above(2), 2)
         );
     }
 
