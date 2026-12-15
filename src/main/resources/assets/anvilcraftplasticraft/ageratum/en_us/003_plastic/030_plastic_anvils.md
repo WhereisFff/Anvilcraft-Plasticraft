@@ -6,6 +6,8 @@ navigation:
 
 # Plastic Anvils
 
+Right-click a plastic anvil in your inventory to rename, repair or combine items. Move items between the anvil and your inventory, or Shift-click the result to send it to your inventory. Closing the window returns any remaining inputs
+
 Pick Anvil as the product type and your model has to grow three sections along the world Y axis: bottom, middle and top. Miss one and it is not an anvil
 
 ## Ordinary anvil

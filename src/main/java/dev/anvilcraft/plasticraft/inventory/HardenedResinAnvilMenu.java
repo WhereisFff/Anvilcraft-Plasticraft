@@ -10,6 +10,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Prediction;
 import net.minecraft.util.StringUtil;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.Entity;
@@ -100,6 +101,40 @@ public class HardenedResinAnvilMenu extends AnvilMenu {
 
     public HardenedResinAnvilMenu(int containerId, Inventory playerInventory, int entityId) {
         this(menuType(), containerId, playerInventory, entityId);
+    }
+
+    /** 背包砧与原菜单并存，来源物品的有效性由 InventoryWindowSession 逐次校验。 */
+    static HardenedResinAnvilMenu inInventory(Inventory inventory) {
+        return new HardenedResinAnvilMenu(menuType(), -1, inventory, new Target(-1, null, true));
+    }
+
+    void resetName() {
+        this.requestedItemName = null;
+        this.createResult();
+    }
+
+    /** 原版快捷转移只要合入一个物品就会结算整份结果，背包砧须先确认整组都能放下。 */
+    boolean canStoreResult() {
+        ItemStack result = this.getSlot(RESULT_SLOT).getItem();
+        int remaining = result.getCount();
+        for (int i = RESULT_SLOT + 1; i < this.slots.size(); i++) {
+            var target = this.getSlot(i);
+            var stack = target.getItem();
+            if (stack.isEmpty() && target.mayPlace(result) || result.isStackable() && ItemStack.isSameItemSameComponents(stack, result)) {
+                remaining -= Math.max(0, target.getMaxStackSize(result) - stack.getCount());
+                if (remaining <= 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    void returnInputs() {
+        // 原版菜单在断线时会直接丢出残留输入。背包砧优先把材料放回玩家背包。
+        for (int slot = 0; slot < this.inputSlots.getContainerSize(); slot++) {
+            this.player.getInventory().placeItemBackInInventory(this.inputSlots.removeItemNoUpdate(slot), false, Prediction.SERVER_ONLY);
+        }
     }
 
     public static void open(ServerPlayer player, HardenedResinAnvilEntity entity) {

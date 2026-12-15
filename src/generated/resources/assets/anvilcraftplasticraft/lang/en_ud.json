@@ -155,6 +155,7 @@
   "material.anvilcraftplasticraft.universal_plastic": "ɔᴉʇsɐꞁԀ ꞁɐsɹǝʌᴉu∩",
   "message.anvilcraftplasticraft.adhesive.out_of_range": "ʎɐʍɐ ɹɐɟ oo⟘",
   "message.anvilcraftplasticraft.adhesive.too_far_disconnected": "pǝʇɔǝuuoɔsᴉp uoᴉʇɔǝꞁǝs ⸵ʎɐʍɐ ɹɐɟ oo⟘",
+  "message.anvilcraftplasticraft.crate_needs_slot": "ʞɔɐʇs ǝɥʇ ɯoɹɟ ǝʇɐɹɔ ǝuo ǝʇɐɹɐdǝs oʇ ʇoꞁs ʎɹoʇuǝʌuᴉ uɐ ǝǝɹℲ",
   "message.anvilcraftplasticraft.molding.already_locked": "pǝʞɔoꞁ ʎpɐǝɹꞁɐ sᴉ ꞁǝpoW",
   "message.anvilcraftplasticraft.molding.atomic_write_unsupported": "sǝʇᴉɹʍ ꞁǝpoɯ ɔᴉɯoʇɐ ʇɹoddns ʇou sǝop ɯǝʇsʎsǝꞁᴉɟ ǝɥ⟘",
   "message.anvilcraftplasticraft.molding.blueprint_copied": "pǝᴉdoɔ ꞁǝpoW",
@@ -487,6 +488,7 @@
   "screen.anvilcraftplasticraft.molding.writer": "%s :ᵷuᴉʇᴉpƎ",
   "tooltip.anvilcraftplasticraft.bonded": "pǝpuoᗺ",
   "tooltip.anvilcraftplasticraft.color": "%s :ɹoꞁoƆ",
+  "tooltip.anvilcraftplasticraft.inventory_window": "ǝsoꞁɔ ɹo uǝdo oʇ ʎɹoʇuǝʌuᴉ ɹnoʎ uᴉ ʞɔᴉꞁɔ-ʇɥᵷᴉᴚ",
   "tooltip.anvilcraftplasticraft.item.clear_plastic": "ǝuoʇspǝɹ ʇɔnpuoɔ ʇou op puɐ ssɐꞁᵷ pǝuᴉɐʇs ǝʞᴉꞁ sɯɐǝq uoɔɐǝq ʇuᴉʇ ʇɐɥʇ sʇɔnpoɹd ɔᴉʇsɐꞁd ɹɐǝꞁƆ",
   "tooltip.anvilcraftplasticraft.item.clear_plastic.shift": "sʇɹɐdɹǝʇunoɔ ssɐꞁᵷ-pǝuᴉɐʇs ɹᴉǝɥʇ ǝʞᴉꞁ sɯɐǝq uoɔɐǝq ʇuᴉʇ sɹnoꞁoɔ ǝʎp 9⥝ ꞁꞁⱯ\nǝᵷɐɯɐp ᵷuᴉꞁɐǝp ʇnoɥʇᴉʍ ʇᴉ ɥᵷnoɹɥʇ ssɐd sɹǝsɐꞀ\nʇᴉ ɥᵷnoɹɥʇ ssɐd uɐɔ sꞁᴉʌuⱯ ꞁɐɹʇɔǝdS",
   "tooltip.anvilcraftplasticraft.item.clear_plastic_granule": "ᵷuᴉpꞁoɯ ɹoɟ ʞɔoʇspǝǝɟ ɔᴉʇsɐꞁd ʇuǝɹɐdsuɐɹ⟘",
@@ -566,5 +568,6 @@
   "tooltip.anvilcraftplasticraft.plastic_wallpaper": "ǝxɐ uɐ ɥʇᴉʍ ǝʌoɯǝɹ ⸵sʇᴉɟ ʇᴉ ɹǝʌǝɹǝɥʍ sǝɥɔɐʇʇɐ 'ʇǝǝɥs pᴉᵷᴉᴚ",
   "tooltip.anvilcraftplasticraft.resin_anvil.captured": "%s :suᴉɐʇuoƆ",
   "tooltip.anvilcraftplasticraft.size": "sʞɔoꞁq %3$s x %2$s x %1$s :ǝzᴉS",
-  "tooltip.anvilcraftplasticraft.toggle_magnetization": "ʇɔnpoɹd sᴉɥʇ ǝzᴉʇǝuᵷɐɯǝp ɹo ǝzᴉʇǝuᵷɐɯ oʇ ʇǝuᵷɐW ɐ ǝsn-ʞɐǝuS"
+  "tooltip.anvilcraftplasticraft.toggle_magnetization": "ʇɔnpoɹd sᴉɥʇ ǝzᴉʇǝuᵷɐɯǝp ɹo ǝzᴉʇǝuᵷɐɯ oʇ ʇǝuᵷɐW ɐ ǝsn-ʞɐǝuS",
+  "tooltip.anvilcraftplasticraft.tray_filter": "ɹɐǝꞁɔ oʇ pǝpuɐɥ-ʎʇdɯǝ ʞɔᴉꞁɔ-ʇɥᵷᴉᴚ ˙ɹǝʇꞁᴉɟ ǝɥʇ ʇǝs oʇ ɯǝʇᴉ uɐ ɥʇᴉʍ ʞɔᴉꞁƆ"
 }

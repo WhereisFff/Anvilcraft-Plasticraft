@@ -17,6 +17,7 @@ import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.inventory.HardenedResinAnvilMenu;
+import dev.anvilcraft.plasticraft.inventory.InventoryWindowSession;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
@@ -25,6 +26,7 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
+import dev.anvilcraft.plasticraft.network.InventoryAnvilAction;
 import dev.anvilcraft.plasticraft.recipe.CauldronImpactRecipeProcessor;
 import dev.dubhe.anvilcraft.AnvilCraft;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
@@ -48,7 +50,10 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -75,6 +80,7 @@ import net.neoforged.testframework.gametest.GameTest;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -127,6 +133,92 @@ public final class MoldedPlasticAnvilGameTests {
             player.closeContainer();
             helper.succeed();
         });
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "5x5x5", floor = true)
+    @TestHolder(description = "五种背包砧共享当前容器指针，免费改名并在关窗或来源失效时仅归还一次输入")
+    static void inventoryAnvil(ExtendedGameTestHelper helper) {
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var inventory = player.getInventory();
+        var chest = ChestMenu.threeRows(4, inventory);
+        player.containerMenu = chest;
+        for (var material : PlasticMaterial.values()) {
+            inventory.clearContent();
+            var anvil = material.productStack(DyeColor.BLUE);
+            MoldedPlasticData.set(anvil, manufacture(MoldingProductTypes.ANVIL_ID, material.melt()));
+            inventory.setItem(0, anvil);
+            long id = InventoryWindowSession.open(player, chest.containerId, 0);
+            check(id != 0 && player.containerMenu == chest, "开砧替换了底层容器或没有获得授权");
+            chest.setCarried(new ItemStack(Items.DIAMOND, 3));
+            var place = new InventoryAnvilAction(id, 0, 0, ContainerInput.PICKUP, "", true, new ItemStack(Items.EMERALD));
+            var input = Objects.requireNonNull(InventoryWindowSession.useAnvil(player, place));
+            check(input.left().is(Items.DIAMOND) && input.left().getCount() == 3 && chest.getCarried().isEmpty(),
+                "背包砧未按真实容器指针存入，或信任了生存玩家上报的创造指针");
+            var rename = InventoryAnvilAction.rename(id, "蓝色晶体");
+            var renamed = Objects.requireNonNull(InventoryWindowSession.useAnvil(player, rename));
+            check(renamed.allowed() && renamed.cost() == 0 && renamed.result().getHoverName().getString().equals("蓝色晶体"),
+                "背包砧未沿用免费改名规则");
+            for (int slot = 1; slot < Inventory.INVENTORY_SIZE; slot++) {
+                inventory.setItem(slot, new ItemStack(Items.STONE, 64));
+            }
+            inventory.setItem(1, renamed.result().copyWithCount(63));
+            var shift = new InventoryAnvilAction(id, 2, 0, ContainerInput.QUICK_MOVE, "", false, ItemStack.EMPTY);
+            var blocked = Objects.requireNonNull(InventoryWindowSession.useAnvil(player, shift));
+            check(blocked.result().getCount() == 3 && blocked.left().getCount() == 3 && inventory.countItem(Items.DIAMOND) == 63,
+                "背包只能接收部分结果时提前结算了整组改名物品");
+            inventory.setItem(1, ItemStack.EMPTY);
+            var take = new InventoryAnvilAction(id, 2, 0, ContainerInput.PICKUP, "", false, ItemStack.EMPTY);
+            check(InventoryWindowSession.useAnvil(player, take) != null && chest.getCarried().getCount() == 3
+                && player.inventoryMenu.getCarried().isEmpty(), "背包砧取出结果时写入了错误指针");
+            InventoryWindowSession.close(player, id);
+            check(chest.getCarried().getCount() == 3 && inventory.countItem(Items.DIAMOND) == 0,
+                "关闭浮窗重复归还了鼠标物品");
+            check(InventoryWindowSession.useAnvil(player, take) == null, "关窗后仍能使用旧砧");
+            long replacement = InventoryWindowSession.open(player, chest.containerId, 0);
+            chest.setCarried(new ItemStack(Items.IRON_INGOT, 17));
+            var deposit = new InventoryAnvilAction(replacement, 1, 0, ContainerInput.PICKUP, "", false, ItemStack.EMPTY);
+            check(InventoryWindowSession.useAnvil(player, deposit) != null, "第二次开窗后无法放入材料");
+            inventory.setItem(0, ItemStack.EMPTY);
+            check(InventoryWindowSession.useAnvil(player, deposit) == null, "来源被移走后仍能使用背包砧");
+            InventoryWindowSession.close(player, replacement);
+            check(inventory.countItem(Items.IRON_INGOT) == 17 && chest.getCarried().isEmpty(), "失效后的砧槽材料未精确归还");
+        }
+        player.containerMenu = player.inventoryMenu;
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "5x5x5", floor = true)
+    @TestHolder(description = "背包巨型塑料砧在结果取出时才扣除经验与修复材料，关窗归还剩余材料")
+    static void inventoryAnvilRepair(ExtendedGameTestHelper helper) {
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var inventory = player.getInventory();
+        var anvil = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
+        MoldedPlasticData.set(anvil, manufactureGiantAnvil());
+        inventory.setItem(10, anvil);
+        long source = InventoryWindowSession.open(player, 0, 10);
+        var tool = new ItemStack(Items.IRON_PICKAXE);
+        tool.setDamageValue(20);
+        player.inventoryMenu.setCarried(tool);
+        var placeTool = new InventoryAnvilAction(source, 0, 0, ContainerInput.PICKUP, "", false, ItemStack.EMPTY);
+        check(InventoryWindowSession.useAnvil(player, placeTool) != null, "巨型塑料砧无法放入待修复物品");
+        player.inventoryMenu.setCarried(new ItemStack(Items.IRON_INGOT, 3));
+        var placeMaterial = new InventoryAnvilAction(source, 1, 0, ContainerInput.PICKUP, "", false, ItemStack.EMPTY);
+        var preview = Objects.requireNonNull(InventoryWindowSession.useAnvil(player, placeMaterial));
+        check(!preview.allowed() && preview.cost() > 0 && preview.result().getDamageValue() == 0, "修复预览或经验不足判定错误");
+        var take = new InventoryAnvilAction(source, 2, 0, ContainerInput.QUICK_MOVE, "", false, ItemStack.EMPTY);
+        var denied = Objects.requireNonNull(InventoryWindowSession.useAnvil(player, take));
+        check(denied.right().getCount() == 3 && denied.left().getDamageValue() == 20 && inventory.countItem(Items.IRON_PICKAXE) == 0,
+            "经验不足仍能取出修复结果或消耗输入");
+        player.experienceLevel = 12;
+        var taken = Objects.requireNonNull(InventoryWindowSession.useAnvil(player, take));
+        check(taken.left().isEmpty() && taken.right().getCount() == 2 && player.experienceLevel == 12 - preview.cost(),
+            "取出修复结果后经验或材料扣量错误");
+        player.closeContainer();
+        check(inventory.countItem(Items.IRON_PICKAXE) == 1 && inventory.countItem(Items.IRON_INGOT) == 2,
+            "原菜单关闭后未归还砧槽余料");
+        helper.succeed();
     }
 
     @GameTest(timeoutTicks = 50)

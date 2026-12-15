@@ -79,6 +79,18 @@
     "VillagerExperienceAccessor"
   ],
   "client": [
+    "FloatingButtonMixin",
+    "FloatingContainerAccessor",
+    "FloatingContainerMixin",
+    "FloatingGraphicsAccessor",
+    "FloatingMouseMixin",
+    "FloatingScreenAccessor",
+    "FloatingScreenMixin",
+    "FloatingTextInputMixin",
+    "InventoryCrateScreenMixin",
+    "PulseGeneratorScreenAccessor",
+    "StorageScreenAccessor",
+    "InventoryCrateCategoriesMixin",
     "ButtonHammerUseMixin",
     "ButtonInputMixin",
     "ButtonWheelIconMixin",
