@@ -232,43 +232,32 @@ public class UniversalPlasticEntityRenderer extends EntityRenderer<UniversalPlas
         FluidLayerRenderPass fluidRenderPass = transparent
             ? FluidLayerRenderPass.TRANSLUCENT_ONLY
             : FluidLayerRenderPass.ALL;
-        if (transparent) {
-            if (renderStoredItems) {
-                this.renderItems(entity, items, metrics, false, false, pose, buffers, packedLight);
-            }
-            if (hasContents) flush(buffers);
-            if (!fluids.isEmpty()) {
-                this.renderCauldronFluids(
-                    entity, fluids, metrics, fluidRenderPass, true, pose, buffers, packedLight, partialTick
-                );
-                flush(buffers);
-            }
+        if (!transparent) {
             PlasticEntityRenderHelper.renderModel(entity, this.dispatcher, pose, buffers, packedLight);
             this.renderOutlet(entity, data, pose, buffers, packedLight);
-            if (hasContents) flush(buffers);
-        } else {
-            PlasticEntityRenderHelper.renderModel(entity, this.dispatcher, pose, buffers, packedLight);
-            this.renderOutlet(entity, data, pose, buffers, packedLight);
-            if (hasContents) flush(buffers);
-            if (renderStoredItems) {
-                this.renderItems(entity, items, metrics, false, false, pose, buffers, packedLight);
-                flush(buffers);
-            }
-            if (!fluids.isEmpty()) {
-                this.renderCauldronFluids(
-                    entity, fluids, metrics, fluidRenderPass, true, pose, buffers, packedLight, partialTick
-                );
+            if (hasContents) {
                 flush(buffers);
             }
         }
+        if (renderStoredItems) {
+            this.renderItems(entity, items, metrics, false, false, pose, buffers, packedLight);
+        }
+        if (renderStoredItems || (transparent && hasContents)) {
+            flush(buffers);
+        }
+        if (!fluids.isEmpty()) {
+            this.renderCauldronFluids(
+                entity, fluids, metrics, fluidRenderPass, true, pose, buffers, packedLight, partialTick
+            );
+            flush(buffers);
+        }
 
-        if (!burningFluid.isEmpty() && entity.anvilcraft$isIgnited()) {
+        boolean ignited = !burningFluid.isEmpty() && entity.anvilcraft$isIgnited();
+        boolean blueFlame = ignited && IgnitedFluidEffects.isHighHeatFuel(burningFluid);
+        // 普通混合时透明锅壁不写深度，必须先画锅里的蓝焰，避免亮焰盖住近侧锅壁。
+        if (blueFlame) {
             float top = metrics.fluidTop();
-            if (!IgnitedFluidEffects.isHighHeatFuel(burningFluid)) {
-                IgnitedFluidFlameRenderer.renderOrdinary(
-                    pose, buffers, top, metrics.flameScale(), OverlayTexture.NO_OVERLAY
-                );
-            } else if (MoldingProductTypes.isLargeCauldron(data.finalType())) {
+            if (MoldingProductTypes.isLargeCauldron(data.finalType())) {
                 IgnitedFluidFlameRenderer.renderLargeBlue(
                     pose, buffers, top, metrics.minX(), metrics.minZ(), metrics.maxX(), metrics.maxZ(), OverlayTexture.NO_OVERLAY
                 );
@@ -279,7 +268,19 @@ public class UniversalPlasticEntityRenderer extends EntityRenderer<UniversalPlas
             }
             flush(buffers);
         }
-
+        if (transparent) {
+            PlasticEntityRenderHelper.renderModel(entity, this.dispatcher, pose, buffers, packedLight);
+            this.renderOutlet(entity, data, pose, buffers, packedLight);
+            if (hasContents) {
+                flush(buffers);
+            }
+        }
+        if (ignited && !blueFlame) {
+            IgnitedFluidFlameRenderer.renderOrdinary(
+                pose, buffers, metrics.fluidTop(), metrics.flameScale(), OverlayTexture.NO_OVERLAY
+            );
+            flush(buffers);
+        }
     }
 
     private void renderOutlet(
