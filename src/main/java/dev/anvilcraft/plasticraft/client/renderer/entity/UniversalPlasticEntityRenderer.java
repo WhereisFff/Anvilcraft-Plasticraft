@@ -1,6 +1,7 @@
 package dev.anvilcraft.plasticraft.client.renderer.entity;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.anvilcraft.plasticraft.block.IgnitedFluidEffects;
 import dev.anvilcraft.plasticraft.client.event.PlasticHammerInteractionHandler;
 import dev.anvilcraft.plasticraft.client.renderer.ClearPlasticRenderTypes;
 import dev.anvilcraft.plasticraft.client.renderer.EntityStickerRenderer;
@@ -15,7 +16,6 @@ import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticVertexSource;
 import dev.anvilcraft.plasticraft.entity.MoldedLargeCauldronInteraction;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
-import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.PlasticCauldronLayout;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
@@ -221,43 +221,43 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
         FluidLayerRenderPass fluidRenderPass = transparent
             ? FluidLayerRenderPass.TRANSLUCENT_ONLY
             : FluidLayerRenderPass.ALL;
-        if (transparent) {
-            if (renderStoredItems) {
-                this.renderItems(entity, items, metrics, false, false, pose, buffers, packedLight);
-            }
-            if (!fluids.isEmpty()) {
-                this.renderCauldronFluids(
-                    entity, fluids, metrics, fluidRenderPass, true, pose, buffers, packedLight, partialTick
-                );
-            }
+        if (!transparent) {
             PlasticEntityRenderHelper.renderModel(entity, pose, buffers, packedLight);
             this.renderOutlet(entity, data, pose, buffers, packedLight);
-        } else {
-            PlasticEntityRenderHelper.renderModel(entity, pose, buffers, packedLight);
-            this.renderOutlet(entity, data, pose, buffers, packedLight);
-            if (renderStoredItems) {
-                this.renderItems(entity, items, metrics, false, false, pose, buffers, packedLight);
-            }
-            if (!fluids.isEmpty()) {
-                this.renderCauldronFluids(
-                    entity, fluids, metrics, fluidRenderPass, true, pose, buffers, packedLight, partialTick
-                );
-            }
+        }
+        if (renderStoredItems) {
+            this.renderItems(entity, items, metrics, false, false, pose, buffers, packedLight);
+        }
+        if (!fluids.isEmpty()) {
+            this.renderCauldronFluids(
+                entity, fluids, metrics, fluidRenderPass, true, pose, buffers, packedLight, partialTick
+            );
         }
 
-        if (!burningFluid.isEmpty() && entity.anvilcraft$isIgnited()) {
+        boolean ignited = !burningFluid.isEmpty() && entity.anvilcraft$isIgnited();
+        boolean blueFlame = ignited && IgnitedFluidEffects.isHighHeatFuel(burningFluid);
+        // 普通混合时透明锅壁不写深度，必须先画锅里的蓝焰，避免亮焰盖住近侧锅壁。
+        if (blueFlame) {
             float top = metrics.fluidTop();
-            if (burningFluid.is(PlasticraftFluids.HIGH_HEAT_FUEL.get())) {
+            if (MoldingProductTypes.isLargeCauldron(data.finalType())) {
+                IgnitedFluidFlameRenderer.renderLargeBlue(
+                    pose, buffers, top, metrics.minX(), metrics.minZ(), metrics.maxX(), metrics.maxZ(), OverlayTexture.NO_OVERLAY
+                );
+            } else {
                 IgnitedFluidFlameRenderer.renderBlue(
                     pose, buffers, top, metrics.flameScale(), OverlayTexture.NO_OVERLAY
                 );
-            } else {
-                IgnitedFluidFlameRenderer.renderOrdinary(
-                    pose, buffers, top, metrics.flameScale(), OverlayTexture.NO_OVERLAY
-                );
             }
         }
-
+        if (transparent) {
+            PlasticEntityRenderHelper.renderModel(entity, pose, buffers, packedLight);
+            this.renderOutlet(entity, data, pose, buffers, packedLight);
+        }
+        if (ignited && !blueFlame) {
+            IgnitedFluidFlameRenderer.renderOrdinary(
+                pose, buffers, metrics.fluidTop(), metrics.flameScale(), OverlayTexture.NO_OVERLAY
+            );
+        }
     }
 
     private void renderOutlet(

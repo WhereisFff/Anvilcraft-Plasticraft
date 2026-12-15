@@ -24,6 +24,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
 import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -39,8 +40,8 @@ public final class AnvilCraftClientApiBootstrap {
     private static final float CAULDRON_MIN_XZ = -0.75F + 0.001F;
     private static final float CAULDRON_MAX_XZ = 1.75F - 0.001F;
     private static final float CAULDRON_MIN_Y = -0.5F + 0.001F;
+    private static final float CAULDRON_MAX_Y = 1.75F - 0.001F;
     private static final float CAULDRON_CONTENT_HEIGHT = 2.25F;
-    private static final float CAULDRON_FLAME_SCALE = 3.0F;
     private static final float TANK_WALL = 1.0F / 16.0F + 0.001F;
 
     private AnvilCraftClientApiBootstrap() {
@@ -180,11 +181,14 @@ public final class AnvilCraftClientApiBootstrap {
             0.0F,
             1.0F
         );
-        IgnitedFluidFlameRenderer.renderBlue(
+        IgnitedFluidFlameRenderer.renderLargeBlue(
             poseStack,
             buffers,
-            CAULDRON_MIN_Y + CAULDRON_CONTENT_HEIGHT * fill,
-            CAULDRON_FLAME_SCALE,
+            Mth.lerp(fill, CAULDRON_MIN_Y, CAULDRON_MAX_Y),
+            CAULDRON_MIN_XZ,
+            CAULDRON_MIN_XZ,
+            CAULDRON_MAX_XZ,
+            CAULDRON_MAX_XZ,
             packedOverlay
         );
     }

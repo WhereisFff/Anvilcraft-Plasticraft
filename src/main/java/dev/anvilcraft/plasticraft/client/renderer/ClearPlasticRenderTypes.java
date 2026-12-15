@@ -27,6 +27,16 @@ public final class ClearPlasticRenderTypes {
     private static float deferredPartialTick;
 
     private static final DepthStencilState READ_ONLY = new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false);
+    // 原版半透明方块会裁掉低于 10% 的焰尖。普通混合和 OIT 各阶段使用相同的低阈值。
+    private static final BlockRenderPipelineVariant FLAME_VARIANT = new BlockRenderPipelineVariant(
+        "anvilcraftplasticraft_blue_flame", BlockRenderPipelineVariant.TRANSLUCENT.nonOitColorTargetState(), true, true, 0.01f
+    );
+    private static final RenderPipeline SORTED_FLAME = RenderPipelines.block(
+        new RenderPipelines.BlockParameters(FLAME_VARIANT, null)).toBuilder()
+        .withLocation(AnvilcraftPlasticraft.of("pipeline/blue_flame")).withDepthStencilState(READ_ONLY).build();
+    private static final RenderType BLUE_FLAME = RenderType.create("anvilcraftplasticraft:blue_flame",
+        RenderSetup.builder(ClearPlasticRenderTypes::blueFlamePipeline)
+            .withTexture("Sampler0", TextureAtlas.LOCATION_BLOCKS).useLightmap().sortOnUpload().createRenderSetup());
     private static final RenderPipeline BLOCK_SHELL = RenderPipelines.block(
         new RenderPipelines.BlockParameters(BlockRenderPipelineVariant.TRANSLUCENT, null)).toBuilder()
         .withLocation(AnvilcraftPlasticraft.of("pipeline/clear_block")).withDepthStencilState(READ_ONLY).build();
@@ -53,7 +63,12 @@ public final class ClearPlasticRenderTypes {
         return RenderPipelines.entity(new RenderPipelines.EntityParameters(EntityRenderPipelineVariant.TRANSLUCENT_CULL, stage));
     }
 
+    private static RenderPipeline blueFlamePipeline(@Nullable OitStage stage) {
+        return stage == null ? SORTED_FLAME : RenderPipelines.block(new RenderPipelines.BlockParameters(FLAME_VARIANT, stage));
+    }
+
     public static void register(RegisterRenderPipelinesEvent event) {
+        event.registerDynamicPipelines((registrar, context) -> registrar.registerOit(ClearPlasticRenderTypes::blueFlamePipeline));
         event.registerStaticPipeline(BLOCK_SHELL, RenderPassLayouts.COLOR_DEPTH);
         event.registerStaticPipeline(MOLDED_SHELL, RenderPassLayouts.COLOR_DEPTH);
         event.registerStaticPipeline(OPAQUE_FLUID, RenderPassLayouts.COLOR_DEPTH);
@@ -65,6 +80,10 @@ public final class ClearPlasticRenderTypes {
 
     public static RenderType block() {
         return BLOCK;
+    }
+
+    static RenderType blueFlame() {
+        return BLUE_FLAME;
     }
 
     public static RenderType molded(Identifier texture) {
