@@ -37,7 +37,8 @@ public final class InventoryWindows {
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void request(ScreenEvent.MouseButtonPressed.Pre event) {
-        if (!(event.getScreen() instanceof AbstractContainerScreen<?> parent) || !event.getMouseButtonEvent().isRightMouse() && pending == null) {
+        boolean rightClick = event.getMouseButtonEvent().isRightMouse();
+        if (!(event.getScreen() instanceof AbstractContainerScreen<?> parent) || !rightClick && pending == null) {
             return;
         }
         var player = Minecraft.getInstance().player;
@@ -50,10 +51,10 @@ public final class InventoryWindows {
             return;
         }
         if (pending != null && pending.parent == parent && pending.slot == slot) {
-            if (event.getMouseButtonEvent().isRightMouse()) {
+            if (rightClick) {
                 pending = null;
             }
-        } else if (event.getMouseButtonEvent().isRightMouse()) {
+        } else if (rightClick) {
             FloatingScreens.close(parent);
             pending = new Pending(++nextRequest, parent, slot, slot.getItem().copy());
             int menu = parent instanceof CreativeModeInventoryScreen ? player.inventoryMenu.containerId : parent.getMenu().containerId;
@@ -118,8 +119,6 @@ public final class InventoryWindows {
         }
 
         private @Nullable ScreenRectangle anchor(MoldedPlasticData initial) {
-            int x = this.parent.getLeftPos() + this.slot.x;
-            int y = this.parent.getTopPos() + this.slot.y;
             if (!this.slot.isActive() || !this.parent.getMenu().slots.contains(this.slot)) {
                 return null;
             }
@@ -134,6 +133,8 @@ public final class InventoryWindows {
                 || !initial.modelHash().equals(current.modelHash()) || !initial.storageId().equals(current.storageId())) {
                 return null;
             }
+            int x = this.parent.getLeftPos() + this.slot.x;
+            int y = this.parent.getTopPos() + this.slot.y;
             return new ScreenRectangle(x - 1, y - 1, 18, 18);
         }
     }

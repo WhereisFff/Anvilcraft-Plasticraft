@@ -21,8 +21,12 @@ import java.util.function.Supplier;
 
 final class FloatingWindow {
     private static final Identifier FRAME = AnvilcraftPlasticraft.of("textures/gui/misc/floating_item_frame.png");
-    private static final CursorType NWSE = CursorType.createStandardCursor(SDLMouse.SDL_SYSTEM_CURSOR_NWSE_RESIZE, "nwse", CursorTypes.RESIZE_ALL);
-    private static final CursorType NESW = CursorType.createStandardCursor(SDLMouse.SDL_SYSTEM_CURSOR_NESW_RESIZE, "nesw", CursorTypes.RESIZE_ALL);
+    private static final CursorType NWSE = CursorType.createStandardCursor(
+        SDLMouse.SDL_SYSTEM_CURSOR_NWSE_RESIZE, "nwse", CursorTypes.RESIZE_ALL
+    );
+    private static final CursorType NESW = CursorType.createStandardCursor(
+        SDLMouse.SDL_SYSTEM_CURSOR_NESW_RESIZE, "nesw", CursorTypes.RESIZE_ALL
+    );
     private final Supplier<@Nullable ScreenRectangle> anchor;
     private final Executor originalExecutor;
     private final Map<Screen, Placement> hidden = new IdentityHashMap<>();

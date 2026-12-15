@@ -109,13 +109,13 @@ final class InventoryTrayScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics) {
-        int mouseX = graphics.mouseX();
-        int mouseY = graphics.mouseY();
         var renderer = this.minecraft.getEntityRenderDispatcher().getRenderer(this.tray);
         var state = renderer.createRenderState(this.tray, 1f);
         state.shadowPieces.clear();
         state.outlineColor = 0;
         graphics.entity(state, this.scale, this.translation, this.rotation, null, VIEW.left(), VIEW.top(), VIEW.right(), VIEW.bottom());
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
         for (var panel : this.panels) {
             var area = panel.area();
             if (!FloatingScreens.contains(panel.screen())) {
