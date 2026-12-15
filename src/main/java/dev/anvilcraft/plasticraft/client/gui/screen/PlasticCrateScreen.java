@@ -19,6 +19,7 @@ import net.minecraft.world.item.DyeColor;
 
 /** 塑料板条箱共用仓储背景，仅在分类栏底板露出的区域显示制品材质。 */
 public class PlasticCrateScreen extends StorageScreen {
+    private static final int PANEL_ALPHA = 0x73;
     private static final ResourceLocation PANEL = AnvilcraftPlasticraft.of("textures/gui/background/inventory_crate.png");
     private static final ResourceLocation CRAFTING_FLIPPED = ScreenMode.CRAFTING.getBackground(true);
     private final PlasticMaterial material;
@@ -42,25 +43,56 @@ public class PlasticCrateScreen extends StorageScreen {
     }
 
     public void drawPanel(GuiGraphics graphics, ResourceLocation background, boolean flipped) {
-        int category = flipped ? 194 : 0;
-        if (this instanceof InventoryCrateScreen) {
-            graphics.blit(background, this.leftPos + category, this.topPos, category, 0, 106, 222, 512, 256);
-            graphics.blit(PANEL, this.leftPos + (flipped ? 0 : 106), this.topPos, 0, 0, 194, 222, 194, 222);
-        } else {
-            graphics.blit(background, this.leftPos, this.topPos, 0, 0, 300, 222, 512, 256);
-        }
         boolean crafting = background.equals(flipped ? CRAFTING_FLIPPED : ScreenMode.CRAFTING.getBackground(false));
+        int category = flipped ? 194 : 0;
+        int storage = flipped ? 0 : 106;
+        if (this instanceof InventoryCrateScreen) {
+            graphics.blit(PANEL, this.leftPos + storage, this.topPos, 0, 0, 194, 222, 194, 222);
+        } else {
+            this.drawSection(graphics, background, storage, 0, 194, 222);
+        }
         int color = PlasticPaletteTintManager.INSTANCE.tint(this.material, this.dye);
+        if (this.material.isTransparent()) {
+            this.drawControls(graphics, background, category, crafting);
+            // 两张纹理自带不同的 alpha，按各自的原值折算，使合成后的不透明度与铁砧底板一致。
+            int textureAlpha = this.material == PlasticMaterial.CLEAR ? 158 : 235;
+            int alpha = Math.round(255f * PANEL_ALPHA / textureAlpha);
+            color = (alpha << 24) | (color & 0xFFFFFF);
+        } else {
+            this.drawSection(graphics, background, category, 0, 106, 222);
+        }
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         graphics.setColor(FastColor.ARGB32.red(color) / 255f, FastColor.ARGB32.green(color) / 255f,
-            FastColor.ARGB32.blue(color) / 255f, 1);
+            FastColor.ARGB32.blue(color) / 255f, FastColor.ARGB32.alpha(color) / 255f);
         try {
             graphics.blit(this.pattern, this.leftPos + category, this.topPos, 0, crafting ? 222 : 0, 106, 222, 106, 444);
         } finally {
             graphics.setColor(1, 1, 1, 1);
             RenderSystem.disableBlend();
         }
+    }
+
+    // 仓储底色与控件共用一张贴图，只截取外框和控件才能让间隙透出界面后方的内容。
+    private void drawControls(GuiGraphics graphics, ResourceLocation background, int x, boolean crafting) {
+        this.drawSection(graphics, background, x, 0, 106, 1);
+        this.drawSection(graphics, background, x, 221, 106, 1);
+        this.drawSection(graphics, background, x, 1, 1, 220);
+        this.drawSection(graphics, background, x + 105, 1, 1, 220);
+        this.drawSection(graphics, background, x + 2, 2, 102, 20);
+        for (int button = 0; button < 4; button++) {
+            this.drawSection(graphics, background, x + 2 + button * 26, 23, 24, 20);
+        }
+        this.drawSection(graphics, background, x + 2, 44, 102, 173);
+        if (crafting) {
+            this.drawSection(graphics, background, x + 2, 217, 1, 2);
+            this.drawSection(graphics, background, x + 103, 217, 1, 2);
+            this.drawSection(graphics, background, x + 2, 219, 102, 1);
+        }
+    }
+
+    private void drawSection(GuiGraphics graphics, ResourceLocation background, int x, int y, int width, int height) {
+        graphics.blit(background, this.leftPos + x, this.topPos + y, x, y, width, height, 512, 256);
     }
 
     public void openCategories(Button button) {
