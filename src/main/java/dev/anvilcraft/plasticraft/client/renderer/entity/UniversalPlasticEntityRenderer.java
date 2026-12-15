@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.client.renderer.entity;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.anvilcraft.plasticraft.block.IgnitedFluidEffects;
 import dev.anvilcraft.plasticraft.client.event.PlasticHammerInteractionHandler;
 import dev.anvilcraft.plasticraft.client.renderer.HammerWheelAxes;
 import dev.anvilcraft.plasticraft.client.renderer.ClearPlasticRenderTypes;
@@ -15,7 +16,6 @@ import dev.anvilcraft.plasticraft.client.renderer.PlasticOilCatalysisRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.MoldedTrayComponentRenderer;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.MoldedLargeCauldronInteraction;
-import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.PlasticCauldronLayout;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
@@ -264,12 +264,16 @@ public class UniversalPlasticEntityRenderer extends EntityRenderer<UniversalPlas
 
         if (!burningFluid.isEmpty() && entity.anvilcraft$isIgnited()) {
             float top = metrics.fluidTop();
-            if (burningFluid.is(PlasticraftFluids.HIGH_HEAT_FUEL.get())) {
-                IgnitedFluidFlameRenderer.renderBlue(
+            if (!IgnitedFluidEffects.isHighHeatFuel(burningFluid)) {
+                IgnitedFluidFlameRenderer.renderOrdinary(
                     pose, buffers, top, metrics.flameScale(), OverlayTexture.NO_OVERLAY
                 );
+            } else if (MoldingProductTypes.isLargeCauldron(data.finalType())) {
+                IgnitedFluidFlameRenderer.renderLargeBlue(
+                    pose, buffers, top, metrics.minX(), metrics.minZ(), metrics.maxX(), metrics.maxZ(), OverlayTexture.NO_OVERLAY
+                );
             } else {
-                IgnitedFluidFlameRenderer.renderOrdinary(
+                IgnitedFluidFlameRenderer.renderBlue(
                     pose, buffers, top, metrics.flameScale(), OverlayTexture.NO_OVERLAY
                 );
             }
