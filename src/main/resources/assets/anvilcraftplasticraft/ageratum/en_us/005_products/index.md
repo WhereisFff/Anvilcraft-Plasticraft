@@ -26,6 +26,8 @@ Choose a type on the left of the [chamber](../004_molding/index.md) before model
 
 Products can fall and slide. Hold right-click with an anvil hammer to turn one. Sneak and right-click to pack it up with its contents. Use [resin glue](../001_resin/040_bonding.md) to mount it on a wall.
 
+Right-click a movable plastic entity with a <ref item="minecraft:lead"/> and walk away. Once the lead pulls tight, the product follows you. You can also pull a group of glued products together. Right-click the tethered product again to release it.
+
 Sneak and right-click with a Magnet or a Multitool in Magnet mode to magnetize a product. Faint red and blue marks appear on its corners. Repeat to demagnetize it.
 
 ## Unusual shapes

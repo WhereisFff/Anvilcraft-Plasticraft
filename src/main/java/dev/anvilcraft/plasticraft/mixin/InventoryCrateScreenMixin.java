@@ -11,11 +11,13 @@ import dev.anvilcraft.lib.v2.ui.flexible.PointerDirection;
 import dev.anvilcraft.lib.v2.ui.flexible.Renderer;
 import dev.anvilcraft.plasticraft.client.gui.floating.FloatingScreens;
 import dev.anvilcraft.plasticraft.client.gui.screen.InventoryCrateScreen;
+import dev.anvilcraft.plasticraft.client.gui.screen.PlasticCrateScreen;
 import dev.dubhe.anvilcraft.client.gui.screen.StorageScreen;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
@@ -25,6 +27,7 @@ import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -47,6 +50,22 @@ abstract class InventoryCrateScreenMixin {
     private Player player;
     @Shadow
     private ItemStack carried;
+    @Unique
+    private boolean plasticraft$contentsVisible;
+
+    @WrapOperation(
+        method = "render",
+        at = @At(value = "INVOKE", target = "Ldev/dubhe/anvilcraft/client/gui/screen/StorageScreen;"
+            + "renderStorageContents(Lnet/minecraft/client/gui/GuiGraphics;II)V")
+    )
+    private void plasticraft$revealItems(StorageScreen screen, GuiGraphics graphics, int x, int y, Operation<Void> original) {
+        if (screen instanceof InventoryCrateScreen && !this.plasticraft$contentsVisible && !screen.getContents().isEmpty()) {
+            this.plasticraft$contentsVisible = FloatingScreens.revealContents(screen, graphics,
+                () -> original.call(screen, graphics, x, y));
+        } else {
+            original.call(screen, graphics, x, y);
+        }
+    }
 
     @ModifyConstant(
         method = {
@@ -77,7 +96,7 @@ abstract class InventoryCrateScreenMixin {
         GuiGraphics graphics, ResourceLocation texture, int x, int y, float u, float v,
         int width, int height, int textureWidth, int textureHeight, Operation<Void> original
     ) {
-        if ((Object) this instanceof InventoryCrateScreen crate) {
+        if ((Object) this instanceof PlasticCrateScreen crate) {
             crate.drawPanel(graphics, texture, this.flipped);
         } else {
             original.call(graphics, texture, x, y, u, v, width, height, textureWidth, textureHeight);
@@ -142,8 +161,40 @@ abstract class InventoryCrateScreenMixin {
 
     @Inject(method = "getInventorySlot(DD)I", at = @At("HEAD"), cancellable = true)
     private void plasticraft$skipInventoryInput(CallbackInfoReturnable<Integer> callback) {
-        if ((Object) this instanceof InventoryCrateScreen) {
-            callback.setReturnValue(-1);
+        if ((Object) this instanceof InventoryCrateScreen crate) {
+            callback.setReturnValue(crate.inventorySlot());
+        }
+    }
+
+    @Inject(method = {"getStorageSlot(DD)Ljava/lang/Integer;", "getFluidSlotAt"}, at = @At("HEAD"), cancellable = true)
+    private void plasticraft$skipGridForInventory(CallbackInfoReturnable<Integer> callback) {
+        if ((Object) this instanceof InventoryCrateScreen crate && crate.inventorySlot() >= 0) {
+            callback.setReturnValue(null);
+        }
+    }
+
+    @ModifyReturnValue(method = "findInventorySlotWith", at = @At("RETURN"))
+    private int plasticraft$doubleClickSample(int original, ItemStack wanted) {
+        if (!((Object) this instanceof InventoryCrateScreen crate) || original < 0 || crate.inventorySlot() < 0) {
+            return original;
+        }
+        // 双击时客户端不一定已收到首次转移的清空通知，优先选取另一组同类物品作为样本。
+        var inventory = this.player.getInventory();
+        for (var slot : this.player.containerMenu.slots) {
+            int index = slot.getSlotIndex();
+            if (slot.container == inventory && index >= 0 && index < Inventory.INVENTORY_SIZE && index != crate.inventorySlot()
+                && slot.isActive() && slot.mayPickup(this.player) && ItemStack.isSameItemSameComponents(wanted, slot.getItem())) {
+                return index;
+            }
+        }
+        return original;
+    }
+
+    // 本体也在最高优先级处理拖动，事件的订阅顺序不能让鼠标穿过浮窗操作被遮挡的槽位。
+    @Inject(method = "quickMoveDrag", at = @At("HEAD"), cancellable = true)
+    private void plasticraft$blockCoveredSlots(double x, double y, CallbackInfo callback) {
+        if (FloatingScreens.blocked((Screen) (Object) this, x, y)) {
+            callback.cancel();
         }
     }
 
@@ -156,7 +207,7 @@ abstract class InventoryCrateScreenMixin {
         index = 5
     )
     private Button.OnPress plasticraft$categoryEditor(Button.OnPress original) {
-        return (Object) this instanceof InventoryCrateScreen crate ? crate::openCategories : original;
+        return (Object) this instanceof PlasticCrateScreen crate ? crate::openCategories : original;
     }
 
     // 仓储的异步回调在更新容量和物品顺序前会检查当前界面，浮窗只在仍然打开时接收结果。

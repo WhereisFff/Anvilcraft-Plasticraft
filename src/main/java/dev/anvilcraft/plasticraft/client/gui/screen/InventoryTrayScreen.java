@@ -27,11 +27,9 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.function.Supplier;
 
 /** 多元件支架以实体渲染使用的同一变换投影各承载格，保证缩放后连线仍指向对应元件。 */
 final class InventoryTrayScreen extends Screen {
@@ -46,7 +44,7 @@ final class InventoryTrayScreen extends Screen {
     private final float scale;
     private final List<FloatingScreens.Panel> panels;
 
-    static boolean open(Screen parent, Supplier<@Nullable ScreenRectangle> anchor, long source, ItemStack stack, MoldedPlasticData data) {
+    static boolean open(Screen parent, FloatingScreens.Anchor anchor, long source, ItemStack stack, MoldedPlasticData data) {
         var targets = data.contents().trayComponents().stream().filter(entry -> InventoryTrayEdit.supports(entry.component())).toList();
         if (targets.isEmpty()) {
             return false;
@@ -136,7 +134,7 @@ final class InventoryTrayScreen extends Screen {
                 int x = area.left() + 7;
                 int y = area.top() + 7;
                 graphics.fill(x - 3, y - 3, x + 3, y + 3, 250, 0xFF404040);
-                graphics.fill(x - 2, y - 2, x + 2, y + 2, 250, 0xFFAEAFD5);
+                graphics.fill(x - 2, y - 2, x + 2, y + 2, 250, 0xFFDDDDDD);
                 if (area.containsPoint(mouseX, mouseY)) {
                     graphics.renderTooltip(this.font, panel.screen().getTitle(), mouseX, mouseY);
                 }

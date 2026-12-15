@@ -1,6 +1,6 @@
 package dev.anvilcraft.plasticraft.mixin;
 
-import dev.anvilcraft.plasticraft.client.gui.screen.InventoryCrateScreen;
+import dev.anvilcraft.plasticraft.client.gui.screen.PlasticCrateScreen;
 import dev.dubhe.anvilcraft.client.gui.screen.CategorySettingsScreen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class InventoryCrateCategoriesMixin {
     @Inject(method = "openStorageScreen", at = @At("HEAD"), cancellable = true)
     private void plasticraft$returnToCrate(CallbackInfo callback) {
-        if ((Object) this instanceof InventoryCrateScreen.Categories categories) {
+        if ((Object) this instanceof PlasticCrateScreen.Categories categories) {
             categories.finish();
             callback.cancel();
         }

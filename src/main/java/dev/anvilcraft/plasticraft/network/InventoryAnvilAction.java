@@ -16,7 +16,7 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.codec.NeoForgeStreamCodecs;
 
-/** 背包砧只接受三个砧槽的操作和名称编辑。生存模式的指针始终取自实际菜单。 */
+/** 前三个编号是砧槽，之后按玩家背包索引编号且只允许快捷转入，避免绑定原菜单的布局。 */
 public record InventoryAnvilAction(
     long source, int slot, int button, ClickType input, String name, boolean creative, ItemStack cursor
 ) implements IServerboundPacket {
@@ -40,11 +40,20 @@ public record InventoryAnvilAction(
         return this.slot == -1;
     }
 
+    public int inventorySlot() {
+        return this.slot - (AnvilMenu.RESULT_SLOT + 1);
+    }
+
     public boolean valid(int sourceSlot) {
         if (this.renaming()) {
             return this.name.length() <= AnvilMenu.MAX_NAME_LENGTH;
         }
-        if (this.slot < 0 || this.slot > AnvilMenu.RESULT_SLOT) {
+        if (this.slot > AnvilMenu.RESULT_SLOT) {
+            int index = this.inventorySlot();
+            return index < Inventory.INVENTORY_SIZE && index != sourceSlot && this.input == ClickType.QUICK_MOVE
+                && (this.button == 0 || this.button == 1);
+        }
+        if (this.slot < 0) {
             return false;
         }
         return switch (this.input) {

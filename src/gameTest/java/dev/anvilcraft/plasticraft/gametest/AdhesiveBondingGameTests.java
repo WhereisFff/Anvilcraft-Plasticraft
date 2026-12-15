@@ -1157,6 +1157,30 @@ public final class AdhesiveBondingGameTests {
         helper.succeed();
     }
 
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "14x6x7", floor = true)
+    @TestHolder(description = "拴住胶合组的从属塑料实体能牵动整组，前方的墙仍会挡住它")
+    static void leashPullsBondedPlastic(ExtendedGameTestHelper helper) {
+        var leader = createUniversalPlastic(helper, new Vec3(1.5, 2, 3.5));
+        var follower = createUniversalPlastic(helper, new Vec3(2.5, 2, 3.5));
+        check(EntityBondManager.connect(helper.getLevel(), follower, Direction.WEST, leader, Direction.EAST, false),
+            "塑料实体未能胶合");
+        var wall = new BlockPos(5, 2, 3);
+        helper.setBlock(wall, Blocks.STONE);
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.LEAD));
+        player.setPos(follower.position().add(1, 0, 0));
+        follower.interactAt(player, Vec3.ZERO, InteractionHand.MAIN_HAND);
+        double start = leader.getX();
+        player.setPos(follower.position().add(9, 0, 0));
+        helper.runAfterDelay(12, () -> {
+            check(leader.getX() > start + 1 && follower.getLeashHolder() == player, "牵引从属实体未带动胶合组");
+            check(Math.abs(follower.getX() - leader.getX() - 1) < 1e-5, "牵引破坏了胶合位置");
+            check(follower.getBoundingBox().maxX <= helper.absolutePos(wall).getX() + 1e-5, "牵引时从属实体穿过了墙");
+            helper.succeed();
+        });
+    }
+
     @GameTest(timeoutTicks = 35)
     @EmptyTemplate(value = "11x7x8", floor = true)
     @TestHolder(description = "Every member of a transported universal plastic group snaps to its bonded face")

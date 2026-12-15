@@ -15,20 +15,26 @@ import java.util.Optional;
 
 /** 子界面单独维护局部矩阵和裁剪栈，提示框在退出裁剪后按屏幕比例绘制。 */
 final class FloatingGraphics extends GuiGraphics {
-    private final GuiGraphics parent;
-    private final WindowBounds bounds;
-    private final boolean hovered;
+    private GuiGraphics parent;
+    private WindowBounds bounds = WindowBounds.ROOT;
+    private boolean hovered;
     private @Nullable Runnable tooltip;
 
-    FloatingGraphics(GuiGraphics parent, WindowBounds bounds, boolean hovered) {
+    FloatingGraphics(GuiGraphics parent) {
         super(Minecraft.getInstance(), parent.bufferSource());
+        this.parent = parent;
+    }
+
+    void begin(GuiGraphics parent, WindowBounds bounds, boolean hovered) {
         this.parent = parent;
         this.bounds = bounds;
         this.hovered = hovered;
+        this.pose().setIdentity();
         this.pose().mulPose(parent.pose().last().pose());
         this.pose().translate(bounds.x(), bounds.y(), 0);
         this.pose().scale((float) bounds.scale(), (float) bounds.scale(), 1);
-        this.enableScissor(0, 0, bounds.width(), bounds.height());
+        var clip = bounds.clip();
+        super.enableScissor(clip.left(), clip.top(), clip.right(), clip.bottom());
     }
 
     GuiGraphics parent() {
@@ -37,8 +43,11 @@ final class FloatingGraphics extends GuiGraphics {
 
     void finish() {
         this.disableScissor();
-        if (this.hovered && this.tooltip != null) {
-            this.tooltip.run();
+        var queued = this.tooltip;
+        this.tooltip = null;
+        if (this.hovered && queued != null) {
+            queued.run();
+            this.parent.flush();
         }
     }
 

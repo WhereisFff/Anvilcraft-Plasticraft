@@ -23,6 +23,10 @@ Seal all six sides. Keep the inside empty and leave at least half the volume hol
 
 ## Open a crate in your inventory
 
-Right-click a crate in your inventory to open it above the current screen. Drag an empty area to move the window or drag an edge to resize it. Right-click the framed crate again to close it.
+Right-click a crate in your inventory to open it above the current screen. Drag an empty area to move the window or an edge to resize it. The crate remembers its position and size. Right-click the framed crate again to close it.
+
+With both a container and a crate open, click the one you want to fill, then Shift-click items in your inventory. Left-click the framed crate to focus its window again.
+
+While the crate has focus, hold Shift and drag the left mouse button across inventory slots to deposit stacks or across crate slots to withdraw them. Alt-click or Shift-double-click an inventory item to deposit all matching items. The bulk action follows your AnvilCraft storage settings, so you can also bind it to Space.
 
 Esc closes the focused window. The inventory key also closes it unless you are typing in a text box. Click the original screen first to close both together. If the window is off screen, left-click the framed crate and press Esc to close just that window.

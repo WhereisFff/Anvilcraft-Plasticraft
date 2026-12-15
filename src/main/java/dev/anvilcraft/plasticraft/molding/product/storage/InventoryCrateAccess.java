@@ -71,12 +71,34 @@ public final class InventoryCrateAccess {
         inventory.setChanged();
         player.containerMenu.broadcastChanges();
         long source = MoldedPlasticCrateAccess.newSource();
-        SESSIONS.put(player.inventoryMenu, new Session(source, player.level().dimension(), player.containerMenu, entry, storage.getId()));
+        SESSIONS.put(player.inventoryMenu, new Session(source, player.level().dimension(), player.containerMenu, entry,
+            new Source(player, storage)));
         return source;
     }
 
     public static void revoke(ServerPlayer player) {
         SESSIONS.remove(player.inventoryMenu);
+    }
+
+    /** 本体批量转移直接读取背包。浮窗还需服从原容器对已锁定或隐藏槽位的限制。 */
+    public static boolean mayTransfer(Inventory inventory, int index) {
+        if (SESSIONS.isEmpty()) {
+            return true;
+        }
+        var player = inventory.player;
+        Session session = SESSIONS.get(player.inventoryMenu);
+        if (session == null || session.menu != player.containerMenu) {
+            return true;
+        }
+        if (index == session.slot.getContainerSlot() || index < 0 || index >= Inventory.INVENTORY_SIZE) {
+            return false;
+        }
+        int id = session.menu.findSlot(inventory, index).orElse(-1);
+        if (id < 0) {
+            return false;
+        }
+        Slot slot = session.menu.getSlot(id);
+        return slot.isActive() && slot.mayPickup(player);
     }
 
     public static void close(ServerPlayer player, long source) {
@@ -99,12 +121,17 @@ public final class InventoryCrateAccess {
         if (session == null || session.source() != source) {
             return null;
         }
-        var storage = Storages.get().get(session.storageId(), MoldedPlasticCrateStorage.class).orElse(null);
-        if (storage == null || !session.valid(player)) {
+        var view = session.view;
+        if (!(view.storages.getStorages().get(view.getId()) instanceof MoldedPlasticCrateStorage storage) || !session.valid(player)) {
             SESSIONS.remove(player.inventoryMenu);
             return null;
         }
-        return new Source(player, storage);
+        // 校验、解析主仓储和搜索都会访问同一来源。只复用方块实体外壳，菜单与箱体身份仍逐次校验。
+        if (view.storage != storage || !view.getBlockPos().equals(player.blockPosition())) {
+            view = new Source(player, storage);
+            SESSIONS.put(player.inventoryMenu, new Session(source, session.dimension, session.menu, session.slot, view));
+        }
+        return view;
     }
 
     /** 合成填充直接从玩家背包取材，不能把打开界面的箱体自身当作原料。 */
@@ -148,20 +175,27 @@ public final class InventoryCrateAccess {
         SESSIONS.clear();
     }
 
-    private record Session(long source, ResourceKey<Level> dimension, AbstractContainerMenu menu, Slot slot, UUID storageId) {
+    private record Session(long source, ResourceKey<Level> dimension, AbstractContainerMenu menu, Slot slot, Source view) {
         private boolean valid(ServerPlayer player) {
+            ItemStack stack = this.slot.getItem();
             return !player.isSpectator() && player.isAlive() && this.menu == player.containerMenu && this.menu.stillValid(player)
-                && this.dimension.equals(player.level().dimension()) && this.slot.isActive() && this.slot.mayPickup(player)
-                && this.slot.getItem().getCount() == 1 && this.matches(this.slot.getItem());
+                && this.dimension.equals(player.level().dimension()) && this.slot.index >= 0 && this.slot.index < this.menu.slots.size()
+                && this.menu.getSlot(this.slot.index) == this.slot && this.slot.isActive() && this.slot.mayPickup(player)
+                && stack.getCount() == 1 && this.matches(stack);
         }
 
         private boolean matches(ItemStack stack) {
-            return isCrate(stack)
-                && MoldedPlasticData.get(stack).flatMap(MoldedPlasticData::storageId).filter(this.storageId::equals).isPresent();
+            if (!(stack.getItem() instanceof UniversalPlasticBlockItem)) {
+                return false;
+            }
+            var data = MoldedPlasticData.get(stack).orElse(null);
+            return data != null && MoldingProductTypes.isCrate(data.finalType())
+                && this.view.getId().equals(data.storageId().orElse(null));
         }
     }
 
     private static final class Source extends CrateBlockEntity {
+        private final Storages storages = Storages.get();
         private final MoldedPlasticCrateStorage storage;
 
         private Source(ServerPlayer player, MoldedPlasticCrateStorage storage) {

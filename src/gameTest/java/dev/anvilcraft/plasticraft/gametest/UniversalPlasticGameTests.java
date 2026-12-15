@@ -1501,6 +1501,78 @@ public final class UniversalPlasticGameTests {
     }
 
     @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "16x6x6", floor = true)
+    @TestHolder(description = "栓绳能牵动休眠中的塑料实体，拉断后只掉落一根栓绳")
+    static void leashPullsRestingPlastic(ExtendedGameTestHelper helper) {
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var start = helper.absoluteVec(new Vec3(1.5, 2, 3.5));
+        var plastic = createUniversal(helper, start, PlasticraftBlocks.UNIVERSAL_PLASTIC.get().defaultBlockState(),
+            PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack());
+        player.setPos(start.add(3, 0, 0));
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.LEAD));
+        helper.startSequence()
+            .thenIdle(8)
+            .thenExecute(() -> {
+                check(plastic.plasticraft$isResting(), "牵引前塑料实体未静止");
+                check(plastic.interactAt(player, Vec3.ZERO, InteractionHand.MAIN_HAND).consumesAction()
+                    && plastic.getLeashHolder() == player && player.getMainHandItem().isEmpty(), "拴住塑料实体未消耗栓绳");
+                player.setPos(start.add(8, 0, 0));
+            })
+            .thenIdle(3)
+            .thenExecute(() -> {
+                check(plastic.getX() > start.x + 0.2 && plastic.getLeashHolder() == player, "绳索拉紧后塑料实体没有跟随玩家");
+                player.setPos(start.add(13, 0, 0));
+            })
+            .thenIdle(2)
+            .thenExecute(() -> {
+                check(!plastic.isLeashed(), "超出牵引距离仍保留栓绳");
+                plastic.discard();
+                var drops = helper.getLevel().getEntitiesOfClass(ItemEntity.class, plastic.getBoundingBox().inflate(3));
+                check(drops.stream().filter(drop -> drop.getItem().is(Items.LEAD)).mapToInt(drop -> drop.getItem().getCount()).sum() == 1,
+                    "栓绳拉断后掉落数量错误");
+            })
+            .thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "栓绳优先于制品的右键操作，重载后仍能解开")
+    static void moldedPlasticKeepsLeash(ExtendedGameTestHelper helper) {
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(helper.absoluteVec(new Vec3(3.5, 2, 1.5)));
+        for (var material : PlasticMaterial.values()) {
+            var crate = newMoldedProduct(helper, material, new BlockPos(3, 2, 4), MoldingProductTypes.CRATE_ID, "板条箱");
+            check(helper.getLevel().addFreshEntity(crate), "牵引测试板条箱创建失败");
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.LEAD));
+            check(crate.interactAt(player, Vec3.ZERO, InteractionHand.MAIN_HAND).consumesAction()
+                && crate.getLeashHolder() == player, material.key() + " 板条箱优先执行了仓储操作");
+            var saved = crate.saveWithoutId(new CompoundTag());
+            crate.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+            var loaded = material.createEntity(helper.getLevel(), crate.position(), crate.getDisplayState(),
+                crate.getDropStack(), PlasticEntityOrientation.DEFAULT);
+            loaded.load(saved);
+            check(helper.getLevel().addFreshEntity(loaded), "牵引测试板条箱重载失败");
+            loaded.tick();
+            check(loaded.getLeashHolder() == player, material.key() + " 板条箱重载后丢失牵引关系");
+            check(loaded.interact(player, InteractionHand.MAIN_HAND).consumesAction() && !loaded.isLeashed(),
+                material.key() + " 板条箱未能空手解绳");
+            loaded.discard();
+        }
+        var creative = helper.makeTickingMockServerPlayerInLevel(GameType.CREATIVE);
+        var elastic = newMoldedProduct(helper, PlasticMaterial.ELASTIC, new BlockPos(3, 2, 4),
+            MoldingProductTypes.CRATE_ID, "弹性塑料板条箱");
+        check(helper.getLevel().addFreshEntity(elastic), "创造测试的板条箱创建失败");
+        creative.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.LEAD));
+        for (int i = 0; i < 2; i++) {
+            elastic.interactAt(creative, Vec3.ZERO, InteractionHand.MAIN_HAND);
+            check(elastic.getLeashHolder() == creative && creative.getMainHandItem().is(Items.LEAD), "创造模式拴绳失败或消耗了栓绳");
+            elastic.interactAt(creative, Vec3.ZERO, InteractionHand.MAIN_HAND);
+            check(!elastic.isLeashed() && creative.getMainHandItem().getCount() == 1, "创造模式解绳后状态错误");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 40)
     @EmptyTemplate(value = "7x7x7", floor = true)
     @TestHolder(description = "A block write next to a resting plastic entity wakes it and it settles again")
     static void restingPlasticWakesOnNeighbourBlockWriteAndSettlesAgain(ExtendedGameTestHelper helper) {

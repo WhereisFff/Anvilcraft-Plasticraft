@@ -1,12 +1,11 @@
 package dev.anvilcraft.plasticraft.client.gui.floating;
 
-import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.mixin.FloatingScreenAccessor;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.resources.ResourceLocation;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
@@ -16,26 +15,35 @@ import java.util.concurrent.Executor;
 import java.util.function.Supplier;
 
 final class FloatingWindow {
-    private static final ResourceLocation FRAME = AnvilcraftPlasticraft.of("textures/gui/misc/floating_item_frame.png");
     private static int cursorShape;
     private static long cursorHandle;
     private final Supplier<@Nullable ScreenRectangle> anchor;
     private final Executor originalExecutor;
+    final WindowFade fade = new WindowFade();
+    private @Nullable WindowFade contents;
+    private @Nullable FloatingGraphics canvas;
+    private @Nullable ScreenRectangle lastArea;
+    private @Nullable WindowBounds lastParent;
+    private float opacity;
+    private @Nullable WindowLink link;
     private final Map<Screen, Placement> hidden = new IdentityHashMap<>();
     final @Nullable FloatingWindow parent;
     final int depth;
     final boolean pointAnchor;
+    final String key;
     final Screen screen;
     final Runnable dismiss;
     WindowBounds bounds;
     WindowBounds source;
+    boolean moved;
 
-    FloatingWindow(@Nullable FloatingWindow parent, Screen screen, Supplier<@Nullable ScreenRectangle> anchor,
+    FloatingWindow(@Nullable FloatingWindow parent, Screen screen, String key, Supplier<@Nullable ScreenRectangle> anchor,
                    WindowBounds source, WindowBounds bounds, Runnable dismiss, boolean pointAnchor) {
         this.parent = parent;
         this.depth = parent == null ? 1 : parent.depth + 1;
         this.pointAnchor = pointAnchor;
         this.screen = screen;
+        this.key = key;
         this.anchor = anchor;
         this.source = source;
         this.bounds = bounds;
@@ -55,6 +63,10 @@ final class FloatingWindow {
     }
 
     void remove() {
+        this.fade.release();
+        if (this.contents != null) {
+            this.contents.release();
+        }
         if (this.pointAnchor && this.parent != null) {
             this.parent.hidden.put(this.screen, new Placement(this.parent.bounds, this.bounds));
         }
@@ -85,50 +97,79 @@ final class FloatingWindow {
         if (area == null) {
             return false;
         }
-        this.source = (this.parent == null ? WindowBounds.ROOT : this.parent.bounds).transform(area);
+        var origin = this.parent == null ? WindowBounds.ROOT : this.parent.bounds;
+        if (origin != this.lastParent || !area.equals(this.lastArea)) {
+            this.source = origin.transform(area);
+            this.lastParent = origin;
+            this.lastArea = area;
+        }
         return true;
     }
 
     void render(GuiGraphics graphics, double x, double y, float partialTick, boolean hovered) {
+        if (this.opacity <= 0) {
+            return;
+        }
+        boolean fading = this.opacity < 1;
+        if (fading && !this.fade.capture(this.bounds)) {
+            return;
+        }
         int localX = hovered ? (int) Math.floor(this.bounds.localX(x)) : -10000;
         int localY = hovered ? (int) Math.floor(this.bounds.localY(y)) : -10000;
-        var window = new FloatingGraphics(graphics, this.bounds, hovered);
+        if (this.canvas == null || this.canvas.bufferSource() != graphics.bufferSource()) {
+            this.canvas = new FloatingGraphics(graphics);
+        }
+        var window = this.canvas;
+        window.begin(graphics, this.bounds, hovered && !fading);
         try {
             this.screen.renderWithTooltip(window, localX, localY, partialTick);
         } finally {
             window.finish();
         }
+        if (fading) {
+            this.fade.blend(this.opacity);
+        }
     }
 
-    void drawLink(GuiGraphics graphics) {
-        int radius = this.source.scale() < 0.7 ? 2 : 3;
-        var start = this.pointAnchor ? this.source.centered(radius * 2, radius * 2) : this.source;
-        var link = start.linkTo(this.pointAnchor ? this.bounds.facing(start.centerX(), start.centerY()) : this.bounds);
-        var pose = graphics.pose();
-        if (link != null) {
-            WindowBounds item = this.parent == null ? null : this.parent.source;
-            if (this.pointAnchor && item != null && link.crosses(item)) {
-                var side = this.bounds.facing(start.centerX(), this.bounds.centerY());
-                var alternate = start.linkTo(side);
-                if (alternate != null && !alternate.crosses(item)) {
-                    link = alternate;
-                }
+    boolean revealContents(GuiGraphics graphics, Runnable draw) {
+        if (this.contents == null) {
+            if (this.opacity < 0.75f || this.fade.closing()) {
+                draw.run();
+                return true;
             }
-            WindowLink.draw(graphics, link, item);
+            this.contents = new WindowFade();
         }
-        if (this.pointAnchor) {
-            int x = (int) Math.round(start.centerX());
-            int y = (int) Math.round(start.centerY());
-            graphics.fill(x - radius, y - radius, x + radius, y + radius, 0xFF44445A);
-            graphics.fill(x - radius + 1, y - radius + 1, x + radius - 1, y + radius - 1, 0xFFFFFFFF);
-            return;
+        float alpha = this.contents.opacity(Util.getMillis());
+        if (alpha == 1) {
+            this.contents.release();
+            this.contents = null;
+            draw.run();
+            return true;
         }
-        pose.pushPose();
-        pose.translate(this.source.x(), this.source.y(), 0);
-        pose.scale((float) this.source.scale(), (float) this.source.scale(), 1);
-        graphics.blit(FRAME, -1, -1, this.source.width() + 2, this.source.height() + 2, 0, 0,
-            20, 20, 20, 20);
-        pose.popPose();
+        graphics.flush();
+        if (this.contents.capture(this.bounds)) {
+            draw.run();
+            graphics.flush();
+            this.contents.blend(alpha);
+        }
+        return false;
+    }
+
+    void drawLink(GuiGraphics graphics, long now, boolean focused) {
+        if (this.opacity < 1 || this.fade.closing()) {
+            this.opacity = this.fade.opacity(now);
+            if (this.opacity == 0) {
+                return;
+            }
+            if (this.opacity == 1) {
+                this.fade.release();
+            }
+        }
+        WindowBounds item = this.parent == null ? null : this.parent.source;
+        if (this.link == null || !this.link.matches(this.source, this.bounds, item)) {
+            this.link = new WindowLink(this.source, this.bounds, item, this.pointAnchor);
+        }
+        this.link.draw(graphics, Math.round((focused ? 255 : 170) * this.opacity) << 24);
     }
 
     static int resizeCursor(WindowBounds.Edge edge) {

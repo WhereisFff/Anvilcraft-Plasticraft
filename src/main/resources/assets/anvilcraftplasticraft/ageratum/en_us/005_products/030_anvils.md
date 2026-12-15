@@ -26,4 +26,4 @@ To keep an ore block intact, put it on a stonecutter and drop an [engineering pl
 
 ## Use an anvil in your inventory
 
-Right-click a plastic anvil in your inventory to rename, repair or combine items. Move items between the anvil and your inventory, or Shift-click the result to send it to your inventory. Closing the window returns any remaining inputs.
+Right-click a plastic anvil in your inventory to rename, repair or combine items. Click the window or the framed anvil, then Shift-click materials in your inventory to put them on the anvil. Shift-click the result to send it to your inventory. Closing the window returns any remaining inputs.

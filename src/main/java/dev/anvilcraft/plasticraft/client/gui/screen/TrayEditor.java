@@ -35,7 +35,7 @@ record TrayEditor(long source, int cell, boolean single) {
         var entity = MoldedTrayComponentSupport.inventoryComponent(component, player.level());
         if (entity instanceof ItemDetectorBlockEntity detector) {
             var screen = new TrayDetectorScreen(editor, detector, title);
-            return new FloatingScreens.Panel(screen, 176, 77, area);
+            return new FloatingScreens.Panel(screen, 176, 77, area, editor.cell);
         }
         AbstractContainerScreen<?> screen;
         if (entity instanceof PulseGeneratorBlockEntity pulse) {
@@ -45,7 +45,7 @@ record TrayEditor(long source, int cell, boolean single) {
         } else {
             throw new IllegalArgumentException("Missing tray editor for " + component.state());
         }
-        return new FloatingScreens.Panel(screen, screen.getXSize(), screen.getYSize(), area);
+        return new FloatingScreens.Panel(screen, screen.getXSize(), screen.getYSize(), area, editor.cell);
     }
 
     void send(InventoryTrayEdit.Change change) {

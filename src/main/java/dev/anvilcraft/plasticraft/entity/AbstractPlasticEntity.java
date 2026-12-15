@@ -68,6 +68,7 @@ import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityEvent;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.item.FallingBlockEntity;
@@ -75,6 +76,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -109,13 +111,14 @@ import java.util.UUID;
  * 同时明确管理这一不同的生命周期。</p>
  */
 public abstract class AbstractPlasticEntity extends FallingBlockEntity
-    implements PlasticGravityTypeProvider, CarrierMovableEntity, ShapedCollisionEntity {
+    implements PlasticGravityTypeProvider, CarrierMovableEntity, ShapedCollisionEntity, Leashable {
     public static final float COLLISION_SIZE = 1.0F;
 
     public static final float WOBBLE_DURATION_TICKS = 5f;
     private static final long HIT_BREAK_WINDOW_TICKS = 10;
     private long lastHit = Long.MIN_VALUE / 2;
     private boolean processingMovement;
+    private @Nullable LeashData leashData;
     private @Nullable BlockPos pendingRecipeDamage;
     private static final double AIR_DRAG = 0.98D;
     private static final double FLUID_VERTICAL_DRAG = 0.82D;
@@ -741,6 +744,15 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     @Override
     public void tick() {
+        // 落方块不走 Entity.baseTick。拉力要先于休眠判断写入速度，才能沿用外力唤醒和碰撞处理。
+        if (this.leashData != null && !this.level().isClientSide) {
+            Entity holder = this.leashData.leashHolder;
+            if (holder != null && holder.level() != this.level()) {
+                this.dropLeash(true, true);
+            } else {
+                Leashable.tickLeash(this);
+            }
+        }
         PlasticPistonOccupancy.MotionTarget pistonTarget = PlasticPistonOccupancy.movementTarget(this);
         if (pistonTarget != null) {
             // 活塞分支在休眠检查之前返回，若不在此唤醒，被推动的休眠实体会留下过期的索引登记。
@@ -1982,6 +1994,15 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     @Override
     public void remove(RemovalReason reason) {
         if (!this.level().isClientSide) {
+            if (reason.shouldDestroy() && this.leashData != null) {
+                // 刚重载时持绳者可能尚未解析，原版 dropLeash 只处理已经找到的持绳者。
+                if (this.isAddedToLevel() && this.leashData.delayedLeashInfo != null) {
+                    this.leashData = null;
+                    this.spawnAtLocation(Items.LEAD);
+                } else {
+                    this.dropLeash(true, true);
+                }
+            }
             // 索引持有实体强引用，注销必须先于移除；同时唤醒周围实体重算失去本实体后的接触关系。
             this.plasticraft$wakeFromRest();
             PlasticRestIndex.wakeInBounds(this.level(), this.getBoundingBox());
@@ -2178,9 +2199,71 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     }
 
     @Override
+    public @Nullable LeashData getLeashData() {
+        return this.leashData;
+    }
+
+    @Override
+    public void setLeashData(@Nullable LeashData data) {
+        this.leashData = data;
+    }
+
+    @Override
+    public void setDelayedLeashHolderId(int id) {
+        if (id == 0) {
+            this.leashData = null;
+        } else {
+            Leashable.super.setDelayedLeashHolderId(id);
+        }
+    }
+
+    @Override
+    public boolean canBeLeashed() {
+        // 粘合方块也用塑料实体执行交互，其内部副本不能接受栓绳。
+        return this.isAddedToLevel() && this.leashData == null;
+    }
+
+    @Override
+    protected Vec3 getLeashOffset() {
+        return this.getBoundingBox().getCenter().subtract(this.position());
+    }
+
+    @Override
+    public void elasticRangeLeashBehaviour(Entity holder, float distance) {
+        if (!EntityBondManager.isFollower(this)) {
+            Leashable.super.elasticRangeLeashBehaviour(holder, distance);
+            return;
+        }
+        // 从属实体的速度会被胶合约束重置。仍按拴住的成员计算原版拉力，由基准实体带动整组碰撞。
+        Entity leader = EntityBondManager.resolveLeader(this.level(), this);
+        if (leader != null && leader.isAlive()) {
+            Vec3 before = this.getDeltaMovement();
+            Leashable.super.elasticRangeLeashBehaviour(holder, distance);
+            Vec3 pull = this.getDeltaMovement().subtract(before);
+            this.setDeltaMovement(before);
+            leader.setDeltaMovement(leader.getDeltaMovement().add(pull));
+        }
+    }
+
+    private InteractionResult interactLeash(Player player, InteractionHand hand) {
+        ItemStack held = player.getItemInHand(hand);
+        int count = held.getCount();
+        InteractionResult result = super.interact(player, hand);
+        // 精确命中不会经过 Player.interactOn，创造玩家需要在此恢复原版扣除的栓绳。
+        if (player.hasInfiniteMaterials() && held.getCount() < count) {
+            held.setCount(count);
+        }
+        return result;
+    }
+
+    @Override
     public final InteractionResult interact(Player player, InteractionHand hand) {
         if (!this.isAlive()) {
             return InteractionResult.FAIL;
+        }
+        InteractionResult leash = this.interactLeash(player, hand);
+        if (leash.consumesAction()) {
+            return leash;
         }
         ItemStack stack = player.getItemInHand(hand);
         if (player.isShiftKeyDown()) {
@@ -2490,6 +2573,11 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         if (!this.isAlive()) {
             return InteractionResult.FAIL;
         }
+        // 大型锅和支架会在精确命中时直接处理物品，牵引交互必须先于这些部件。
+        InteractionResult leash = this.interactLeash(player, hand);
+        if (leash.consumesAction()) {
+            return leash;
+        }
         InteractionResult aimed = this.interactAtHit(player, location, hand);
         if (aimed != InteractionResult.PASS) {
             return aimed;
@@ -2680,6 +2768,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     @Override
     protected void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
+        this.writeLeashData(tag, this.leashData);
         ItemStack stack = this.getDropStack();
         if (!stack.isEmpty()) {
             tag.put("DropStack", stack.save(this.registryAccess()));
@@ -2718,6 +2807,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             fallingBlockData.putBoolean("HurtEntities", false);
         }
         super.readAdditionalSaveData(fallingBlockData);
+        this.leashData = this.readLeashData(tag);
         this.setDisplayState(this.blockState);
 
         if (tag.contains("DropStack", Tag.TAG_COMPOUND)) {

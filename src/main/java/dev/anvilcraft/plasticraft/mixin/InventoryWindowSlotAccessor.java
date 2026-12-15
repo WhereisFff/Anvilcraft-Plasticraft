@@ -14,6 +14,9 @@ public interface InventoryWindowSlotAccessor {
     @Invoker("findSlot")
     @Nullable Slot plasticraft$slotAt(double x, double y);
 
+    @Invoker("isHovering")
+    boolean plasticraft$hovering(Slot slot, double x, double y);
+
     @Invoker("renderFloatingItem")
     void plasticraft$renderItem(GuiGraphics graphics, ItemStack stack, int x, int y, @Nullable String count);
 }
