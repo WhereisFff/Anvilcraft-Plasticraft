@@ -26,6 +26,8 @@ Choose a type on the left of the [chamber](../004_molding/index.md) before model
 
 Products can fall and slide. Hold right-click with an anvil hammer to turn one. Sneak and right-click to pack it up with its contents. Use [resin glue](../001_resin/040_bonding.md) to mount it on a wall.
 
+Sneak and right-click with a Magnet or a Multitool in Magnet mode to magnetize a product. Faint red and blue marks appear on its corners. Repeat to demagnetize it.
+
 ## Unusual shapes
 
 Want a solid statue to hold items? Put <ref item="anvilcraft:multiphase_transcendium"/> in a resource slot and choose Crate or Tank. If the shape fails the type check, locking uses one alloy and bases storage on the outer dimensions. The machine's size limits still apply.

@@ -1,0 +1,8 @@
+{
+  "parent": "anvilcraftplasticraft:block/elastic_plastic_lime",
+  "render_type": "minecraft:translucent",
+  "textures": {
+    "particle": "anvilcraftplasticraft:block/elastic_plastic/lime_magnetic",
+    "plastic": "anvilcraftplasticraft:block/elastic_plastic/lime_magnetic"
+  }
+}

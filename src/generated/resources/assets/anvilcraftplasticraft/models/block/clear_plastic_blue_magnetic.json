@@ -1,0 +1,8 @@
+{
+  "parent": "anvilcraftplasticraft:block/clear_plastic_blue",
+  "render_type": "minecraft:translucent",
+  "textures": {
+    "particle": "anvilcraftplasticraft:block/clear_plastic/blue_magnetic",
+    "plastic": "anvilcraftplasticraft:block/clear_plastic/blue_magnetic"
+  }
+}

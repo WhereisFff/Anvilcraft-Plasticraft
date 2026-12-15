@@ -10,6 +10,7 @@ import dev.anvilcraft.plasticraft.client.renderer.MoldedTrayComponentRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.StickerRenderTarget;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderTransforms;
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
+import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
@@ -31,6 +32,7 @@ final class BottleCapModel {
     final Vec3 origin;
     private final @Nullable Direction outlet;
     private final boolean translucent;
+    private final boolean magnetized;
     private final @Nullable MountedStickers stickers;
     private final EnumMap<Direction, MoldedPlasticMeshRenderer.PreparedTankFluids> fluids = new EnumMap<>(Direction.class);
 
@@ -51,6 +53,7 @@ final class BottleCapModel {
         var body = MoldedTrayComponentRenderer.renderBounds(this.data);
         var solidBounds = this.outlet == null ? body : body.minmax(MoldedPlasticMeshRenderer.cauldronOutletBounds(this.data, this.outlet));
         this.translucent = PlasticMaterial.fromMelt(this.data.material()).map(PlasticMaterial::isTransparent).orElse(false);
+        this.magnetized = PlasticItemData.isMagnetized(stack);
         this.stickers = MountedStickers.from(stack, this.data, this.translucent);
         var ink = this.stickers == null ? null : this.stickers.bounds();
         this.bounds = ink == null ? solidBounds : solidBounds.minmax(ink);
@@ -80,9 +83,9 @@ final class BottleCapModel {
                 Vec3.atLowerCornerOf(face.getNormal())));
             MoldedPlasticMeshRenderer.renderItemTankFluids(layers, pose, buffers, light, this.translucent);
         }
-        MoldedPlasticMeshRenderer.render(this.data, pose, buffers, light, -1, this.translucent);
+        MoldedPlasticMeshRenderer.render(this.data, pose, buffers, light, -1, this.translucent, this.magnetized, null);
         if (this.outlet != null) {
-            MoldedPlasticMeshRenderer.renderCauldronOutlet(this.data, this.outlet, pose, buffers, light, this.translucent);
+            MoldedPlasticMeshRenderer.renderCauldronOutlet(this.data, this.outlet, pose, buffers, light, this.translucent, this.magnetized);
         }
         MoldedTrayComponentRenderer.render(this.data, Minecraft.getInstance().getBlockRenderer(), pose, buffers, light, overlay);
     }

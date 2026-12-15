@@ -1,0 +1,7 @@
+{
+  "parent": "anvilcraftplasticraft:block/universal_plastic_lime",
+  "textures": {
+    "particle": "anvilcraftplasticraft:block/universal_plastic/lime_magnetic",
+    "plastic": "anvilcraftplasticraft:block/universal_plastic/lime_magnetic"
+  }
+}

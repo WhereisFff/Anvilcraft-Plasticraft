@@ -4,6 +4,7 @@ import dev.anvilcraft.lib.v2.registrum.providers.RegistrumBlockstateProvider;
 import dev.anvilcraft.lib.v2.registrum.providers.loot.RegistrumBlockLootTables;
 import dev.anvilcraft.lib.v2.registrum.util.entry.BlockEntry;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.CondenserTowerBlock;
 import dev.anvilcraft.plasticraft.block.EngineeringPlasticBlock;
 import dev.anvilcraft.plasticraft.block.ElasticPlasticBlock;
@@ -967,6 +968,7 @@ public final class PlasticraftBlocks {
         // 每种塑料都按十六种熔体颜色烘焙模型，几何与确定性 UV 由公共形状定义提供。
         int modelCount = material.hasColorState() ? DyeColor.values().length : 1;
         ModelFile[] models = new ModelFile[modelCount];
+        ModelFile[] magneticModels = new ModelFile[modelCount];
         for (DyeColor color : material.hasColorState() ? DyeColor.values() : new DyeColor[]{DyeColor.WHITE}) {
             ResourceLocation sprite = material.sprite(color);
             provider.models().existingFileHelper.trackGenerated(sprite, ModelProvider.TEXTURE);
@@ -1006,11 +1008,24 @@ public final class PlasticraftBlocks {
                 }
                 inner.end();
             }
-            models[material.hasColorState() ? color.getId() : 0] = model;
+            ResourceLocation magneticSprite = material.magneticSprite(color);
+            provider.models().existingFileHelper.trackGenerated(magneticSprite, ModelProvider.TEXTURE);
+            var magnetic = provider.models().getBuilder(name + "_" + color.getName() + "_magnetic")
+                .parent(model)
+                .texture("particle", magneticSprite)
+                .texture("plastic", magneticSprite);
+            if (material.isTransparent()) {
+                magnetic.renderType("minecraft:translucent");
+            }
+            int index = material.hasColorState() ? color.getId() : 0;
+            models[index] = model;
+            magneticModels[index] = magnetic;
         }
-        provider.getVariantBuilder(block).forAllStates(state -> ConfiguredModel.builder()
-            .modelFile(material.hasColorState() ? models[state.getValue(DyeableMaterial.COLOR).getId()] : models[0])
-            .build());
+        provider.getVariantBuilder(block).forAllStates(state -> {
+            int index = material.hasColorState() ? state.getValue(DyeableMaterial.COLOR).getId() : 0;
+            ModelFile model = state.getValue(AbstractPlasticEntityBlock.MAGNETIZED) ? magneticModels[index] : models[index];
+            return ConfiguredModel.builder().modelFile(model).build();
+        });
     }
 
     public static void register() {

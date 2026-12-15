@@ -18,6 +18,8 @@ A resin anvil bounces after impact. Drop it base first onto a processing table t
 
 Use a magnet ingot in the center of the recipe to let magnets pull the anvil.
 
+To magnetize either anvil after placing it, sneak and right-click with a Magnet or a Multitool in Magnet mode. Repeat to demagnetize it.
+
 ## Carry a creature
 
 Hold a resin anvil and right-click a small creature to capture it. Weaken monsters first. Right-click open ground to release the creature, or sneak and right-click to place the anvil with the creature inside.

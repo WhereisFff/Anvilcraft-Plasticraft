@@ -17,7 +17,9 @@ This portable cauldron holds one bucket. Set it upright on packed ice and pour i
 
 ## Drain before packing
 
-Sneak and right-click with an anvil hammer to pick up the pot and recover the items inside. Liquid is lost. An ordinary pot also spills when tipped. Choose the magnetic version if you plan to turn it.
+Sneak and right-click with an anvil hammer to pick up the pot and recover the items inside. Liquid is lost.
+
+To prevent spills when tipping the pot, magnetize it first. Sneak and right-click with a Magnet or a Multitool in Magnet mode. Repeat to demagnetize it.
 
 <warning>
 It can hold lava, but touching lava outside the pot burns up both the pot and its contents.

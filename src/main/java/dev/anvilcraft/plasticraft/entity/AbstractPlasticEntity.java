@@ -2227,13 +2227,11 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     @Override
     public final boolean anvilcraft$acceptMagnetization(Player player, ItemStack stack) {
-        if (!this.supportsCreativeMagnetization()
-            || !player.isCreative()
-            || !player.isShiftKeyDown()
-            || !isMagnetizationTool(stack)) {
+        if (!player.isShiftKeyDown() || player.isSpectator() || !isMagnetizationTool(stack)) {
             return false;
         }
         if (!this.level().isClientSide) {
+            this.plasticraft$wakeFromRest();
             boolean magnetized = !this.isMagnetized();
             this.setMagnetized(magnetized);
             this.hasImpulse = true;
@@ -2249,10 +2247,6 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             );
             this.gameEvent(GameEvent.ENTITY_INTERACT, player);
         }
-        return true;
-    }
-
-    protected boolean supportsCreativeMagnetization() {
         return true;
     }
 

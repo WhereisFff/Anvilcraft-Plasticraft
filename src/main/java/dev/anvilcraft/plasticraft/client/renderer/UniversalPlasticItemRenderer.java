@@ -3,10 +3,12 @@ package dev.anvilcraft.plasticraft.client.renderer;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderHelper;
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
+import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
@@ -68,9 +70,10 @@ public final class UniversalPlasticItemRenderer extends BlockEntityWithoutLevelR
 
     private void renderItem(ItemStack stack, @Nullable MoldedPlasticData data, EntityStickerRenderer.@Nullable Surface surface,
                             boolean translucent, PoseStack pose, MultiBufferSource buffers, int packedLight, int packedOverlay) {
+        boolean magnetized = PlasticItemData.isMagnetized(stack);
         if (data == null) {
             Block productBlock = Block.byItem(stack.getItem());
-            BlockState state = productBlock.defaultBlockState();
+            BlockState state = productBlock.defaultBlockState().trySetValue(AbstractPlasticEntityBlock.MAGNETIZED, magnetized);
             if (state.hasProperty(DyeableMaterial.COLOR)) {
                 state = state.setValue(DyeableMaterial.COLOR, PlasticMeltColor.get(stack));
             }
@@ -114,7 +117,9 @@ public final class UniversalPlasticItemRenderer extends BlockEntityWithoutLevelR
             buffers,
             packedLight,
             0xFFFFFFFF,
-            translucent
+            translucent,
+            magnetized,
+            null
         );
         if (outlet != null) {
             MoldedPlasticMeshRenderer.renderCauldronOutlet(
@@ -123,7 +128,8 @@ public final class UniversalPlasticItemRenderer extends BlockEntityWithoutLevelR
                 pose,
                 buffers,
                 packedLight,
-                translucent
+                translucent,
+                magnetized
             );
         }
         MoldedTrayComponentRenderer.render(

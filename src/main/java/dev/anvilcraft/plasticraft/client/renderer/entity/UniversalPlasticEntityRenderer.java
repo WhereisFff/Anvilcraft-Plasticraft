@@ -94,7 +94,8 @@ public class UniversalPlasticEntityRenderer extends EntityRenderer<UniversalPlas
                         outlet,
                         pose,
                         buffers,
-                        preview.valid()
+                        preview.valid(),
+                        entity.isMagnetized()
                     );
                 }
             });
@@ -292,7 +293,8 @@ public class UniversalPlasticEntityRenderer extends EntityRenderer<UniversalPlas
             pose,
             buffers,
             packedLight,
-            PlasticEntityRenderHelper.isTransparent(entity)
+            PlasticEntityRenderHelper.isTransparent(entity),
+            entity.isMagnetized()
         );
     }
 
@@ -621,9 +623,9 @@ public class UniversalPlasticEntityRenderer extends EntityRenderer<UniversalPlas
 
     @Override
     public ResourceLocation getTextureLocation(UniversalPlasticEntity entity) {
-        return entity.getMoldedData()
-            .map(DynamicPlasticTextureManager.INSTANCE::texture)
-            .orElse(InventoryMenu.BLOCK_ATLAS);
+        var data = entity.getMoldedData().orElse(null);
+        return data == null ? InventoryMenu.BLOCK_ATLAS
+            : DynamicPlasticTextureManager.INSTANCE.textureRef(data, entity.isMagnetized()).texture();
     }
 
     @Override

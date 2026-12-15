@@ -21,6 +21,7 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.ResourceMetadata;
 import net.minecraft.world.item.DyeColor;
 import net.neoforged.neoforge.client.event.RegisterSpriteSourceTypesEvent;
+import org.jspecify.annotations.Nullable;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -53,13 +54,14 @@ public final class PlasticTextureSpriteSource implements SpriteSource {
     @Override
     public void run(ResourceManager resourceManager, Output output) {
         PlasticTextureCache.clear();
+        MagneticOverlay overlay = MagneticOverlay.load(resourceManager);
         for (PlasticMaterial material : PlasticMaterial.values()) {
             try {
                 PlasticTextureResourceLoader.LoadedResources resources = PlasticTextureResourceLoader.load(
                     resourceManager,
                     material
                 );
-                addGeneratedSprites(output, material, resources);
+                addGeneratedSprites(output, material, resources, overlay);
             } catch (IOException | IllegalArgumentException exception) {
                 AnvilcraftPlasticraft.LOGGER.error(
                     "Unable to generate {} textures; using safe placeholders: {}",
@@ -80,97 +82,62 @@ public final class PlasticTextureSpriteSource implements SpriteSource {
     private static void addGeneratedSprites(
         Output output,
         PlasticMaterial material,
-        PlasticTextureResourceLoader.LoadedResources resources
+        PlasticTextureResourceLoader.LoadedResources resources,
+        @Nullable MagneticOverlay overlay
     ) {
-        if (material.isTransparent()) {
-            PlasticTextureInput input = input(material, resources.baseHash(), resources.paletteHash(), DyeColor.WHITE);
-            GeneratedPlasticTexture generated = PlasticTextureCache.getOrGenerate(
-                input,
-                () -> PlasticTextureGenerator.generateTransparent(
-                    input,
-                    resources.bases(),
-                    resources.palette()
-                )
-            );
-            addSprite(output, material, DyeColor.WHITE, generated);
-            for (DyeColor color : DyeColor.values()) {
-                if (color == DyeColor.WHITE) continue;
-                PlasticTextureInput coloredInput = input(material, resources.baseHash(), resources.paletteHash(), color);
-                GeneratedPlasticTexture colored = PlasticTextureCache.getOrGenerate(
-                    coloredInput,
-                    () -> PlasticTextureGenerator.generateTransparent(
-                        coloredInput,
-                        resources.bases(),
-                        resources.palette()
-                    )
-                );
-                addSprite(output, material, color, colored);
-            }
-            return;
-        }
         for (DyeColor color : DyeColor.values()) {
             PlasticTextureInput input = input(material, resources.baseHash(), resources.paletteHash(), color);
-            GeneratedPlasticTexture generated = PlasticTextureCache.getOrGenerate(
-                input,
-                () -> PlasticTextureGenerator.generate(input, resources.bases(), resources.palette())
-            );
-            addSprite(output, material, color, generated);
+            GeneratedPlasticTexture generated = PlasticTextureCache.getOrGenerate(input, () -> material.isTransparent()
+                ? PlasticTextureGenerator.generateTransparent(input, resources.bases(), resources.palette())
+                : PlasticTextureGenerator.generate(input, resources.bases(), resources.palette()));
+            addSprites(output, material, color, generated, overlay);
         }
     }
 
     private static void addPlaceholderSprites(Output output, PlasticMaterial material) {
-        if (material.isTransparent()) {
-            PlasticTextureInput input = input(material, "unavailable", "none", DyeColor.WHITE);
-            GeneratedPlasticTexture generated = PlasticTextureCache.getOrGenerate(
-                input,
-                () -> PlasticTextureGenerator.placeholder(input)
-            );
-            addSprite(output, material, DyeColor.WHITE, generated);
-            for (DyeColor color : DyeColor.values()) {
-                if (color == DyeColor.WHITE) continue;
-                PlasticTextureInput coloredInput = input(material, "unavailable", "unavailable", color);
-                GeneratedPlasticTexture colored = PlasticTextureCache.getOrGenerate(
-                    coloredInput,
-                    () -> PlasticTextureGenerator.placeholder(coloredInput)
-                );
-                addSprite(output, material, color, colored);
-            }
-            return;
-        }
         for (DyeColor color : DyeColor.values()) {
             PlasticTextureInput input = input(material, "unavailable", "unavailable", color);
             GeneratedPlasticTexture generated = PlasticTextureCache.getOrGenerate(
                 input,
                 () -> PlasticTextureGenerator.placeholder(input)
             );
-            addSprite(output, material, color, generated);
+            addSprites(output, material, color, generated, null);
         }
     }
 
-    private static void addSprite(
+    private static void addSprites(
         Output output,
         PlasticMaterial material,
         DyeColor color,
-        GeneratedPlasticTexture generated
+        GeneratedPlasticTexture generated,
+        @Nullable MagneticOverlay overlay
     ) {
-        ResourceLocation spriteId = sprite(material, color);
-        output.add(spriteId, loader -> createSprite(spriteId, generated));
+        ResourceLocation id = sprite(material, color);
+        ResourceLocation magnetic = material.magneticSprite(color);
+        output.add(id, loader -> createSprite(id, generated, null));
+        output.add(magnetic, loader -> createSprite(magnetic, generated, overlay));
     }
 
-    private static SpriteContents createSprite(ResourceLocation id, GeneratedPlasticTexture generated) {
-        int width = generated.layout().atlasWidth();
-        int height = generated.layout().atlasHeight();
-        NativeImage image = new NativeImage(width, height, false);
+    private static SpriteContents createSprite(ResourceLocation id, GeneratedPlasticTexture generated, @Nullable MagneticOverlay overlay) {
+        NativeImage image = new NativeImage(generated.layout().atlasWidth(), generated.layout().atlasHeight(), false);
         try {
-            for (int y = 0; y < height; y++) {
-                for (int x = 0; x < width; x++) {
-                    image.setPixelRGBA(x, y, swapRedBlue(generated.argbAt(x, y)));
-                }
-            }
-            return new SpriteContents(id, new FrameSize(width, height), image, ResourceMetadata.EMPTY);
-        } catch (RuntimeException exception) {
+            writePixels(image, 0, generated, overlay);
+            return new SpriteContents(id, new FrameSize(image.getWidth(), image.getHeight()), image, ResourceMetadata.EMPTY);
+        } catch (RuntimeException | Error failure) {
             image.close();
-            throw exception;
+            throw failure;
+        }
+    }
+
+    /** 普通精灵和独立纹理从首行开始，多色动态图集只更新对应颜色的区域。 */
+    static void writePixels(NativeImage image, int baseY, GeneratedPlasticTexture generated, @Nullable MagneticOverlay overlay) {
+        for (int y = 0; y < generated.layout().atlasHeight(); y++) {
+            for (int x = 0; x < generated.layout().atlasWidth(); x++) {
+                image.setPixelRGBA(x, baseY + y, swapRedBlue(generated.argbAt(x, y)));
+            }
+        }
+        if (overlay != null) {
+            overlay.apply(image, generated, baseY);
         }
     }
 

@@ -94,6 +94,7 @@ public final class PlasticEntityRenderHelper {
                 packedLight,
                 0xFFFFFFFF,
                 isTransparent(universal),
+                universal.isMagnetized(),
                 universal
             );
             finishStickers(entity, pose, buffers, packedLight, sorted);
@@ -175,7 +176,8 @@ public final class PlasticEntityRenderHelper {
                 universal.getMoldedData().orElseThrow(),
                 pose,
                 buffers,
-                valid
+                valid,
+                universal.isMagnetized()
             );
             return;
         }
