@@ -14,6 +14,7 @@ import dev.anvilcraft.plasticraft.item.CreativeColorVariantItem;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticSurfaceAdapter.AdaptedSurfaces;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -48,14 +49,17 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
      *
      * <p>只有真正被请求到的颜色才会生成并上传对应行，避免首次见到新形状时付出十六倍的生成开销。</p>
      */
-    public synchronized MoldedTextureRef textureRef(MoldedPlasticData data) {
-        String shapeHash = data.shapeHash();
-        FluidStack melt = data.materialView();
+    public MoldedTextureRef textureRef(MoldedPlasticData data) {
+        return this.textureRef(data.materialView(), data.textureSurfaces());
+    }
+
+    synchronized MoldedTextureRef textureRef(FluidStack melt, AdaptedSurfaces geometry) {
+        String shapeHash = geometry.shapeHash();
         DyeColor color = PlasticMeltColor.get(melt);
         PlasticMaterial resolved = PlasticMaterial.fromMeltOrNull(melt);
         PlasticMaterial material = resolved == null ? PlasticMaterial.UNIVERSAL : resolved;
         ResourceInputs currentResources = this.loadResources(material);
-        PlasticTextureLayout layout = data.textureLayout();
+        PlasticTextureLayout layout = geometry.textureLayout();
         AtlasKey key = new AtlasKey(
             shapeHash,
             material,
@@ -72,7 +76,7 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
                 .computeIfAbsent(key, ignored -> new HashMap<>())
                 .computeIfAbsent(color, ignored -> this.createOversizedTexture(
                     shapeHash,
-                    data.plasticSurfaces(),
+                    geometry.surfaces(),
                     color,
                     material,
                     currentResources,
@@ -90,7 +94,7 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
         if (!atlas.hasRow(paletteRow)) {
             atlas.fillRow(paletteRow, () -> this.generate(
                 shapeHash,
-                data.plasticSurfaces(),
+                geometry.surfaces(),
                 material,
                 currentResources,
                 paletteRow

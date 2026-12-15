@@ -9,6 +9,8 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticSurfaceAdapter;
 import net.minecraft.client.renderer.FaceInfo;
 import net.minecraft.core.Direction;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
@@ -51,6 +53,28 @@ class MoldedPlasticTextureTest {
                 assertEquals(region.y() + v, vertices[offset + 7] * layout.atlasHeight());
             }
         }
+    }
+
+    @Test
+    void outletUsesItsOwnDimensionsAndFacesOutwards() {
+        var bounds = new AABB(0, 0, 0, 7.5 / 16, 5d / 16, 3d / 16);
+        var outlet = MoldedPlasticMeshRenderer.outletSurfaces(bounds);
+        assertEquals(outlet.shapeHash(), MoldedPlasticMeshRenderer.outletSurfaces(bounds.move(1, 3, -2)).shapeHash());
+        assertEquals(List.of(15, 15, 24, 24, 40, 40),
+            outlet.surfaces().stream().map(face -> face.pixelWidth() * face.pixelHeight()).sorted().toList());
+        var vertices = MoldedPlasticMeshRenderer.PreparedMesh.createVertices(outlet.surfaces(), outlet.textureLayout(), false);
+        for (int i = 0; i < vertices.length; i += STRIDE * 4) {
+            Vec3 a = position(vertices, i);
+            Vec3 b = position(vertices, i + STRIDE);
+            Vec3 c = position(vertices, i + 2 * STRIDE);
+            Vec3 normal = b.subtract(a).cross(c.subtract(a)).normalize();
+            assertTrue(normal.dot(a.subtract(bounds.getCenter())) > 0);
+            assertEquals(1, normal.dot(new Vec3(vertices[i + 3], vertices[i + 4], vertices[i + 5])), 1e-6);
+        }
+    }
+
+    private static Vec3 position(float[] vertices, int offset) {
+        return new Vec3(vertices[offset], vertices[offset + 1], vertices[offset + 2]);
     }
 
     @Test

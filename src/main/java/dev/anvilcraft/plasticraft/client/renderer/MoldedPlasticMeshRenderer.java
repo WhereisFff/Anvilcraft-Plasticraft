@@ -1,5 +1,7 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.plasticraft.api.texture.PlasticSurface;
@@ -10,10 +12,14 @@ import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexFace;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexHull;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticSurfaceAdapter;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticSurfaceAdapter.AdaptedSurfaces;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTankFluidGeometry;
 import dev.dubhe.anvilcraft.util.LiquidEnchantmentClientFluidTypeExtension;
+import net.minecraft.client.renderer.FaceInfo;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -31,6 +37,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -159,9 +166,11 @@ public final class MoldedPlasticMeshRenderer {
         int packedLight,
         boolean translucent
     ) {
-        if (!localDirection.getAxis().isHorizontal()) return;
-        OutletGeometry outlet = OutletGeometry.create(data, localDirection);
-        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data);
+        if (!localDirection.getAxis().isHorizontal()) {
+            return;
+        }
+        OutletGeometry outlet = OutletGeometry.get(data, localDirection);
+        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data.materialView(), outlet.geometry);
         RenderType renderType = translucent
             ? ClearPlasticRenderTypes.molded(textureRef.texture())
             : RenderTypes.entityCutout(textureRef.texture());
@@ -184,9 +193,11 @@ public final class MoldedPlasticMeshRenderer {
         PlasticVertexSource buffers,
         boolean valid
     ) {
-        if (!localDirection.getAxis().isHorizontal()) return;
-        OutletGeometry outlet = OutletGeometry.create(data, localDirection);
-        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data);
+        if (!localDirection.getAxis().isHorizontal()) {
+            return;
+        }
+        OutletGeometry outlet = OutletGeometry.get(data, localDirection);
+        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data.materialView(), outlet.geometry);
         RenderType renderType = PlasticPreviewRenderTypes.moldedPreview(textureRef.texture());
         renderMesh(
             outlet.vertices,
@@ -202,7 +213,7 @@ public final class MoldedPlasticMeshRenderer {
     /** 物品渲染缩放时把出料口伸出外壳的部分也纳入包围盒。 */
     public static AABB cauldronOutletBounds(MoldedPlasticData data, Direction localDirection) {
         return localDirection.getAxis().isHorizontal()
-            ? OutletGeometry.create(data, localDirection).bounds
+            ? OutletGeometry.bounds(data, localDirection)
             : data.surfaceBounds();
     }
 
@@ -458,76 +469,50 @@ public final class MoldedPlasticMeshRenderer {
         }
     }
 
-    private static int putOutletVertex(
-        float[] target,
-        int offset,
-        double x,
-        double y,
-        double z,
-        float normalX,
-        float normalY,
-        float normalZ,
-        float u,
-        float v
-    ) {
-        target[offset] = (float) x;
-        target[offset + 1] = (float) y;
-        target[offset + 2] = (float) z;
-        target[offset + 3] = normalX;
-        target[offset + 4] = normalY;
-        target[offset + 5] = normalZ;
-        target[offset + 6] = u;
-        target[offset + 7] = v;
-        return offset + VERTEX_STRIDE;
+    static AdaptedSurfaces outletSurfaces(AABB bounds) {
+        // 在局部原点展开出料口，使同尺寸部件共享图集，顶点绕序与原版方块一致。
+        Vector3f min = new Vector3f();
+        Vector3f max = new Vector3f((float) bounds.getXsize(), (float) bounds.getYsize(), (float) bounds.getZsize())
+            .mul(PIXELS_PER_BLOCK);
+        List<MoldingQuad> faces = new ArrayList<>(6);
+        for (Direction direction : Direction.values()) {
+            FaceInfo face = FaceInfo.fromFacing(direction);
+            faces.add(new MoldingQuad(
+                corner(face, 0, min, max), corner(face, 1, min, max), corner(face, 2, min, max), corner(face, 3, min, max),
+                new MoldingVec3(direction.getStepX(), direction.getStepY(), direction.getStepZ()), false
+            ));
+        }
+        return MoldedPlasticSurfaceAdapter.adaptWithLayout(faces);
     }
 
-    private static int putOutletQuad(
-        float[] target,
-        int offset,
-        double firstX,
-        double firstY,
-        double firstZ,
-        double secondX,
-        double secondY,
-        double secondZ,
-        double thirdX,
-        double thirdY,
-        double thirdZ,
-        double fourthX,
-        double fourthY,
-        double fourthZ,
-        float normalX,
-        float normalY,
-        float normalZ,
-        float u0,
-        float v0,
-        float u1,
-        float v1
-    ) {
-        offset = putOutletVertex(
-            target, offset, firstX, firstY, firstZ, normalX, normalY, normalZ, u0, v0
-        );
-        offset = putOutletVertex(
-            target, offset, fourthX, fourthY, fourthZ, normalX, normalY, normalZ, u1, v0
-        );
-        offset = putOutletVertex(
-            target, offset, thirdX, thirdY, thirdZ, normalX, normalY, normalZ, u1, v1
-        );
-        return putOutletVertex(
-            target, offset, secondX, secondY, secondZ, normalX, normalY, normalZ, u0, v1
-        );
+    private static MoldingVec3 corner(FaceInfo face, int index, Vector3f min, Vector3f max) {
+        Vector3f position = face.getVertexInfo(index).select(min, max);
+        return new MoldingVec3(position.x, position.y, position.z);
     }
 
     private static final class OutletGeometry {
-        private final AABB bounds;
+        private static final Cache<AABB, OutletGeometry> CACHE = CacheBuilder.newBuilder()
+            .maximumSize(PREPARED_MESH_CACHE_LIMIT)
+            .build();
+
+        private final AdaptedSurfaces geometry;
         private final float[] vertices;
 
-        private OutletGeometry(AABB bounds, float[] vertices) {
-            this.bounds = bounds;
-            this.vertices = vertices;
+        private OutletGeometry(AABB bounds) {
+            this.geometry = outletSurfaces(bounds);
+            this.vertices = PreparedMesh.createVertices(this.geometry.surfaces(), this.geometry.textureLayout(), false);
+            for (int i = 0; i < this.vertices.length; i += VERTEX_STRIDE) {
+                this.vertices[i] += (float) bounds.minX;
+                this.vertices[i + 1] += (float) bounds.minY;
+                this.vertices[i + 2] += (float) bounds.minZ;
+            }
         }
 
-        private static OutletGeometry create(MoldedPlasticData data, Direction direction) {
+        private static OutletGeometry get(MoldedPlasticData data, Direction direction) {
+            return CACHE.asMap().computeIfAbsent(bounds(data, direction), OutletGeometry::new);
+        }
+
+        private static AABB bounds(MoldedPlasticData data, Direction direction) {
             AABB shell = data.surfaceBounds();
             AABB cavity = data.cavityBounds().orElse(shell);
             boolean alongZ = direction.getAxis() == Direction.Axis.Z;
@@ -567,7 +552,7 @@ public final class MoldedPlasticMeshRenderer {
                 OUTLET_MAXIMUM_EXTENSION,
                 Math.max(OUTLET_MINIMUM_EXTENSION, Math.min(width, height) * 0.25D)
             );
-            AABB bounds = createBounds(
+            return createBounds(
                 shell,
                 cavity,
                 direction,
@@ -578,7 +563,6 @@ public final class MoldedPlasticMeshRenderer {
                 innerInset,
                 extension
             );
-            return new OutletGeometry(bounds, createVertices(bounds, data.textureLayout()));
         }
 
         private static double scaledDimension(double span, double ratio, double minimum, double maximum) {
@@ -643,79 +627,6 @@ public final class MoldedPlasticMeshRenderer {
                 default -> throw new IllegalArgumentException("Cauldron outlet must be horizontal");
             };
         }
-
-        private static float[] createVertices(AABB bounds, PlasticTextureLayout layout) {
-            PlasticTextureLayout.UvRegion region = largestRegion(layout);
-            float u0 = region.x() / (float) layout.atlasWidth();
-            float v0 = region.y() / (float) layout.atlasHeight();
-            float u1 = (region.x() + region.width()) / (float) layout.atlasWidth();
-            float v1 = (region.y() + region.height()) / (float) layout.atlasHeight();
-            float[] vertices = new float[6 * 4 * VERTEX_STRIDE];
-            int offset = 0;
-            offset = putOutletQuad(
-                vertices, offset,
-                bounds.minX, bounds.minY, bounds.maxZ,
-                bounds.minX, bounds.minY, bounds.minZ,
-                bounds.maxX, bounds.minY, bounds.minZ,
-                bounds.maxX, bounds.minY, bounds.maxZ,
-                0.0F, -1.0F, 0.0F, u0, v0, u1, v1
-            );
-            offset = putOutletQuad(
-                vertices, offset,
-                bounds.minX, bounds.maxY, bounds.minZ,
-                bounds.minX, bounds.maxY, bounds.maxZ,
-                bounds.maxX, bounds.maxY, bounds.maxZ,
-                bounds.maxX, bounds.maxY, bounds.minZ,
-                0.0F, 1.0F, 0.0F, u0, v0, u1, v1
-            );
-            offset = putOutletQuad(
-                vertices, offset,
-                bounds.minX, bounds.minY, bounds.minZ,
-                bounds.minX, bounds.maxY, bounds.minZ,
-                bounds.maxX, bounds.maxY, bounds.minZ,
-                bounds.maxX, bounds.minY, bounds.minZ,
-                0.0F, 0.0F, -1.0F, u0, v0, u1, v1
-            );
-            offset = putOutletQuad(
-                vertices, offset,
-                bounds.minX, bounds.minY, bounds.maxZ,
-                bounds.maxX, bounds.minY, bounds.maxZ,
-                bounds.maxX, bounds.maxY, bounds.maxZ,
-                bounds.minX, bounds.maxY, bounds.maxZ,
-                0.0F, 0.0F, 1.0F, u0, v0, u1, v1
-            );
-            offset = putOutletQuad(
-                vertices, offset,
-                bounds.minX, bounds.minY, bounds.minZ,
-                bounds.minX, bounds.minY, bounds.maxZ,
-                bounds.minX, bounds.maxY, bounds.maxZ,
-                bounds.minX, bounds.maxY, bounds.minZ,
-                -1.0F, 0.0F, 0.0F, u0, v0, u1, v1
-            );
-            putOutletQuad(
-                vertices, offset,
-                bounds.maxX, bounds.minY, bounds.maxZ,
-                bounds.maxX, bounds.minY, bounds.minZ,
-                bounds.maxX, bounds.maxY, bounds.minZ,
-                bounds.maxX, bounds.maxY, bounds.maxZ,
-                1.0F, 0.0F, 0.0F, u0, v0, u1, v1
-            );
-            return vertices;
-        }
-
-        private static PlasticTextureLayout.UvRegion largestRegion(PlasticTextureLayout layout) {
-            PlasticTextureLayout.UvRegion selected = null;
-            long largestArea = Long.MIN_VALUE;
-            for (PlasticTextureLayout.UvRegion region : layout.regions().values()) {
-                long area = (long) region.width() * region.height();
-                if (area > largestArea) {
-                    selected = region;
-                    largestArea = area;
-                }
-            }
-            if (selected == null) throw new IllegalStateException("Molded plastic texture layout is empty");
-            return selected;
-        }
     }
 
     private static PreparedMesh preparedMesh(MoldedPlasticData data) {
@@ -741,11 +652,10 @@ public final class MoldedPlasticMeshRenderer {
         }
 
         private static PreparedMesh create(MoldedPlasticData data) {
-            List<PlasticSurface> surfaces = data.plasticSurfaces();
-            PlasticTextureLayout layout = data.textureLayout();
+            AdaptedSurfaces geometry = data.textureSurfaces();
             return new PreparedMesh(
-                createVertices(surfaces, layout, false),
-                createVertices(surfaces, layout, true)
+                createVertices(geometry.surfaces(), geometry.textureLayout(), false),
+                createVertices(geometry.surfaces(), geometry.textureLayout(), true)
             );
         }
 

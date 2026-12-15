@@ -5,7 +5,6 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.anvilcraft.plasticraft.api.texture.PlasticSurface;
-import dev.anvilcraft.plasticraft.api.texture.PlasticTextureInput;
 import dev.anvilcraft.plasticraft.api.texture.PlasticTextureLayout;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
@@ -547,16 +546,21 @@ public record MoldedPlasticData(
         return zeroThicknessQuads(this.surfaceMesh);
     }
 
+    /** 一次取得渲染所需的表面、布局和缓存标识。 */
+    public MoldedPlasticSurfaceAdapter.AdaptedSurfaces textureSurfaces() {
+        return this.derivedData().textureSurfaces;
+    }
+
     public List<PlasticSurface> plasticSurfaces() {
-        return this.derivedData().plasticSurfaces;
+        return this.textureSurfaces().surfaces();
     }
 
     public String shapeHash() {
-        return this.derivedData().shapeHash;
+        return this.textureSurfaces().shapeHash();
     }
 
     public PlasticTextureLayout textureLayout() {
-        return this.derivedData().textureLayout;
+        return this.textureSurfaces().textureLayout();
     }
 
     public PlasticEntityGeometry geometry() {
@@ -855,20 +859,13 @@ public record MoldedPlasticData(
     }
 
     private record DerivedData(
-        List<PlasticSurface> plasticSurfaces,
-        PlasticTextureLayout textureLayout,
-        String shapeHash,
+        MoldedPlasticSurfaceAdapter.AdaptedSurfaces textureSurfaces,
         AABB surfaceBounds,
         Set<MoldingBarrierFace> barrierFaces
     ) {
         private static DerivedData create(List<MoldingQuad> surfaceMesh) {
-            MoldedPlasticSurfaceAdapter.AdaptedSurfaces adapted =
-                MoldedPlasticSurfaceAdapter.adaptWithLayout(surfaceMesh);
-            List<PlasticSurface> surfaces = adapted.surfaces();
             return new DerivedData(
-                surfaces,
-                adapted.textureLayout(),
-                PlasticTextureInput.computeShapeHash(surfaces),
+                MoldedPlasticSurfaceAdapter.adaptWithLayout(surfaceMesh),
                 createSurfaceBounds(surfaceMesh),
                 MoldingModelBaker.barrierFacesFromZeroThickness(
                     surfaceMesh.stream().filter(MoldingQuad::doubleSided).toList()

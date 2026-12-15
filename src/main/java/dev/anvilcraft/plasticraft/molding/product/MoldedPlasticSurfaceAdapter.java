@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.molding.product;
 
 import dev.anvilcraft.plasticraft.api.texture.PlasticSurface;
 import dev.anvilcraft.plasticraft.api.texture.PlasticTextureGenerator;
+import dev.anvilcraft.plasticraft.api.texture.PlasticTextureInput;
 import dev.anvilcraft.plasticraft.api.texture.PlasticTextureLayout;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexFace;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
@@ -142,7 +143,12 @@ public final class MoldedPlasticSurfaceAdapter {
         return new PlasticSurface.Point(value.x(), value.y(), value.z());
     }
 
-    public record AdaptedSurfaces(List<PlasticSurface> surfaces, PlasticTextureLayout textureLayout) {
+    /** 让制品和附属部件共用一份不可变的表面、图集布局与缓存标识。 */
+    public record AdaptedSurfaces(List<PlasticSurface> surfaces, PlasticTextureLayout textureLayout, String shapeHash) {
+        public AdaptedSurfaces(List<PlasticSurface> surfaces, PlasticTextureLayout textureLayout) {
+            this(surfaces, textureLayout, PlasticTextureInput.computeShapeHash(surfaces));
+        }
+
         public AdaptedSurfaces {
             surfaces = List.copyOf(surfaces);
         }
