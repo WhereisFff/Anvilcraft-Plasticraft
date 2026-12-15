@@ -16,7 +16,7 @@ import java.util.Set;
  * 全部量化到统一的 0 至 15 灰度空间，再由指定色板行着色。</p>
  */
 public final class PlasticTextureGenerator {
-    public static final int VERSION = 8;
+    public static final int VERSION = 9;
 
     private static final int PADDING = 1;
     public static final int MAX_ATLAS_SIZE = 4096;
@@ -30,39 +30,23 @@ public final class PlasticTextureGenerator {
         PlasticBaseTextureSet bases,
         PlasticColorPalette palette
     ) {
-        if (input.generatorVersion() != VERSION) {
-            throw new IllegalArgumentException("Unsupported plastic texture generator version: " + input.generatorVersion());
-        }
-        if (input.paletteRow() >= palette.rows()) {
-            throw new IllegalArgumentException("Plastic palette row is unavailable: " + input.paletteRow());
-        }
-
-        PlasticTextureLayout layout = layout(input.surfaces());
-        int pixelCount = layout.atlasWidth() * layout.atlasHeight();
-        int[] colors = new int[pixelCount];
-        byte[] grayscale = new byte[pixelCount];
-        Arrays.fill(grayscale, (byte) -1);
-
-        Map<String, PlasticSurface> surfacesById = new LinkedHashMap<>();
-        canonicalSurfaces(input.surfaces()).forEach(surface -> surfacesById.put(surface.id(), surface));
-        for (Map.Entry<String, PlasticTextureLayout.UvRegion> entry : layout.regions().entrySet()) {
-            PlasticSurface surface = surfacesById.get(entry.getKey());
-            PlasticTextureLayout.UvRegion region = entry.getValue();
-            renderSurface(bases, palette, input.paletteRow(), surface, region, layout, colors, grayscale);
-        }
-        return new GeneratedPlasticTexture(layout, colors, grayscale);
+        return generate(input, bases, palette, false);
     }
 
-    /**
-     * 生成带有色板色相的半透明玻璃纹理。
-     *
-     * <p>色板只决定染色玻璃的色相和明暗，基础贴图仍决定边缘高光、凹槽和遮蔽；
-     * 生成结果保留透明通道，避免把透明塑料退化成不透明的彩色塑料。</p>
-     */
+    /** 透明表面的反光与透光率由基础图决定，阴影只改变染色后的亮度。 */
     public static GeneratedPlasticTexture generateTransparent(
         PlasticTextureInput input,
         PlasticBaseTextureSet bases,
         PlasticColorPalette palette
+    ) {
+        return generate(input, bases, palette, true);
+    }
+
+    private static GeneratedPlasticTexture generate(
+        PlasticTextureInput input,
+        PlasticBaseTextureSet bases,
+        PlasticColorPalette palette,
+        boolean transparent
     ) {
         if (input.generatorVersion() != VERSION) {
             throw new IllegalArgumentException("Unsupported plastic texture generator version: " + input.generatorVersion());
@@ -70,26 +54,47 @@ public final class PlasticTextureGenerator {
         if (input.paletteRow() >= palette.rows()) {
             throw new IllegalArgumentException("Plastic palette row is unavailable: " + input.paletteRow());
         }
+
         PlasticTextureLayout layout = layout(input.surfaces());
         int pixelCount = layout.atlasWidth() * layout.atlasHeight();
         int[] colors = new int[pixelCount];
         byte[] grayscale = new byte[pixelCount];
         Arrays.fill(grayscale, (byte) -1);
-        Map<String, PlasticSurface> surfacesById = new LinkedHashMap<>();
-        canonicalSurfaces(input.surfaces()).forEach(surface -> surfacesById.put(surface.id(), surface));
-        for (Map.Entry<String, PlasticTextureLayout.UvRegion> entry : layout.regions().entrySet()) {
-            PlasticSurface surface = surfacesById.get(entry.getKey());
-            PlasticTextureLayout.UvRegion region = entry.getValue();
-            renderTransparentSurface(
-                bases,
-                palette,
-                input.paletteRow(),
-                surface,
-                region,
-                layout,
-                colors,
-                grayscale
-            );
+        int stride = layout.atlasWidth();
+        int[] tones = new int[PlasticGrayscaleImage.MAX_LEVELS];
+        int previousShade = -1;
+        for (PlasticSurface surface : input.surfaces()) {
+            PlasticTextureLayout.UvRegion region = layout.regions().get(surface.id());
+            PlasticGrayscaleImage base = bases.select(region.width(), region.height());
+            int shade = surface.grooveShade() + surface.ambientOcclusionShade();
+            if (shade != previousShade) {
+                for (int raw = 0; raw < tones.length; raw++) {
+                    int color = palette.colorAt(input.paletteRow(), Math.max(0, raw - shade));
+                    tones[raw] = transparent ? transparentColor(color, raw) : color;
+                }
+                previousShade = shade;
+            }
+            for (int y = 0; y < region.height(); y++) {
+                int start = (region.y() + y) * stride + region.x();
+                for (int x = 0; x < region.width(); x++) {
+                    int raw = base.normalizedLevelAtResampled(x, y, region.width(), region.height());
+                    colors[start + x] = tones[raw];
+                    grayscale[start + x] = (byte) Math.max(0, raw - shade);
+                }
+                int end = start + region.width() - 1;
+                colors[start - 1] = colors[start];
+                colors[end + 1] = colors[end];
+                grayscale[start - 1] = grayscale[start];
+                grayscale[end + 1] = grayscale[end];
+            }
+            // 复制包含左右边距的整行，四角的采样与相邻表面隔开。
+            int top = region.y() * stride + region.x() - PADDING;
+            int bottom = top + (region.height() - 1) * stride;
+            int rowSize = region.width() + PADDING * 2;
+            System.arraycopy(colors, top, colors, top - stride, rowSize);
+            System.arraycopy(colors, bottom, colors, bottom + stride, rowSize);
+            System.arraycopy(grayscale, top, grayscale, top - stride, rowSize);
+            System.arraycopy(grayscale, bottom, grayscale, bottom + stride, rowSize);
         }
         return new GeneratedPlasticTexture(layout, colors, grayscale);
     }
@@ -164,95 +169,18 @@ public final class PlasticTextureGenerator {
         return new GeneratedPlasticTexture(layout, colors, grayscale);
     }
 
-    private static void renderSurface(
-        PlasticBaseTextureSet bases,
-        PlasticColorPalette palette,
-        int paletteRow,
-        PlasticSurface surface,
-        PlasticTextureLayout.UvRegion region,
-        PlasticTextureLayout layout,
-        int[] colors,
-        byte[] grayscale
-    ) {
-        PlasticGrayscaleImage base = bases.select(surface.pixelWidth(), surface.pixelHeight());
-        // 连同一纹素边距一起生成并复制边缘颜色，降低图集 mipmap 采样串色。
-        for (int paddedY = -PADDING; paddedY < region.height() + PADDING; paddedY++) {
-            for (int paddedX = -PADDING; paddedX < region.width() + PADDING; paddedX++) {
-                int localX = Math.clamp(paddedX, 0, region.width() - 1);
-                int localY = Math.clamp(paddedY, 0, region.height() - 1);
-                int level = quantizedLevel(base, surface, localX, localY);
-                int atlasX = region.x() + paddedX;
-                int atlasY = region.y() + paddedY;
-                int index = atlasY * layout.atlasWidth() + atlasX;
-                colors[index] = palette.colorAt(paletteRow, level);
-                grayscale[index] = (byte) level;
-            }
-        }
-    }
-
-    private static void renderTransparentSurface(
-        PlasticBaseTextureSet bases,
-        PlasticColorPalette palette,
-        int paletteRow,
-        PlasticSurface surface,
-        PlasticTextureLayout.UvRegion region,
-        PlasticTextureLayout layout,
-        int[] colors,
-        byte[] grayscale
-    ) {
-        PlasticGrayscaleImage base = bases.select(surface.pixelWidth(), surface.pixelHeight());
-        for (int paddedY = -PADDING; paddedY < region.height() + PADDING; paddedY++) {
-            for (int paddedX = -PADDING; paddedX < region.width() + PADDING; paddedX++) {
-                int localX = Math.clamp(paddedX, 0, region.width() - 1);
-                int localY = Math.clamp(paddedY, 0, region.height() - 1);
-                int level = quantizedLevel(base, surface, localX, localY);
-                int atlasX = region.x() + paddedX;
-                int atlasY = region.y() + paddedY;
-                int index = atlasY * layout.atlasWidth() + atlasX;
-                colors[index] = transparentColor(palette.colorAt(paletteRow, level), level);
-                grayscale[index] = (byte) level;
-            }
-        }
-    }
-
     private static int transparentColor(int paletteColor, int level) {
-        int dyeWeight = 96 + level * 8;
+        // 高光混入白色，主体保留染料色相，避免多层透明面合成后呈现同一片灰白。
+        int dyeWeight = 224 - Math.max(0, level - 11) * 12;
         int red = blend(255, paletteColor >> 16 & 0xFF, dyeWeight);
         int green = blend(255, paletteColor >> 8 & 0xFF, dyeWeight);
         int blue = blend(255, paletteColor & 0xFF, dyeWeight);
-        // 低灰度像素承担玻璃反光，高灰度像素承担染色色阶；两者叠加后仍保留轮廓高光。
-        int reflection = Math.max(0, 12 - level) * 2;
-        red = Math.min(255, red + reflection);
-        green = Math.min(255, green + reflection);
-        blue = Math.min(255, blue + reflection);
-        // 原版白色染色玻璃主体 alpha 为 102、边框最高为 163；最高灰阶正是本纹理的边框与高光。
-        int alpha = Math.clamp(102 + (level - 12) * 20, 62, 163);
+        int alpha = 56 + Math.max(0, level - 9) * 17;
         return alpha << 24 | red << 16 | green << 8 | blue;
     }
 
     private static int blend(int first, int second, int secondWeight) {
         return (first * (255 - secondWeight) + second * secondWeight + 127) / 255;
-    }
-
-    private static int quantizedLevel(
-        PlasticGrayscaleImage base,
-        PlasticSurface surface,
-        int localX,
-        int localY
-    ) {
-        // 每张表面独立映射完整的对应规格基础图，不能直接裁掉矩形短边所需的边框。
-        int baseLevel = base.normalizedLevelAtResampled(
-            localX,
-            localY,
-            surface.pixelWidth(),
-            surface.pixelHeight()
-        );
-        // 四边和四角的定向明暗完全由基础图控制，避免再次统一增亮后丢失转角层次。
-        return Math.clamp(
-            baseLevel - surface.grooveShade() - surface.ambientOcclusionShade(),
-            0,
-            PlasticGrayscaleImage.MAX_LEVELS - 1
-        );
     }
 
     private static List<PlasticSurface> canonicalSurfaces(List<PlasticSurface> surfaces) {
