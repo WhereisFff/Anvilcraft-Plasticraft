@@ -23,3 +23,7 @@ Keep a solid rectangle at least 12×12 pixels on the bottom. Connect all three s
 Drop the anvil base first. It can process several blocks under its footprint at once. A flat base of at least 40×40 pixels also works as a giant anvil for multiblock crafting.
 
 To keep an ore block intact, put it on a stonecutter and drop an [engineering plastic](../003_plastic/010_processing.md) anvil on it. A heat-resistant anvil smelts eligible drops instead.
+
+## Use an anvil in your inventory
+
+Right-click a plastic anvil in your inventory to rename, repair or combine items. Move items between the anvil and your inventory, or Shift-click the result to send it to your inventory. Closing the window returns any remaining inputs.

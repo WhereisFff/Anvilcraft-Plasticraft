@@ -20,6 +20,12 @@ Use [casting](../004_molding/020_casting.md). Enter `-16, 0, 0` for position and
 
 Comparators, redstone torches, pressure plates, pulse generators and item detectors fit too.
 
+## Configure components in your inventory
+
+Right-click a tray in your inventory to adjust pulse generators, advanced comparators and item detectors. A single configurable component opens directly. With several, each settings window connects to its mounting point in a preview of the tray.
+
+Drag the preview to move the group, or drag one window on its own. Right-click a connection point to close that window and click the point again to reopen it. The tray keeps the settings when you place it back in the world.
+
 <tip>
 For a plastic block that conducts redstone, make a 16×16×16 cube from universal, engineering or heat-resistant plastic. Clear and elastic plastic do not conduct.
 </tip>

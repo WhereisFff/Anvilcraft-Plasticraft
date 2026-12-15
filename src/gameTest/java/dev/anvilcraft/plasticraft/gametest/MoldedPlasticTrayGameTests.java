@@ -1,7 +1,5 @@
 package dev.anvilcraft.plasticraft.gametest;
 
-import net.minecraft.world.level.block.LiquidBlock;
-import io.netty.buffer.Unpooled;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
@@ -15,6 +13,7 @@ import dev.anvilcraft.plasticraft.init.PlasticraftMenuTypes;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
+import dev.anvilcraft.plasticraft.inventory.InventoryWindowSession;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingTrayShapeAnalysis;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingTrayShapeAnalyzer;
@@ -32,12 +31,16 @@ import dev.anvilcraft.plasticraft.molding.type.MoldingProductPreview;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.molding.type.MoldingTrayIconModel;
 import dev.anvilcraft.plasticraft.molding.type.MoldingTypeValidation;
+import dev.anvilcraft.plasticraft.network.InventoryTrayEdit;
 import dev.dubhe.anvilcraft.block.AdvancedComparatorBlock;
 import dev.dubhe.anvilcraft.block.entity.ItemDetectorBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.PulseGeneratorBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.AdvancedComparatorBlockEntity;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.inventory.ItemDetectorMenu;
+import dev.dubhe.anvilcraft.network.AdvancedComparatorUpdatePacket;
+import dev.dubhe.anvilcraft.network.PulseGeneratorUpdatePacket;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
@@ -63,6 +66,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ComparatorBlock;
 import net.minecraft.world.level.block.ComposterBlock;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -84,6 +88,58 @@ import java.util.Optional;
 /** 支架扫描、承载元件和移动红石端口的服务端回归测试。 */
 public final class MoldedPlasticTrayGameTests {
     private MoldedPlasticTrayGameTests() {
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "背包支架逐格保存脉冲、比较器和探测器设置，拒绝错格、错类型、过期及替换来源的编辑")
+    static void inventoryTraySettings(ExtendedGameTestHelper helper) {
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var data = manufactureTray(trayModel(List.of(cube("Body", 0, 0, 0, 48, 4, 48))));
+        var tray = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
+        MoldedPlasticData.set(tray, data);
+        player.getInventory().setItem(9, tray);
+        check(InventoryWindowSession.open(player, 0, 9) == 0, "空支架不应拦截背包点击");
+        var contents = data.contents().withTrayComponent(MoldedTrayCell.fromIndex(0), Optional.of(pulseGenerator(10, 3)))
+            .withTrayComponent(MoldedTrayCell.fromIndex(1), Optional.of(pulseGenerator(12, 4)))
+            .withTrayComponent(MoldedTrayCell.CENTER, Optional.of(new MoldedTrayComponent(
+                ModBlocks.ADVANCED_COMPARATOR.asStack(), ModBlocks.ADVANCED_COMPARATOR.getDefaultState(), new CompoundTag(), 0, List.of())))
+            .withTrayComponent(MoldedTrayCell.fromIndex(8), Optional.of(new MoldedTrayComponent(
+                ModBlocks.ITEM_DETECTOR.asStack(), ModBlocks.ITEM_DETECTOR.getDefaultState(), new CompoundTag(), 0, List.of())));
+        MoldedPlasticData.set(tray, data.withContents(contents));
+        long id = InventoryWindowSession.open(player, 0, 9);
+        var pulse = new InventoryTrayEdit.Pulse(new PulseGeneratorUpdatePacket((byte) 2, true, 135, 7));
+        check(!InventoryWindowSession.editTray(player, new InventoryTrayEdit(id, 4, pulse))
+            && !InventoryWindowSession.editTray(player, new InventoryTrayEdit(id, 9, pulse)), "错误类型或越界元件仍接受了脉冲设置");
+        var edit = new InventoryTrayEdit(id, 0, pulse);
+        check(InventoryWindowSession.editTray(player, edit), "背包脉冲配置未保存");
+        check(InventoryWindowSession.editTray(player, new InventoryTrayEdit(id, 4, new InventoryTrayEdit.Comparator(
+            new AdvancedComparatorUpdatePacket((byte) 1, true, false, 13, 6, 12, 3)))), "背包比较器配置未保存");
+        check(InventoryWindowSession.editTray(player, new InventoryTrayEdit(id, 8, new InventoryTrayEdit.Detector(
+            5, ItemDetectorBlockEntity.Mode.ALL, ItemDetectorBlockEntity.OutputMode.INVERSE))), "背包探测器配置未保存");
+        var sample = new ItemStack(Items.GOLD_INGOT, 9);
+        player.containerMenu.setCarried(sample);
+        check(InventoryWindowSession.editTray(player, new InventoryTrayEdit(id, 8, new InventoryTrayEdit.Filter(3, sample)))
+            && sample.getCount() == 9, "探测器设置过滤样本时消耗了物品");
+        InventoryWindowSession.close(player, id);
+        check(!InventoryWindowSession.editTray(player, edit), "关闭后旧支架设置仍生效");
+        var updated = MoldedPlasticData.get(tray).orElseThrow();
+        var placed = createTray(helper, new BlockPos(3, 2, 3), PlasticEntityOrientation.DEFAULT, Vec3.ZERO, updated);
+        var first = (PulseGeneratorBlockEntity) placed.plasticraft$getTrayBlockEntity(MoldedTrayCell.fromIndex(0));
+        var second = (PulseGeneratorBlockEntity) placed.plasticraft$getTrayBlockEntity(MoldedTrayCell.fromIndex(1));
+        check(first.getWaitingTime() == 135 && first.getSignalDuration() == 7 && first.isOutputInvert()
+            && first.getStartMode() == PulseGeneratorBlockEntity.Mode.LOOP && second.getWaitingTime() == 12, "同类元件的设置发生串写");
+        var comparator = (AdvancedComparatorBlockEntity) placed.plasticraft$getTrayBlockEntity(MoldedTrayCell.CENTER);
+        check(comparator.getLowLimit() == 6 && comparator.getHighLimit() == 13 && comparator.getHighOutput() == 12
+            && comparator.getLowOutput() == 3 && comparator.isOutputInvert(), "放置后未恢复比较器设置");
+        var detector = (ItemDetectorBlockEntity) placed.plasticraft$getTrayBlockEntity(MoldedTrayCell.fromIndex(8));
+        check(detector.getRange() == 5 && detector.getOutputMode() == ItemDetectorBlockEntity.OutputMode.INVERSE
+            && detector.getFilterMode() == ItemDetectorBlockEntity.Mode.ALL && ItemStack.matches(detector.getFilter().getItem(3), sample),
+            "放置后探测器设置或样本不一致");
+        long reopened = InventoryWindowSession.open(player, 0, 9);
+        player.getInventory().setItem(9, ItemStack.EMPTY);
+        check(!InventoryWindowSession.editTray(player, new InventoryTrayEdit(reopened, 1, pulse)), "移走支架后继续接受了旧设置");
+        helper.succeed();
     }
 
     @GameTest(timeoutTicks = 20)

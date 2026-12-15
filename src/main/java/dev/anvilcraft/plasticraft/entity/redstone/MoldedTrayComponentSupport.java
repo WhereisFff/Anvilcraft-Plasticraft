@@ -147,6 +147,15 @@ public final class MoldedTrayComponentSupport {
         return blockEntity;
     }
 
+    /** 在背包中配置元件时不绑定世界，避免设置模式时向真实坐标发送更新或安排红石刻。 */
+    public static @Nullable BlockEntity inventoryComponent(MoldedTrayComponent component, Level level) {
+        BlockEntity entity = createBlockEntity(component.state(), BlockPos.ZERO, level, null, null);
+        if (entity != null) {
+            entity.loadWithComponents(component.blockEntityData(), level.registryAccess());
+        }
+        return entity;
+    }
+
     public static ItemStack extractionStack(
         MoldedTrayComponent component,
         @Nullable BlockEntity cachedBlockEntity,

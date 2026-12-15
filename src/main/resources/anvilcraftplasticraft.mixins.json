@@ -76,6 +76,15 @@
     "BottleCapPhysicsMixin"
   ],
   "client": [
+    "FloatingContainerMixin",
+    "FloatingMouseMixin",
+    "FloatingScreenAccessor",
+    "FloatingScreenMixin",
+    "InventoryCrateScreenMixin",
+    "InventoryWindowSlotAccessor",
+    "PulseGeneratorScreenAccessor",
+    "StorageScreenAccessor",
+    "InventoryCrateCategoriesMixin",
     "StandingItemPreviewMixin",
     "ImprintedSheetPickingMixin",
     "LocalPlayerStickerSelectionMixin",

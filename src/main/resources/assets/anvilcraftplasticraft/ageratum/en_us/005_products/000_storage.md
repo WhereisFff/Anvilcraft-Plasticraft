@@ -20,3 +20,9 @@ Seal all six sides. Keep the inside empty and leave at least half the volume hol
 
 - **Crates** hold 2 units per cubic pixel of space inside. Items that stack to 64 cost 1 unit each. Those that stack to 16 cost 4 each. Unstackable items cost 64.
 - **Tanks** hold a bucket for every 171 cubic pixels inside. Fluids share the total capacity. Use buckets or pipes to transfer them. Clear plastic lets you see the liquid level.
+
+## Open a crate in your inventory
+
+Right-click a crate in your inventory to open it above the current screen. Drag an empty area to move the window or drag an edge to resize it. Right-click the framed crate again to close it.
+
+Esc closes the focused window. The inventory key also closes it unless you are typing in a text box. Click the original screen first to close both together. If the window is off screen, left-click the framed crate and press Esc to close just that window.

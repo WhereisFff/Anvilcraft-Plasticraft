@@ -1,0 +1,193 @@
+package dev.anvilcraft.plasticraft.molding.product.storage;
+
+import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.item.UniversalPlasticBlockItem;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticItemHandler;
+import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
+import dev.dubhe.anvilcraft.block.entity.storage.CrateBlockEntity;
+import dev.dubhe.anvilcraft.init.block.ModBlockEntities;
+import dev.dubhe.anvilcraft.init.block.ModBlocks;
+import dev.dubhe.anvilcraft.rpc.StorageServerStub;
+import dev.dubhe.anvilcraft.saved.storage.IStorageType;
+import dev.dubhe.anvilcraft.saved.storage.Storages;
+import net.minecraft.core.Holder;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import org.jspecify.annotations.Nullable;
+
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** 背包板条箱只授权当前菜单里的指定物品，仓储请求不能借用附近的实体或方块。 */
+@EventBusSubscriber(modid = AnvilcraftPlasticraft.MOD_ID)
+public final class InventoryCrateAccess {
+    private static final Map<InventoryMenu, Session> SESSIONS = new IdentityHashMap<>();
+
+    private InventoryCrateAccess() {
+    }
+
+    public static boolean isCrate(ItemStack stack) {
+        return stack.getItem() instanceof UniversalPlasticBlockItem
+            && MoldedPlasticData.get(stack).filter(data -> MoldingProductTypes.isCrate(data.finalType())).isPresent();
+    }
+
+    public static long open(ServerPlayer player, Slot entry) {
+        Inventory inventory = player.getInventory();
+        if (entry.container != inventory || !isCrate(entry.getItem())) {
+            return 0;
+        }
+        ItemStack stack = entry.getItem();
+        var data = MoldedPlasticData.get(stack).orElseThrow();
+        if (data.storageId().isPresent() && (stack.getCount() != 1
+            || Storages.get().get(data.storageId().orElseThrow(), MoldedPlasticCrateStorage.class).isEmpty())) {
+            return 0;
+        }
+        // 空箱可堆叠，分配独立仓储前把余下的空箱放回背包，避免多个物品共用一个仓储。
+        if (stack.getCount() > 1) {
+            int free = inventory.getFreeSlot();
+            if (free < 0) {
+                player.sendSystemMessage(Component.translatable("message.anvilcraftplasticraft.crate_needs_slot"));
+                return 0;
+            }
+            inventory.setItem(free, stack.split(stack.getCount() - 1));
+        }
+        var items = new MoldedPlasticItemHandler(() -> MoldedPlasticData.get(stack), value -> MoldedPlasticData.set(stack, value));
+        var storage = items.crateStorage(true).orElseThrow();
+        inventory.setChanged();
+        player.containerMenu.broadcastChanges();
+        long source = MoldedPlasticCrateAccess.newSource();
+        SESSIONS.put(player.inventoryMenu, new Session(source, player.level().dimension(), player.containerMenu, entry, storage.getId()));
+        return source;
+    }
+
+    public static void revoke(ServerPlayer player) {
+        SESSIONS.remove(player.inventoryMenu);
+    }
+
+    public static void close(ServerPlayer player, long source) {
+        Session session = SESSIONS.get(player.inventoryMenu);
+        if (session != null && session.source() == source) {
+            SESSIONS.remove(player.inventoryMenu);
+        }
+    }
+
+    public static void creativeCursor(ServerPlayer player, long source, ItemStack stack) {
+        if (player.hasInfiniteMaterials() && player.containerMenu == player.inventoryMenu
+            && stack.isItemEnabled(player.level().enabledFeatures()) && (stack.isEmpty() || stack.getCount() <= stack.getMaxStackSize())
+            && resolve(player, source) != null) {
+            player.inventoryMenu.setCarried(stack.copy());
+        }
+    }
+
+    static @Nullable CrateBlockEntity resolve(ServerPlayer player, long source) {
+        Session session = SESSIONS.get(player.inventoryMenu);
+        if (session == null || session.source() != source) {
+            return null;
+        }
+        var storage = Storages.get().get(session.storageId(), MoldedPlasticCrateStorage.class).orElse(null);
+        if (storage == null || !session.valid(player)) {
+            SESSIONS.remove(player.inventoryMenu);
+            return null;
+        }
+        return new Source(player, storage);
+    }
+
+    /** 合成填充直接从玩家背包取材，不能把打开界面的箱体自身当作原料。 */
+    public static boolean usesOpenCrate(ServerPlayer player, long source, Object[] args) {
+        Session session = SESSIONS.get(player.inventoryMenu);
+        if (session == null || session.source() != source) {
+            return false;
+        }
+        for (Object arg : args) {
+            if (arg instanceof ItemStack stack && session.matches(stack)) {
+                return true;
+            }
+            if (arg instanceof StorageServerStub.RecipeCraftRequest recipe && recipe.inputs().stream().anyMatch(session::matches)) {
+                return true;
+            }
+            if (arg instanceof List<?> inputs && !inputs.isEmpty() && inputs.getFirst() instanceof ItemStack
+                && inputs.stream().anyMatch(input -> input instanceof ItemStack stack && session.matches(stack))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @SubscribeEvent
+    public static void clonePlayer(PlayerEvent.Clone event) {
+        SESSIONS.remove(event.getOriginal().inventoryMenu);
+    }
+
+    @SubscribeEvent
+    public static void menuClosed(PlayerContainerEvent.Close event) {
+        SESSIONS.remove(event.getEntity().inventoryMenu);
+    }
+
+    @SubscribeEvent
+    public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
+        SESSIONS.remove(event.getEntity().inventoryMenu);
+    }
+
+    @SubscribeEvent
+    public static void stop(ServerStoppedEvent event) {
+        SESSIONS.clear();
+    }
+
+    private record Session(long source, ResourceKey<Level> dimension, AbstractContainerMenu menu, Slot slot, UUID storageId) {
+        private boolean valid(ServerPlayer player) {
+            return !player.isSpectator() && player.isAlive() && this.menu == player.containerMenu && this.menu.stillValid(player)
+                && this.dimension.equals(player.level().dimension()) && this.slot.isActive() && this.slot.mayPickup(player)
+                && this.slot.getItem().getCount() == 1 && this.matches(this.slot.getItem());
+        }
+
+        private boolean matches(ItemStack stack) {
+            return isCrate(stack)
+                && MoldedPlasticData.get(stack).flatMap(MoldedPlasticData::storageId).filter(this.storageId::equals).isPresent();
+        }
+    }
+
+    private static final class Source extends CrateBlockEntity {
+        private final MoldedPlasticCrateStorage storage;
+
+        private Source(ServerPlayer player, MoldedPlasticCrateStorage storage) {
+            super(ModBlockEntities.CRATE.get(), player.blockPosition(), ModBlocks.CRATE.getDefaultState());
+            this.storage = storage;
+            this.setLevel(player.level());
+        }
+
+        @Override
+        public Holder<IStorageType<?>> getStorageTypeHolder() {
+            return this.storage.getTypeHolder();
+        }
+
+        @Override
+        public IStorageType<?> getStorageType() {
+            return this.getStorageTypeHolder().value();
+        }
+
+        @Override
+        public void refreshDispose() {
+            this.storage.getItems().setDispose(false);
+        }
+
+        @Override
+        public UUID getId() {
+            return this.storage.getId();
+        }
+    }
+}

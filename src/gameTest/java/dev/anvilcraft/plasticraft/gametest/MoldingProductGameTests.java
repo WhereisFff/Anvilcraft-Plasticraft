@@ -1,28 +1,21 @@
 package dev.anvilcraft.plasticraft.gametest;
 
-import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
-import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
-import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
-import dev.anvilcraft.plasticraft.molding.imprint.EntityStickerTarget;
-import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
-import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile;
-import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
-import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
-import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
-import dev.anvilcraft.plasticraft.molding.model.MoldingCommand;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveBondingService;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
-import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
+import dev.anvilcraft.plasticraft.inventory.InventoryWindowSession;
 import dev.anvilcraft.plasticraft.item.AbstractPlasticEntityItem;
+import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
@@ -37,8 +30,15 @@ import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingShellAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingVolumeMask;
+import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
+import dev.anvilcraft.plasticraft.molding.imprint.EntityStickerTarget;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
+import dev.anvilcraft.plasticraft.molding.model.MoldingCommand;
 import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
+import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContentSummary;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContents;
@@ -47,10 +47,12 @@ import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticFluidHandler;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticItemHandler;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTankFluidGeometry;
 import dev.anvilcraft.plasticraft.molding.product.PlasticCauldronLayout;
+import dev.anvilcraft.plasticraft.molding.product.storage.InventoryCrateAccess;
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticCrateAccess;
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticCrateStorage;
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticStorageHandle;
 import dev.anvilcraft.plasticraft.molding.product.storage.PlasticraftStorages;
+import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductPreview;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.molding.type.MoldingTypeValidation;
@@ -61,6 +63,7 @@ import dev.dubhe.anvilcraft.block.SimpleChuteBlock;
 import dev.dubhe.anvilcraft.block.entity.storage.CrateBlockEntity;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.init.block.ModFluids;
+import dev.dubhe.anvilcraft.rpc.StorageInput;
 import dev.dubhe.anvilcraft.rpc.StorageServerStub;
 import dev.dubhe.anvilcraft.saved.setting.PlayerSettings;
 import dev.dubhe.anvilcraft.saved.storage.BaseStorage;
@@ -81,7 +84,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -1315,6 +1320,68 @@ public final class MoldingProductGameTests {
             checkCauldronEntityLavaStorage(helper, cauldron, material, "cauldron");
             checkCauldronEntityLavaStorage(helper, largeCauldron, material, "large cauldron");
         }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "5x5x5", floor = true)
+    @TestHolder(description = "背包板条箱与当前菜单共享指针，分箱、关窗、换物和换菜单后仓储来源保持隔离")
+    static void inventoryCrateAccess(ExtendedGameTestHelper helper) {
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        ItemStack crates = MoldedPlasticDemoItemStacks.product(PlasticMaterial.UNIVERSAL, MoldingProductTypes.CRATE_ID)
+            .orElseThrow().copyWithCount(3);
+        var inventory = player.getInventory();
+        inventory.setItem(9, crates);
+        check(InventoryWindowSession.open(player, 0, -1) == 0 && InventoryWindowSession.open(player, 0, 10) == 0,
+            "非法背包槽或空槽获得了仓储访问权限");
+        for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
+            if (slot != 9) {
+                inventory.setItem(slot, new ItemStack(Items.STONE, 64));
+            }
+        }
+        check(InventoryWindowSession.open(player, 0, 9) == 0 && crates.getCount() == 3
+            && MoldedPlasticData.get(crates).orElseThrow().storageId().isEmpty(), "满背包时开箱改变了空箱堆叠");
+        inventory.setItem(0, ItemStack.EMPTY);
+        long source = InventoryWindowSession.open(player, 0, 9);
+        validateCrateRequest(player, source);
+        check(StorageServerStub.load(player.getUUID(), source).capacity().spaceSize() > 0, "背包板条箱没有可用容量");
+        check(crates.getCount() == 1 && inventory.getItem(0).getCount() == 2
+            && MoldedPlasticData.get(inventory.getItem(0)).orElseThrow().storageId().isEmpty(), "空箱分离后数量或仓储身份错误");
+        check(!new StorageServerStub.StorageAccessValidator().validate(
+            new ServerPayloadContext(player.connection, AnvilcraftPlasticraft.of("crate_test")),
+            null, new Object[]{player.getUUID(), source, false, false, List.of(crates.copy())}
+        ), "合成填充允许把已打开的箱体放入自身");
+        InventoryCrateAccess.creativeCursor(player, source, new ItemStack(Items.EMERALD));
+        check(player.inventoryMenu.getCarried().isEmpty(), "生存玩家能用创造物品栏请求改写指针");
+        player.inventoryMenu.setCarried(new ItemStack(Items.DIAMOND, 27));
+        validateCrateRequest(player, source);
+        StorageServerStub.interact(player.getUUID(), source, -1, 0, StorageInput.PICKUP, FluidStack.EMPTY);
+        check(player.inventoryMenu.getCarried().isEmpty(), "背包指针物品未存入板条箱");
+        InventoryCrateAccess.close(player, source);
+        check(MoldedPlasticCrateAccess.resolve(player, source) == null, "关闭后旧来源未失效");
+
+        var chest = ChestMenu.threeRows(4, inventory);
+        player.containerMenu = chest;
+        check(InventoryWindowSession.open(player, 0, 9) == 0, "旧菜单编号仍能申请仓储来源");
+        long reopened = InventoryWindowSession.open(player, chest.containerId, 9);
+        InventoryCrateAccess.close(player, source);
+        validateCrateRequest(player, reopened);
+        StorageServerStub.takeStorageItem(player.getUUID(), reopened, 0, 1, false, new ItemStack(Items.DIAMOND));
+        check(chest.getCarried().getCount() == 14 && player.inventoryMenu.getCarried().isEmpty(),
+            "从板条箱取出半组物品时写入了错误菜单的指针");
+        validateCrateRequest(player, reopened);
+        StorageServerStub.interact(player.getUUID(), reopened, 0, 1, StorageInput.PICKUP, FluidStack.EMPTY);
+        check(chest.getCarried().getCount() == 13, "容器内逐个存入未扣除当前菜单指针");
+        inventory.setItem(9, inventory.getItem(0).copyWithCount(1));
+        check(MoldedPlasticCrateAccess.resolve(player, reopened) == null, "同槽换箱后仍能操作原库存");
+        inventory.setItem(9, crates);
+        check(MoldedPlasticCrateAccess.resolve(player, reopened) == null, "放回箱体后旧来源重新生效");
+        long current = InventoryWindowSession.open(player, chest.containerId, 9);
+        check(current != 0, "放回原箱后无法重新打开");
+        player.containerMenu = player.inventoryMenu;
+        check(MoldedPlasticCrateAccess.resolve(player, current) == null, "菜单已切换但旧来源仍然有效");
+        InventoryCrateAccess.close(player, current);
+        check(chest.getCarried().getCount() == 13, "关窗改变了原菜单指针物品");
         helper.succeed();
     }
 

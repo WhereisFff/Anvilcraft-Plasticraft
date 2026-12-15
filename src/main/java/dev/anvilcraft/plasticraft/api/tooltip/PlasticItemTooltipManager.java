@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.api.tooltip;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.entity.collision.BuiltInPlasticEntityModels;
+import dev.anvilcraft.plasticraft.inventory.InventoryWindowSession;
 import dev.anvilcraft.plasticraft.item.AbstractPlasticEntityItem;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
@@ -361,6 +362,9 @@ public final class PlasticItemTooltipManager {
                 tooltip.add(Component.translatable(
                     "tooltip.anvilcraftplasticraft.molded_tray_output"
                 ).withStyle(ChatFormatting.GRAY));
+            }
+            if (InventoryWindowSession.canOpen(stack)) {
+                tooltip.add(Component.translatable("tooltip.anvilcraftplasticraft.inventory_window").withStyle(ChatFormatting.GRAY));
             }
         });
     }

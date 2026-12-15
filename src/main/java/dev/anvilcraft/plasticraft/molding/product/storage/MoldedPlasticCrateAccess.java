@@ -34,7 +34,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/** 将玩家实际打开的移动或黏合板条箱绑定到本体仓储请求，每次请求重新校验实体和距离。 */
+/** 将玩家实际打开的实体、黏合方块或背包物品绑定到本体仓储请求。 */
 @EventBusSubscriber(modid = AnvilcraftPlasticraft.MOD_ID)
 public final class MoldedPlasticCrateAccess {
     private static final Map<UUID, Session> SESSIONS = new HashMap<>();
@@ -53,12 +53,16 @@ public final class MoldedPlasticCrateAccess {
             return 0;
         }
         MoldedPlasticCrateStorage storage = entity.getMoldedItemHandler().crateStorage(true).orElseThrow();
-        long source = new BlockPos(-33_554_432, -2_048, nextSource++ & 0x1FFFFFF).asLong();
+        long source = newSource();
         SESSIONS.put(player.getUUID(), new Session(
             source, player.level().dimension(), entity.getUUID(), bondedPos, storage.getId()
         ));
         PacketDistributor.sendToPlayer(player, new MoldedPlasticCrateOpenPacket(BlockPos.of(source), entity.getDisplayName()));
         return source;
+    }
+
+    static long newSource() {
+        return new BlockPos(-33_554_432, -2_048, nextSource++ & 0x1FFFFFF).asLong();
     }
 
     // 使用世界边界之外的固定标记，过期请求也必须被识别并拒绝，避免触发随机区块读取。
@@ -69,8 +73,11 @@ public final class MoldedPlasticCrateAccess {
 
     public static @Nullable StorageBlockEntity resolve(ServerPlayer player, long source) {
         Session session = SESSIONS.get(player.getUUID());
-        if (session == null || session.source() != source || player.isSpectator()
-            || player.containerMenu != player.inventoryMenu || !session.dimension().equals(player.level().dimension())) {
+        if (session == null || session.source() != source) {
+            return InventoryCrateAccess.resolve(player, source);
+        }
+        if (player.isSpectator() || player.containerMenu != player.inventoryMenu
+            || !session.dimension().equals(player.level().dimension())) {
             return null;
         }
         UniversalPlasticEntity entity;
@@ -96,8 +103,11 @@ public final class MoldedPlasticCrateAccess {
 
     public static List<CrateBlockEntity> nearby(ServerPlayer player, long source) {
         StorageBlockEntity resolved = resolve(player, source);
-        if (!(resolved instanceof Source current)) {
+        if (!(resolved instanceof CrateBlockEntity current)) {
             return List.of();
+        }
+        if (!(current instanceof Source)) {
+            return List.of(current);
         }
         List<CrateBlockEntity> crates = new ArrayList<>(CrateBlock.getNearbyCrates(player.level(), current.getBlockPos()));
         crates.removeIf(crate -> current.getId().equals(crate.getId()));
