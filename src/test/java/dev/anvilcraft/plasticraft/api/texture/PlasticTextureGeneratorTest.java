@@ -10,6 +10,8 @@ import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlasticTextureGeneratorTest {
@@ -111,6 +113,37 @@ class PlasticTextureGeneratorTest {
                     > image.normalizedLevelAtResampled(center, inner, side, side));
                 assertTrue(image.normalizedLevelAtResampled(edge, center, side, side)
                     > image.normalizedLevelAtResampled(inner, center, side, side));
+            }
+        }
+    }
+
+    @Test
+    void invalidCutsCannotProvideZeroLengthNormals() {
+        var a = new PlasticSurface.Uv(0, 0);
+        var b = new PlasticSurface.Uv(1, 1);
+        var c = new PlasticSurface.Uv(0, 1);
+        for (var broken : List.of(List.of(a, b, b, c), List.of(a, new PlasticSurface.Uv(0.5, 0.5), b))) {
+            assertThrows(IllegalArgumentException.class, () ->
+                new PlasticSurface("cut", CORNERS.subList(0, broken.size()), NORMAL, 8, 8, false, 0, 0, broken));
+        }
+    }
+
+    @Test
+    void glassRimsFollowTheCutInsteadOfTheAtlasBounds() throws IOException {
+        var trapezoid = List.of(new PlasticSurface.Uv(0, 0), new PlasticSurface.Uv(1, 0),
+            new PlasticSurface.Uv(0.75, 1), new PlasticSurface.Uv(0.25, 1));
+        var bases = bases("clear");
+        var palette = palette("clear");
+        for (var outline : List.of(trapezoid, trapezoid.reversed())) {
+            var panel = new PlasticSurface("glass", CORNERS, NORMAL, 24, 12, true, 0, 0, outline);
+            assertNotEquals(input(panel).shapeHash(), input(surface("glass", 24, 12, 0)).shapeHash());
+            var glass = PlasticTextureGenerator.generateTransparent(input(panel), bases, palette);
+            var tile = glass.layout().regions().get(panel.id());
+            int body = glass.argbAt(tile.x() + 12, tile.y() + 9) >>> 24;
+            for (int left : List.of(3, 4, 5)) {
+                int y = tile.y() + left * 2 - 1;
+                assertTrue(glass.argbAt(tile.x() + left, y) >>> 24 > body);
+                assertTrue(glass.argbAt(tile.x() + 23 - left, y) >>> 24 > body);
             }
         }
     }

@@ -16,7 +16,7 @@ import java.util.Set;
  * 全部量化到统一的 0 至 15 灰度空间，再由指定色板行着色。</p>
  */
 public final class PlasticTextureGenerator {
-    public static final int VERSION = 9;
+    public static final int VERSION = 10;
 
     private static final int PADDING = 1;
     public static final int MAX_ATLAS_SIZE = 4096;
@@ -74,10 +74,13 @@ public final class PlasticTextureGenerator {
                 }
                 previousShade = shade;
             }
+            Edge[] edges = Edge.of(surface);
             for (int y = 0; y < region.height(); y++) {
                 int start = (region.y() + y) * stride + region.x();
                 for (int x = 0; x < region.width(); x++) {
-                    int raw = base.normalizedLevelAtResampled(x, y, region.width(), region.height());
+                    int raw = edges.length == 0
+                        ? base.normalizedLevelAtResampled(x, y, region.width(), region.height())
+                        : sampleCutFace(base, region, edges, x, y);
                     colors[start + x] = tones[raw];
                     grayscale[start + x] = (byte) Math.max(0, raw - shade);
                 }
@@ -99,9 +102,55 @@ public final class PlasticTextureGenerator {
         return new GeneratedPlasticTexture(layout, colors, grayscale);
     }
 
-    /**
-     * 只计算 UV 布局，供数据生成器和未来动态网格烘焙器复用。
-     */
+    // 每条边沿内法线量取凹槽深度，避免斜切处把外框截断，或在三角扇内部重复描边。
+    private static int sampleCutFace(PlasticGrayscaleImage base, PlasticTextureLayout.UvRegion region, Edge[] edges, int x, int y) {
+        int u = x;
+        int v = y;
+        double nearestU = Math.min(x, region.width() - 1 - x) + 0.5;
+        double nearestV = Math.min(y, region.height() - 1 - y) + 0.5;
+        for (Edge edge : edges) {
+            double distance = (x + 0.5) * edge.u + (y + 0.5) * edge.v - edge.offset;
+            if (Math.abs(edge.u) > Math.abs(edge.v)) {
+                if (distance < nearestU) {
+                    nearestU = distance;
+                    int inset = Math.max(0, (int) distance);
+                    u = edge.u > 0 ? inset : region.width() - 1 - inset;
+                }
+            } else if (distance < nearestV) {
+                nearestV = distance;
+                int inset = Math.max(0, (int) distance);
+                v = edge.v > 0 ? inset : region.height() - 1 - inset;
+            }
+        }
+        return base.normalizedLevelAtResampled(u, v, region.width(), region.height());
+    }
+
+    private record Edge(double u, double v, double offset) {
+        private static final Edge[] NONE = {};
+
+        private static Edge[] of(PlasticSurface surface) {
+            var outline = surface.outline();
+            if (outline.isEmpty()) {
+                return NONE;
+            }
+            double area = PlasticSurface.winding(outline);
+            var previous = outline.getLast();
+            Edge[] edges = new Edge[outline.size()];
+            for (int i = 0; i < edges.length; i++) {
+                var point = outline.get(i);
+                double dx = (point.u() - previous.u()) * surface.pixelWidth();
+                double dy = (point.v() - previous.v()) * surface.pixelHeight();
+                double length = Math.copySign(Math.hypot(dx, dy), area);
+                double u = -dy / length;
+                double v = dx / length;
+                edges[i] = new Edge(u, v, point.u() * surface.pixelWidth() * u + point.v() * surface.pixelHeight() * v);
+                previous = point;
+            }
+            return edges;
+        }
+    }
+
+    /** 模型和动态网格共用与材质无关的布局。 */
     public static PlasticTextureLayout layout(List<PlasticSurface> surfaces) {
         List<PlasticSurface> canonical = canonicalSurfaces(surfaces);
         Set<String> ids = new HashSet<>();

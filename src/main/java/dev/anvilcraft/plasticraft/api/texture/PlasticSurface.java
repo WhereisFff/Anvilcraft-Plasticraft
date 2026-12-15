@@ -4,11 +4,9 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * 任意塑料制品的一张外露四边形表面。
+ * 任意塑料制品的一张外露表面。
  *
- * <p>顶点使用模型局部坐标而不是方块或实体类型，法线同样位于模型局部空间。
- * 顶点数和法线方向都不限定为方块六面，因此凹形、断开模型、任意角度旋转后的模型
- * 和零厚度 cube 的双面表面都能经过同一个公共入口。</p>
+ * <p>顶点和法线都位于模型局部空间，物品、方块和实体可以共用同一份面内投影。</p>
  *
  * @param id                    表面在形状内的稳定 ID
  * @param vertices              按环绕顺序排列的至少三个局部顶点
@@ -18,6 +16,7 @@ import java.util.Objects;
  * @param doubleSided           零厚度 cube 的表面是否需要双面渲染
  * @param grooveShade           凹槽造成的离散变暗级数
  * @param ambientOcclusionShade 邻近遮蔽造成的离散变暗级数
+ * @param outline               按顶点顺序投影到单位矩形的凸裁切轮廓，完整矩形留空
  */
 public record PlasticSurface(
     String id,
@@ -27,8 +26,22 @@ public record PlasticSurface(
     int pixelHeight,
     boolean doubleSided,
     int grooveShade,
-    int ambientOcclusionShade
+    int ambientOcclusionShade,
+    List<Uv> outline
 ) {
+    public PlasticSurface(
+        String id,
+        List<Point> vertices,
+        Point normal,
+        int pixelWidth,
+        int pixelHeight,
+        boolean doubleSided,
+        int grooveShade,
+        int ambientOcclusionShade
+    ) {
+        this(id, vertices, normal, pixelWidth, pixelHeight, doubleSided, grooveShade, ambientOcclusionShade, List.of());
+    }
+
     public PlasticSurface {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("Plastic surface id must not be blank");
@@ -49,6 +62,36 @@ public record PlasticSurface(
         if (grooveShade < 0 || grooveShade > 15
             || ambientOcclusionShade < 0 || ambientOcclusionShade > 15) {
             throw new IllegalArgumentException("Plastic surface shade modifiers must be between 0 and 15");
+        }
+        outline = List.copyOf(outline);
+        if (!outline.isEmpty()) {
+            if (outline.size() != vertices.size() || outline.stream().distinct().count() != outline.size()) {
+                throw new IllegalArgumentException("Plastic surface " + id + " requires one distinct UV per vertex");
+            }
+            if (winding(outline) == 0) {
+                throw new IllegalArgumentException("Plastic surface " + id + " has a degenerate UV outline");
+            }
+        }
+    }
+
+    static double winding(List<Uv> outline) {
+        double area = 0;
+        var previous = outline.getLast();
+        for (var point : outline) {
+            area += previous.u() * point.v() - previous.v() * point.u();
+            previous = point;
+        }
+        return area;
+    }
+
+    /** 裁切轮廓和网格使用同一组局部坐标，图集重排时无需重新投影。 */
+    public record Uv(double u, double v) {
+        public Uv {
+            if (!Double.isFinite(u) || !Double.isFinite(v) || u < 0 || u > 1 || v < 0 || v > 1) {
+                throw new IllegalArgumentException("Plastic surface UV must lie within the unit square");
+            }
+            u = u == 0 ? 0 : u;
+            v = v == 0 ? 0 : v;
         }
     }
 

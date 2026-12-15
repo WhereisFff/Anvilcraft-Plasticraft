@@ -59,8 +59,8 @@ class StickerCrowdTest {
                 q.fourth().scale(16), q.normal(), q.doubleSided())).toList();
         assertEquals(5, surface.size());
         assertTrue(surface.stream().anyMatch(q -> q.normal().x() > 0.6 && q.normal().y() > 0.6));
-        var layout = MoldedPlasticSurfaceAdapter.adaptWithLayout(surface).textureLayout();
-        float[] vertices = MoldedPlasticMeshRenderer.PreparedMesh.createVertices(surface, layout, true, false);
+        var adapted = MoldedPlasticSurfaceAdapter.adaptWithLayout(surface);
+        float[] vertices = MoldedPlasticMeshRenderer.PreparedMesh.createVertices(adapted.surfaces(), adapted.textureLayout(), false);
         var texture = new DynamicPlasticTextureManager.MoldedTextureRef(TextureAtlas.LOCATION_BLOCKS, 0, 1);
         StickerFrames.Shell shell = (pose, output) -> MoldedPlasticMeshRenderer.renderMesh(
             vertices, pose, output, StickerFrames.LIGHT, -1, true, texture);
