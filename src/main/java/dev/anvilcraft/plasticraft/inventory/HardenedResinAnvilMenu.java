@@ -100,6 +100,40 @@ public class HardenedResinAnvilMenu extends AnvilMenu {
         this(menuType(), containerId, playerInventory, entityId);
     }
 
+    /** 背包砧与原菜单并存，来源物品的有效性由 InventoryWindowSession 逐次校验。 */
+    static HardenedResinAnvilMenu inInventory(Inventory inventory) {
+        return new HardenedResinAnvilMenu(menuType(), -1, inventory, new Target(-1, null, true));
+    }
+
+    void resetName() {
+        this.requestedItemName = null;
+        this.createResult();
+    }
+
+    /** 原版快捷转移只要合入一个物品就会结算整份结果，背包砧须先确认整组都能放下。 */
+    boolean canStoreResult() {
+        ItemStack result = this.getSlot(RESULT_SLOT).getItem();
+        int remaining = result.getCount();
+        for (int i = RESULT_SLOT + 1; i < this.slots.size(); i++) {
+            var target = this.getSlot(i);
+            var stack = target.getItem();
+            if (stack.isEmpty() && target.mayPlace(result) || result.isStackable() && ItemStack.isSameItemSameComponents(stack, result)) {
+                remaining -= Math.max(0, target.getMaxStackSize(result) - stack.getCount());
+                if (remaining <= 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    void returnInputs() {
+        // 原版菜单在断线时会直接丢出残留输入。背包砧优先把材料放回玩家背包。
+        for (int slot = 0; slot < this.inputSlots.getContainerSize(); slot++) {
+            this.player.getInventory().placeItemBackInInventory(this.inputSlots.removeItemNoUpdate(slot), false);
+        }
+    }
+
     public static void open(ServerPlayer player, HardenedResinAnvilEntity entity) {
         MenuType<?> type = menuType();
         MenuProvider provider = new SimpleMenuProvider(

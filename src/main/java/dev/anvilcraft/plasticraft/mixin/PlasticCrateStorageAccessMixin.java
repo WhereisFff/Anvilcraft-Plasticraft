@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.mixin;
 
+import dev.anvilcraft.plasticraft.molding.product.storage.InventoryCrateAccess;
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticCrateAccess;
 import dev.dubhe.anvilcraft.rpc.StorageServerStub;
 import net.minecraft.server.level.ServerPlayer;
@@ -18,7 +19,8 @@ abstract class PlasticCrateStorageAccessMixin {
         if (context.player() instanceof ServerPlayer player && args.length >= 2
             && args[0] instanceof UUID id && args[1] instanceof Long source
             && MoldedPlasticCrateAccess.isSource(source)) {
-            callback.setReturnValue(id.equals(player.getUUID()) && MoldedPlasticCrateAccess.resolve(player, source) != null);
+            callback.setReturnValue(id.equals(player.getUUID()) && MoldedPlasticCrateAccess.resolve(player, source) != null
+                && !InventoryCrateAccess.usesOpenCrate(player, source, args));
         }
     }
 }
