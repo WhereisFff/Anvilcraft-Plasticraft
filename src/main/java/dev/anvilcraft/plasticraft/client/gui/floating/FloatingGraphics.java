@@ -27,9 +27,8 @@ final class FloatingGraphics extends GuiGraphicsExtractor {
         this.bounds = bounds;
         this.hovered = hovered;
         // 原版会对裁剪区域的原点和宽高分别向下取整。先在屏幕坐标中向外取整，保留右下角的完整像素。
-        this.enableScissor((int) Math.floor(bounds.x()), (int) Math.floor(bounds.y()),
-            (int) Math.ceil(bounds.x() + bounds.width() * bounds.scale()),
-            (int) Math.ceil(bounds.y() + bounds.height() * bounds.scale()));
+        var clip = bounds.clip();
+        this.enableScissor(clip.left(), clip.top(), clip.right(), clip.bottom());
         this.pose().translate((float) bounds.x(), (float) bounds.y());
         this.pose().scale((float) bounds.scale());
     }

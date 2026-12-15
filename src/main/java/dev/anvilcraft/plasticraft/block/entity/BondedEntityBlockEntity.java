@@ -43,6 +43,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntitySpawnRequest;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -221,6 +222,10 @@ public class BondedEntityBlockEntity extends BlockEntity
         var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, entity.registryAccess());
         if (!entity.save(output)) return false;
         CompoundTag savedEntity = output.buildResult();
+        // 活动实体转为方块时会释放栓绳，拆下方块不应再次恢复同一根绳。
+        if (entity instanceof AbstractPlasticEntity) {
+            savedEntity.remove(Leashable.LEASH_TAG);
+        }
         removeTransitFromSnapshot(savedEntity);
         this.entityTag = savedEntity;
         this.displayState = displayState;

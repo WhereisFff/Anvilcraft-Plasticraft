@@ -150,6 +150,23 @@ public final class MoldedPlasticAnvilGameTests {
             inventory.setItem(0, anvil);
             long id = InventoryWindowSession.open(player, chest.containerId, 0);
             check(id != 0 && player.containerMenu == chest, "开砧替换了底层容器或没有获得授权");
+            inventory.setItem(8, new ItemStack(Items.COPPER_INGOT, 7));
+            inventory.setItem(35, new ItemStack(Items.GOLD_INGOT, 4));
+            var fromSource = new InventoryAnvilAction(id, 3, 0, ContainerInput.QUICK_MOVE, "", false, ItemStack.EMPTY);
+            var fromHotbar = new InventoryAnvilAction(id, 3 + 8, 0, ContainerInput.QUICK_MOVE, "", false, ItemStack.EMPTY);
+            var fromPack = new InventoryAnvilAction(id, 3 + 35, 0, ContainerInput.QUICK_MOVE, "", false, ItemStack.EMPTY);
+            var pickup = new InventoryAnvilAction(id, 3 + 8, 0, ContainerInput.PICKUP, "", false, ItemStack.EMPTY);
+            check(InventoryWindowSession.useAnvil(player, fromSource) == null && InventoryWindowSession.useAnvil(player, pickup) == null,
+                "背包砧允许转移来源砧或用副菜单拿取背包物品");
+            var first = Objects.requireNonNull(InventoryWindowSession.useAnvil(player, fromHotbar));
+            var second = Objects.requireNonNull(InventoryWindowSession.useAnvil(player, fromPack));
+            check(first.left().is(Items.COPPER_INGOT) && second.right().is(Items.GOLD_INGOT)
+                && inventory.getItem(8).isEmpty() && inventory.getItem(35).isEmpty() && chest.getCarried().isEmpty(),
+                "快捷转入背包砧时混淆了原容器、快捷栏或背包的槽位");
+            InventoryWindowSession.close(player, id);
+            check(inventory.countItem(Items.COPPER_INGOT) == 7 && inventory.countItem(Items.GOLD_INGOT) == 4,
+                "关窗后快捷转入的材料未全部退回");
+            id = InventoryWindowSession.open(player, chest.containerId, 0);
             chest.setCarried(new ItemStack(Items.DIAMOND, 3));
             var place = new InventoryAnvilAction(id, 0, 0, ContainerInput.PICKUP, "", true, new ItemStack(Items.EMERALD));
             var input = Objects.requireNonNull(InventoryWindowSession.useAnvil(player, place));

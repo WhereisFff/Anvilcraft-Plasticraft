@@ -3,6 +3,8 @@ package dev.anvilcraft.plasticraft.molding.product.storage;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
+import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.network.MoldedPlasticCrateOpenPacket;
@@ -54,7 +56,9 @@ public final class MoldedPlasticCrateAccess {
         SESSIONS.put(player.getUUID(), new Session(
             source, player.level().dimension(), entity.getUUID(), bondedPos, storage.getId()
         ));
-        PacketDistributor.sendToPlayer(player, new MoldedPlasticCrateOpenPacket(BlockPos.of(source), entity.getDisplayName()));
+        var melt = entity.getMoldedData().orElseThrow().material();
+        PacketDistributor.sendToPlayer(player, new MoldedPlasticCrateOpenPacket(BlockPos.of(source), entity.getDisplayName(),
+            PlasticMaterial.fromMelt(melt).orElse(PlasticMaterial.UNIVERSAL), PlasticMeltColor.get(melt)));
         return source;
     }
 
@@ -64,8 +68,7 @@ public final class MoldedPlasticCrateAccess {
 
     // 使用世界边界之外的固定标记，过期请求也必须被识别并拒绝，避免触发随机区块读取。
     public static boolean isSource(long source) {
-        BlockPos pos = BlockPos.of(source);
-        return pos.getX() == -33_554_432 && pos.getY() == -2_048;
+        return BlockPos.getX(source) == -33_554_432 && BlockPos.getY(source) == -2_048;
     }
 
     public static @Nullable StorageBlockEntity resolve(ServerPlayer player, long source) {
@@ -98,15 +101,11 @@ public final class MoldedPlasticCrateAccess {
         return new Source(entity, session.storageId());
     }
 
-    public static List<CrateBlockEntity> nearby(ServerPlayer player, long source) {
-        StorageBlockEntity resolved = resolve(player, source);
-        if (!(resolved instanceof CrateBlockEntity current)) {
-            return List.of();
-        }
+    public static List<CrateBlockEntity> nearby(Level level, CrateBlockEntity current) {
         if (!(current instanceof Source)) {
             return List.of(current);
         }
-        List<CrateBlockEntity> crates = new ArrayList<>(CrateBlock.getNearbyCrates(player.level(), current.getBlockPos()));
+        List<CrateBlockEntity> crates = new ArrayList<>(CrateBlock.getNearbyCrates(level, current.getBlockPos()));
         crates.removeIf(crate -> current.getId().equals(crate.getId()));
         crates.add(current);
         return crates;

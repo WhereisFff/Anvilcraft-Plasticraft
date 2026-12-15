@@ -23,6 +23,7 @@ All six faces of a plastic product can support attachments, including parts that
 AnvilCraft redstone wire can attach to any full face, wrap around an edge, and climb a full side to reach the top. Use a wire item on the support face again to edit an existing wire. A button or lever mounted on a conductive full block of plastic can power wire attached to another face.
 
 - Products are entities, so gravity, buoyancy, pushing and sliding rails all apply
+- Right-click a movable plastic entity with a <ref item="minecraft:lead"/> and walk away. Once the lead pulls tight, the product follows you. You can also pull a group of glued products together. Right-click the tethered product again to release it.
 - Sneak-use a Magnet or a Multitool in Magnet mode to magnetize a product. Faint red and blue marks appear on its corners. Repeat to demagnetize it
 - Click any of the six block faces to place one, with four in-face turns per face for 24 orientations; hold an Anvil Hammer use to adjust the orientation wheel
 - Sneak-use any Anvil Hammer to retrieve a product; model, material, color, magnetism and container contents are all preserved, while the orientation is chosen again when placing it
