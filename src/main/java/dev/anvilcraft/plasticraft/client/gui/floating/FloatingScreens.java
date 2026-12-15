@@ -5,6 +5,7 @@ import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -467,12 +468,18 @@ public final class FloatingScreens {
         if (event.getScreen() != root) {
             return;
         }
-        if (key.isEscape() || Minecraft.getInstance().options.keyInventory.isActiveAndMatches(InputConstants.getKey(key))) {
+        Screen target = focus == null ? event.getScreen() : focus.screen;
+        boolean inventoryKey = Minecraft.getInstance().options.keyInventory.isActiveAndMatches(InputConstants.getKey(key));
+        if (!key.isEscape() && inventoryKey && target.getFocused() instanceof EditBox input && input.canConsumeInput()) {
+            // 原版容器会把输入框未处理的字母键当成关窗键，文字仍由后续字符事件输入。
+            input.keyPressed(key);
+            event.setCanceled(true);
+        } else if (key.isEscape() || inventoryKey) {
             event.setCanceled(true);
             closeKey = key.key();
             dismissFocused(event.getScreen());
         } else {
-            Screen owner = KEY_OWNERS.computeIfAbsent(key.key(), ignored -> focus == null ? event.getScreen() : focus.screen);
+            Screen owner = KEY_OWNERS.computeIfAbsent(key.key(), ignored -> target);
             if (owner != event.getScreen()) {
                 if (contains(owner)) {
                     owner.keyPressed(key);

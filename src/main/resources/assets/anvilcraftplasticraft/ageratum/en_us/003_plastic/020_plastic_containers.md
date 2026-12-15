@@ -20,7 +20,7 @@ An inward-facing volume cube can act as either wall or cavity in all three check
 
 Right-click a crate in your inventory to open it above the current screen. Drag an empty area to move the window or drag an edge to resize it. Right-click the framed crate again to close it
 
-Esc or the inventory key closes the focused window. Click the original screen first to close both together. If the window is off screen, left-click the framed crate and press Esc to close just that window
+Esc closes the focused window. The inventory key also closes it unless you are typing in a text box. Click the original screen first to close both together. If the window is off screen, left-click the framed crate and press Esc to close just that window
 
 - The cavity must contain at least 1 cubic pixel
 - Every cubic pixel of cavity volume provides 2 storage units; the default model has 1600 cubic pixels of cavity and 3200 storage units
