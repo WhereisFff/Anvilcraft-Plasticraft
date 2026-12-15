@@ -7,7 +7,6 @@ public enum EditorDrawPhase {
     MAIN_GRID(EditorDrawState.TRANSLUCENT),
     WORKSPACE_OUTLINE(EditorDrawState.TRANSLUCENT),
     SOURCE_OUTLINE(EditorDrawState.TRANSLUCENT),
-    HOVER_SURFACE(EditorDrawState.TRANSLUCENT),
     SELECTION(EditorDrawState.ALWAYS_VISIBLE),
     GIZMO(EditorDrawState.ALWAYS_VISIBLE);
 
