@@ -11,4 +11,7 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 public interface InventoryWindowSlotAccessor {
     @Invoker("getHoveredSlot")
     @Nullable Slot plasticraft$slotAt(double x, double y);
+
+    @Invoker("isHovering")
+    boolean plasticraft$hovering(Slot slot, double x, double y);
 }

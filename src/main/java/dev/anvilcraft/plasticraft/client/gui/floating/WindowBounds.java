@@ -50,6 +50,13 @@ record WindowBounds(double x, double y, int width, int height, double scale) {
             area.width(), area.height(), this.scale);
     }
 
+    ScreenRectangle clip() {
+        int left = (int) Math.floor(this.x);
+        int top = (int) Math.floor(this.y);
+        return new ScreenRectangle(left, top, (int) Math.ceil(this.x + this.width * this.scale) - left,
+            (int) Math.ceil(this.y + this.height * this.scale) - top);
+    }
+
     WindowBounds align(int guiScale) {
         // 保持比例的连续精度，只把平移对齐到物理像素，防止同一缩放倍率下不同位置采样不同的纹理列。
         double left = (double) Math.round(this.x * guiScale) / guiScale;

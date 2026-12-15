@@ -99,6 +99,7 @@ public final class InventoryWindowSession {
     private boolean valid() {
         return this.host == this.player.containerMenu && this.player.isAlive() && !this.player.isSpectator()
             && this.dimension.equals(this.player.level().dimension()) && this.host.stillValid(this.player)
+            && this.slot.index >= 0 && this.slot.index < this.host.slots.size() && this.host.getSlot(this.slot.index) == this.slot
             && this.slot.isActive() && this.slot.mayPickup(this.player) && ItemStack.matches(this.slot.getItem(), this.expected);
     }
 
@@ -145,6 +146,14 @@ public final class InventoryWindowSession {
         if (action.renaming()) {
             menu.setItemName(action.name());
         } else {
+            int slot = action.slot();
+            if (slot > AnvilMenu.RESULT_SLOT) {
+                int index = action.inventorySlot();
+                if (findSlot(player, session.host.containerId, index) == null) {
+                    return null;
+                }
+                slot = menu.findSlot(player.getInventory(), index).orElseThrow();
+            }
             if (virtualCursor) {
                 if (!action.cursor().isItemEnabled(player.level().enabledFeatures())
                     || action.cursor().getCount() > action.cursor().getMaxStackSize()) {
@@ -155,8 +164,8 @@ public final class InventoryWindowSession {
             ItemStack left = menu.getSlot(0).getItem().copy();
             menu.setCarried(cursor);
             try {
-                if (action.slot() != AnvilMenu.RESULT_SLOT || action.input() != ContainerInput.QUICK_MOVE || menu.canStoreResult()) {
-                    menu.clicked(action.slot(), action.button(), action.input(), player);
+                if (slot != AnvilMenu.RESULT_SLOT || action.input() != ContainerInput.QUICK_MOVE || menu.canStoreResult()) {
+                    menu.clicked(slot, action.button(), action.input(), player);
                 }
                 cursor = menu.getCarried();
                 if (!virtualCursor) {
@@ -198,7 +207,7 @@ public final class InventoryWindowSession {
 
     @SubscribeEvent
     public static void tick(PlayerTickEvent.Post event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
+        if (!SESSIONS.isEmpty() && event.getEntity() instanceof ServerPlayer player) {
             var session = SESSIONS.get(player.getUUID());
             if (session != null && !session.valid()) {
                 release(player);

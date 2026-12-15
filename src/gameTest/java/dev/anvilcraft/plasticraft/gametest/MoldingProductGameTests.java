@@ -70,6 +70,7 @@ import dev.dubhe.anvilcraft.saved.storage.BaseStorage;
 import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
 import dev.dubhe.anvilcraft.saved.storage.Storages;
 import io.netty.buffer.Unpooled;
+import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
@@ -85,6 +86,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -1632,6 +1634,69 @@ public final class MoldingProductGameTests {
         validateCrateRequest(player, reopened);
         StorageServerStub.interact(player.getUUID(), reopened, 0, 1, StorageInput.PICKUP, FluidStack.EMPTY);
         check(chest.getCarried().getCount() == 13, "容器内逐个存入未扣除当前菜单指针");
+        inventory.setItem(1, new ItemStack(Items.EMERALD, 8));
+        inventory.setItem(13, new ItemStack(Items.EMERALD, 2));
+        inventory.setItem(14, new ItemStack(Items.GOLD_INGOT, 4));
+        inventory.setItem(35, new ItemStack(Items.EMERALD, 6));
+        int locked = chest.findSlot(inventory, 15).orElseThrow();
+        inventory.setItem(15, new ItemStack(Items.EMERALD, 3));
+        chest.slots.set(locked, new Slot(inventory, 15, 0, 0) {
+            @Override
+            public boolean mayPickup(Player owner) {
+                return false;
+            }
+
+            @Override
+            public boolean mayPlace(ItemStack stack) {
+                return false;
+            }
+        });
+        validateCrateRequest(player, reopened);
+        StorageServerStub.interact(player.getUUID(), reopened, 15, 1, StorageInput.QUICK_MOVE_TO_STORAGE, FluidStack.EMPTY);
+        check(inventory.getItem(15).getCount() == 3, "单槽快捷操作绕过了原容器的禁取限制");
+        validateCrateRequest(player, reopened);
+        StorageServerStub.beginUndoGroup(player.getUUID(), reopened);
+        validateCrateRequest(player, reopened);
+        check(StorageServerStub.quickMoveToStorage(player.getUUID(), reopened, IntList.of(1, 1, 9, 15)),
+            "第一次滑动未转移快捷栏物品");
+        validateCrateRequest(player, reopened);
+        check(StorageServerStub.quickMoveToStorage(player.getUUID(), reopened, IntList.of(14))
+            && inventory.getItem(1).isEmpty() && inventory.getItem(14).isEmpty() && inventory.getItem(9) == crates
+            && inventory.getItem(15).getCount() == 3 && inventory.countItem(Items.EMERALD) == 11, "滑动存入误动来源或锁定槽");
+        validateCrateRequest(player, reopened);
+        StorageServerStub.endUndoGroup(player.getUUID(), reopened);
+        validateCrateRequest(player, reopened);
+        check(StorageServerStub.moveSameToStorage(player.getUUID(), reopened, 13, false) && inventory.countItem(Items.EMERALD) == 3
+            && inventory.getItem(15).getCount() == 3, "批量转移没有按原容器的权限收取同类物品");
+        var stored = Storages.get().get(MoldedPlasticData.get(crates).orElseThrow().storageId().orElseThrow(),
+            MoldedPlasticCrateStorage.class).orElseThrow();
+        check(stored.items().stream().filter(entry -> entry.stack().is(Items.EMERALD)).mapToInt(entry -> entry.stack().getCount()).sum() == 16
+            && chest.getCarried().getCount() == 13, "连续操作后板条箱物品总数或原菜单指针错误");
+        validateCrateRequest(player, reopened);
+        check(StorageServerStub.undo(player.getUUID(), reopened).changed() && inventory.countItem(Items.EMERALD) == 11
+            && inventory.countItem(Items.GOLD_INGOT) == 0, "撤销批量存入时错误撤销了滑动存入");
+        validateCrateRequest(player, reopened);
+        check(StorageServerStub.undo(player.getUUID(), reopened).changed() && inventory.countItem(Items.EMERALD) == 19
+            && inventory.countItem(Items.GOLD_INGOT) == 4, "一次滑动中分批发送的物品未一起撤销");
+        check(inventory.getItem(15).getCount() == 3, "撤销时把同类物品叠进了锁定槽");
+        for (int index = 1; index < Inventory.INVENTORY_SIZE; index++) {
+            if (index != 9 && index != 15) {
+                inventory.setItem(index, new ItemStack(Items.STONE, 64));
+            }
+        }
+        inventory.setItem(15, ItemStack.EMPTY);
+        validateCrateRequest(player, reopened);
+        check(!StorageServerStub.takeStorageItem(player.getUUID(), reopened, 0, 0, true, new ItemStack(Items.DIAMOND)).changed()
+            && inventory.getItem(15).isEmpty(), "唯一空槽禁止放入时仍能快捷取出");
+        inventory.setItem(15, new ItemStack(Items.DIAMOND, 3));
+        inventory.setItem(16, new ItemStack(Items.DIAMOND, 62));
+        validateCrateRequest(player, reopened);
+        check(StorageServerStub.takeStorageItem(player.getUUID(), reopened, 0, 0, true, new ItemStack(Items.DIAMOND)).changed()
+            && inventory.getItem(15).getCount() == 3 && inventory.getItem(16).getCount() == 64,
+            "快捷取出未按原容器实际可放入的数量结算");
+        validateCrateRequest(player, reopened);
+        StorageServerStub.take(player.getUUID(), reopened);
+        check(inventory.getItem(15).getCount() == 3, "补满操作改写了锁定槽");
         inventory.setItem(9, inventory.getItem(0).copyWithCount(1));
         check(MoldedPlasticCrateAccess.resolve(player, reopened) == null, "同槽换箱后仍能操作原库存");
         inventory.setItem(9, crates);

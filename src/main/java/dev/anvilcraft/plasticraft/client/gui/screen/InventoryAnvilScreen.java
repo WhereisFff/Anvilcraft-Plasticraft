@@ -13,7 +13,6 @@ import dev.dubhe.anvilcraft.constant.Constant;
 import dev.dubhe.anvilcraft.constant.SharedTextures;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.input.KeyEvent;
@@ -29,10 +28,8 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import org.jspecify.annotations.Nullable;
 
-import java.util.function.Supplier;
-
 /** 背包塑料砧只显示改名栏、两个输入和结果，所有物品与等级变化由服务端铁砧菜单结算。 */
-public final class InventoryAnvilScreen extends Screen implements FloatingScreens.SharedCursor {
+public final class InventoryAnvilScreen extends Screen implements FloatingScreens.InventoryTarget {
     private static final int WIDTH = 176;
     private static final int HEIGHT = 86;
     private static final int[] SLOT_X = {27, 76, 134};
@@ -70,7 +67,7 @@ public final class InventoryAnvilScreen extends Screen implements FloatingScreen
         this.name.setResponder(this::rename);
     }
 
-    static boolean open(Screen parent, Supplier<@Nullable ScreenRectangle> anchor, long source, MoldedPlasticData data) {
+    static boolean open(Screen parent, FloatingScreens.Anchor anchor, long source, MoldedPlasticData data) {
         var screen = new InventoryAnvilScreen(source, data, parent instanceof CreativeModeInventoryScreen);
         return FloatingScreens.open(parent, screen, WIDTH, HEIGHT, anchor, screen::onClose);
     }
@@ -219,6 +216,16 @@ public final class InventoryAnvilScreen extends Screen implements FloatingScreen
         this.pending = true;
         var cursor = this.creative ? this.minecraft.player.containerMenu.getCarried().copy() : ItemStack.EMPTY;
         ClientPacketDistributor.sendToServer(new InventoryAnvilAction(this.source, slot, button, input, "", this.creative, cursor));
+    }
+
+    @Override
+    public boolean acceptsShortcut(MouseButtonEvent mouse) {
+        return (mouse.button() == 0 || mouse.button() == 1) && mouse.hasShiftDown();
+    }
+
+    @Override
+    public void clickInventory(int slot, MouseButtonEvent mouse, boolean doubleClick) {
+        this.click(AnvilMenu.RESULT_SLOT + 1 + slot, mouse.button(), ContainerInput.QUICK_MOVE);
     }
 
     @Override
