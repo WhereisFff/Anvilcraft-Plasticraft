@@ -5,10 +5,11 @@ import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.LightCoordsUtil;
 
-/** 使用营火动画贴图绘制可燃流体表面的火焰。 */
+/** 将交叉火焰模型的底边对齐可燃流体表面。 */
 public final class IgnitedFluidFlameRenderer {
     public static final PlasticBlockModel ORDINARY_FLAME_MODEL = new PlasticBlockModel(
         Identifier.fromNamespaceAndPath("anvilcraft", "block/fire_cauldron_fire4")
@@ -16,9 +17,11 @@ public final class IgnitedFluidFlameRenderer {
     public static final PlasticBlockModel BLUE_FLAME_MODEL = new PlasticBlockModel(
         AnvilcraftPlasticraft.of("block/blue_fire")
     );
-    private static final float ORDINARY_MODEL_SURFACE_Y = 15.0F / 16.0F - 0.001F;
-    private static final float BLUE_MODEL_SURFACE_Y = -0.001F;
-    private static final float BLUE_FLAME_SCALE = 1.1F;
+    public static final PlasticBlockModel LARGE_BLUE_FLAME_MODEL = new PlasticBlockModel(
+        AnvilcraftPlasticraft.of("block/large_cauldron_blue_fire")
+    );
+    private static final float MODEL_SURFACE_Y = 15f / 16f - 0.001f;
+    private static final float BLUE_FLAME_SCALE = 1.1f;
 
     private IgnitedFluidFlameRenderer() {
     }
@@ -30,15 +33,7 @@ public final class IgnitedFluidFlameRenderer {
         float scale,
         int packedOverlay
     ) {
-        render(
-            poseStack,
-            buffers,
-            surfaceY,
-            scale,
-            packedOverlay,
-            ORDINARY_FLAME_MODEL,
-            ORDINARY_MODEL_SURFACE_Y
-        );
+        render(poseStack, buffers, 0.5f, surfaceY, 0.5f, scale, packedOverlay, ORDINARY_FLAME_MODEL);
     }
 
     public static void renderBlue(
@@ -48,34 +43,47 @@ public final class IgnitedFluidFlameRenderer {
         float scale,
         int packedOverlay
     ) {
-        render(
-            poseStack,
-            buffers,
-            surfaceY,
-            scale * BLUE_FLAME_SCALE,
-            packedOverlay,
-            BLUE_FLAME_MODEL,
-            BLUE_MODEL_SURFACE_Y
-        );
+        render(poseStack, buffers, 0.5f, surfaceY, 0.5f, scale * BLUE_FLAME_SCALE, packedOverlay, BLUE_FLAME_MODEL);
+    }
+
+    /** 大锅的多股蓝焰按内腔中心定位，宽度受短边限制。 */
+    public static void renderLargeBlue(
+        PoseStack poseStack,
+        MultiBufferSource buffers,
+        float surfaceY,
+        float minX,
+        float minZ,
+        float maxX,
+        float maxZ,
+        int packedOverlay
+    ) {
+        // 本体交叉模型沿 X、Z 轴各占 14.4 像素，火焰高度上限沿用本体的 3 格。
+        float scale = Math.min(3f, Math.min(maxX - minX, maxZ - minZ) / 0.9f);
+        float centerX = (minX + maxX) * 0.5f;
+        float centerZ = (minZ + maxZ) * 0.5f;
+        render(poseStack, buffers, centerX, surfaceY, centerZ, scale, packedOverlay, LARGE_BLUE_FLAME_MODEL);
     }
 
     private static void render(
         PoseStack poseStack,
         MultiBufferSource buffers,
+        float centerX,
         float surfaceY,
+        float centerZ,
         float scale,
         int packedOverlay,
-        PlasticBlockModel modelLocation,
-        float modelSurfaceY
+        PlasticBlockModel modelLocation
     ) {
         BlockStateModel model = modelLocation.baked();
-        float centerOffset = (1.0F - scale) * 0.5F;
+        RenderType layer = modelLocation == ORDINARY_FLAME_MODEL
+            ? Sheets.cutoutBlockSheet()
+            : ClearPlasticRenderTypes.blueFlame();
         poseStack.pushPose();
-        poseStack.translate(centerOffset, surfaceY - modelSurfaceY * scale, centerOffset);
+        poseStack.translate(centerX - scale * 0.5f, surfaceY - MODEL_SURFACE_Y * scale, centerZ - scale * 0.5f);
         poseStack.scale(scale, scale, scale);
         PlasticBlockModel.render(
             poseStack.last(),
-            buffers.getBuffer(Sheets.cutoutBlockSheet()),
+            buffers.getBuffer(layer),
             model,
             1.0F,
             1.0F,

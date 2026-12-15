@@ -150,6 +150,7 @@ public final class AnvilcraftPlasticraftClient {
         HardenedResinCauldronRenderer.OUTLET_MODEL.register(event);
         AdhesivePatchRenderer.MODEL.register(event);
         IgnitedFluidFlameRenderer.BLUE_FLAME_MODEL.register(event);
+        IgnitedFluidFlameRenderer.LARGE_BLUE_FLAME_MODEL.register(event);
         IgnitedFluidFlameRenderer.ORDINARY_FLAME_MODEL.register(event);
         PlasticEntityRenderHelper.HAMMER_AXIS_MODEL.register(event);
     }

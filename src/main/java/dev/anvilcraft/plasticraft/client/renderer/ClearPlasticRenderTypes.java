@@ -37,6 +37,9 @@ public final class ClearPlasticRenderTypes {
         RenderSetup.builder(OPAQUE_FLUID).withTexture("Sampler0", TextureAtlas.LOCATION_BLOCKS)
             .useLightmap().useOverlay().createRenderSetup());
     private static final RenderType BLOCK = type("clear_block", BLOCK_SHELL, TextureAtlas.LOCATION_BLOCKS, false, WORLD_TARGET);
+    private static final RenderType BLUE_FLAME = type(
+        "blue_flame", BLOCK_SHELL, TextureAtlas.LOCATION_BLOCKS, false, OutputTarget.ITEM_ENTITY_TARGET
+    );
     private static final RenderType FLUID = type("clear_fluid", RenderPipelines.TRANSLUCENT_BLOCK, TextureAtlas.LOCATION_BLOCKS, false, WORLD_TARGET);
     private static final RenderType MOLDED_FLUID = type("molded_fluid", RenderPipelines.ENTITY_TRANSLUCENT_CULL, TextureAtlas.LOCATION_BLOCKS, true, WORLD_TARGET);
     private static final Function<Identifier, RenderType> MOLDED = Util.memoize(texture -> type("clear_molded", MOLDED_SHELL, texture, true, WORLD_TARGET));
@@ -73,6 +76,11 @@ public final class ClearPlasticRenderTypes {
 
     public static RenderType block() {
         return BLOCK;
+    }
+
+    static RenderType blueFlame() {
+        // 透明锅在地形之后单独绘制，火焰与锅壁必须读取同一份深度。
+        return deferredPass ? BLOCK : BLUE_FLAME;
     }
 
     public static RenderType fluid() {
