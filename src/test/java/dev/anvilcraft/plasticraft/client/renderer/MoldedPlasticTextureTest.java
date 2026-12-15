@@ -56,6 +56,25 @@ class MoldedPlasticTextureTest {
     }
 
     @Test
+    void diagonalPanelsKeepTheSameTextureWhenTheFirstVertexChanges() {
+        var a = new MoldingVec3(4, 0, 0);
+        var b = new MoldingVec3(8, 4, 0);
+        var c = new MoldingVec3(6, 6, 0);
+        var d = new MoldingVec3(2, 2, 0);
+        var faces = List.of(
+            new MoldingQuad(a, b, c, d, FRONT, true),
+            new MoldingQuad(b, c, d, a, FRONT, true),
+            new MoldingQuad(c, d, a, b, FRONT, true),
+            new MoldingQuad(d, a, b, c, FRONT, true)
+        );
+        var expected = MoldedPlasticSurfaceAdapter.adaptWithLayout(List.of(faces.getFirst()));
+        for (var face : faces) {
+            var actual = MoldedPlasticSurfaceAdapter.adaptWithLayout(List.of(face));
+            assertEquals(expected, actual);
+        }
+    }
+
+    @Test
     void outletUsesItsOwnDimensionsAndFacesOutwards() {
         var bounds = new AABB(0, 0, 0, 7.5 / 16, 5d / 16, 3d / 16);
         var outlet = MoldedPlasticMeshRenderer.outletSurfaces(bounds);

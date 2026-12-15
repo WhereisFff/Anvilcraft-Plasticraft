@@ -2,12 +2,16 @@ package dev.anvilcraft.plasticraft.api.texture;
 
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
+import java.util.TreeMap;
 
 /**
  * 与方块、实体和成型舱解耦的任意表面塑料贴图生成器。
@@ -16,7 +20,7 @@ import java.util.Map;
  * 全部量化到统一的 0 至 15 灰度空间，再由指定色板行着色。</p>
  */
 public final class PlasticTextureGenerator {
-    public static final int VERSION = 11;
+    public static final int VERSION = 12;
 
     private static final int PADDING = 1;
     public static final int MAX_ATLAS_SIZE = 4096;
@@ -183,30 +187,40 @@ public final class PlasticTextureGenerator {
 
     private static @Nullable PlasticTextureLayout packRows(List<PlasticSurface> ordered, int atlasWidth) {
         Map<String, PlasticTextureLayout.UvRegion> regions = new LinkedHashMap<>();
-        int cursorX = 0;
-        int cursorY = 0;
-        int rowHeight = 0;
+        // 按高度降序放置，已有行的高度一定足够。按剩余宽度索引行首，优先补齐最窄的可用空隙。
+        NavigableMap<Integer, Deque<Integer>> gaps = new TreeMap<>();
+        int height = 0;
         for (PlasticSurface surface : ordered) {
             int tileWidth = surface.pixelWidth() + PADDING * 2;
             int tileHeight = surface.pixelHeight() + PADDING * 2;
-            if (cursorX > 0 && cursorX + tileWidth > atlasWidth) {
+            int cursorX;
+            int cursorY;
+            var gap = gaps.ceilingEntry(tileWidth);
+            if (gap == null) {
                 cursorX = 0;
-                cursorY += rowHeight;
-                rowHeight = 0;
+                cursorY = height;
+                height += tileHeight;
+                if (height > MAX_ATLAS_SIZE) {
+                    return null;
+                }
+            } else {
+                cursorX = atlasWidth - gap.getKey();
+                cursorY = gap.getValue().removeFirst();
+                if (gap.getValue().isEmpty()) {
+                    gaps.remove(gap.getKey());
+                }
             }
-            if (cursorY + tileHeight > MAX_ATLAS_SIZE) {
-                return null;
+            int remaining = atlasWidth - cursorX - tileWidth;
+            if (remaining > PADDING * 2) {
+                gaps.computeIfAbsent(remaining, ignored -> new ArrayDeque<>()).addLast(cursorY);
             }
             var region = new PlasticTextureLayout.UvRegion(
                 cursorX + PADDING, cursorY + PADDING, surface.pixelWidth(), surface.pixelHeight(), surface.doubleSided());
             if (regions.put(surface.id(), region) != null) {
                 throw new IllegalArgumentException("Duplicate plastic surface id: " + surface.id());
             }
-            cursorX += tileWidth;
-            rowHeight = Math.max(rowHeight, tileHeight);
         }
-        int atlasHeight = nextPowerOfTwo(cursorY + rowHeight);
-        return new PlasticTextureLayout(atlasWidth, atlasHeight, regions);
+        return new PlasticTextureLayout(atlasWidth, nextPowerOfTwo(height), regions);
     }
 
     /** 资源损坏时保留同一 UV 布局并返回醒目的安全占位图。 */

@@ -200,6 +200,22 @@ class PlasticTextureGeneratorTest {
     }
 
     @Test
+    void nearlyFullAtlasReusesNarrowGapsAcrossRows() {
+        List<PlasticSurface> panels = new ArrayList<>();
+        for (int i = 0; i < 32; i++) {
+            panels.add(surface("wide_" + i, 512, 510, 0));
+            panels.add(surface("narrow_" + i, 496, 509, 0));
+        }
+        var layout = PlasticTextureGenerator.layout(panels);
+        assertEquals(layout, PlasticTextureGenerator.layout(panels.reversed()));
+        for (var panel : panels) {
+            var tile = layout.regions().get(panel.id());
+            assertEquals(panel.pixelWidth(), tile.width());
+            assertEquals(panel.pixelHeight(), tile.height());
+        }
+    }
+
+    @Test
     void fullHeightStripsCanShareARowButOversizedFacesAreRejected() {
         int extent = PlasticTextureGenerator.MAX_ATLAS_SIZE - 2;
         var strip = surface("strip", 1, extent, 0);

@@ -85,7 +85,13 @@ public final class MoldedPlasticSurfaceAdapter {
             ? new MoldingVec3(1, 0, 0) : new MoldingVec3(normal.z(), 0, -normal.x());
         double alongU = u.dot(right);
         double alongV = v.dot(right);
-        if (Math.abs(alongU) >= Math.abs(alongV)) {
+        double difference = Math.abs(alongU) - Math.abs(alongV);
+        if (Math.abs(difference) <= EPSILON) {
+            // 两边同为 45° 时选择朝右上方的边，避免起始顶点变化使整张图旋转。
+            var up = normal.cross(right);
+            difference = Math.signum(alongU) * u.dot(up) - Math.signum(alongV) * v.dot(up);
+        }
+        if (difference > 0) {
             return alongU >= 0 ? 0 : 2;
         }
         return alongV >= 0 ? 1 : 3;
