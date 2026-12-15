@@ -101,6 +101,58 @@ public final class InventoryCrateAccess {
         return slot.isActive() && slot.mayPickup(player);
     }
 
+    /** 普通背包沿用本体插入顺序，额外的容器可能隐藏玩家槽或限制其容量。 */
+    public static boolean hasHostLimits(Inventory inventory) {
+        var player = inventory.player;
+        if (player.containerMenu == player.inventoryMenu) {
+            return false;
+        }
+        Session session = SESSIONS.get(player.inventoryMenu);
+        return session != null && session.menu == player.containerMenu;
+    }
+
+    public static int insertionLimit(Inventory inventory, int index, ItemStack stack) {
+        int id = inventory.player.containerMenu.findSlot(inventory, index).orElse(-1);
+        if (id < 0) {
+            return 0;
+        }
+        Slot target = inventory.player.containerMenu.getSlot(id);
+        return target.isActive() && target.mayPlace(stack) ? target.getMaxStackSize(stack) : 0;
+    }
+
+    /** 容量估算与快捷取出共用同一组可用槽。实际转移优先合并堆叠，剩余物品留在传入的物品栈中。 */
+    public static int receive(Inventory inventory, ItemStack stack, boolean simulate) {
+        int initial = stack.getCount();
+        int space = 0;
+        for (int pass = 0; pass < (simulate ? 1 : 2); pass++) {
+            for (var target : inventory.player.containerMenu.slots) {
+                int index = target.getContainerSlot();
+                if (target.container != inventory || index < 0 || index >= Inventory.INVENTORY_SIZE || !target.isActive()) {
+                    continue;
+                }
+                ItemStack existing = target.getItem();
+                if (!simulate && existing.isEmpty() != (pass == 1)) {
+                    continue;
+                }
+                if ((!existing.isEmpty() && !ItemStack.isSameItemSameComponents(existing, stack)) || !target.mayPlace(stack)) {
+                    continue;
+                }
+                int limit = target.getMaxStackSize(stack) - existing.getCount();
+                if (limit > 0) {
+                    if (simulate) {
+                        space += limit;
+                    } else {
+                        target.safeInsert(stack, limit);
+                        if (stack.isEmpty()) {
+                            return initial;
+                        }
+                    }
+                }
+            }
+        }
+        return simulate ? space : initial - stack.getCount();
+    }
+
     public static void close(ServerPlayer player, long source) {
         Session session = SESSIONS.get(player.inventoryMenu);
         if (session != null && session.source() == source) {

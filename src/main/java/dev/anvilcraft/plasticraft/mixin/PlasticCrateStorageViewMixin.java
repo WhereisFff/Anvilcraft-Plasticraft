@@ -25,12 +25,60 @@ import java.util.List;
 @Mixin(value = StorageServerStub.class, remap = false)
 abstract class PlasticCrateStorageViewMixin {
     @WrapOperation(
-        method = {"moveInventoryStackToStorage", "moveSameToStorage", "deposit", "quickMoveUndo"},
+        method = {
+            "moveInventoryStackToStorage", "moveSameToStorage", "deposit", "quickMoveUndo",
+            "craftingPickupAll", "canSupplyRound", "transferFromInventory"
+        },
         at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Inventory;getItem(I)Lnet/minecraft/world/item/ItemStack;")
     )
     private static ItemStack plasticraft$transferableStack(Inventory inventory, int index, Operation<ItemStack> original) {
         ItemStack stack = original.call(inventory, index);
         return stack.isEmpty() || InventoryCrateAccess.mayTransfer(inventory, index) ? stack : ItemStack.EMPTY;
+    }
+
+    @WrapOperation(
+        method = "take",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Inventory;getMaxStackSize(Lnet/minecraft/world/item/ItemStack;)I")
+    )
+    private static int plasticraft$refillLimit(
+        Inventory inventory, ItemStack stack, Operation<Integer> original, @Local(ordinal = 0) int slot
+    ) {
+        return InventoryCrateAccess.hasHostLimits(inventory)
+            ? InventoryCrateAccess.insertionLimit(inventory, slot, stack) : original.call(inventory, stack);
+    }
+
+    @WrapOperation(
+        method = "moveStorageStackToInventory",
+        at = @At(value = "INVOKE", target = "Ldev/dubhe/anvilcraft/rpc/StorageServerStub;"
+            + "getInventorySpace(Lnet/minecraft/world/entity/player/Inventory;Lnet/minecraft/world/item/ItemStack;)I")
+    )
+    private static int plasticraft$inventorySpace(Inventory inventory, ItemStack stack, Operation<Integer> original) {
+        return InventoryCrateAccess.hasHostLimits(inventory)
+            ? InventoryCrateAccess.receive(inventory, stack, true) : original.call(inventory, stack);
+    }
+
+    @WrapOperation(
+        method = "moveStorageStackToInventory",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Inventory;add(Lnet/minecraft/world/item/ItemStack;)Z")
+    )
+    private static boolean plasticraft$receiveItems(Inventory inventory, ItemStack stack, Operation<Boolean> original) {
+        if (!InventoryCrateAccess.hasHostLimits(inventory)) {
+            return original.call(inventory, stack);
+        }
+        InventoryCrateAccess.receive(inventory, stack, false);
+        return stack.isEmpty();
+    }
+
+    @WrapOperation(
+        method = "undo",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerPlayer;addItem(Lnet/minecraft/world/item/ItemStack;)Z")
+    )
+    private static boolean plasticraft$returnItems(ServerPlayer player, ItemStack stack, Operation<Boolean> original) {
+        if (!InventoryCrateAccess.hasHostLimits(player.getInventory())) {
+            return original.call(player, stack);
+        }
+        InventoryCrateAccess.receive(player.getInventory(), stack, false);
+        return stack.isEmpty();
     }
 
     @Redirect(
