@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.item;
 
+import net.minecraft.core.component.DataComponentGetter;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.CommonColors;
@@ -13,6 +14,10 @@ public final class PlasticMeltColor {
     public static final String COLOR_KEY = "PlasticMeltColor";
 
     private PlasticMeltColor() {
+    }
+
+    public static DyeColor get(DataComponentGetter components) {
+        return get(components.get(DataComponents.CUSTOM_DATA));
     }
 
     public static DyeColor get(ItemStack stack) {

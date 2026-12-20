@@ -6,12 +6,15 @@ import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.TypedInstance;
+import net.minecraft.core.component.DataComponentGetter;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
 import net.neoforged.neoforge.fluids.FluidStack;
 
@@ -52,10 +55,12 @@ public final class UniversalPlasticMeltFluidExtension extends HighViscosityResin
     }
 
     @Override
-    public int colorAsStack(FluidStack stack) {
+    public <T extends TypedInstance<Fluid> & DataComponentGetter> int colorAsStack(T stack) {
         int tint = this.tint(PlasticMeltColor.get(stack));
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
-        if (data == null) return tint;
+        if (data == null) {
+            return tint;
+        }
         CompoundTag tag = data.copyTag();
         int alpha = Math.round((tint >>> 24) * Math.clamp(tag.getFloatOr(CATALYSIS_OPACITY_KEY, 1f), 0f, 1f));
         return alpha << 24 | tint & 0x00FFFFFF;
