@@ -24,6 +24,7 @@ import dev.anvilcraft.plasticraft.client.renderer.PlasticTextureSpriteSource;
 import dev.anvilcraft.plasticraft.client.renderer.StickerAtlas;
 import dev.anvilcraft.plasticraft.client.renderer.StickerItemRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.UniversalPlasticItemRenderer;
+import dev.anvilcraft.plasticraft.client.renderer.UniversalPlasticMeltFluidExtension;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.ImprintWarehouseRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.Plastic3DPrintingComponentRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.PlasticImprintingComponentRenderer;
@@ -42,6 +43,7 @@ import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.dubhe.anvilcraft.api.tooltip.HudTooltipManager;
 import net.minecraft.client.core.registries.ClientRegistries;
 import net.minecraft.client.particle.ParticleResources;
+import net.minecraft.resources.Identifier;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -54,6 +56,7 @@ import net.neoforged.neoforge.client.event.RegisterColorHandlersEvent;
 import net.neoforged.neoforge.client.event.RegisterFluidModelsEvent;
 import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
 import net.neoforged.neoforge.client.extensions.common.IClientFluidExtensions;
+import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.registries.RegisterEvent;
 
@@ -63,7 +66,7 @@ import java.util.List;
 @Mod(value = AnvilcraftPlasticraft.MOD_ID, dist = Dist.CLIENT)
 public final class AnvilcraftPlasticraftClient {
     public AnvilcraftPlasticraftClient(IEventBus modEventBus, ModContainer ignoredContainer) {
-        modEventBus.addListener(PlasticraftFluids::registerClientExtensions);
+        modEventBus.addListener(AnvilcraftPlasticraftClient::registerClientExtensions);
         modEventBus.addListener(AnvilcraftPlasticraftClient::clientSetup);
         modEventBus.addListener(AnvilcraftPlasticraftClient::registerAdditionalModels);
         modEventBus.addListener(BigRedButtonBlockEntityRenderer::registerModels);
@@ -79,6 +82,7 @@ public final class AnvilcraftPlasticraftClient {
         modEventBus.addListener(MoldingViewportRenderer::register);
         modEventBus.addListener(PlasticGeometryPicture::register);
         modEventBus.addListener(PlasticTextureSpriteSource::registerType);
+        NeoForge.EVENT_BUS.addListener(PlasticItemTooltipHandler::onItemTooltip);
         NeoForge.EVENT_BUS.addListener(AnvilcraftPlasticraftClient::clearPlasticTextureCache);
         NeoForge.EVENT_BUS.addListener(StickerAtlas.INSTANCE::clientTick);
         AnvilCraftClientApiBootstrap.register();
@@ -128,6 +132,64 @@ public final class AnvilcraftPlasticraftClient {
             particles.register(PlasticraftParticles.GASEOUS_OIL_FLAME.getId(), ParticleResources.instantiateSpriteParticleRegistration(
                 PlasticraftParticles.GASEOUS_OIL_FLAME.get(), GaseousOilFlameParticle.Provider::new));
         });
+    }
+
+    private static void registerClientExtensions(RegisterClientExtensionsEvent event) {
+        event.registerFluid(
+            new HighViscosityResinFluidExtension(),
+            PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN
+        );
+        event.registerFluid(fluidExtension("high_heat_fuel"), PlasticraftFluids.HIGH_HEAT_FUEL);
+        event.registerFluid(fluidExtension("plastic_oil"), PlasticraftFluids.PLASTIC_OIL);
+        event.registerFluid(fluidExtension("oil_essence"), PlasticraftFluids.CRUDE_OIL_ACID);
+        event.registerFluid(new UniversalPlasticMeltFluidExtension(), PlasticraftFluids.UNIVERSAL_PLASTIC_MELT);
+        event.registerFluid(
+            new UniversalPlasticMeltFluidExtension(
+                PlasticMaterial.ENGINEERING,
+                AnvilcraftPlasticraft.of("fluid/engineering_plastic_melt"),
+                true,
+                0xFFFFFFFF
+            ),
+            PlasticraftFluids.ENGINEERING_PLASTIC_MELT
+        );
+        event.registerFluid(
+            new UniversalPlasticMeltFluidExtension(
+                PlasticMaterial.HEAT_RESISTANT,
+                AnvilcraftPlasticraft.of("fluid/heat_resistant_plastic_melt"),
+                true,
+                0xFFFFFFFF
+            ),
+            PlasticraftFluids.HEAT_RESISTANT_PLASTIC_MELT
+        );
+        event.registerFluid(
+            new UniversalPlasticMeltFluidExtension(
+                PlasticMaterial.CLEAR,
+                AnvilcraftPlasticraft.of("fluid/clear_plastic_melt"),
+                false,
+                0x99E7F6FF
+            ),
+            PlasticraftFluids.CLEAR_PLASTIC_MELT
+        );
+        event.registerFluid(
+            new UniversalPlasticMeltFluidExtension(
+                PlasticMaterial.ELASTIC,
+                AnvilcraftPlasticraft.of("fluid/elastic_plastic_melt"),
+                false,
+                0x99FFFFFF
+            ),
+            PlasticraftFluids.ELASTIC_PLASTIC_MELT
+        );
+    }
+
+    private static HighViscosityResinFluidExtension fluidExtension(String textureName) {
+        Identifier texture = AnvilcraftPlasticraft.of("fluid/" + textureName);
+        return new HighViscosityResinFluidExtension(
+            texture,
+            0xFFFFFFFF,
+            1f,
+            0xFFFFFFFF,
+            false
+        );
     }
 
     private static void registerFluidModels(RegisterFluidModelsEvent event) {
