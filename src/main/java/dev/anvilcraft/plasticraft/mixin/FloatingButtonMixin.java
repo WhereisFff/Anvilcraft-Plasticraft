@@ -8,18 +8,16 @@ import dev.dubhe.anvilcraft.client.gui.component.category.CategoryButton;
 import dev.dubhe.anvilcraft.client.gui.component.category.CategoryList;
 import dev.dubhe.anvilcraft.client.gui.screen.AdvancedComparatorScreen;
 import dev.dubhe.anvilcraft.client.gui.screen.CategorySettingsScreen;
-import dev.dubhe.anvilcraft.client.gui.screen.StorageScreen;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** 本体仓储和元件控件仍使用容器按键编号。仅转换这些控件读取的值，原版按钮继续接收 SDL 事件。 */
+/** 仅为按容器编号处理输入的分类和比较器控件转换鼠标按键。 */
 @Mixin(
     value = {
-        StorageScreen.class, CategorySettingsScreen.class, AdvancedComparatorScreen.class,
+        CategorySettingsScreen.class, AdvancedComparatorScreen.class,
         CategoryList.class, CategoryButton.class, SwitchableButton.class
     },
-    targets = "dev.dubhe.anvilcraft.client.gui.screen.StorageScreen$1",
     remap = false
 )
 abstract class FloatingButtonMixin {
