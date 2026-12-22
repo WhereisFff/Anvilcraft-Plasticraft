@@ -5,7 +5,7 @@ jei = "32.5.0.18"
 jade = "26.4.1+neoforge"
 anvillib = "2.0.1+snapshot.756"
 ageratum = "1.0.1+build.177"
-anvilcraft = "1.6.1+build.3248"
+anvilcraft = "1.6.1+build.3255"
 modDevGradle = "2.0.151"
 
 [libraries]
