@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
+import dev.anvilcraft.plasticraft.client.gui.ContainerButton;
 import dev.anvilcraft.plasticraft.client.gui.PlasticraftGuiSounds;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticTexture;
 import dev.anvilcraft.plasticraft.inventory.PlasticMoldingChamberMenu;
@@ -398,7 +399,7 @@ final class ImprintColorPanel {
         if (!inside(x, y, 0, 0, 80, 116)) {
             return false;
         }
-        int button = PlasticMoldingChamberScreen.editorButton(event);
+        int button = ContainerButton.fromMouse(event.button());
         capturedButtons |= 1 << event.button();
         if (button == 0 || button == 1) {
             canvas.commitFloating();

@@ -3,11 +3,11 @@ package dev.anvilcraft.plasticraft.mixin;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
-import com.mojang.blaze3d.platform.InputConstants;
 import dev.anvilcraft.lib.v2.registrum.util.CreativeTabSection;
 import dev.anvilcraft.lib.v2.registrum.util.CreativeTabSections;
 import dev.anvilcraft.lib.v2.registrum.util.CreativeVariantPickerRegistry;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.client.gui.ContainerButton;
 import dev.anvilcraft.plasticraft.client.gui.PlasticraftCreativeTabContents;
 import dev.anvilcraft.plasticraft.client.gui.PlasticraftGuiSounds;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItemGroups;
@@ -144,11 +144,19 @@ abstract class CreativeModeInventoryScreenMixin
         }
     }
 
-    // 颜色选择器传入鼠标按键，创造栏的拾取协议使用左键 0、右键 1。
-    @ModifyVariable(method = "anvillib$selectPickerVariant", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+    // 只适配砧库直接传入鼠标键号的选择入口，避免改写克隆和快捷栏交换的操作编号。
+    @ModifyVariable(
+        method = "anvillib$selectPickerVariant(Ldev/anvilcraft/lib/v2/registrum/client/gui/CreativeVariantPickerOverlay;"
+            + "Lnet/minecraft/world/item/ItemStack;IZ)V",
+        at = @At("HEAD"),
+        argsOnly = true,
+        ordinal = 0,
+        require = 0,
+        expect = 0
+    )
     private int plasticraft$variantButton(int button, @Local(argsOnly = true) ItemStack variant) {
         if (variant.getItem() instanceof CreativeColorVariantItem || variant.getItem() instanceof BigRedButtonBlockItem) {
-            return button == InputConstants.MOUSE_BUTTON_LEFT ? 0 : 1;
+            return ContainerButton.fromMouse(button);
         }
         return button;
     }

@@ -9,6 +9,7 @@ import dev.anvilcraft.plasticraft.block.PlasticMoldingChamberStructure;
 import dev.anvilcraft.plasticraft.block.PlasticMoldingMachineState;
 import dev.anvilcraft.plasticraft.block.entity.Plastic3DPrintingComponentBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
+import dev.anvilcraft.plasticraft.client.gui.ContainerButton;
 import dev.anvilcraft.plasticraft.client.gui.MoldingOutliner;
 import dev.anvilcraft.plasticraft.client.gui.MoldingTrayTypeIcon;
 import dev.anvilcraft.plasticraft.client.gui.MoldingWorkspaceLayout;
@@ -929,21 +930,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         }
     }
 
-    // 自绘工具和容器点击共享左键 0、右键 1 的编号，转交原版控件时保留原始鼠标事件。
-    static int editorButton(MouseButtonEvent event) {
-        return switch (event.button()) {
-            case InputConstants.MOUSE_BUTTON_LEFT -> 0;
-            case InputConstants.MOUSE_BUTTON_RIGHT -> 1;
-            case InputConstants.MOUSE_BUTTON_MIDDLE -> 2;
-            default -> event.button();
-        };
-    }
-
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mouseX = event.x();
         double mouseY = event.y();
-        int button = editorButton(event);
+        int button = ContainerButton.fromMouse(event.button());
         double logicalX = toLogicalX(mouseX);
         double logicalY = toLogicalY(mouseY);
         this.handledResourceButton = -1;
@@ -1040,12 +1031,12 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     public boolean mouseDragged(
         MouseButtonEvent event, double dragX, double dragY
     ) {
-        if (this.resourceFilterMenu != null || this.handledResourceButton == editorButton(event)) {
+        int button = ContainerButton.fromMouse(event.button());
+        if (this.resourceFilterMenu != null || this.handledResourceButton == button) {
             return true;
         }
         double mouseX = event.x();
         double mouseY = event.y();
-        int button = editorButton(event);
         double logicalX = toLogicalX(mouseX);
         double logicalY = toLogicalY(mouseY);
         if (button == 0 && this.pressedChamberControl == ChamberControl.OPERATE
@@ -1139,7 +1130,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     public boolean mouseReleased(MouseButtonEvent event) {
         double mouseX = event.x();
         double mouseY = event.y();
-        int button = editorButton(event);
+        int button = ContainerButton.fromMouse(event.button());
         this.setDragging(false);
         if (this.handledResourceButton == button || this.resourceFilterMenu != null) {
             this.handledResourceButton = -1;
@@ -2547,7 +2538,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private boolean clickReadOnlyImprint(MouseButtonEvent event, boolean doubleClick) {
         double mouseX = event.x();
         double mouseY = event.y();
-        int button = editorButton(event);
+        int button = ContainerButton.fromMouse(event.button());
         if (isInsideMain(viewportX(), viewportY(), viewportWidth(), viewportHeight(), mouseX, mouseY)) {
             if (button == 1) {
                 this.imprintPanning = true;
@@ -5862,7 +5853,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private boolean clickTextField(MouseButtonEvent event, boolean doubleClick) {
         double mouseX = event.x();
         double mouseY = event.y();
-        int button = editorButton(event);
+        int button = ContainerButton.fromMouse(event.button());
         for (NumericField field : this.numericFields) {
             if (!field.box.isVisible() || !field.box.isMouseOver(mouseX, mouseY)) {
                 continue;
