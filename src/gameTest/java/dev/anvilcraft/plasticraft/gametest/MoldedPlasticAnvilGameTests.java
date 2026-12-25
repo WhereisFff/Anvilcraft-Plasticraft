@@ -902,6 +902,18 @@ public final class MoldedPlasticAnvilGameTests {
         ItemStack result = pot.getItemHandler().getStackInSlot(0);
         check(result.is(PlasticraftItems.UNIVERSAL_PLASTIC_GRANULE.get()) && result.getCount() == 16, "large plastic pot mixing produced the wrong output");
         check(PlasticMeltColor.get(result) == DyeColor.BLUE, "large plastic pot mixing lost the melt color");
+        int anvilX = 3;
+        for (var fluid : List.of(PlasticraftFluids.PLASTIC_OIL.get(), PlasticraftFluids.HIGH_HEAT_FUEL.get())) {
+            pot.getMoldedFluidHandler().setFluids(List.of(
+                new FluidStack(fluid, 9), new FluidStack(PlasticraftFluids.CRUDE_OIL_ACID.get(), 6)
+            ));
+            UniversalPlasticEntity impact = createProduct(helper, new BlockPos(anvilX++, 6, 1),
+                PlasticEntityOrientation.DEFAULT, MoldingProductTypes.ANVIL_ID);
+            CauldronImpactRecipeProcessor.process(helper.getLevel(), impact, pot);
+            var layers = pot.getMoldedFluidHandler().copyFluids().stream().filter(stack -> !stack.isEmpty()).toList();
+            check(layers.size() == 1 && layers.getFirst().is(fluid) && layers.getFirst().getAmount() == 33,
+                "大型成型锅未消耗 6 mB 原油精华并按最大批次增产 " + fluid);
+        }
         helper.succeed();
     }
 

@@ -25,12 +25,18 @@ public final class CondenserGas {
         "gaseous_experience"
     );
 
+    public static final ResourceLocation GASEOUS_HIGH_HEAT_FUEL =
+        ResourceLocation.fromNamespaceAndPath("anvilcraftplasticraft", "gaseous_high_heat_fuel");
+    public static final ResourceLocation GASEOUS_PLASTIC_OIL =
+        ResourceLocation.fromNamespaceAndPath("anvilcraftplasticraft", "gaseous_plastic_oil");
+
     private CondenserGas() {
     }
 
     public static boolean isGas(@Nullable ResourceLocation id) {
         ResourceLocation canonical = canonicalize(id);
-        return VaporTypes.isStandard(canonical) || GASEOUS_EXPERIENCE.equals(canonical);
+        return VaporTypes.isStandard(canonical) || GASEOUS_EXPERIENCE.equals(canonical)
+            || GASEOUS_HIGH_HEAT_FUEL.equals(canonical) || GASEOUS_PLASTIC_OIL.equals(canonical);
     }
 
     public static @Nullable ResourceLocation canonicalize(@Nullable ResourceLocation id) {

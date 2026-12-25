@@ -16,4 +16,9 @@ public interface IVaporConsumer {
     default boolean sealsOutlet(VaporizationContext context) {
         return false;
     }
+
+    /** 入口在本刻还能通过的气量。即使出口开放，超过此值的原料也应留在锅里。 */
+    default int intakeLimit(VaporizationContext context) {
+        return Integer.MAX_VALUE;
+    }
 }

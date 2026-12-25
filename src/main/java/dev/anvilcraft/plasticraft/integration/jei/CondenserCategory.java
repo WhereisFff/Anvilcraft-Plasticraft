@@ -4,6 +4,7 @@ import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.CondenserTowerBlock;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.recipe.CondenserRecipe;
+import dev.anvilcraft.plasticraft.recipe.CondenserTowerProcess;
 import dev.dubhe.anvilcraft.block.state.Cube3x3PartHalf;
 import dev.dubhe.anvilcraft.client.support.RenderSupport;
 import mezz.jei.api.gui.ITickTimer;
@@ -111,6 +112,11 @@ public final class CondenserCategory implements IRecipeCategory<RecipeHolder<Con
         return this.icon;
     }
 
+    // 按毫桶回收的配方在 JEI 中显示入口满速工作一刻的量。
+    private static int displayBatches(CondenserRecipe recipe) {
+        return recipe.towerLevel() == 1 && recipe.consume() == 1 && recipe.produce() == 1 ? CondenserTowerProcess.INLET_LIMIT : 1;
+    }
+
     @Override
     public void setRecipe(
         IRecipeLayoutBuilder builder,
@@ -123,7 +129,7 @@ public final class CondenserCategory implements IRecipeCategory<RecipeHolder<Con
             return;
         }
         builder.addSlot(RecipeIngredientRole.OUTPUT, OUTPUT_SLOT_X, OUTPUT_SLOT_Y)
-            .addFluidStack(fluid, recipe.produce());
+            .addFluidStack(fluid, displayBatches(recipe) * recipe.produce());
         // JEI 分别索引流体与物品，补充桶的检索入口，同时保留实际流体产量的显示。
         ItemStack bucket = new ItemStack(fluid.getBucket());
         if (!bucket.isEmpty()) {
@@ -161,9 +167,10 @@ public final class CondenserCategory implements IRecipeCategory<RecipeHolder<Con
         graphics.flush();
         this.drawTowerStack(graphics, towerLevel);
 
+        int batches = displayBatches(recipe);
         Font font = Minecraft.getInstance().font;
-        graphics.drawCenteredString(font, Component.literal(recipe.consume() + " mB"), 24, AMOUNT_TEXT_Y, COLOR_INPUT_TEXT);
-        graphics.drawCenteredString(font, Component.literal(recipe.produce() + " mB"), 144, AMOUNT_TEXT_Y, COLOR_OUTPUT_TEXT);
+        graphics.drawCenteredString(font, Component.literal(batches * recipe.consume() + " mB"), 24, AMOUNT_TEXT_Y, COLOR_INPUT_TEXT);
+        graphics.drawCenteredString(font, Component.literal(batches * recipe.produce() + " mB"), 144, AMOUNT_TEXT_Y, COLOR_OUTPUT_TEXT);
         Component layerLabel = Component.translatable("jei.anvilcraftplasticraft.condenser.layer", towerLevel);
         graphics.drawCenteredString(font, layerLabel, 84, LAYER_TEXT_Y, layerTextColor(towerLevel));
     }
@@ -180,7 +187,8 @@ public final class CondenserCategory implements IRecipeCategory<RecipeHolder<Con
         if (mouseX >= GAS_FRAME_X && mouseX < GAS_FRAME_X + 24
             && mouseY >= GAS_FRAME_Y && mouseY < GAS_FRAME_Y + 24) {
             tooltip.add(Component.translatable("jei.anvilcraftplasticraft.gas." + recipe.gas().getPath()));
-            tooltip.add(Component.literal(recipe.consume() + " mB"));
+            tooltip.add(Component.literal(displayBatches(recipe) * recipe.consume() + " mB"));
+            tooltip.add(Component.translatable("jei.anvilcraftplasticraft.condenser.intake"));
             return;
         }
         boolean insideChamber = mouseX >= 56 && mouseX < 112 && mouseY >= 4 && mouseY < 66;

@@ -30,9 +30,13 @@ public final class VaporizationManager {
     }
 
     public static int receiveVapor(VaporizationContext context, VaporStack vapor, VaporAction action) {
-        if (vapor.isEmpty()) return 0;
+        if (vapor.isEmpty()) {
+            return 0;
+        }
         IVaporConsumer consumer = findConsumer(context);
-        if (consumer == null) return 0;
+        if (consumer == null) {
+            return 0;
+        }
         return Math.clamp(consumer.receiveVapor(vapor, action, context), 0, vapor.amount());
     }
 
@@ -69,12 +73,13 @@ public final class VaporizationManager {
         for (VaporizationSource source : VaporizationSources.getSources()) {
             FluidStack available = context.topFluid();
             if (available.isEmpty()) return;
-            VaporizationOffer maximum = source.createOffer(context, available.copy(), Integer.MAX_VALUE);
-            if (!isValidOffer(maximum, available, Integer.MAX_VALUE)) continue;
+            int limit = consumer == null ? Integer.MAX_VALUE : consumer.intakeLimit(context);
+            VaporizationOffer maximum = source.createOffer(context, available.copy(), limit);
+            if (!isValidOffer(maximum, available, limit)) continue;
 
             VaporizationOffer offer = maximum;
             int accepted = simulateAcceptance(consumer, maximum.output(), context);
-            if (sealedOutlet) {
+            if (sealedOutlet && !maximum.output().isEmpty()) {
                 if (accepted <= 0) continue;
                 offer = source.createOffer(context, available.copy(), accepted);
                 if (!isValidOffer(offer, available, accepted)) continue;
@@ -124,7 +129,7 @@ public final class VaporizationManager {
         VaporStack vapor,
         VaporizationContext context
     ) {
-        if (consumer == null) return 0;
+        if (consumer == null || vapor.isEmpty()) return 0;
         return Math.clamp(
             consumer.receiveVapor(vapor, VaporAction.SIMULATE, context),
             0,

@@ -23,7 +23,7 @@ With all three outlets clear, 5 buckets of oil give the following yields.
 
 ## Spend the essence
 
-In a separate large cauldron, combine a bucket of crude oil essence with a bucket of plastic oil. Drop a giant anvil to get three buckets of plastic oil. To stretch your fuel supply, use high-heat fuel in place of plastic oil.
+In a separate large cauldron, combine a bucket of crude oil essence with a bucket of plastic oil. Drop a giant anvil to get five buckets of plastic oil, a net gain of four. To stretch your fuel supply, use high-heat fuel in place of plastic oil.
 
 <tip>
 The lower two towers have first claim on the vapor. For plastic oil alone, [four ordinary burners](010_jets.md) are enough.

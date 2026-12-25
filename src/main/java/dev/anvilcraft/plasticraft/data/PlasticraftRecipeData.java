@@ -365,6 +365,24 @@ public final class PlasticraftRecipeData {
     }
 
     private static void generatePlasmaJetBlastingRecipes(RegistrumRecipeProvider provider) {
+        PlasmaJetBlastingRecipe.builder()
+            .fluid(PlasticraftFluids.CRUDE_OIL_ACID.get())
+            .consume(50)
+            .transform(ModFluids.OIL.get(), 50)
+            .save(provider, AnvilcraftPlasticraft.of("plasma_jet_blasting/crude_oil_acid_to_oil"));
+
+        PlasmaJetBlastingRecipe.builder()
+            .fluid(PlasticraftFluids.PLASTIC_OIL.get())
+            .consume(50)
+            .gas(CondenserGas.GASEOUS_PLASTIC_OIL, 50)
+            .save(provider, AnvilcraftPlasticraft.of("plasma_jet_blasting/plastic_oil_to_gaseous_plastic_oil"));
+
+        PlasmaJetBlastingRecipe.builder()
+            .fluid(PlasticraftFluids.HIGH_HEAT_FUEL.get())
+            .consume(50)
+            .gas(CondenserGas.GASEOUS_HIGH_HEAT_FUEL, 50)
+            .save(provider, AnvilcraftPlasticraft.of("plasma_jet_blasting/high_heat_fuel_to_gaseous_high_heat_fuel"));
+
         // 等离子喷流配方：每次把 50 mB 原油完全汽化为等量气态原油，供冷凝塔分层处理。
         PlasmaJetBlastingRecipe.builder()
             .fluid(ModFluids.OIL.get())
@@ -388,7 +406,24 @@ public final class PlasticraftRecipeData {
     }
 
     private static void generateCondenserRecipes(RegistrumRecipeProvider provider) {
-        // 冷凝配方：任意有效塔层把 50 mB 气态水还原为等量水，不要求特定层级。
+        // 精炼油品可逐毫桶回收，首层的总速率由塔内统一限制。
+        CondenserRecipe.builder()
+            .gas(CondenserGas.GASEOUS_PLASTIC_OIL)
+            .consume(1)
+            .fluid(PlasticraftFluids.PLASTIC_OIL.getId())
+            .produce(1)
+            .towerLevel(1)
+            .save(provider, AnvilcraftPlasticraft.of("condenser/gaseous_plastic_oil_to_plastic_oil"));
+
+        CondenserRecipe.builder()
+            .gas(CondenserGas.GASEOUS_HIGH_HEAT_FUEL)
+            .consume(1)
+            .fluid(PlasticraftFluids.HIGH_HEAT_FUEL.getId())
+            .produce(1)
+            .towerLevel(1)
+            .save(provider, AnvilcraftPlasticraft.of("condenser/gaseous_high_heat_fuel_to_high_heat_fuel"));
+
+        // 冷凝配方：第一层把 50 mB 气态水还原为等量水。
         CondenserRecipe.builder()
             .gas(CondenserGas.GASEOUS_WATER)
             .consume(50)
@@ -396,7 +431,7 @@ public final class PlasticraftRecipeData {
             .produce(50)
             .save(provider, AnvilcraftPlasticraft.of("condenser/gaseous_water_to_water"));
 
-        // 冷凝配方：任意有效塔层把 50 mB 气态经验还原为等量经验液。
+        // 冷凝配方：第一层把 50 mB 气态经验还原为等量经验液。
         CondenserRecipe.builder()
             .gas(CondenserGas.GASEOUS_EXPERIENCE)
             .consume(50)
@@ -433,19 +468,19 @@ public final class PlasticraftRecipeData {
     }
 
     private static void generateFluidMixingRecipes(RegistrumRecipeProvider provider) {
-        // 流体混合配方：高热燃料与原油精华按 1:1 混合，并按最大可消费量增产为三倍高热燃料。
+        // 流体混合配方：高热燃料与原油精华按 1:1 混合，并按最大可消费量增产为五倍高热燃料。
         FluidMixingRecipe.builder()
             .requires(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 1)
             .requires(PlasticraftFluids.CRUDE_OIL_ACID.get(), 1)
-            .result(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 3)
+            .result(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 5)
             .consumeMaximum()
             .save(provider, AnvilcraftPlasticraft.of("fluid_mixing/high_heat_fuel_enrichment"));
 
-        // 流体混合配方：塑料油与原油精华按 1:1 混合，并按最大可消费量增产为三倍塑料油。
+        // 流体混合配方：塑料油与原油精华按 1:1 混合，并按最大可消费量增产为五倍塑料油。
         FluidMixingRecipe.builder()
             .requires(PlasticraftFluids.PLASTIC_OIL.get(), 1)
             .requires(PlasticraftFluids.CRUDE_OIL_ACID.get(), 1)
-            .result(PlasticraftFluids.PLASTIC_OIL.get(), 3)
+            .result(PlasticraftFluids.PLASTIC_OIL.get(), 5)
             .consumeMaximum()
             .save(provider, AnvilcraftPlasticraft.of("fluid_mixing/plastic_oil_enrichment"));
 

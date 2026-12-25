@@ -247,7 +247,7 @@ public final class CondenserTowerGameTests {
         BlockPos base = new BlockPos(5, 2, 5);
         var pot = placeLargeCauldron(helper, base);
         var tower = placeTower(helper, helper.absolutePos(base).above(3));
-        pot.getFluids().setFluids(List.of(new FluidStack(PlasticraftFluids.CRUDE_OIL_ACID.get(), 50)));
+        pot.getFluids().setFluids(List.of(new FluidStack(PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get(), 50)));
         BlockPos jet = pot.getBlockPos().below(2);
         setJet(helper.getLevel(), jet);
         EnhancedPlasmaJets.setEnhanced((PlasmaJetsBlockEntity) helper.getLevel().getBlockEntity(jet), true);
@@ -256,20 +256,20 @@ public final class CondenserTowerGameTests {
             && FluidStack.matches(tower.getStoredFluid(), new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 10)),
             "喷流没有同时交付液体副产物和可冷凝气体");
 
-        var acid = new FluidStack(PlasticraftFluids.CRUDE_OIL_ACID.get(), 50);
+        var resin = new FluidStack(PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get(), 50);
         var full = new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), LargeCauldronFluidHandler.tankCapacity());
-        pot.getFluids().setFluids(List.of(full, acid));
+        pot.getFluids().setFluids(List.of(full, resin));
         CondenserTowerProcess.tickLargeCauldron(helper.getLevel(), pot);
-        helper.assertTrue(FluidStack.matches(pot.getTopFluid(), acid) && tower.getStoredFluid().getAmount() == 10
+        helper.assertTrue(FluidStack.matches(pot.getTopFluid(), resin) && tower.getStoredFluid().getAmount() == 10
             && tower.getGasAmount() == 0, "液体副产物放不下时仍消耗原料或交付气体");
 
         helper.getLevel().removeBlock(jet, false);
         helper.runAfterDelay(1, () -> {
-            pot.getFluids().setFluids(List.of(acid));
+            pot.getFluids().setFluids(List.of(resin));
             setJet(helper.getLevel(), jet);
             CondenserTowerProcess.tickLargeCauldron(helper.getLevel(), pot);
             var layers = pot.getFluids().copyFluids();
-            helper.assertTrue(FluidStack.matches(pot.getTopFluid(), acid.copyWithAmount(45))
+            helper.assertTrue(FluidStack.matches(pot.getTopFluid(), resin.copyWithAmount(45))
                 && FluidStack.matches(layers.getFirst(), new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), 4))
                 && tower.getGasAmount() == 1, "普通喷流联产比例错误或副产物遮住了剩余原料");
             for (int step = 1; step < 10; step++) {
@@ -289,20 +289,150 @@ public final class CondenserTowerGameTests {
         var pot = placeLargeCauldron(helper, base);
         var tower = placeTower(helper, helper.absolutePos(base).above(3));
         var full = new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), LargeCauldronFluidHandler.tankCapacity());
-        var acid = new FluidStack(PlasticraftFluids.CRUDE_OIL_ACID.get(), 50);
-        pot.getFluids().setFluids(List.of(full.copyWithAmount(full.getAmount() - 4), acid));
+        var resin = new FluidStack(PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get(), 50);
+        pot.getFluids().setFluids(List.of(full.copyWithAmount(full.getAmount() - 4), resin));
         var host = new LargeCauldronVaporHost(pot);
-        var excess = new VaporizationOffer(acid.copyWithAmount(60), new VaporStack(CondenserGas.GASEOUS_OIL, 12));
+        var excess = new VaporizationOffer(resin.copyWithAmount(60), new VaporStack(CondenserGas.GASEOUS_OIL, 12));
         helper.assertTrue(!host.vaporize(excess, IFluidHandler.FluidAction.EXECUTE)
-            && FluidStack.matches(pot.getTopFluid(), acid), "不足整份气化原料时发生部分扣液");
+            && FluidStack.matches(pot.getTopFluid(), resin), "不足整份气化原料时发生部分扣液");
         BlockPos jet = pot.getBlockPos().below(2);
         setJet(helper.getLevel(), jet);
         EnhancedPlasmaJets.setEnhanced((PlasmaJetsBlockEntity) helper.getLevel().getBlockEntity(jet), true);
         CondenserTowerProcess.tickLargeCauldron(helper.getLevel(), pot);
-        helper.assertTrue(FluidStack.matches(pot.getTopFluid(), acid.copyWithAmount(45))
+        helper.assertTrue(FluidStack.matches(pot.getTopFluid(), resin.copyWithAmount(45))
             && FluidStack.matches(pot.getFluids().getFluidInTank(0), full)
             && tower.getGasAmount() == 1, "强化喷流未按剩余 4 mB 空间缩减到一个完整批次");
         helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("11x16x11")
+    @TestHolder(description = "多条强化喷流共用塔底入口，首层分开储存两种冷凝液，原油精华在锅内还原")
+    static void refinedFluidsShareInlet(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var base = new BlockPos(5, 2, 5);
+        var pot = placeLargeCauldron(helper, base);
+        var first = placeTower(helper, helper.absolutePos(base).above(3));
+        var second = placeTower(helper, helper.absolutePos(base).above(6));
+        var jet = pot.getBlockPos().below(2);
+        var fuel = PlasticraftFluids.HIGH_HEAT_FUEL.get();
+        var plastic = PlasticraftFluids.PLASTIC_OIL.get();
+        pot.getFluids().setFluids(List.of(new FluidStack(fuel, 125)));
+        for (BlockPos pos : List.of(jet, jet.east())) {
+            setJet(level, pos);
+            EnhancedPlasmaJets.setEnhanced((PlasmaJetsBlockEntity) level.getBlockEntity(pos), true);
+        }
+        CondenserTowerProcess.tickLargeCauldron(level, pot);
+        helper.assertTrue(pot.getTopFluid().getAmount() == 75 && first.getStoredFluid().is(fuel)
+            && first.getStoredFluid().getAmount() == 50 && second.getStoredFluids().isEmpty(), "多喷流超量气化或燃料未在第一层回收");
+        var context = new VaporizationContext(level, new LargeCauldronVaporHost(pot));
+        var vapor = new VaporStack(CondenserGas.GASEOUS_PLASTIC_OIL, 50);
+        helper.assertTrue(CondenserTowerProcess.receiveVapor(first, vapor, VaporAction.SIMULATE, context) == 0,
+            "切换蒸汽后重复获得进气额度");
+        level.removeBlock(jet, false);
+        level.removeBlock(jet.east(), false);
+        helper.runAfterDelay(1, () -> {
+            pot.getFluids().setFluids(List.of(new FluidStack(plastic, 50)));
+            setJet(level, jet);
+            EnhancedPlasmaJets.setEnhanced((PlasmaJetsBlockEntity) level.getBlockEntity(jet), true);
+            CondenserTowerProcess.tickLargeCauldron(level, pot);
+            helper.assertTrue(first.getStoredFluids().size() == 2 && first.getStoredFluids().stream()
+                .anyMatch(f -> f.is(plastic) && f.getAmount() == 50) && pot.getFluids().getTotalAmount() == 0,
+                "切换塑料油后未保留两种冷凝液");
+            first.collectGas(CondenserGas.GASEOUS_HIGH_HEAT_FUEL, 5);
+            first.collectGas(CondenserGas.GASEOUS_PLASTIC_OIL, 10);
+            var updateTag = first.getUpdateTag(level.registryAccess());
+            var restored = new CondenserTowerBlockEntity(PlasticraftBlockEntities.CONDENSER_TOWER.get(),
+                first.getBlockPos(), first.getBlockState());
+            restored.loadAdditional(updateTag, level.registryAccess());
+            helper.assertTrue(restored.getStoredFluids().size() == 2 && restored.getStoredGases().size() == 2
+                && restored.getGasAmount() == 15 && restored.collect(new FluidStack(Fluids.WATER, TOWER_CAPACITY)) == TOWER_CAPACITY - 100,
+                "多流体同步后气液混合或总容量错误");
+            var output = first.getOutputHandler();
+            var request = new FluidStack(plastic, 50);
+            helper.assertTrue(FluidStack.matches(output.drain(request, IFluidHandler.FluidAction.EXECUTE), request)
+                && first.getStoredFluids().size() == 1 && first.getStoredFluid().is(fuel), "按流体抽取塑料油时误排高热燃料");
+            pot.getFluids().setFluids(List.of(new FluidStack(PlasticraftFluids.CRUDE_OIL_ACID.get(), 37)));
+            CondenserTowerProcess.tickLargeCauldron(level, pot);
+            helper.assertTrue(FluidStack.matches(pot.getTopFluid(), new FluidStack(ModFluids.OIL.get(), 37)),
+                "原油精华未直接还原为等量原油，或在同一刻被再次气化");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("11x20x11")
+    @TestHolder(description = "塔底总进气受限时多条强化喷流持续工作，三层油气仍按原比例分离")
+    static void excessJetsPressurizeInlet(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var base = new BlockPos(5, 2, 5);
+        var pot = placeLargeCauldron(helper, base);
+        var inlet = helper.absolutePos(base).above(3);
+        var first = placeTower(helper, inlet);
+        var second = placeTower(helper, inlet.above(3));
+        var third = placeTower(helper, inlet.above(6));
+        var jet = pot.getBlockPos().below(2);
+        for (BlockPos pos : List.of(jet, jet.east(), jet.west())) {
+            setJet(level, pos);
+            EnhancedPlasmaJets.setEnhanced((PlasmaJetsBlockEntity) level.getBlockEntity(pos), true);
+        }
+        pot.getFluids().setFluids(List.of(new FluidStack(ModFluids.OIL.get(), 1000)));
+        CondenserTowerProcess.tickLargeCauldron(level, pot);
+        CondenserTowerProcess.tickLargeCauldron(level, pot);
+        helper.assertTrue(pot.getTopFluid().getAmount() == 950 && CondenserTowerProcess.countJetsBelow(level, pot.getBlockPos()) == 3,
+            "超出进气上限的原油被消耗或喷流被熄灭");
+        helper.assertTrue(first.getStoredFluid().getAmount() == 10 && second.getStoredFluid().getAmount() == 30
+            && third.getStoredFluid().getAmount() == 10, "进气限速后油气分馏比例错误");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("11x12x11")
+    @TestHolder(description = "开放单层塔将逸散油气计入总流量，切换到普通喷流后能回收少量塑料油")
+    static void ventedOilUsesIntakeCapacity(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var base = new BlockPos(5, 2, 5);
+        var pot = placeLargeCauldron(helper, base);
+        var tower = placeTower(helper, helper.absolutePos(base).above(3));
+        var jet = pot.getBlockPos().below(2);
+        setJet(level, jet);
+        EnhancedPlasmaJets.setEnhanced((PlasmaJetsBlockEntity) level.getBlockEntity(jet), true);
+        pot.getFluids().setFluids(List.of(new FluidStack(ModFluids.OIL.get(), 1000)));
+        CondenserTowerProcess.tickLargeCauldron(level, pot);
+        CondenserTowerProcess.tickLargeCauldron(level, pot);
+        helper.assertTrue(pot.getTopFluid().getAmount() == 950 && tower.getStoredFluid().getAmount() == 10,
+            "逸散的 40 mB 油气没有占用入口额度");
+        level.removeBlock(jet, false);
+        helper.runAfterDelay(1, () -> {
+            setJet(level, jet);
+            var plastic = PlasticraftFluids.PLASTIC_OIL.get();
+            pot.getFluids().setFluids(List.of(new FluidStack(plastic, 7)));
+            CondenserTowerProcess.tickLargeCauldron(level, pot);
+            helper.assertTrue(pot.getTopFluid().getAmount() == 2 && tower.getStoredFluids().stream()
+                .anyMatch(f -> f.is(plastic) && f.getAmount() == 5), "普通喷流的 5 mB 塑料油未在首层回收");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("11x12x11")
+    @TestHolder(description = "首层已有两种蒸汽缓存时，气化前后的冷凝合计每刻只处理 50 mB")
+    static void firstLayerSharesCondensationRate(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var base = new BlockPos(5, 2, 5);
+        var pot = placeLargeCauldron(helper, base);
+        var tower = placeTower(helper, helper.absolutePos(base).above(3));
+        tower.collectGas(CondenserGas.GASEOUS_PLASTIC_OIL, 30);
+        tower.collectGas(CondenserGas.GASEOUS_HIGH_HEAT_FUEL, 40);
+        CondenserTowerProcess.tickLargeCauldron(level, pot);
+        helper.assertTrue(tower.getStoredFluids().size() == 2 && tower.getGasAmount() == 20
+            && tower.getStoredFluids().stream().mapToInt(FluidStack::getAmount).sum() == 50, "首层不同蒸汽重复冷凝或丢失余量");
+        helper.runAfterDelay(1, () -> {
+            CondenserTowerProcess.tickLargeCauldron(level, pot);
+            helper.assertTrue(tower.getGasAmount() == 0 && tower.getStoredFluids().stream().mapToInt(FluidStack::getAmount).sum() == 70,
+                "下一刻未恢复冷凝额度或留有不足一批的气体");
+            helper.succeed();
+        });
     }
 
     @GameTest(timeoutTicks = 20)
@@ -423,8 +553,8 @@ public final class CondenserTowerGameTests {
                 new VaporStack(ResourceLocation.fromNamespaceAndPath("test", "custom_vapor"), 250),
                 VaporAction.SIMULATE,
                 new VaporizationContext((ServerLevel) helper.getLevel(), new LargeCauldronVaporHost(cauldron))
-            ) == 250,
-            "tower did not simulate accepting an addon-defined vapor");
+            ) == 50,
+            "模拟输入自定义蒸汽时未遵守塔底进气上限");
         check(first.getGasAmount() == 0, "simulating vapor input changed the tower gas buffer");
         check(first.getFluidHandler().getTankCapacity(0) == TOWER_CAPACITY,
             "tower tank capacity is not 64 buckets");
@@ -486,11 +616,8 @@ public final class CondenserTowerGameTests {
             (ServerLevel) helper.getLevel(),
             (LargeCauldronBlockEntity) helper.getLevel().getBlockEntity(cauldronMain)
         );
-        check(first.getGasAmount() == 0,
-            "gaseous water was not consumed by condenser recipe; got gas=" + first.getGasAmount());
-        check(first.getStoredFluid().getAmount() == 1_000,
-            "condenser recipe did not produce 250 mB of water; got fluid="
-                + first.getStoredFluid().getAmount() + ", gas=" + first.getGasAmount());
+        check(first.getGasAmount() == 200 && first.getStoredFluid().getAmount() == 800,
+            "首层每刻只能从缓存中冷凝 50 mB 水");
         helper.succeed();
     }
 
@@ -552,15 +679,15 @@ public final class CondenserTowerGameTests {
         LargeCauldronBlockEntity cauldron = placeLargeCauldron(helper, base);
         CondenserTowerBlockEntity tower = placeTower(helper, helper.absolutePos(base).above(3));
 
-        check(tower.collectGas(CondenserGas.GASEOUS_EXPERIENCE, 250) == 250,
-            "tower did not accept five 50 mB gaseous-experience condensation batches");
+        check(tower.collectGas(CondenserGas.GASEOUS_EXPERIENCE, 50) == 50,
+            "tower did not accept one 50 mB gaseous-experience condensation batch");
         CondenserTowerProcess.tickLargeCauldron((ServerLevel) helper.getLevel(), cauldron);
         check(tower.getStoredFluid().is(ModFluids.EXP_FLUID.get())
-                && tower.getStoredFluid().getAmount() == 250
+                && tower.getStoredFluid().getAmount() == 50
                 && tower.getGasAmount() == 0,
-            "the tower did not condense 250 mB of gaseous experience at 1:1 efficiency");
-        check(tower.collect(new FluidStack(ModFluids.EXP_FLUID.get(), TOWER_CAPACITY - 250))
-                == TOWER_CAPACITY - 250,
+            "the tower did not condense 50 mB of gaseous experience at 1:1 efficiency");
+        check(tower.collect(new FluidStack(ModFluids.EXP_FLUID.get(), TOWER_CAPACITY - 50))
+                == TOWER_CAPACITY - 50,
             "failed to fill the experience-fluid buffer");
         check(tower.collectGas(CondenserGas.GASEOUS_EXPERIENCE, TOWER_CAPACITY - 5)
                 == TOWER_CAPACITY - 5,

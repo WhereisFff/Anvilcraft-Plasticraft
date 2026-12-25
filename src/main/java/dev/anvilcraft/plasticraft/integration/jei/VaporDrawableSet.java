@@ -28,7 +28,8 @@ final class VaporDrawableSet {
     void draw(GuiGraphics graphics, ResourceLocation gas, int x, int y) {
         ResourceLocation canonical = CondenserGas.canonicalize(gas);
         IDrawable[] frames = this.water;
-        if (CondenserGas.GASEOUS_OIL.equals(canonical)) {
+        if (CondenserGas.GASEOUS_OIL.equals(canonical) || CondenserGas.GASEOUS_HIGH_HEAT_FUEL.equals(canonical)
+            || CondenserGas.GASEOUS_PLASTIC_OIL.equals(canonical)) {
             frames = this.oil;
         } else if (CondenserGas.GASEOUS_EXPERIENCE.equals(canonical)) {
             frames = this.experience;
