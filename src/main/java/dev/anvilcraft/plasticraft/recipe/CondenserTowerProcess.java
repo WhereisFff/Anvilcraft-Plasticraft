@@ -11,6 +11,7 @@ import dev.anvilcraft.plasticraft.entity.PlasticCauldron;
 import dev.anvilcraft.plasticraft.entity.PlasticCauldrons;
 import dev.anvilcraft.plasticraft.init.PlasticraftParticles;
 import dev.anvilcraft.plasticraft.init.PlasticraftRecipeTypes;
+import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.mixin.VillagerExperienceAccessor;
 import dev.anvilcraft.plasticraft.particle.DynamicFluidVaporParticleOptions;
 import dev.anvilcraft.plasticraft.vapor.IVaporConsumer;
@@ -84,6 +85,7 @@ public final class CondenserTowerProcess {
     public static final int VAPORIZATION_PER_JET = 5;
     public static final int ENHANCED_VAPORIZATION_PER_JET = 50;
     public static final int MAX_PRODUCTIVE_TOWERS = 5;
+    public static final int INLET_LIMIT = 50;
     private static final int GASEOUS_EXPERIENCE_PER_PLAYER_XP = 10;
     private static final int GASEOUS_EXPERIENCE_PER_VILLAGER_XP = 256;
     private static final String PLAYER_EXPERIENCE_REMAINDER =
@@ -135,7 +137,7 @@ public final class CondenserTowerProcess {
                 }
             }
         } else {
-            // Cached gas can finish condensing after its source has disappeared.
+            // 气化完成后立即处理新蒸汽，前后两次冷凝共用本刻额度。
             condenseTowers(context.level(), context.cauldronPos());
             EscapingVaporEffects.tickOilVapor(context.level(), context.cauldronPos());
         }
@@ -270,8 +272,12 @@ public final class CondenserTowerProcess {
         }
 
         Identifier vaporType = CondenserGas.canonicalize(vapor.type());
-        boolean gaseousExperience = CondenserGas.GASEOUS_EXPERIENCE.equals(vaporType);
-        int remaining = vapor.amount();
+        boolean fractionating = CondenserGas.GASEOUS_OIL.equals(vaporType);
+        long time = context.level().getGameTime();
+        int remaining = Math.min(vapor.amount(), entryTower.remainingIntake(time));
+        if (remaining <= 0) {
+            return 0;
+        }
         int acceptedTotal = 0;
         boolean hasLayerRecipe = false;
         for (int index = 0; index < towers.size() && remaining > 0; index++) {
@@ -279,12 +285,11 @@ public final class CondenserTowerProcess {
             Optional<CondenserRecipe> recipe = findCondenserRecipe(context.level(), vapor.type(), towerLevel);
             if (recipe.isEmpty()) continue;
             hasLayerRecipe = true;
-            // 气态经验必须先用尽 64 B 气体缓存；250 mB 是冷凝批量，不是溢流阈值。
-            int portion = gaseousExperience ? remaining : Math.min(remaining, recipe.get().consume());
-            int rateLimit = gaseousExperience ? Integer.MAX_VALUE : recipe.get().consume();
+            // 油气逐层分馏，其他蒸汽共用入口额度，不受上一种气体的单层配额影响。
+            int rateLimit = fractionating ? recipe.get().consume() : Integer.MAX_VALUE;
             int accepted = towers.get(index).receiveGas(
                 vaporType,
-                portion,
+                remaining,
                 rateLimit,
                 context.level().getGameTime(),
                 action
@@ -295,13 +300,16 @@ public final class CondenserTowerProcess {
         }
 
         if (!hasLayerRecipe) {
-            return entryTower.receiveGas(
+            acceptedTotal = entryTower.receiveGas(
                 vaporType,
-                vapor.amount(),
+                remaining,
                 Integer.MAX_VALUE,
                 context.level().getGameTime(),
                 action
             );
+        }
+        if (action == VaporAction.EXECUTE && acceptedTotal > 0) {
+            entryTower.recordIntake(time, acceptedTotal);
         }
         return acceptedTotal;
     }
@@ -312,8 +320,15 @@ public final class CondenserTowerProcess {
         VaporStack vapor,
         FluidStack sourceFluid
     ) {
-        if (vapor.isEmpty()) return;
-        List<BlockPos> outlets = openVaporOutlets(context);
+        if (vapor.isEmpty()) {
+            return;
+        }
+        var towers = findProductiveTowers(context.level(), context.cauldronPos());
+        // 从塔顶排出的余气也经过底部入口，不能在同一刻再次占用这部分流量。
+        if (!towers.isEmpty()) {
+            towers.getFirst().recordIntake(context.level().getGameTime(), vapor.amount());
+        }
+        List<BlockPos> outlets = openVaporOutlets(context, towers);
         if (outlets.isEmpty()) return;
         Identifier vaporType = CondenserGas.canonicalize(vapor.type());
         if (vaporType == null) return;
@@ -444,6 +459,10 @@ public final class CondenserTowerProcess {
             context.level(),
             context.cauldronPos()
         );
+        return openVaporOutlets(context, towers);
+    }
+
+    private static List<BlockPos> openVaporOutlets(VaporizationContext context, List<CondenserTowerBlockEntity> towers) {
         if (!towers.isEmpty()) {
             BlockPos outlet = towerOutlet(context, towers);
             return isOutletBlocked(context.level(), outlet) ? List.of() : List.of(outlet);
@@ -479,26 +498,23 @@ public final class CondenserTowerProcess {
             if (tower.getGasAmount() < CondenserTowerBlockEntity.CAPACITY) {
                 continue;
             }
-            if (tower.isStorageFull()) {
-                return true;
-            }
-            var gas = tower.getGasId();
-            if (gas == null) {
-                continue;
-            }
-            var recipe = findCondenserRecipe(level, gas, index + 1).orElse(null);
-            if (recipe == null) {
-                continue;
-            }
-            Fluid output = BuiltInRegistries.FLUID.getValue(recipe.fluid());
-            if (output == null || output == Fluids.EMPTY) {
-                continue;
-            }
-            // 液槽按整批接收。气槽已满时，零散余量或不同液体都无法为下一批释放空间。
-            try (var probe = Transaction.open(Transaction.getCurrentOpenedTransaction())) {
-                if (tower.getFluidHandler().insert(FluidResource.of(output), recipe.produce(), probe) < recipe.produce()) {
-                    return true;
+            boolean canCondense = false;
+            for (VaporStack gas : tower.getStoredGases()) {
+                var recipe = findCondenserRecipe(level, gas.type(), index + 1).orElse(null);
+                if (recipe == null || gas.amount() < recipe.consume()) {
+                    continue;
                 }
+                Fluid output = BuiltInRegistries.FLUID.getValue(recipe.fluid());
+                if (output == null || output == Fluids.EMPTY) {
+                    continue;
+                }
+                if (spaceFor(tower, output, recipe.produce()) == recipe.produce()) {
+                    canCondense = true;
+                    break;
+                }
+            }
+            if (!canCondense) {
+                return true;
             }
         }
         return false;
@@ -528,30 +544,48 @@ public final class CondenserTowerProcess {
         CondenserTowerBlockEntity tower,
         int towerLevel
     ) {
-        Identifier gasId = tower.getGasId();
-        if (gasId == null || tower.getGasAmount() <= 0) return;
-        Optional<CondenserRecipe> found = findCondenserRecipe(level, gasId, towerLevel)
-            .filter(recipe -> recipe.matches(gasId, tower.getGasAmount()));
-        if (found.isEmpty()) return;
-        CondenserRecipe recipe = found.get();
-        Fluid outputFluid = BuiltInRegistries.FLUID.getValue(recipe.fluid());
-        if (outputFluid == null || outputFluid == Fluids.EMPTY) return;
-        int batches = tower.getGasAmount() / recipe.consume();
-        if (batches <= 0) return;
-        int requested = (int) Math.min(Integer.MAX_VALUE, (long) batches * recipe.produce());
-        var resource = FluidResource.of(outputFluid);
-        try (var tx = Transaction.openRoot()) {
-            int accepted;
-            try (var probe = Transaction.open(tx)) {
-                accepted = tower.getFluidHandler().insert(resource, requested, probe);
+        long time = level.getGameTime();
+        // 同一刻在气化前后各尝试一次，两个阶段和各气体共用首层的冷凝额度。
+        if (tower.getGasAmount() == 0 || towerLevel == 1 && tower.remainingCondensation(time) == 0) {
+            return;
+        }
+        for (VaporStack gas : tower.getStoredGases()) {
+            var recipe = findCondenserRecipe(level, gas.type(), towerLevel).orElse(null);
+            if (recipe == null || gas.amount() < recipe.consume()) {
+                continue;
             }
-            batches = Math.min(batches, accepted / recipe.produce());
-            if (batches <= 0) return;
-            int produced = batches * recipe.produce();
+            Fluid fluid = BuiltInRegistries.FLUID.getValue(recipe.fluid());
+            if (fluid == null || fluid == Fluids.EMPTY) {
+                continue;
+            }
+            int available = towerLevel == 1 ? Math.min(gas.amount(), tower.remainingCondensation(time)) : gas.amount();
+            int batches = available / recipe.consume();
+            if (batches == 0) {
+                continue;
+            }
+            int requested = (int) Math.min(Integer.MAX_VALUE, (long) batches * recipe.produce());
+            batches = spaceFor(tower, fluid, requested) / recipe.produce();
+            if (batches == 0) {
+                continue;
+            }
             int consumed = batches * recipe.consume();
-            if (tower.getFluidHandler().insert(resource, produced, tx) == produced && tower.drainGas(gasId, consumed) == consumed) {
+            int produced = batches * recipe.produce();
+            try (var tx = Transaction.openRoot()) {
+                if (tower.getFluidHandler().insert(FluidResource.of(fluid), produced, tx) != produced
+                    || tower.drainGas(gas.type(), consumed) != consumed) {
+                    continue;
+                }
                 tx.commit();
             }
+            if (towerLevel == 1) {
+                tower.recordCondensation(time, consumed);
+            }
+        }
+    }
+
+    private static int spaceFor(CondenserTowerBlockEntity tower, Fluid fluid, int amount) {
+        try (var probe = Transaction.open(Transaction.getCurrentOpenedTransaction())) {
+            return tower.getFluidHandler().insert(FluidResource.of(fluid), amount, probe);
         }
     }
 
@@ -712,6 +746,9 @@ public final class CondenserTowerProcess {
                     0,
                     gasAmount
                 );
+                if (gasAmount > consumer.intakeLimit(vaporContext)) {
+                    return false;
+                }
                 sealedOutlet = consumer.sealsOutlet(vaporContext);
                 if (sealedOutlet && acceptedVapor != gasAmount) {
                     return false;
@@ -779,7 +816,7 @@ public final class CondenserTowerProcess {
             return false;
         }
         return recipe.hasFluidInput()
-            && recipe.gasOutput().map(gas -> CondenserGas.isGas(CondenserGas.canonicalize(gas.id()))).orElse(false);
+            && recipe.gasOutput().map(gas -> CondenserGas.isGas(gas.id())).orElse(!recipe.getHasCauldron().transforms().isEmpty());
     }
 
     private static boolean hasRoyalPreferredInput(ServerLevel level, ResourceHandler<ItemResource> input) {
@@ -1009,7 +1046,7 @@ public final class CondenserTowerProcess {
         }
     }
 
-    private static void emitPressurizedVaporParticles(
+    static void emitPressurizedVaporParticles(
         ServerLevel level,
         LargeCauldronBlockEntity cauldron,
         FluidStack sourceFluid
@@ -1121,6 +1158,12 @@ public final class CondenserTowerProcess {
     }
 
     private static FluidStack fallbackVaporFluid(Identifier vaporType) {
+        if (CondenserGas.GASEOUS_HIGH_HEAT_FUEL.equals(vaporType)) {
+            return new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 1);
+        }
+        if (CondenserGas.GASEOUS_PLASTIC_OIL.equals(vaporType)) {
+            return new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), 1);
+        }
         if (CondenserGas.GASEOUS_WATER.equals(vaporType)) return new FluidStack(Fluids.WATER, 1);
         if (CondenserGas.GASEOUS_OIL.equals(vaporType)) return new FluidStack(ModFluids.OIL.get(), 1);
         if (CondenserGas.GASEOUS_EXPERIENCE.equals(vaporType)) return new FluidStack(ModFluids.EXP_FLUID.get(), 1);

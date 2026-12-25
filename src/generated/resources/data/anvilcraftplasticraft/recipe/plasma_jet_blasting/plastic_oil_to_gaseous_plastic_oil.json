@@ -1,0 +1,9 @@
+{
+  "type": "anvilcraftplasticraft:plasma_jet_blasting",
+  "consume": 50,
+  "fluid": "anvilcraftplasticraft:plastic_oil",
+  "gas": {
+    "amount": 50,
+    "id": "anvilcraftplasticraft:gaseous_plastic_oil"
+  }
+}

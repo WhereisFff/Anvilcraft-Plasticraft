@@ -1,7 +1,7 @@
 {
   "type": "anvilcraftplasticraft:plasma_jet_blasting",
   "consume": 50,
-  "fluid": "anvilcraftplasticraft:crude_oil_acid",
+  "fluid": "anvilcraftplasticraft:liquid_high_viscosity_resin",
   "gas": {
     "amount": 10,
     "id": "yukkuri:gaseous_oil"

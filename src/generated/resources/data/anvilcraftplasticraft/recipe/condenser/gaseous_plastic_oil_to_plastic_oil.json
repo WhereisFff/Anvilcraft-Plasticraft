@@ -1,0 +1,7 @@
+{
+  "type": "anvilcraftplasticraft:condenser",
+  "consume": 1,
+  "fluid": "anvilcraftplasticraft:plastic_oil",
+  "gas": "anvilcraftplasticraft:gaseous_plastic_oil",
+  "produce": 1
+}
