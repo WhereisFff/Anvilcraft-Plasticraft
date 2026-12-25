@@ -8,8 +8,8 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 import java.util.List;
 import java.util.Set;
 
-/** JEI 未安装时跳过打在 JEI 分类上的 Mixin。 */
-public final class JeiMixinPlugin implements IMixinConfigPlugin {
+/** 仅在对应附属加载时启用 JEI 和鸽+ 的注入。 */
+public final class OptionalMixinPlugin implements IMixinConfigPlugin {
     @Override
     public void onLoad(String mixinPackage) {
     }
@@ -21,7 +21,8 @@ public final class JeiMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        return FMLLoader.getCurrent().getLoadingModList().getModFileById("jei") != null;
+        String mod = mixinClassName.endsWith(".PigeonNozzleMixin") ? "anvilcraft_pigeon_plus" : "jei";
+        return FMLLoader.getCurrent().getLoadingModList().getModFileById(mod) != null;
     }
 
     @Override

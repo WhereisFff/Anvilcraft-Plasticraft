@@ -4,6 +4,13 @@ dependencies {
     // 用户扩展的红石实体包使用 NullMarked，仅在编译期提供 JSpecify 注解。
     compileOnly("org.jspecify:jspecify:1.0.0")
 
+    compileOnly(libs.pigeonplus) { transitive = false }
+    if (providers.gradleProperty('withPigeonPlus').isPresent()) {
+        runtimeOnly(libs.pigeonplus) { transitive = false }
+    } else {
+        sourceSets.gameTest.java.exclude('**/PigeonNozzleGameTests.java')
+    }
+
     // AnvilLib 直接用于 Registrum 及其数据提供器。
     api(libs.anvillib)
     interfaceInjectionData(libs.anvillib.recipe)

@@ -10,6 +10,7 @@ anvilcraft = "1.6.1+build.3255"
 modDevGradle = "2.0.151"
 
 [libraries]
+pigeonplus = { group = "maven.modrinth", name = "4hn6nxtd", version = "MHi9put6" }
 anvilcraft = { group = "dev.dubhe", name = "anvilcraft-neoforge-26.4.1", version.ref = "anvilcraft" }
 jei-common-api = { group = "mezz.jei", name = "jei-26.4.1-common-api", version.ref = "jei" }
 jei-forge-api = { group = "mezz.jei", name = "jei-26.4.1-neoforge-api", version.ref = "jei" }

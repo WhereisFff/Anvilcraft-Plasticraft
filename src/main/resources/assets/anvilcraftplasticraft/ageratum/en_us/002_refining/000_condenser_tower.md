@@ -36,6 +36,8 @@ A tower stack supports up to five contiguous layers. Crude-oil separation uses t
 
 You can build a four-block-tall tungsten tube flush against the bottom of a Large Cauldron. Enclose all four sides of each layer and both normal and enhanced jets will heat all four layers, with no gap needed.
 
+Fit a PigeonPlus nozzle to a large cauldron and ignite high-heat fuel with liquid oxygen. The white hydrogen plume uses 800 mB of fuel and 500 mB of oxygen every 20 ticks.
+
 - Each normal jet beneath a Large Cauldron vaporizes 5mB of the top fluid per gt, and multiple jets simply add their rates together
 - High-Heat Fuel upgrades a jet to an enhanced jet that burns through 50mB per gt, at the cost of 10mB of High-Heat Fuel at the same time
 - A High-Heat Fuel Cauldron consumes one 250 mB layer for 50 ticks of enhanced jet operation. Once lit, it can restart on the remaining fuel when heating resumes. Pipes cannot extract a spent layer. Other ignited fluid containers supply fuel continuously
