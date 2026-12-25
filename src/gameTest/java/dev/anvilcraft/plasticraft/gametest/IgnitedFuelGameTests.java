@@ -23,6 +23,7 @@ import dev.dubhe.anvilcraft.block.entity.PlasmaJetsBlockEntity.TubeWallLayer;
 import dev.dubhe.anvilcraft.block.entity.PlasmaJetsBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.heatable.HeatableBlockEntity;
 import dev.dubhe.anvilcraft.block.power.consumer.HeaterBlock;
+import dev.dubhe.anvilcraft.block.special.PlasmaJetsBlock;
 import dev.dubhe.anvilcraft.block.state.Cube3x3PartHalf;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.init.block.ModFluids;
@@ -328,6 +329,74 @@ public final class IgnitedFuelGameTests {
             checkHealth(player.getHealth(), 68.0F, "enhanced plasma jet");
             helper.succeed();
         });
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("11x12x15")
+    @TestHolder(description = "普通和强化喷流紧贴大锅时，按磁铁配置加热最多四层完整管壁")
+    static void plasmaJetsHeatTubeUpToLargeCauldron(ExtendedGameTestHelper helper) {
+        helper.runAfterDelay(1, () -> {
+            for (boolean enhanced : List.of(false, true)) {
+                int x = enhanced ? 7 : 3;
+                checkJetUnderLargeCauldron(helper, new BlockPos(x, 2, 3), enhanced, false, 4);
+                checkJetUnderLargeCauldron(helper, new BlockPos(x, 2, 7), enhanced, true, 4);
+                checkJetUnderLargeCauldron(helper, new BlockPos(x, 2, 11), enhanced, true, 5);
+            }
+            helper.succeed();
+        });
+    }
+
+    private static void checkJetUnderLargeCauldron(
+        ExtendedGameTestHelper helper,
+        BlockPos base,
+        boolean enhanced,
+        boolean magnetic,
+        int height
+    ) {
+        Level level = helper.getLevel();
+        BlockPos fuel = helper.absolutePos(base);
+        String source = (enhanced ? "强化喷流" : "普通喷流") + height + "层" + (magnetic ? "磁铁管壁" : "普通管壁");
+        level.setBlockAndUpdate(fuel.below(), ModBlocks.HEATER.getDefaultState().setValue(HeaterBlock.OVERLOAD, false));
+        level.setBlockAndUpdate(fuel, enhanced
+            ? PlasticraftBlocks.HIGH_HEAT_FUEL_CAULDRON.get().fullFilled().setValue(HighHeatFuelCauldronBlock.IGNITED, true)
+            : ModBlocks.FIRE_CAULDRON.get().fullFilled());
+        for (int layer = 1; layer <= 4; layer++) {
+            BlockPos center = fuel.above(layer);
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                level.setBlockAndUpdate(center.relative(side), magnetic && side.getAxis() == Direction.Axis.X
+                    ? ModBlocks.MAGNET_BLOCK.getDefaultState()
+                    : ModBlocks.TUNGSTEN_BLOCK.getDefaultState());
+            }
+        }
+        placeLargeCauldron(helper, base.above(height + 1));
+        check(PlasmaJetsBlock.trySpawn(fuel.above(), level), source + "未启动");
+        for (int layer = 1; layer <= height; layer++) {
+            BlockPos pos = fuel.above(layer);
+            if (!(level.getBlockEntity(pos) instanceof PlasmaJetsBlockEntity jet)) {
+                throw new PlasticraftTestFailure(source + "未到达第" + layer + "层");
+            }
+            PlasmaJetsBlockEntity.tick(level, pos, level.getBlockState(pos), jet);
+        }
+        HeaterManager.getInstance(level).tick();
+        Block expected = enhanced ? ModBlocks.INCANDESCENT_TUNGSTEN_BLOCK.get() : ModBlocks.GLOWING_TUNGSTEN_BLOCK.get();
+        for (int layer = 1; layer <= 4; layer++) {
+            BlockPos wall = fuel.above(layer).north();
+            check(level.getBlockState(wall).is(expected), source + "第" + layer + "层钨块未达到目标温度");
+            check(level.getBlockEntity(wall) instanceof HeatableBlockEntity heated && heated.getDuration() == (magnetic ? 20 : 2),
+                source + "第" + layer + "层钨块加热速率错误");
+        }
+        BlockPos top = fuel.above(height);
+        if (height == 4) {
+            level.removeBlock(top.east(), false);
+            level.setBlockAndUpdate(top.north(), ModBlocks.TUNGSTEN_BLOCK.getDefaultState());
+        } else {
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                level.setBlockAndUpdate(top.relative(side), ModBlocks.TUNGSTEN_BLOCK.getDefaultState());
+            }
+        }
+        HeaterManager.getInstance(level).tick();
+        check(level.getBlockState(top.north()).is(ModBlocks.TUNGSTEN_BLOCK.get()),
+            source + (height == 4 ? "缺一面时仍加热顶层" : "超过高度上限仍加热第五层"));
     }
 
     @GameTest(timeoutTicks = 20)

@@ -61,6 +61,7 @@
     "PistonBaseBlockMixin",
     "PistonMovingBlockEntityMixin",
     "PistonStructureResolverMixin",
+    "PlasmaJetsBlockEntityMixin",
     "PlasticEntityPickBlockMixin",
     "PlasticWorldChangeMixin",
     "PlasticItemTransferMixin",
