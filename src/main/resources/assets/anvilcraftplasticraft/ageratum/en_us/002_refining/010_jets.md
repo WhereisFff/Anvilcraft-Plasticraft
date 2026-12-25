@@ -20,6 +20,8 @@ These top views show the layers from bottom to top. Solid blocks go in the gray 
 2. Leave one air block between the small cauldron and the large one. Surround that space with solid blocks on all four sides. Adjacent jets can share walls.
 3. Fill each small pot with a bucket of oil and use flint and steel to light it. Check all four jets before pouring oil into the side of the large cauldron.
 
+To heat tungsten as well, lower each burner and its heater by three blocks. Build four layers of tungsten around all four sides of each jet, flush against the large cauldron. Both normal and enhanced jets heat all four layers.
+
 <tip>
 Only getting high-heat fuel? The lowest tower takes vapor first. One or two ordinary jets feed only that tower. You need at least three running together for plastic oil.
 </tip>
