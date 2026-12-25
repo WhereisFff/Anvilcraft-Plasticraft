@@ -49,7 +49,6 @@ import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.OnDatapackSyncEvent;
-import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import org.slf4j.Logger;
 
@@ -83,7 +82,6 @@ public final class AnvilcraftPlasticraft {
         PlasticraftDatagen.init();
         VaporizationSources.register(PlasmaJetVaporizationSource.INSTANCE);
         AnvilCraftApiBootstrap.register();
-        NeoForge.EVENT_BUS.addListener(AnvilcraftPlasticraft::addItemTooltips);
         NeoForge.EVENT_BUS.addListener(HighViscosityResinEvents::useEntity);
         NeoForge.EVENT_BUS.addListener(HighViscosityResinEvents::useItem);
         NeoForge.EVENT_BUS.addListener(HighViscosityResinEvents::projectileImpact);
@@ -103,10 +101,6 @@ public final class AnvilcraftPlasticraft {
 
     public static Identifier of(String path) {
         return Identifier.fromNamespaceAndPath(MOD_ID, path);
-    }
-
-    private static void addItemTooltips(ItemTooltipEvent event) {
-        PlasticItemTooltipManager.addTooltip(event.getItemStack(), event.getContext(), event.getToolTip());
     }
 
     private static void syncCustomRecipes(OnDatapackSyncEvent event) {

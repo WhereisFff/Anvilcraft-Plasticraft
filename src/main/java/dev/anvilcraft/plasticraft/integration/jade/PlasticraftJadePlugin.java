@@ -49,16 +49,6 @@ public final class PlasticraftJadePlugin implements IWailaPlugin {
 
     @Override
     public void registerClient(IWailaClientRegistration registration) {
-        registration.registerEntityIcon(PlasticEntityProvider.Client.INSTANCE, AbstractPlasticEntity.class);
-        registration.registerEntityComponent(PlasticEntityProvider.Client.INSTANCE, AbstractPlasticEntity.class);
-        registration.registerEntityComponent(BondedEntityProvider.Client.INSTANCE, Entity.class);
-        registration.registerBlockComponent(BondedBlockProvider.Client.INSTANCE, Block.class);
-        registration.registerItemStorageClient(PlasticItemStorageProvider.INSTANCE);
-        registration.registerFluidStorageClient(PlasticFluidStorageProvider.INSTANCE);
-        registration.addTooltipCollectedCallback(PlasticJadeLayout::finish);
-        registration.registerBlockComponent(
-            PlasticMoldingChamberProvider.Client.INSTANCE,
-            PlasticMoldingChamberBlock.class
-        );
+        PlasticraftJadeClient.register(registration);
     }
 }

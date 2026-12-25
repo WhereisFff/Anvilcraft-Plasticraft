@@ -9,12 +9,6 @@ import dev.anvilcraft.plasticraft.block.entity.Plastic3DPrintingComponentBlockEn
 import dev.anvilcraft.plasticraft.block.entity.PlasticImprintingComponentBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.UniversalPlasticMeltBlockEntity;
-import dev.anvilcraft.plasticraft.client.renderer.blockentity.BondedEntityBlockEntityRenderer;
-import dev.anvilcraft.plasticraft.client.renderer.blockentity.CondenserTowerBlockEntityRenderer;
-import dev.anvilcraft.plasticraft.client.renderer.blockentity.HighHeatFuelCauldronBlockEntityRenderer;
-import dev.anvilcraft.plasticraft.client.renderer.blockentity.Plastic3DPrintingComponentRenderer;
-import dev.anvilcraft.plasticraft.client.renderer.blockentity.PlasticImprintingComponentRenderer;
-import dev.anvilcraft.plasticraft.client.renderer.blockentity.PlasticMoldingChamberRenderer;
 
 /** Plasticraft 方块实体注册。 */
 public final class PlasticraftBlockEntities {
@@ -25,14 +19,12 @@ public final class PlasticraftBlockEntities {
                 Plastic3DPrintingComponentBlockEntity::new
             )
             .validBlock(PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT)
-            .renderer(() -> Plastic3DPrintingComponentRenderer::new)
             .register();
 
     public static final BlockEntityEntry<PlasticImprintingComponentBlockEntity> PLASTIC_IMPRINTING_COMPONENT =
         AnvilcraftPlasticraft.REGISTRUM
             .<PlasticImprintingComponentBlockEntity>blockEntity("plastic_imprinting_component", PlasticImprintingComponentBlockEntity::new)
             .validBlock(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT)
-            .renderer(() -> PlasticImprintingComponentRenderer::new)
             .register();
 
     public static final BlockEntityEntry<PlasticMoldingChamberBlockEntity> PLASTIC_MOLDING_CHAMBER = AnvilcraftPlasticraft.REGISTRUM
@@ -41,7 +33,6 @@ public final class PlasticraftBlockEntities {
             PlasticMoldingChamberBlockEntity::new
         )
         .validBlock(PlasticraftBlocks.PLASTIC_MOLDING_CHAMBER)
-        .renderer(() -> PlasticMoldingChamberRenderer::new)
         .register();
 
     public static final BlockEntityEntry<BondedEntityBlockEntity> BONDED_ENTITY = AnvilcraftPlasticraft.REGISTRUM
@@ -56,14 +47,11 @@ public final class PlasticraftBlockEntities {
             PlasticraftBlocks.ELASTIC_PLASTIC,
             PlasticraftBlocks.HEAT_RESISTANT_PLASTIC
         )
-        .renderer(() -> BondedEntityBlockEntityRenderer::new)
         .register();
 
     public static final BlockEntityEntry<CondenserTowerBlockEntity> CONDENSER_TOWER = AnvilcraftPlasticraft.REGISTRUM
         .blockEntity("condenser_tower", CondenserTowerBlockEntity::new)
         .validBlock(PlasticraftBlocks.CONDENSER_TOWER)
-        .renderer(() ->
-            CondenserTowerBlockEntityRenderer::new)
         .register();
 
     public static final BlockEntityEntry<HighHeatFuelCauldronBlockEntity> HIGH_HEAT_FUEL_CAULDRON = AnvilcraftPlasticraft.REGISTRUM
@@ -72,8 +60,6 @@ public final class PlasticraftBlockEntities {
             HighHeatFuelCauldronBlockEntity::new
         )
         .validBlock(PlasticraftBlocks.HIGH_HEAT_FUEL_CAULDRON)
-        .renderer(() ->
-            HighHeatFuelCauldronBlockEntityRenderer::new)
         .register();
 
     public static final BlockEntityEntry<UniversalPlasticMeltBlockEntity> UNIVERSAL_PLASTIC_MELT = AnvilcraftPlasticraft.REGISTRUM
