@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.anvilcraft.lib.v2.multiblock.dynamic.definition.MultiblockDefinition;
 import dev.anvilcraft.lib.v2.util.predicate.BlockStatePredicate;
+import dev.anvilcraft.pigeonplus.util.NozzleExhaustUtil;
 import dev.anvilcraft.plasticraft.block.IgnitedFluidEffects;
 import dev.anvilcraft.plasticraft.client.renderer.IgnitedFluidFlameRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticOilCatalysisRenderer;
@@ -28,6 +29,7 @@ import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.Half;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 /** 客户端扩展点注册。不得在此初始化 JEI/Jade 客户端 API。 */
@@ -172,7 +174,14 @@ public final class AnvilCraftClientApiBootstrap {
             }
             layerMinY = layerMaxY;
         }
-        if (!cauldron.isIgnited() || !IgnitedFluidEffects.isHighHeatFuel(cauldron.getTopFluid())) return;
+        if (!cauldron.isIgnited() || !IgnitedFluidEffects.isHighHeatFuel(cauldron.getTopFluid())) {
+            return;
+        }
+        if (ModList.get().isLoaded("anvilcraft_pigeon_plus")
+            && NozzleExhaustUtil.getNozzleFacing(cauldron.getLevel(), cauldron.getBlockPos()) != null
+            && NozzleExhaustUtil.hasAnyPropellant(cauldron)) {
+            return;
+        }
         float fill = Mth.clamp(
             (float) cauldron.getFluids().getTotalAmount() / LargeCauldronFluidHandler.totalCapacity(),
             0.0F,

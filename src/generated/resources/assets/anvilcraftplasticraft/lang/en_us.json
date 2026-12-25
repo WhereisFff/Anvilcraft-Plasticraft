@@ -132,6 +132,7 @@
   "jei.anvilcraftplasticraft.gas.gaseous_experience": "Gaseous experience",
   "jei.anvilcraftplasticraft.gas.gaseous_oil": "Gaseous oil",
   "jei.anvilcraftplasticraft.gas.gaseous_water": "Gaseous water",
+  "jei.anvilcraftplasticraft.high_heat_nozzle": "Fit a PigeonPlus nozzle to a large cauldron and ignite high-heat fuel with liquid oxygen. The white hydrogen plume uses 800 mB of fuel and 500 mB of oxygen every 20 ticks.",
   "jei.anvilcraftplasticraft.plasma_jet.enhanced": "Enhanced Plasma Jet",
   "jei.anvilcraftplasticraft.plasma_jet.normal": "Plasma Jet",
   "jei.anvilcraftplasticraft.plastic_melt_catalysis.catalyst": "Catalyst efficiency:\n%s%%",

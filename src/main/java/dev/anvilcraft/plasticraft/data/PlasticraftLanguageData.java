@@ -736,6 +736,9 @@ public final class PlasticraftLanguageData {
         provider.add("jei.anvilcraftplasticraft.gas.gaseous_oil", "Gaseous oil");
         provider.add("jei.anvilcraftplasticraft.gas.gaseous_water", "Gaseous water");
         provider.add("jei.anvilcraftplasticraft.gas.gaseous_experience", "Gaseous experience");
+        provider.add("jei.anvilcraftplasticraft.high_heat_nozzle",
+            "Fit a PigeonPlus nozzle to a large cauldron and ignite high-heat fuel with liquid oxygen."
+                + " The white hydrogen plume uses 800 mB of fuel and 500 mB of oxygen every 20 ticks.");
         provider.add("jei.anvilcraftplasticraft.vaporization_rate", "Vaporization rate: %s mB/gt");
 
         // 树脂砧锤方向选择界面的六个方向名称。

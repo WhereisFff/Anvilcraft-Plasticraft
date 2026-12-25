@@ -11,6 +11,7 @@ sableCompanion = "1.6.0"
 modDevGradle = "2.0.148"
 
 [libraries]
+pigeonplus = { group = "maven.modrinth", name = "4hn6nxtd", version = "7vSXGfqE" }
 jei-common-api = { group = "mezz.jei", name = "jei-1.21.1-common-api", version.ref = "jei" }
 jei-forge-api = { group = "mezz.jei", name = "jei-1.21.1-neoforge-api", version.ref = "jei" }
 jei-forge = { group = "mezz.jei", name = "jei-1.21.1-neoforge", version.ref = "jei" }

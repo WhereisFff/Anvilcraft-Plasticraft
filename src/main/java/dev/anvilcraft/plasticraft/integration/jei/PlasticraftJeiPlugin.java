@@ -1,10 +1,13 @@
 package dev.anvilcraft.plasticraft.integration.jei;
 
+import dev.anvilcraft.pigeonplus.init.AddonBlocks;
+import dev.anvilcraft.pigeonplus.init.AddonItems;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.gui.screen.PlasticMoldingChamberScreen;
 import dev.anvilcraft.plasticraft.client.molding.editor.MoldingGuiTransform;
 import dev.anvilcraft.plasticraft.init.PlasticraftRecipeTypes;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
+import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.recipe.CondenserRecipe;
 import dev.anvilcraft.plasticraft.recipe.PlasmaJetBlastingRecipe;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
@@ -27,11 +30,13 @@ import mezz.jei.api.runtime.IClickableIngredient;
 import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.Rect2i;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.neoforged.fml.ModList;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -107,6 +112,13 @@ public final class PlasticraftJeiPlugin implements IModPlugin {
 
     @Override
     public void registerRecipes(IRecipeRegistration registration) {
+        if (ModList.get().isLoaded("anvilcraft_pigeon_plus")) {
+            registration.addItemStackInfo(List.of(
+                new ItemStack(PlasticraftItems.HIGH_HEAT_FUEL_BUCKET.get()),
+                new ItemStack(AddonItems.LIQUID_OXYGEN_BUCKET.get()),
+                new ItemStack(AddonBlocks.NOZZLE.get())
+            ), Component.translatable("jei.anvilcraftplasticraft.high_heat_nozzle"));
+        }
         registration.addRecipes(PLASTIC_MELT_CATALYSIS, PlasticMeltCatalysisRecipe.all());
         List<RecipeHolder<PlasmaJetBlastingRecipe>> plasmaRecipes =
             JeiRecipeUtil.getRecipeHoldersFromType(PlasticraftRecipeTypes.PLASMA_JET_BLASTING_TYPE.get());

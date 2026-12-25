@@ -54,6 +54,7 @@
     "PistonBaseBlockMixin",
     "PistonMovingBlockEntityMixin",
     "PistonStructureResolverMixin",
+    "PigeonNozzleMixin",
     "PlasmaJetsBlockEntityMixin",
     "PlasticCauldronRecipeMixin",
     "RecipeOutputTrackerMixin",

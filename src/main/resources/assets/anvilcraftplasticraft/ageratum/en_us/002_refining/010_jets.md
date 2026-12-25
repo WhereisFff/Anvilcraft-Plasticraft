@@ -22,6 +22,8 @@ These top views show the layers from bottom to top. Solid blocks go in the gray 
 
 To heat tungsten as well, lower each burner and its heater by three blocks. Build four layers of tungsten around all four sides of each jet, flush against the large cauldron. Both normal and enhanced jets heat all four layers.
 
+Fit a PigeonPlus nozzle to a large cauldron and ignite high-heat fuel with liquid oxygen. The white hydrogen plume uses 800 mB of fuel and 500 mB of oxygen every 20 ticks.
+
 <tip>
 Only getting high-heat fuel? The lowest tower takes vapor first. One or two ordinary jets feed only that tower. You need at least three running together for plastic oil.
 </tip>

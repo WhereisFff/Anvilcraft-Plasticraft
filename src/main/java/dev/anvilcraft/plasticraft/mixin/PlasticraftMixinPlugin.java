@@ -24,6 +24,7 @@ public final class PlasticraftMixinPlugin implements IMixinConfigPlugin {
         return switch (mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1)) {
             case "BlockGetterMixin", "EntityObstructionMixin" -> !hasSable();
             case "SableBlockGetterMixin", "SableObstructionMixin" -> hasSable();
+            case "PigeonNozzleMixin" -> LoadingModList.get().getModFileById("anvilcraft_pigeon_plus") != null;
             default -> true;
         };
     }

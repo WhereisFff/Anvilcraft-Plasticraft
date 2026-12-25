@@ -121,6 +121,7 @@
   "jei.anvilcraftplasticraft.plastic_melt_catalysis.ember_priority": "余烬金属配合热源时优先于工程塑料分支，产出耐热塑料熔体",
   "jei.anvilcraftplasticraft.gas.gaseous_oil": "气态原油",
   "jei.anvilcraftplasticraft.gas.gaseous_water": "气态水",
+  "jei.anvilcraftplasticraft.high_heat_nozzle": "在大型炼药锅上装好鸽+ 的喷管，加入高热燃料和液氧后点火。锅内蓝焰会变为氢氧混合燃烧效果，喷管喷出白色尾流。每 20 游戏刻消耗 800 mB 高热燃料和 500 mB 液氧。",
   "jei.anvilcraftplasticraft.gas.gaseous_experience": "气态经验",
   "jei.anvilcraftplasticraft.vaporization_rate": "气化速度：%s mB/gt",
   "tooltip.anvilcraftplasticraft.jade.empty": "空",
