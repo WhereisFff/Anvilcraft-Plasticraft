@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.client.renderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.QuadInstance;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.caffeinemc.mods.sodium.api.texture.SpriteUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
@@ -12,6 +13,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.state.BlockState;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.client.event.ModelEvent;
 import net.neoforged.neoforge.client.model.standalone.SimpleUnbakedStandaloneModel;
 import net.neoforged.neoforge.client.model.standalone.StandaloneModelKey;
@@ -21,6 +23,8 @@ import java.util.List;
 
 /** 机器零件以独立模型参与资源重载，实体、物品和编辑器共用烘焙后的四边形。 */
 public record PlasticBlockModel(Identifier id, StandaloneModelKey<BlockStateModel> key) {
+    private static final boolean SODIUM_LOADED = ModList.get().isLoaded("sodium");
+
     public PlasticBlockModel(Identifier id) {
         this(id, new StandaloneModelKey<>(id::toString));
     }
@@ -57,6 +61,10 @@ public record PlasticBlockModel(Identifier id, StandaloneModelKey<BlockStateMode
         instance.setOverlayCoords(overlay);
         int tint = ARGB.colorFromFloat(1, red, green, blue);
         for (BakedQuad quad : quads(model)) {
+            // 自定义顶点缓冲只保留纹理坐标，Sodium 无法从中识别可见的蓝焰动画。
+            if (SODIUM_LOADED && quad.materialInfo().sprite().isAnimated()) {
+                SpriteUtil.INSTANCE.markSpriteActive(quad.materialInfo().sprite());
+            }
             instance.setColor(quad.materialInfo().isTinted() ? tint : -1);
             vertices.putBakedQuad(pose, quad, instance);
         }

@@ -24,6 +24,11 @@ repositories {
         }
     }
     maven {
+        name = 'CaffeineMC'
+        url = 'https://maven.caffeinemc.net/releases'
+        content { includeGroup 'net.caffeinemc' }
+    }
+    maven {
         name = 'Modrinth Maven'
         url = 'https://api.modrinth.com/maven'
         content { includeGroup 'maven.modrinth' }
