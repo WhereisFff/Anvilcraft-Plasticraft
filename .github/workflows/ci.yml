@@ -8,6 +8,8 @@ on:
 
 jobs:
   build:
+    outputs:
+      artifact: ${{ steps.artifact.outputs.name }}
     runs-on: ubuntu-latest
     env:
       BUILD_TYPE: snapshot
@@ -48,3 +50,72 @@ jobs:
             build/libs/${{ steps.artifact.outputs.name }}.jar
             build/libs/${{ steps.artifact.outputs.name }}-sources.jar
           if-no-files-found: error
+
+  publish:
+    needs: build
+    if: >-
+      github.event_name == 'push' && !github.event.deleted &&
+      github.repository == 'WhereisFff/Anvilcraft-Plasticraft' &&
+      github.ref == 'refs/heads/dev/26.4/26.12'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Download build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+
+      - name: Publish Beta to Modrinth
+        env:
+          ARTIFACT: ${{ needs.build.outputs.artifact }}
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile } from 'node:fs/promises';
+
+          const { ARTIFACT, MODRINTH_TOKEN, GITHUB_EVENT_PATH } = process.env;
+          if (!MODRINTH_TOKEN) {
+            throw new Error('请配置仓库 Actions 密钥 MODRINTH_TOKEN，然后重新运行发布任务');
+          }
+          const [, minecraft, version] = /^anvilcraft-plasticraft-([\d.]+)-(.+)$/.exec(ARTIFACT);
+          const { head_commit } = JSON.parse(await readFile(GITHUB_EVENT_PATH, 'utf8'));
+          const project = 'iKmrq6bA';
+          const api = 'https://api.modrinth.com/v2';
+          const headers = { 'User-Agent': 'WhereisFff/Anvilcraft-Plasticraft (GitHub Actions)' };
+
+          // 重新运行同一次构建时，GitHub 会沿用原来的版本号。
+          const existing = await fetch(`${api}/project/${project}/version/${encodeURIComponent(version)}`, { headers });
+          if (existing.ok) {
+            console.log(`Modrinth 已发布 ${version}，跳过重复上传`);
+            process.exit(0);
+          }
+          if (existing.status !== 404) {
+            throw new Error(`查询 Modrinth 版本失败，HTTP ${existing.status}`);
+          }
+
+          const body = new FormData();
+          body.set('data', JSON.stringify({
+            project_id: project,
+            name: `Anvilcraft: Plasticraft ${version}`,
+            version_number: version,
+            version_type: 'beta',
+            changelog: head_commit.message,
+            game_versions: [minecraft],
+            loaders: ['neoforge'],
+            dependencies: [{ project_id: 'vuISAWPc', dependency_type: 'required' }],
+            featured: false,
+            file_parts: ['jar'],
+            primary_file: 'jar'
+          }));
+          const filename = `${ARTIFACT}.jar`;
+          body.set('jar', new Blob([await readFile(filename)]), filename);
+          const response = await fetch(`${api}/version`, {
+            method: 'POST',
+            headers: { ...headers, Authorization: MODRINTH_TOKEN },
+            body
+          });
+          if (!response.ok) {
+            throw new Error(`发布 Modrinth 版本失败，HTTP ${response.status} ${await response.text()}`);
+          }
+          console.log(`已发布 https://modrinth.com/mod/anvilcraft-plasticraft/version/${(await response.json()).id}`);
+          NODE
