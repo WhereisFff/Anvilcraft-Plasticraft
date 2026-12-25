@@ -91,13 +91,18 @@ public final class EnhancedPlasmaJetBehavior implements PlasmaJetBehavior {
             : ordinary;
     }
 
+    /** 顶层粒子和管壁加热共用锅底判定，涵盖锅底的九个位置。 */
+    public static boolean isUnderLargeCauldron(Level level, BlockPos jetPos) {
+        BlockState stateAbove = level.getBlockState(jetPos.above());
+        return stateAbove.getBlock() instanceof LargeCauldronBlock
+            && stateAbove.hasProperty(LargeCauldronBlock.HALF)
+            && stateAbove.getValue(LargeCauldronBlock.HALF).getOffsetY() == 0;
+    }
+
     @Override
     public void extraParticles(PlasmaJetsBlockEntity jet, Level level) {
         BlockPos jetPos = jet.getBlockPos();
-        BlockState stateAbove = level.getBlockState(jetPos.above());
-        if (!(stateAbove.getBlock() instanceof LargeCauldronBlock)
-            || !stateAbove.hasProperty(LargeCauldronBlock.HALF)
-            || stateAbove.getValue(LargeCauldronBlock.HALF).getOffsetY() != 0) {
+        if (!isUnderLargeCauldron(level, jetPos)) {
             return;
         }
         Vec3 start = jetPos.getBottomCenter().add(0.0D, 0.05D, 0.0D);
