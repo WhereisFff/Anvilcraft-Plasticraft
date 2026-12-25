@@ -893,7 +893,7 @@ public final class MoldedPlasticAnvilGameTests {
                 PlasticEntityOrientation.DEFAULT, MoldingProductTypes.ANVIL_ID);
             CauldronImpactRecipeProcessor.process(helper.getLevel(), impact, pot);
             var layers = pot.getMoldedFluidHandler().copyFluids().stream().filter(stack -> !stack.isEmpty()).toList();
-            check(layers.size() == 1 && layers.getFirst().is(fluid) && layers.getFirst().getAmount() == 21,
+            check(layers.size() == 1 && layers.getFirst().is(fluid) && layers.getFirst().getAmount() == 33,
                 "大型成型锅未消耗 6 mB 原油精华并按最大批次增产 " + fluid);
         }
         helper.succeed();

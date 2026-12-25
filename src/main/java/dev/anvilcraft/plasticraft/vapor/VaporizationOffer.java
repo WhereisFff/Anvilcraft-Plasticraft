@@ -17,7 +17,7 @@ public record VaporizationOffer(FluidStack input, VaporStack output, List<FluidS
         if (input.isEmpty() || input.getAmount() <= 0) {
             throw new IllegalArgumentException("Vaporization input must not be empty");
         }
-        if (output.isEmpty() || !liquids.isEmpty() && liquids.stream().anyMatch(FluidStack::isEmpty)) {
+        if ((output.isEmpty() && liquids.isEmpty()) || liquids.stream().anyMatch(FluidStack::isEmpty)) {
             throw new IllegalArgumentException("Vaporization output must not be empty");
         }
         input = input.copy();

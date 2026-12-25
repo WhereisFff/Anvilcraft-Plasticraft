@@ -45,7 +45,6 @@ public final class PlasmaJetVaporizationSource implements VaporizationSource {
         FluidStack availableInput,
         int maxVapor
     ) {
-        if (maxVapor <= 0) return null;
         if (VaporizationManager.findConsumer(context) == null
             && CondenserTowerProcess.isPhysicalOutletBlocked(context)) {
             return null;
@@ -69,9 +68,11 @@ public final class PlasmaJetVaporizationSource implements VaporizationSource {
             if (!CondenserTowerProcess.isDirectVaporizationRecipe(recipe)) continue;
             HasCauldronSimple definition = recipe.getHasCauldron();
             PlasmaJetBlastingRecipe.GasOutput gas = recipe.gasOutput().orElse(null);
-            if (gas == null || gas.amount() <= 0 || definition.consume() <= 0) continue;
+            if (definition.consume() <= 0 || gas != null && gas.amount() <= 0) {
+                continue;
+            }
             if (!definition.hasFluid() || !definition.fluid().test(availableInput)) continue;
-            int divisor = greatestCommonDivisor(definition.consume(), gas.amount());
+            int divisor = gas == null ? definition.consume() : greatestCommonDivisor(definition.consume(), gas.amount());
             List<FluidStack> liquids = definition.transforms().isEmpty() ? List.of()
                 : definition.transforms().stream().map(template -> template.create()).toList();
             if (!liquids.isEmpty() && liquids.stream().anyMatch(FluidStack::isEmpty)) {
@@ -82,10 +83,10 @@ public final class PlasmaJetVaporizationSource implements VaporizationSource {
                 divisor = greatestCommonDivisor(divisor, liquid.getAmount());
             }
             int inputUnit = definition.consume() / divisor;
-            int outputUnit = gas.amount() / divisor;
+            int outputUnit = gas == null ? 0 : gas.amount() / divisor;
             int units = Math.min(
                 Math.min(availableInput.getAmount(), inputRate) / inputUnit,
-                maxVapor / outputUnit
+                outputUnit == 0 ? Integer.MAX_VALUE : maxVapor / outputUnit
             );
             for (var liquid : liquids) {
                 units = Math.min(units, Integer.MAX_VALUE / (liquid.getAmount() / divisor));
@@ -93,8 +94,8 @@ public final class PlasmaJetVaporizationSource implements VaporizationSource {
             if (units <= 0) {
                 continue;
             }
-            var outputId = CondenserGas.canonicalize(gas.id());
-            if (outputId == null || !CondenserGas.isGas(outputId)) {
+            var outputId = gas == null ? VaporStack.EMPTY.type() : CondenserGas.canonicalize(gas.id());
+            if (outputId == null || gas != null && !CondenserGas.isGas(outputId)) {
                 continue;
             }
             if (liquids.isEmpty()) {
@@ -139,8 +140,20 @@ public final class PlasmaJetVaporizationSource implements VaporizationSource {
 
     @Override
     public void commit(VaporizationContext context, VaporizationOffer offer) {
+        if (offer.output().isEmpty()) {
+            return;
+        }
         LargeCauldronBlockEntity cauldron = LargeCauldronVaporHost.unwrap(context.cauldron());
-        if (cauldron == null) return;
+        if (cauldron == null) {
+            return;
+        }
+        // 限流只让多余原料留在锅内，封顶且储存已满时才会熄灭喷流。
+        var consumer = VaporizationManager.findConsumer(context);
+        if (consumer != null && offer.output().amount() == consumer.intakeLimit(context)
+            && FluidStack.isSameFluidSameComponents(context.topFluid(), offer.input())
+            && CondenserTowerProcess.getVaporizationRateBelow(context.level(), context.cauldronPos()) > offer.input().getAmount()) {
+            CondenserTowerProcess.emitPressurizedVaporParticles(context.level(), cauldron, offer.input());
+        }
         Identifier vaporType = CondenserGas.canonicalize(offer.output().type());
         if (CondenserGas.GASEOUS_EXPERIENCE.equals(vaporType)) {
             CondenserTowerProcess.emitLargeCauldronExperienceVaporParticles(

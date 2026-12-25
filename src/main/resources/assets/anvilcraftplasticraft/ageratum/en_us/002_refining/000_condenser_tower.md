@@ -30,14 +30,20 @@ Place a 3x3 layer of crafting tables directly above the structure and drop a Gia
 
 One Condenser Tower module takes up 3x3x3 blocks and stacks straight onto a Large Cauldron. Every layer comes with its own 64B condensate tank, 64B gas buffer, and four output-only ports
 
-A tower stack supports up to five contiguous layers. Crude-oil separation uses the first three, water and experience use only the first, and anything you stack above that is just scenery
+A tower stack supports up to five contiguous layers. Crude-oil separation uses the first three, water, experience, high-heat fuel and plastic oil use only the first, and anything you stack above that is just scenery
 
 ## Vaporization rate
 
 You can build a four-block-tall tungsten tube flush against the bottom of a Large Cauldron. Enclose all four sides of each layer and both normal and enhanced jets will heat all four layers, with no gap needed.
 
-- Each normal jet beneath a Large Cauldron vaporizes 5mB of the top fluid per gt, and multiple jets simply add their rates together
-- High-Heat Fuel upgrades a jet to an enhanced jet that burns through 50mB per gt, at the cost of 10mB of High-Heat Fuel at the same time
+Each ordinary jet vaporizes 5 mB per tick and each enhanced jet vaporizes 50 mB per tick. The entire tower shares one 50 mB per tick inlet. Above that rate, backpressure keeps the excess liquid in the cauldron while the jets keep running.
+
+High-heat fuel and plastic oil each condense back into the same volume of liquid on the first layer. That layer condenses up to 50 mB per tick in total. Each tower module stores multiple liquids in a shared 64 B tank and multiple vapors in a separate 64 B buffer. Pipes can extract a specific liquid.
+
+Plasma jets convert crude oil essence directly into an equal volume of crude oil in the cauldron.
+
+An enhanced jet uses 10 mB of continuously supplied high-heat fuel per tick.
+
 - A High-Heat Fuel Cauldron consumes one 250 mB layer for 50 ticks of enhanced jet operation. Once lit, it can restart on the remaining fuel when heating resumes. Pipes cannot extract a spent layer. Other ignited fluid containers supply fuel continuously
 
 Worth mentioning: High-Heat Fuel is ignitable itself, and its fire deals twice the damage of ordinary fuel fire
@@ -54,7 +60,7 @@ Gaseous crude oil rises through the tower on its own, and the first three layers
 | Second | 30mB gaseous crude oil | 30mB <ref item="anvilcraftplasticraft:plastic_oil_bucket"/> |
 | Third | 10mB gaseous crude oil | 10mB <ref item="anvilcraftplasticraft:crude_oil_acid_bucket"/> |
 
-Do not throw away that third-layer Crude Oil Essence — it is a multiplier: 1B Crude Oil Essence plus 1B High-Heat Fuel produces 3B High-Heat Fuel, or 3B Plastic Oil when Plastic Oil is used instead
+Combine 1 B of crude oil essence with 1 B of high-heat fuel or plastic oil to get 5 B of that liquid, a net gain of 4 B.
 
 <row halign="center">
 <recipe id="anvilcraftplasticraft:fluid_mixing/high_heat_fuel_enrichment"/>

@@ -42,12 +42,14 @@ public final class CondenserTowerBlockEntityRenderer extends PlasticBlockEntityR
         int packedOverlay
     ) {
         if (!tower.isMainPart()) return;
-        FluidStack fluid = tower.getStoredFluid();
-        if (fluid.isEmpty()) return;
-
-        float fill = Mth.clamp((float) fluid.getAmount() / CondenserTowerBlockEntity.CAPACITY, 0.0F, 1.0F);
-        float fluidTop = Mth.lerp(fill, MIN_Y, MAX_Y);
-        renderFluidRing(fluid, MIN_Y, fluidTop, pose, buffers, packedLight);
+        float bottom = MIN_Y;
+        int amount = 0;
+        for (FluidStack fluid : tower.getStoredFluids()) {
+            amount += fluid.getAmount();
+            float top = Mth.lerp((float) amount / CondenserTowerBlockEntity.CAPACITY, MIN_Y, MAX_Y);
+            renderFluidRing(fluid, bottom, top, pose, buffers, packedLight);
+            bottom = top;
+        }
     }
 
     @Override

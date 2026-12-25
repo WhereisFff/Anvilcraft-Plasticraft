@@ -1,0 +1,9 @@
+{
+  "type": "anvilcraftplasticraft:plasma_jet_blasting",
+  "consume": 50,
+  "fluid": "anvilcraftplasticraft:crude_oil_acid",
+  "transform": {
+    "amount": 50,
+    "id": "anvilcraft:oil"
+  }
+}

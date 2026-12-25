@@ -112,16 +112,14 @@ public enum PlasticFluidStorageProvider implements IServerExtensionProvider<Flui
             return List.of();
         }
         List<ViewGroup<FluidView.Data>> groups = new ArrayList<>();
-        Identifier gas = tower.getGasId();
-        int gasAmount = tower.getGasAmount();
-        if (!tower.getStoredFluid().isEmpty() || gas == null || gasAmount <= 0) {
-            groups.add(this.group(accessor, tower.getFluidHandler(), CondenserTowerBlockEntity.CAPACITY, false));
+        if (!tower.getStoredFluids().isEmpty() || tower.getGasAmount() == 0) {
+            groups.add(this.group(accessor, tower.getFluidHandler(), CondenserTowerBlockEntity.CAPACITY, true));
         }
-        if (gas != null && gasAmount > 0) {
+        for (var gas : tower.getStoredGases()) {
             FluidView.Data view = fluidData(FluidStack.EMPTY, CondenserTowerBlockEntity.CAPACITY);
             ViewGroup<FluidView.Data> group = new ViewGroup<>(List.of(view));
-            group.getExtraData().putString(GAS, "jei.anvilcraftplasticraft.gas." + gas.getPath());
-            group.getExtraData().putLong(TOTAL, gasAmount);
+            group.getExtraData().putString(GAS, "jei.anvilcraftplasticraft.gas." + gas.type().getPath());
+            group.getExtraData().putLong(TOTAL, gas.amount());
             group.getExtraData().putLong(CAPACITY, CondenserTowerBlockEntity.CAPACITY);
             groups.add(group);
         }

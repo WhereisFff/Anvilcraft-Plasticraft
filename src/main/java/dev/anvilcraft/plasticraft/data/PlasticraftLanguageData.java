@@ -690,6 +690,9 @@ public final class PlasticraftLanguageData {
         provider.add("jei.anvilcraftplasticraft.gas.gaseous_oil", "Gaseous oil");
         provider.add("jei.anvilcraftplasticraft.gas.gaseous_water", "Gaseous water");
         provider.add("jei.anvilcraftplasticraft.gas.gaseous_experience", "Gaseous experience");
+        provider.add("jei.anvilcraftplasticraft.gas.gaseous_high_heat_fuel", "High-heat fuel vapor");
+        provider.add("jei.anvilcraftplasticraft.gas.gaseous_plastic_oil", "Plastic oil vapor");
+        provider.add("jei.anvilcraftplasticraft.condenser.intake", "Shared tower inlet limit: 50 mB/t");
         provider.add("jei.anvilcraftplasticraft.vaporization_rate", "Vaporization rate: %s mB/gt");
         provider.add("jei.anvilcraftplasticraft.condenser.layer", "Layer %s");
         provider.add(
