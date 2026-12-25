@@ -1,27 +1,18 @@
 package dev.anvilcraft.plasticraft.recipe;
 
 import dev.anvilcraft.plasticraft.block.HighHeatFuelCauldronBlock;
-import dev.anvilcraft.plasticraft.init.PlasticraftParticles;
 import dev.dubhe.anvilcraft.api.heat.HeaterInfo;
 import dev.dubhe.anvilcraft.api.plasma.PlasmaJetBehavior;
 import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
 import dev.dubhe.anvilcraft.block.entity.PlasmaJetsBlockEntity;
-import dev.dubhe.anvilcraft.init.ModParticles;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
-import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.Vec3;
 
-/** 强化喷流的热源、伤害、时长与粒子。 */
+/** 强化喷流的热源、伤害与时长。 */
 public final class EnhancedPlasmaJetBehavior implements PlasmaJetBehavior {
     public static final EnhancedPlasmaJetBehavior INSTANCE = new EnhancedPlasmaJetBehavior();
-    private static final int TOP_CELL_PARTICLES_PER_TICK = 3;
-    private static final double TOP_CELL_VERTICAL_SPEED = 0.2D;
 
     private EnhancedPlasmaJetBehavior() {
     }
@@ -85,43 +76,11 @@ public final class EnhancedPlasmaJetBehavior implements PlasmaJetBehavior {
         return true;
     }
 
-    @Override
-    public ParticleOptions particle(PlasmaJetsBlockEntity jet, ParticleOptions ordinary) {
-        return EnhancedPlasmaJets.isEnhanced(jet)
-            ? PlasticraftParticles.ENHANCED_PLASMA_JETS.get()
-            : ordinary;
-    }
-
     /** 顶层粒子和管壁加热共用锅底判定，涵盖锅底的九个位置。 */
     public static boolean isLargeCauldronBottom(BlockState stateAbove) {
         return stateAbove.getBlock() instanceof LargeCauldronBlock
             && stateAbove.hasProperty(LargeCauldronBlock.HALF)
             && stateAbove.getValue(LargeCauldronBlock.HALF).getOffsetY() == 0;
-    }
-
-    @Override
-    public void extraParticles(PlasmaJetsBlockEntity jet, ClientLevel level) {
-        BlockPos jetPos = jet.getBlockPos();
-        if (!isLargeCauldronBottom(level.getBlockState(jetPos.above()))) {
-            return;
-        }
-        Vec3 start = jetPos.getBottomCenter().add(0.0D, 0.05D, 0.0D);
-        RandomSource random = level.getRandom();
-        ParticleOptions particle = EnhancedPlasmaJets.isEnhanced(jet)
-            ? PlasticraftParticles.ENHANCED_PLASMA_JETS.get()
-            : ModParticles.PLASMA_JETS.get();
-        for (int i = 0; i < TOP_CELL_PARTICLES_PER_TICK; i++) {
-            level.addParticle(
-                particle,
-                true,
-                start.x,
-                start.y,
-                start.z,
-                (random.nextIntBetweenInclusive(0, 20) - 10) / 100.0D,
-                TOP_CELL_VERTICAL_SPEED,
-                (random.nextIntBetweenInclusive(0, 20) - 10) / 100.0D
-            );
-        }
     }
 
     @Override

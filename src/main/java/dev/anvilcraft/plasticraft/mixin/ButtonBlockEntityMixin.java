@@ -4,11 +4,10 @@ import dev.anvilcraft.plasticraft.button.ButtonCaps;
 import dev.anvilcraft.plasticraft.button.ButtonDisplayPower;
 import dev.anvilcraft.plasticraft.button.MountedBottleCap;
 import dev.anvilcraft.plasticraft.button.MountedButtonBlock;
-import dev.anvilcraft.plasticraft.client.button.MountedButtonAnimation;
 import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
 import dev.dubhe.anvilcraft.api.power.PowerGrid;
-import dev.dubhe.anvilcraft.block.entity.BigRedButtonBlockEntity;
 import dev.dubhe.anvilcraft.block.BigRedButtonBlock;
+import dev.dubhe.anvilcraft.block.entity.BigRedButtonBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -128,9 +127,6 @@ abstract class ButtonBlockEntityMixin extends BlockEntity implements ButtonDispl
 
     @Override
     public void setRemoved() {
-        if (this.level != null && this.level.isClientSide()) {
-            MountedButtonAnimation.remove((BigRedButtonBlockEntity) (Object) this);
-        }
         this.plasticraft$plasticCap().remove();
         super.setRemoved();
     }

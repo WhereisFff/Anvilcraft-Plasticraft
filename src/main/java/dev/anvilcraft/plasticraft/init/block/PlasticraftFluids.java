@@ -1,18 +1,14 @@
 package dev.anvilcraft.plasticraft.init.block;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
-import dev.anvilcraft.plasticraft.client.renderer.HighViscosityResinFluidExtension;
-import dev.anvilcraft.plasticraft.client.renderer.UniversalPlasticMeltFluidExtension;
+import dev.anvilcraft.plasticraft.fluid.StationaryPlasticMeltFluid;
 import dev.anvilcraft.plasticraft.fluid.UniversalPlasticMeltFluidType;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
-import dev.anvilcraft.plasticraft.fluid.StationaryPlasticMeltFluid;
-import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.level.material.Fluid;
 import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
 import net.neoforged.neoforge.common.SoundActions;
 import net.neoforged.neoforge.fluids.BaseFlowingFluid;
 import net.neoforged.neoforge.fluids.FluidType;
@@ -377,64 +373,6 @@ public final class PlasticraftFluids {
     public static void register(IEventBus modEventBus) {
         FLUID_TYPES.register(modEventBus);
         FLUIDS.register(modEventBus);
-    }
-
-    public static void registerClientExtensions(RegisterClientExtensionsEvent event) {
-        event.registerFluidType(
-            new HighViscosityResinFluidExtension(),
-            LIQUID_HIGH_VISCOSITY_RESIN_TYPE
-        );
-        event.registerFluidType(fluidExtension("high_heat_fuel"), HIGH_HEAT_FUEL_TYPE);
-        event.registerFluidType(fluidExtension("plastic_oil"), PLASTIC_OIL_TYPE);
-        event.registerFluidType(fluidExtension("oil_essence"), CRUDE_OIL_ACID_TYPE);
-        event.registerFluidType(new UniversalPlasticMeltFluidExtension(), UNIVERSAL_PLASTIC_MELT_TYPE);
-        event.registerFluidType(
-            new UniversalPlasticMeltFluidExtension(
-                PlasticMaterial.ENGINEERING,
-                AnvilcraftPlasticraft.of("fluid/engineering_plastic_melt"),
-                true,
-                0xFFFFFFFF
-            ),
-            ENGINEERING_PLASTIC_MELT_TYPE
-        );
-        event.registerFluidType(
-            new UniversalPlasticMeltFluidExtension(
-                PlasticMaterial.HEAT_RESISTANT,
-                AnvilcraftPlasticraft.of("fluid/heat_resistant_plastic_melt"),
-                true,
-                0xFFFFFFFF
-            ),
-            HEAT_RESISTANT_PLASTIC_MELT_TYPE
-        );
-        event.registerFluidType(
-            new UniversalPlasticMeltFluidExtension(
-                PlasticMaterial.CLEAR,
-                AnvilcraftPlasticraft.of("fluid/clear_plastic_melt"),
-                false,
-                0x99E7F6FF
-            ),
-            CLEAR_PLASTIC_MELT_TYPE
-        );
-        event.registerFluidType(
-            new UniversalPlasticMeltFluidExtension(
-                PlasticMaterial.ELASTIC,
-                AnvilcraftPlasticraft.of("fluid/elastic_plastic_melt"),
-                false,
-                0x99FFFFFF
-            ),
-            ELASTIC_PLASTIC_MELT_TYPE
-        );
-    }
-
-    private static HighViscosityResinFluidExtension fluidExtension(String textureName) {
-        ResourceLocation texture = AnvilcraftPlasticraft.of("fluid/" + textureName);
-        return new HighViscosityResinFluidExtension(
-            texture,
-            0xFFFFFFFF,
-            1.0F,
-            0xFFFFFFFF,
-            false
-        );
     }
 
     public static ResourceLocation liquidHighViscosityResinId() {
