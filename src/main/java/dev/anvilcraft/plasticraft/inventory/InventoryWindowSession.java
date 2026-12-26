@@ -11,6 +11,7 @@ import dev.anvilcraft.plasticraft.network.InventoryTrayEdit;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.inventory.ContainerInput;
@@ -65,21 +66,49 @@ public final class InventoryWindowSession {
                 .anyMatch(placement -> InventoryTrayEdit.supports(placement.component())));
     }
 
+    public static boolean canOpen(Player player, Slot slot) {
+        if (!slot.isActive() || !slot.mayPickup(player) || !canOpen(slot.getItem())) {
+            return false;
+        }
+        if (InventoryCrateAccess.isCrate(slot.getItem())) {
+            // 结果预览等只读槽不能用来生成仓储或分离堆叠。
+            return slot.mayPlace(slot.getItem());
+        }
+        int index = slot.getSlotIndex();
+        return slot.container == player.getInventory() && (index < Inventory.INVENTORY_SIZE || index == Inventory.SLOT_OFFHAND);
+    }
+
     private static @Nullable Slot findSlot(ServerPlayer player, int menuId, int index) {
-        if (player.isSpectator() || !player.isAlive() || player.containerMenu.containerId != menuId
-            || !player.containerMenu.stillValid(player) || index < 0
-            || index >= Inventory.INVENTORY_SIZE && index != Inventory.SLOT_OFFHAND) {
+        var menu = player.containerMenu;
+        if (player.isSpectator() || !player.isAlive() || menu.containerId != menuId || !menu.stillValid(player)
+            || index < 0 || index >= menu.slots.size()) {
             return null;
         }
-        return player.containerMenu.slots.stream()
-            .filter(candidate -> candidate.container == player.getInventory() && candidate.getContainerSlot() == index)
-            .filter(candidate -> candidate.isActive() && candidate.mayPickup(player))
-            .findFirst().orElse(null);
+        Slot slot = menu.getSlot(index);
+        return canOpen(player, slot) ? slot : null;
+    }
+
+    public static ItemStack insert(ServerPlayer player, int menuId, int index, ItemStack expected) {
+        Slot slot = findSlot(player, menuId, index);
+        var menu = player.containerMenu;
+        boolean creative = player.hasInfiniteMaterials() && menu == player.inventoryMenu;
+        ItemStack carried = creative ? expected : menu.getCarried();
+        if (slot == null || !InventoryCrateAccess.isCrate(slot.getItem()) || !ItemStack.matches(carried, expected)
+            || carried.isEmpty() || carried.getCount() > carried.getMaxStackSize()
+            || !carried.isItemEnabled(player.level().enabledFeatures())) {
+            return carried;
+        }
+        ItemStack remaining = InventoryCrateAccess.insert(player, slot, carried);
+        if (!creative) {
+            menu.setCarried(remaining);
+        }
+        menu.broadcastChanges();
+        return remaining;
     }
 
     public static long open(ServerPlayer player, int menuId, int index) {
         Slot slot = findSlot(player, menuId, index);
-        if (slot == null || !canOpen(slot.getItem())) {
+        if (slot == null) {
             return 0;
         }
         var data = MoldedPlasticData.get(slot.getItem()).orElseThrow();
@@ -149,7 +178,8 @@ public final class InventoryWindowSession {
             int slot = action.slot();
             if (slot > AnvilMenu.RESULT_SLOT) {
                 int index = action.inventorySlot();
-                if (findSlot(player, session.host.containerId, index) == null) {
+                int hostSlot = session.host.findSlot(player.getInventory(), index).orElse(-1);
+                if (hostSlot < 0 || !session.host.getSlot(hostSlot).isActive() || !session.host.getSlot(hostSlot).mayPickup(player)) {
                     return null;
                 }
                 slot = menu.findSlot(player.getInventory(), index).orElseThrow();

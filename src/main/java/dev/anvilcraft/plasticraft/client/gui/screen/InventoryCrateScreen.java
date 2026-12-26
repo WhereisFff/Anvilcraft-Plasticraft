@@ -17,20 +17,24 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 
+import java.util.function.BooleanSupplier;
+
 /** 复用本体仓储的搜索、排序、合成和存取操作，物品栏与鼠标物品由下层界面绘制。 */
 public final class InventoryCrateScreen extends PlasticCrateScreen implements FloatingScreens.InventoryTarget {
     public static final int ROWS = 11;
     private final BlockPos source;
+    private final BooleanSupplier insert;
     private final boolean creativeInventory;
     private final IntSet withdrawn = new IntOpenHashSet();
     private int inventorySlot = -1;
     private ItemStack lastCursor = ItemStack.EMPTY;
     private boolean closing;
 
-    InventoryCrateScreen(BlockPos source, Component title, MoldedPlasticData data) {
+    InventoryCrateScreen(BlockPos source, Component title, MoldedPlasticData data, BooleanSupplier insert) {
         super(source, title, PlasticMaterial.fromMelt(data.material()).orElse(PlasticMaterial.UNIVERSAL),
             PlasticMeltColor.get(data.material()));
         this.source = source;
+        this.insert = insert;
         this.creativeInventory = this.minecraft.gui.screen() instanceof CreativeModeInventoryScreen;
     }
 
@@ -162,5 +166,10 @@ public final class InventoryCrateScreen extends PlasticCrateScreen implements Fl
             }
             InventoryWindows.release(this.source.asLong());
         }
+    }
+
+    public boolean insertFromCursor() {
+        return this.minecraft.player != null && !this.minecraft.player.containerMenu.getCarried().isEmpty()
+            && (this.waitingForCursor() || this.insert.getAsBoolean());
     }
 }

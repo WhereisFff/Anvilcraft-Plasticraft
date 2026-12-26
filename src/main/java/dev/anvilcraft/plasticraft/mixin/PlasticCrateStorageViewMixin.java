@@ -1,15 +1,20 @@
 package dev.anvilcraft.plasticraft.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import dev.anvilcraft.plasticraft.molding.product.storage.CrateMaterials;
+import dev.anvilcraft.plasticraft.molding.product.storage.CrateTerminals;
 import dev.anvilcraft.plasticraft.molding.product.storage.InventoryCrateAccess;
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticCrateAccess;
 import dev.dubhe.anvilcraft.block.container.storage.CrateBlock;
 import dev.dubhe.anvilcraft.block.entity.storage.CrateBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.storage.StorageBlockEntity;
 import dev.dubhe.anvilcraft.rpc.StorageServerStub;
+import dev.dubhe.anvilcraft.saved.storage.BaseStorage;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
@@ -19,13 +24,22 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.transfer.item.ItemResource;
 import net.neoforged.neoforge.transfer.item.PlayerInventoryWrapper;
+import net.neoforged.neoforge.transfer.transaction.Transaction;
 import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Coerce;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 @Mixin(value = StorageServerStub.class, remap = false)
 abstract class PlasticCrateStorageViewMixin {
@@ -155,5 +169,85 @@ abstract class PlasticCrateStorageViewMixin {
             return MoldedPlasticCrateAccess.resolve(player, source);
         }
         return level.getBlockEntity(pos);
+    }
+
+    @Shadow
+    private long version;
+    @Unique
+    private Set<UUID> plasticraft$dependencies = Set.of();
+
+    @Shadow
+    private static native StorageServerStub get(UUID playerId, UUID storageId);
+
+    @Shadow
+    private static native List<BaseStorage<?>> boundStorages(ServerPlayer player);
+
+    @ModifyReturnValue(method = {"boundStorages", "buildingStorages"}, at = @At("RETURN"))
+    private static List<BaseStorage<?>> plasticraft$carried(List<BaseStorage<?>> original, ServerPlayer player) {
+        return CrateTerminals.sources(player, original);
+    }
+
+    @Inject(
+        method = "getView(Lnet/minecraft/core/HolderLookup$Provider;Ljava/util/UUID;JZ)"
+            + "Ldev/dubhe/anvilcraft/rpc/StorageServerStub$StorageView;",
+        at = @At("RETURN")
+    )
+    private static void plasticraft$materials(
+        HolderLookup.Provider registries, UUID id, long source, boolean crafting, CallbackInfoReturnable<?> callback,
+        @Local ServerPlayer player
+    ) {
+        CrateMaterials view = (CrateMaterials) callback.getReturnValue();
+        var sources = crafting ? boundStorages(player) : List.<BaseStorage<?>>of();
+        view.plasticraft$materials(sources);
+        if (crafting) {
+            UUID primary = view.plasticraft$primaryId();
+            var stub = (PlasticCrateStorageViewMixin) (Object) get(id, primary);
+            Set<UUID> dependencies = new HashSet<>();
+            for (var storage : sources) {
+                if (!primary.equals(storage.getId())) {
+                    dependencies.add(storage.getId());
+                }
+            }
+            if (!stub.plasticraft$dependencies.equals(dependencies)) {
+                stub.plasticraft$dependencies = dependencies;
+                stub.version++;
+            }
+        }
+    }
+
+    @Inject(method = "extractCraftingMaterial", at = @At("HEAD"), cancellable = true)
+    private static void plasticraft$useCurrentFirst(
+        @Coerce Object target, ItemResource resource, Transaction transaction, CallbackInfoReturnable<Boolean> callback
+    ) {
+        var current = ((CrateMaterials.Target) target).plasticraft$current();
+        if (current != null && current.getItems().extract(resource, 1, transaction) == 1) {
+            callback.setReturnValue(true);
+        }
+    }
+
+    // 浮窗预览也会生成终端会话。塑料箱的合成网格始终存在箱内，不写入物品的终端组件。
+    @WrapOperation(
+        method = "resolveCraftingTarget",
+        at = @At(value = "INVOKE", target = "Ldev/dubhe/anvilcraft/api/TerminalSessions;"
+            + "terminal(Lnet/minecraft/server/level/ServerPlayer;J)Lnet/minecraft/world/item/ItemStack;")
+    )
+    private static @Nullable ItemStack plasticraft$craftingGrid(ServerPlayer player, long token, Operation<ItemStack> original) {
+        ItemStack stack = original.call(player, token);
+        return InventoryCrateAccess.isCrate(stack) ? null : stack;
+    }
+
+    // 其他仓库变动只使合成预览失效，不能让本箱的物品列表重新排序。
+    @WrapOperation(
+        method = "onContentsChanged",
+        at = @At(value = "FIELD", target = "Ldev/dubhe/anvilcraft/rpc/StorageServerStub;viewedStorages:Ljava/util/List;")
+    )
+    private static List<BaseStorage<?>> plasticraft$invalidateMaterials(
+        StorageServerStub owner, Operation<List<BaseStorage<?>>> original, @Local(argsOnly = true) UUID changed
+    ) {
+        var stub = (PlasticCrateStorageViewMixin) (Object) owner;
+        if (stub.plasticraft$dependencies.contains(changed)) {
+            stub.version++;
+        }
+        return original.call(owner);
     }
 }

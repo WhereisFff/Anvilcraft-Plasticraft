@@ -148,7 +148,7 @@ public final class MoldedPlasticAnvilGameTests {
             var anvil = material.productStack(DyeColor.BLUE);
             MoldedPlasticData.set(anvil, manufacture(MoldingProductTypes.ANVIL_ID, material.melt()));
             inventory.setItem(0, anvil);
-            long id = InventoryWindowSession.open(player, chest.containerId, 0);
+            long id = InventoryWindowSession.open(player, chest.containerId, chest.findSlot(inventory, 0).orElseThrow());
             check(id != 0 && player.containerMenu == chest, "开砧替换了底层容器或没有获得授权");
             inventory.setItem(8, new ItemStack(Items.COPPER_INGOT, 7));
             inventory.setItem(35, new ItemStack(Items.GOLD_INGOT, 4));
@@ -166,7 +166,7 @@ public final class MoldedPlasticAnvilGameTests {
             InventoryWindowSession.close(player, id);
             check(inventory.countItem(Items.COPPER_INGOT) == 7 && inventory.countItem(Items.GOLD_INGOT) == 4,
                 "关窗后快捷转入的材料未全部退回");
-            id = InventoryWindowSession.open(player, chest.containerId, 0);
+            id = InventoryWindowSession.open(player, chest.containerId, chest.findSlot(inventory, 0).orElseThrow());
             chest.setCarried(new ItemStack(Items.DIAMOND, 3));
             var place = new InventoryAnvilAction(id, 0, 0, ContainerInput.PICKUP, "", true, new ItemStack(Items.EMERALD));
             var input = Objects.requireNonNull(InventoryWindowSession.useAnvil(player, place));
@@ -192,7 +192,7 @@ public final class MoldedPlasticAnvilGameTests {
             check(chest.getCarried().getCount() == 3 && inventory.countItem(Items.DIAMOND) == 0,
                 "关闭浮窗重复归还了鼠标物品");
             check(InventoryWindowSession.useAnvil(player, take) == null, "关窗后仍能使用旧砧");
-            long replacement = InventoryWindowSession.open(player, chest.containerId, 0);
+            long replacement = InventoryWindowSession.open(player, chest.containerId, chest.findSlot(inventory, 0).orElseThrow());
             chest.setCarried(new ItemStack(Items.IRON_INGOT, 17));
             var deposit = new InventoryAnvilAction(replacement, 1, 0, ContainerInput.PICKUP, "", false, ItemStack.EMPTY);
             check(InventoryWindowSession.useAnvil(player, deposit) != null, "第二次开窗后无法放入材料");

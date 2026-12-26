@@ -193,6 +193,7 @@
   "tooltip.anvilcraftplasticraft.color": "颜色：%s",
   "tooltip.anvilcraftplasticraft.size": "尺寸：%1$s × %2$s × %3$s 格",
   "tooltip.anvilcraftplasticraft.molded_crate": "能储存%1$s个物品的塑料板条箱%2$s",
+  "tooltip.anvilcraftplasticraft.crate_window": "右键开箱，指针有物品时右键存入。随身携带时可用作终端。",
   "tooltip.anvilcraftplasticraft.inventory_window": "在背包中右键打开或关闭浮窗",
   "tooltip.anvilcraftplasticraft.tray_filter": "拿起物品点击设置过滤样本，空手右键清除",
   "message.anvilcraftplasticraft.crate_needs_slot": "背包需要一个空位才能从这叠板条箱中分出一只",
