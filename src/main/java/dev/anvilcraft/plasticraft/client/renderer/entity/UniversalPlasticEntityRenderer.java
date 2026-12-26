@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.client.renderer.entity;
 
+import com.google.common.collect.MapMaker;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.anvilcraft.plasticraft.block.IgnitedFluidEffects;
 import dev.anvilcraft.plasticraft.client.event.PlasticHammerInteractionHandler;
@@ -43,15 +44,15 @@ import org.joml.Vector3f;
 
 import java.util.List;
 import java.util.Map;
-import java.util.WeakHashMap;
 
 /** 只读取实体已同步显示状态的通用塑料实体渲染器。 */
 public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<UniversalPlasticEntity> {
     private static final double LIGHT_SAMPLE_OFFSET = 1.0E-4D;
     private static final Vec3 WORLD_UP = new Vec3(0.0D, 1.0D, 0.0D);
-    private static final Map<UniversalPlasticEntity, GravitySample> GRAVITY_SAMPLES = new WeakHashMap<>();
-    private static final Map<UniversalPlasticEntity, FluidMeshSample> FLUID_MESH_SAMPLES = new WeakHashMap<>();
-    private static final Map<UniversalPlasticEntity, LightSample> LIGHT_SAMPLES = new WeakHashMap<>();
+    // 方块渲染代理没有实体 ID，弱键必须按对象身份比较，避免调用 Entity.hashCode 和 equals。
+    private static final Map<UniversalPlasticEntity, GravitySample> GRAVITY_SAMPLES = new MapMaker().weakKeys().makeMap();
+    private static final Map<UniversalPlasticEntity, FluidMeshSample> FLUID_MESH_SAMPLES = new MapMaker().weakKeys().makeMap();
+    private static final Map<UniversalPlasticEntity, LightSample> LIGHT_SAMPLES = new MapMaker().weakKeys().makeMap();
 
     private final RandomSource random = RandomSource.create();
 
@@ -99,7 +100,7 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
         }
         boolean deferredPass = ClearPlasticRenderTypes.isDeferredPassActive();
         boolean transparent = PlasticEntityRenderHelper.isTransparent(entity);
-        if (transparent && isLiveWorldEntity(entity) && !deferredPass) {
+        if (transparent && entity.isAddedToLevel() && !deferredPass) {
             return;
         }
         OptionalRenderData renderData = OptionalRenderData.of(entity.getMoldedData().orElse(null));
@@ -619,10 +620,6 @@ public class UniversalPlasticEntityRenderer extends PlasticEntityRenderer<Univer
         return Math.max(light, brightness(
             level, layer, sample, centerX, centerY, bounds.maxZ + LIGHT_SAMPLE_OFFSET
         ));
-    }
-
-    private static boolean isLiveWorldEntity(UniversalPlasticEntity entity) {
-        return entity.level().isClientSide() && entity.level().getEntity(entity.getId()) == entity;
     }
 
     private static int brightness(

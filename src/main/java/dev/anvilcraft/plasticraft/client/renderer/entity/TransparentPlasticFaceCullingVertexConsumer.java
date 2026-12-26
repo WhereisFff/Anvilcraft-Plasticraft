@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.client.renderer.entity;
 
+import com.google.common.collect.MapMaker;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
@@ -24,7 +25,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.WeakHashMap;
 
 /** 将相同颜色透明塑料的真实接触区域从表面网格中裁掉，避免保留内部重叠面。 */
 public final class TransparentPlasticFaceCullingVertexConsumer implements VertexConsumer {
@@ -39,7 +39,7 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
      * <p>表面变换与矩形化只依赖插值后的位置、朝向和显示状态，静止实体因此在整段静止期间
      * 复用同一套遮挡面。仅在渲染线程的延迟透明阶段访问，不需要额外同步。</p>
      */
-    private static final Map<UniversalPlasticEntity, CachedOccluders> OCCLUDER_CACHE = new WeakHashMap<>();
+    private static final Map<UniversalPlasticEntity, CachedOccluders> OCCLUDER_CACHE = new MapMaker().weakKeys().makeMap();
 
     private final UniversalPlasticEntity entity;
     private final VertexConsumer delegate;
@@ -151,17 +151,13 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
             && source.getDisplayTint() == other.getDisplayTint();
     }
 
-    private static boolean isLiveWorldEntity(UniversalPlasticEntity entity) {
-        return entity.level().getEntity(entity.getId()) == entity;
-    }
-
     private static boolean isWobbling(UniversalPlasticEntity entity, float partialTick) {
-        return isLiveWorldEntity(entity) && PlasticEntityRenderer.hitWobbleAngle(entity, partialTick) != 0;
+        return entity.isAddedToLevel() && PlasticEntityRenderer.hitWobbleAngle(entity, partialTick) != 0;
     }
 
     /** 方块渲染代理没有上一刻位置作为插值基准，必须直接取目标位置。 */
     private static float sourcePartialTick(UniversalPlasticEntity entity, float partialTick) {
-        return isLiveWorldEntity(entity) ? partialTick : 1.0F;
+        return entity.isAddedToLevel() ? partialTick : 1f;
     }
 
     /**
@@ -240,7 +236,7 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
                     cursor.set(x, y, z);
                     BlockState state = entity.level().getBlockState(cursor);
                     if (!matches(entity, state)) continue;
-                    if (!isLiveWorldEntity(entity)
+                    if (!entity.isAddedToLevel()
                         && !state.getValue(AbstractPlasticEntityBlock.BONDED)
                         && cursor.equals(entity.blockPosition())) {
                         continue;

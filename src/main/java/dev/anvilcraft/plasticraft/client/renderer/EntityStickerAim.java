@@ -82,7 +82,7 @@ final class EntityStickerAim {
             return null;
         }
         int currentSlot = player.getInventory().getSelectedSlot();
-        if (last == null || !last.target().equals(contact.target()) || !last.plane().matches(contact.plane())
+        if (last == null || last.target().entity() != contact.target().entity() || !last.plane().matches(contact.plane())
             || selected != hand || slot != currentSlot || !ItemStack.isSameItemSameComponents(held, stack)) {
             frozen = false;
             cached = null;
@@ -141,7 +141,8 @@ final class EntityStickerAim {
         double right = axe || center == null ? 0 : center.u() - aimed.u();
         double down = axe || center == null ? 0 : center.v() - aimed.v();
         var block = target.bonded();
-        ClientPacketDistributor.sendToServer(new EntityStickerPacket(target.entity().getId(), block == null ? null : block.getBlockPos(),
+        int entityId = block == null ? target.entity().getId() : 0;
+        ClientPacketDistributor.sendToServer(new EntityStickerPacket(entityId, block == null ? null : block.getBlockPos(),
             selected, contact.plane(), right, down, !frozen && !minecraft.hasControlDown(), axe));
         if (swing) {
             player.swing(selected, SwingAnimation.DEFAULT, false);

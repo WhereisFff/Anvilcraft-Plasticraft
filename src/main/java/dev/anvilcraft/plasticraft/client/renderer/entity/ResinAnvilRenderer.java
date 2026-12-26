@@ -42,8 +42,7 @@ public class ResinAnvilRenderer extends PlasticEntityRenderer<ResinAnvilEntity> 
             pose.popPose();
             return;
         }
-        if (!entity.stickers().isEmpty() && !ClearPlasticRenderTypes.isDeferredPassActive()
-            && entity.level().getEntity(entity.getId()) == entity) {
+        if (!entity.stickers().isEmpty() && !ClearPlasticRenderTypes.isDeferredPassActive() && entity.isAddedToLevel()) {
             return;
         }
         pose.pushPose();
