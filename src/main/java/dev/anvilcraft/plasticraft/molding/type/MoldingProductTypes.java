@@ -29,6 +29,7 @@ public final class MoldingProductTypes {
     public static final ResourceLocation CAULDRON_ID = AnvilcraftPlasticraft.of("cauldron");
     public static final ResourceLocation LARGE_CAULDRON_ID = AnvilcraftPlasticraft.of("large_cauldron");
     public static final ResourceLocation TRAY_ID = AnvilcraftPlasticraft.of("tray");
+    public static final ResourceLocation SEAT_ID = AnvilcraftPlasticraft.of("seat");
     public static final ResourceLocation BOTTLE_CAP_ID = AnvilcraftPlasticraft.of("bottle_cap");
     public static final ResourceLocation WALLPAPER_ID = AnvilcraftPlasticraft.of("wallpaper");
     public static final ResourceLocation STICKER_ID = AnvilcraftPlasticraft.of("sticker");
@@ -210,6 +211,7 @@ public final class MoldingProductTypes {
         register(types, new CauldronType());
         register(types, new LargeCauldronType());
         register(types, new TrayType());
+        register(types, new SimpleType(SEAT_ID, MoldingProductType.StorageKind.NONE, 0, typeTranslationKey(SEAT_ID)));
         register(types, new MoldingBottleCap());
         register(types, new ImprintType(WALLPAPER_ID));
         register(types, new ImprintType(STICKER_ID));

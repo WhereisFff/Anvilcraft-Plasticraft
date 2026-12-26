@@ -55,6 +55,7 @@ import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.ItemBlockRenderTypes;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.minecraft.client.renderer.item.ItemProperties;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.resources.ResourceLocation;
@@ -323,6 +324,7 @@ public final class AnvilcraftPlasticraftClient {
         event.registerEntityRenderer(PlasticraftEntities.HEAT_RESISTANT_PLASTIC.get(), UniversalPlasticEntityRenderer::new);
         event.registerEntityRenderer(PlasticraftEntities.CLEAR_PLASTIC.get(), UniversalPlasticEntityRenderer::new);
         event.registerEntityRenderer(PlasticraftEntities.ELASTIC_PLASTIC.get(), UniversalPlasticEntityRenderer::new);
+        event.registerEntityRenderer(PlasticraftEntities.BONDED_SEAT.get(), NoopRenderer::new);
         event.registerBlockEntityRenderer(
             PlasticraftBlockEntities.PLASTIC_3D_PRINTING_COMPONENT.get(),
             Plastic3DPrintingComponentRenderer::new

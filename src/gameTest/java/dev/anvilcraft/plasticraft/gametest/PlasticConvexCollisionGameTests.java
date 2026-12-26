@@ -42,6 +42,7 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
+import dev.anvilcraft.plasticraft.molding.type.MoldingSeat;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -1010,12 +1011,12 @@ public final class PlasticConvexCollisionGameTests {
 
     @GameTest(timeoutTicks = 135)
     @EmptyTemplate(value = "19x18x19", floor = true)
-    @TestHolder(description = "创造飞行连续变速换向时带乘客的制品留在玩家头上")
-    static void flyWithPassenger(ExtendedGameTestHelper helper) {
-        var load = createDynamicPlastic(helper, new Vec3(9.5, 9, 9.5), cubeModel(16), false);
+    @TestHolder(description = "创造飞行连续变速换向时座椅与乘客留在玩家头上")
+    static void flyWithOccupiedSeat(ExtendedGameTestHelper helper) {
+        var chair = createDynamicPlastic(helper, new Vec3(9.5, 9, 9.5), MoldingSeat.defaultModel(), false);
         var rider = helper.spawnWithNoFreeWill(EntityType.CHICKEN, new Vec3(9.5, 10, 9.5));
-        helper.assertTrue(rider.startRiding(load, true), "飞行前乘客未骑上塑料制品");
-        flyWithHeadLoad(helper, load);
+        helper.assertTrue(rider.startRiding(chair), "飞行前乘客未入座");
+        flyWithHeadLoad(helper, chair);
     }
 
     @GameTest(timeoutTicks = 135)

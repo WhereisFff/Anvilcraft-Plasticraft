@@ -18,6 +18,7 @@ Choose a type on the left of the [chamber](../004_molding/index.md) before model
 - [Cauldrons](010_cauldron.md) need an open top. A wide mouth makes a [large cauldron](020_large_cauldron.md).
 - [Anvils](030_anvils.md) need a flat base, narrow waist and thick top.
 - [Trays](040_tray.md) carry redstone components.
+- [Seats](055_seats.md) can be chairs or benches.
 - [Bottle caps](050_caps.md) fit big button bases.
 
 [Check the supply list for these examples](060_supplies.md)

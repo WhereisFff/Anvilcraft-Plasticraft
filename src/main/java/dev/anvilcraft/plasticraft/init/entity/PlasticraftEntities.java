@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.init.entity;
 
 import dev.anvilcraft.lib.v2.registrum.util.entry.EntityEntry;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.entity.BondedSeatEntity;
 import dev.anvilcraft.plasticraft.entity.ClearPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.ElasticPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.EngineeringPlasticEntity;
@@ -86,6 +87,12 @@ public final class PlasticraftEntities {
             .clientTrackingRange(10)
             .updateInterval(1))
         .lang("Elastic Plastic Block")
+        .register();
+
+    public static final EntityEntry<BondedSeatEntity> BONDED_SEAT = AnvilcraftPlasticraft.REGISTRUM
+        .<BondedSeatEntity>entity("bonded_seat", BondedSeatEntity::new, MobCategory.MISC)
+        .properties(builder -> builder.noSummon().sized(0.01f, 0.01f).clientTrackingRange(10))
+        .lang("Bonded Plastic Seat")
         .register();
 
     private PlasticraftEntities() {
