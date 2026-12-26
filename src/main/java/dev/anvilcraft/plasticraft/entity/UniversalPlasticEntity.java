@@ -51,6 +51,7 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.stats.Stats;
 import net.minecraft.tags.BlockTags;
@@ -60,6 +61,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -113,6 +115,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         UniversalPlasticEntity.class,
         PlasticraftDataComponents.COMPOUND_TAG
     );
+    private static final EntityDataAccessor<CompoundTag> SEAT_POSITIONS = SynchedEntityData.defineId(
+        UniversalPlasticEntity.class, PlasticraftDataComponents.COMPOUND_TAG
+    );
     private static final int DISPLAY_ITEM_SLOTS = PlasticCauldronLayout.LARGE.totalSlots();
     private static Supplier<ItemStack> defaultDropSupplier = () -> ItemStack.EMPTY;
     private Optional<MoldedPlasticData> cachedMoldedData = Optional.empty();
@@ -141,6 +146,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     private AABB cachedCauldronCavity;
     private PlasticEntityGeometry cachedCauldronEntryGeometry;
     private VoxelShape cachedCauldronEntryOpening;
+    private @Nullable MoldedSeat seat;
     private long printingReleaseTime;
     private Runnable moldedContentsChanged = () -> {
     };
@@ -179,12 +185,14 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         builder.define(MOLDED_SUMMARY, new CompoundTag());
         builder.define(DISPLAY_ITEMS, new CompoundTag());
         builder.define(DISPLAY_FLUIDS, new CompoundTag());
+        builder.define(SEAT_POSITIONS, new CompoundTag());
     }
 
     @Override
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
         if (MOLDED_STACK.equals(key)) {
+            this.seat = null;
             this.moldedDataCached = false;
             // 改动锅内的物品和液层不改变碰撞、支撑和锅口形状。
             var next = MoldedPlasticData.get(this.entityData.get(MOLDED_STACK));
@@ -314,6 +322,104 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         return this.getMoldedData().map(MoldedPlasticData::hasGiantAnvilAbility).orElse(false);
     }
 
+    public boolean isMoldedSeat() {
+        return this.getMoldedData().filter(data -> MoldingProductTypes.SEAT_ID.equals(data.finalType())).isPresent();
+    }
+
+    private MoldedSeat seat() {
+        if (this.seat == null || !this.seat.matches(this.getOrientation())) {
+            this.seat = new MoldedSeat(this);
+        }
+        return this.seat;
+    }
+
+    public InteractionResult interactBondedSeat(Player player, BlockPos anchor, Vec3 target) {
+        return this.seat().interact(player, target, anchor);
+    }
+
+    public void tickBondedSeat(ServerLevel level, BlockPos anchor) {
+        this.seat().tick(level, anchor, 0);
+    }
+
+    @Override
+    protected boolean canAddPassenger(Entity passenger) {
+        if (!this.isMoldedSeat()) {
+            return super.canAddPassenger(passenger);
+        }
+        return this.printingReleaseTime == 0 && this.seat().find(passenger, null) != null;
+    }
+
+    @Override
+    protected void addPassenger(Entity passenger) {
+        super.addPassenger(passenger);
+        if (!this.isMoldedSeat() || this.level().isClientSide()) {
+            return;
+        }
+        boolean restoring = this.hasSeatPosition(passenger);
+        Vec3 point = this.seat().find(passenger, null);
+        if (point == null) {
+            if (restoring) {
+                this.clearSeatPosition(passenger);
+            }
+            return;
+        }
+        // 原版会把玩家插在乘客列表首位，按 UUID 记录局部坐标才能在换序和转动后保留原座。
+        Vec3 local = this.getLocalGeometry().localPointAt(this.position(), this.getOrientation(), point);
+        CompoundTag positions = this.entityData.get(SEAT_POSITIONS).copy();
+        CompoundTag entry = new CompoundTag();
+        entry.putDouble("X", local.x);
+        entry.putDouble("Y", local.y);
+        entry.putDouble("Z", local.z);
+        positions.put(passenger.getStringUUID(), entry);
+        this.entityData.set(SEAT_POSITIONS, positions);
+        if (!restoring) {
+            this.playSound(SoundEvents.CUSHION_SIT);
+        }
+    }
+
+    boolean hasSeatPosition(Entity rider) {
+        return this.entityData.get(SEAT_POSITIONS).contains(rider.getStringUUID());
+    }
+
+    @Override
+    public Vec3 getPassengerRidingPosition(Entity passenger) {
+        if (!this.hasSeatPosition(passenger)) {
+            return super.getPassengerRidingPosition(passenger);
+        }
+        CompoundTag entry = this.entityData.get(SEAT_POSITIONS).getCompoundOrEmpty(passenger.getStringUUID());
+        Vec3 point = new Vec3(entry.getDoubleOr("X", 0), entry.getDoubleOr("Y", 0), entry.getDoubleOr("Z", 0));
+        return this.getLocalGeometry().worldPointAt(this.position(), this.getOrientation(), point);
+    }
+
+    private void clearSeatPosition(Entity passenger) {
+        CompoundTag positions = this.entityData.get(SEAT_POSITIONS).copy();
+        positions.remove(passenger.getStringUUID());
+        this.entityData.set(SEAT_POSITIONS, positions);
+    }
+
+    @Override
+    protected void removePassenger(Entity passenger) {
+        super.removePassenger(passenger);
+        if (!this.level().isClientSide() && this.hasSeatPosition(passenger)) {
+            this.clearSeatPosition(passenger);
+            if (!this.isRemoved()) {
+                this.playSound(SoundEvents.CUSHION_GET_UP);
+            }
+        }
+    }
+
+    @Override
+    public Vec3 getDismountLocationForPassenger(LivingEntity passenger) {
+        if (this.isMoldedSeat()) {
+            Vec3 standing = passenger.position().add(passenger.getVehicleAttachmentPoint(this));
+            AABB box = passenger.getBoundingBox().move(standing.subtract(passenger.position())).deflate(1e-5);
+            if (this.level().noCollision(passenger, box)) {
+                return standing;
+            }
+        }
+        return super.getDismountLocationForPassenger(passenger);
+    }
+
     public boolean isMoldedTray() {
         return this.getMoldedData()
             .map(data -> MoldingProductTypes.isTray(data.finalType()))
@@ -422,6 +528,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
 
     @Override
     protected InteractionResult interactNormally(Player player, InteractionHand hand) {
+        if (this.isMoldedSeat() && !player.getItemInHand(hand).is(ModItemTags.ANVIL_HAMMER)) {
+            return this.seat().interact(player, player.position(), null);
+        }
         if (this.getMoldedData().filter(data -> MoldingProductTypes.isCrate(data.finalType())).isPresent()) {
             if (player.isSpectator()) {
                 return InteractionResult.PASS;
@@ -647,6 +756,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     protected void addAdditionalSaveData(ValueOutput tag) {
         if (!this.level().isClientSide() && this.trayRuntimes != null) this.trayRuntimes.persist();
         super.addAdditionalSaveData(tag);
+        if (this.isVehicle() && this.isMoldedSeat()) {
+            tag.store("SeatPositions", CompoundTag.CODEC, this.entityData.get(SEAT_POSITIONS).copy());
+        }
         if (this.printingReleaseTime > 0) {
             tag.putLong("PrintingReleaseTime", this.printingReleaseTime);
         }
@@ -662,6 +774,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     protected void readAdditionalSaveData(ValueInput tag) {
         super.readAdditionalSaveData(tag);
         this.printingReleaseTime = tag.getLongOr("PrintingReleaseTime", 0L);
+        if (this.isMoldedSeat()) {
+            this.entityData.set(SEAT_POSITIONS, tag.read("SeatPositions", CompoundTag.CODEC).orElseGet(CompoundTag::new));
+        }
         if (this.level().isClientSide() && tag.keySet().contains("DisplayItems")) {
             CompoundTag displayItems = tag.read("DisplayItems", CompoundTag.CODEC).orElseGet(CompoundTag::new);
             this.entityData.set(DISPLAY_ITEMS, displayItems);
@@ -692,12 +807,16 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         if (this.printingReleaseTime > 0 && this.level().getGameTime() >= this.printingReleaseTime) {
             this.releaseFromPrinter();
         }
+        double startY = this.getY();
         PlasticHeatDamage.hurtFromSupport(this);
         if (this.isRemoved()) return;
         super.tick();
         if (this.isRemoved()) return;
-        if (!this.level().isClientSide()) {
+        if (this.level() instanceof ServerLevel level) {
             this.moldedItemHandler.refreshCrate();
+            if (this.printingReleaseTime == 0 && this.isMoldedSeat()) {
+                this.seat().tick(level, null, Math.max(0, startY - this.getY()));
+            }
         }
         // 托盘光源只由位置与朝向派生，休眠期间两者都不变，跳过重复的收集与网络比较。
         if (!this.plasticraft$isResting()) MoldedTrayLightSource.update(this);
@@ -725,7 +844,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
 
     @Override
     protected InteractionResult interactBeforeSurfaceUse(Player player, InteractionHand hand) {
-        if (!player.isShiftKeyDown() && (this.isMoldedTray() || MoldedLargeCauldronInteraction.applies(this))) {
+        if (!player.isShiftKeyDown() && (this.isMoldedSeat() || this.isMoldedTray() || MoldedLargeCauldronInteraction.applies(this))) {
             return InteractionResult.PASS;
         }
         return super.interactBeforeSurfaceUse(player, hand);
@@ -767,6 +886,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
 
     @Override
     public InteractionResult interactAtHit(Player player, Vec3 location, InteractionHand hand) {
+        if (this.isMoldedSeat() && !player.isShiftKeyDown() && !player.getItemInHand(hand).is(ModItemTags.ANVIL_HAMMER)) {
+            return this.seat().interact(player, this.position().add(location), null);
+        }
         if (MoldedLargeCauldronInteraction.applies(this) && !player.isShiftKeyDown()
             && !player.getItemInHand(hand).is(ModItemTags.ANVIL_HAMMER)) {
             this.plasticraft$wakeFromRest();

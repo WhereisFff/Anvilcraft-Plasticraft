@@ -146,6 +146,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private static final int LAYOUT_PADDING = 4;
     private static final int FULL_LAYOUT_WIDTH = LOGICAL_WIDTH + (OVERLAY_WIDTH - 1) * 2;
     private static final int HEARTBEAT_INTERVAL = 40;
+    private static final Supplier<ItemStack> SEAT_ICON = Suppliers.memoize(() ->
+        MoldedPlasticDemoItemStacks.product(PlasticMaterial.UNIVERSAL, MoldingProductTypes.SEAT_ID, DyeColor.LIGHT_BLUE).orElseThrow()
+    );
     private static final Supplier<ItemStack> BOTTLE_CAP_ICON = Suppliers.memoize(() ->
         MoldedPlasticDemoItemStacks.product(PlasticMaterial.UNIVERSAL, MoldingProductTypes.BOTTLE_CAP_ID, DyeColor.RED).orElseThrow()
     );
@@ -3434,6 +3437,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         // 锅类型图标用原版炼药锅物品，不用默认蓝图模型
         if (MoldingProductTypes.isCauldron(type)) return Items.CAULDRON.getDefaultInstance();
         if (MoldingProductTypes.TRAY_ID.equals(type)) return MoldingTrayTypeIcon.stack();
+        if (MoldingProductTypes.SEAT_ID.equals(type)) {
+            return SEAT_ICON.get();
+        }
         if (MoldingProductTypes.BOTTLE_CAP_ID.equals(type)) {
             return BOTTLE_CAP_ICON.get();
         }

@@ -6,13 +6,19 @@ navigation:
 
 # Shared Movable-Product Rules
 
-The special 16x16x14px products that cool straight out of world melt and the ordinary products the molding chamber makes are all movable plastic products. Crates, tanks, anvils, and trays have not changed material — they simply grew a function on top of the same material and shape rules
+Both 16x16x14px products cooled from melt in the world and products made in the molding chamber can move. Crates, tanks, anvils, trays, and seats all retain the properties of their material.
 
 ## Creative inventory
 
-Each plastic material gets its own labeled section in the Plasticraft creative tab. Its banner starts on a new row and shows a material tooltip on hover, and the section holds that material's melt bucket, granules, standard 16x16x16px block, crate, tank, anvil, and tray product slots
+Each plastic material gets its own labeled section in the Plasticraft creative tab. Its banner starts on a new row and shows a material tooltip on hover. Each section holds a melt bucket, granules, a standard 16x16x16px block, a crate, a tank, an anvil, a tray, a seat, and a bottle cap.
 
 16-color items are folded into one representative slot by default, so the tab stays readable. Right-click that slot to open the 16-color picker; click a material banner to expand every color-capable slot in the section, and click it again to fold it back. The client configuration controls the initial state, and disabling folding starts with all sixteen colors visible
+
+## Seats
+
+Select Seat in the molding chamber to cast a seat or use the 3D Printing Component to print one. The creative tab includes a chair with a backrest in each of the five materials. For a custom design, leave a flat area for riders. Make it wider to fit a hoglin or longer to seat several riders on a bench.
+
+Right-click where you want to sit and press Sneak to get up. Nearby mobs can board from the side, stand on the seat, or get picked up by a falling seat. Water touching the seat or a rider makes them dismount immediately.
 
 ## Placement and recovery
 

@@ -188,6 +188,10 @@ public final class PlasticItemTooltipHandler {
                     ? "tooltip.anvilcraftplasticraft.molded_giant_anvil"
                     : "tooltip.anvilcraftplasticraft.molded_anvil";
                 tooltip.add(Component.translatable(key, moldedFeature(data, true)).withStyle(ChatFormatting.GRAY));
+            } else if (MoldingProductTypes.SEAT_ID.equals(data.finalType())) {
+                tooltip.add(Component.translatable(
+                    "tooltip.anvilcraftplasticraft.molded_seat"
+                ).withStyle(ChatFormatting.GRAY));
             } else if (MoldingProductTypes.isTray(data.finalType())) {
                 tooltip.add(Component.translatable(
                     "tooltip.anvilcraftplasticraft.molded_tray"

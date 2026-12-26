@@ -6,6 +6,7 @@ import dev.anvilcraft.plasticraft.client.renderer.entity.HardenedResinAnvilRende
 import dev.anvilcraft.plasticraft.client.renderer.entity.HardenedResinCauldronRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.entity.ResinAnvilRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.entity.UniversalPlasticEntityRenderer;
+import dev.anvilcraft.plasticraft.entity.BondedSeatEntity;
 import dev.anvilcraft.plasticraft.entity.ClearPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.ElasticPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.EngineeringPlasticEntity;
@@ -15,6 +16,7 @@ import dev.anvilcraft.plasticraft.entity.HeatResistantPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.ResinAnvilEntity;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
+import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.minecraft.world.entity.MobCategory;
 
 public final class PlasticraftEntities {
@@ -106,6 +108,13 @@ public final class PlasticraftEntities {
             .updateInterval(1))
         .lang("Elastic Plastic Block")
         .renderer(() -> UniversalPlasticEntityRenderer::new)
+        .register();
+
+    public static final EntityEntry<BondedSeatEntity> BONDED_SEAT = AnvilcraftPlasticraft.REGISTRUM
+        .<BondedSeatEntity>entity("bonded_seat", BondedSeatEntity::new, MobCategory.MISC)
+        .properties(builder -> builder.noSummon().noLootTable().sized(0.01f, 0.01f).clientTrackingRange(10))
+        .lang("Bonded Plastic Seat")
+        .renderer(() -> NoopRenderer::new)
         .register();
 
     private PlasticraftEntities() {

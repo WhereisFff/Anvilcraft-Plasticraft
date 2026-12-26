@@ -225,6 +225,11 @@ public class BondedEntityBlockEntity extends BlockEntity
         // 活动实体转为方块时会释放栓绳，拆下方块不应再次恢复同一根绳。
         if (entity instanceof AbstractPlasticEntity) {
             savedEntity.remove(Leashable.LEASH_TAG);
+            if (entity instanceof UniversalPlasticEntity seat && seat.isMoldedSeat()) {
+                // 方块化会让原有乘客离座，快照不能再生成同一批生物。
+                savedEntity.remove(Entity.TAG_PASSENGERS);
+                savedEntity.remove("SeatPositions");
+            }
         }
         removeTransitFromSnapshot(savedEntity);
         this.entityTag = savedEntity;
@@ -435,6 +440,9 @@ public class BondedEntityBlockEntity extends BlockEntity
             }
             return InteractionResult.SUCCESS;
         }
+        if (plasticEntity instanceof UniversalPlasticEntity seat && seat.isMoldedSeat()) {
+            return seat.interactBondedSeat(player, this.worldPosition, hit.getLocation());
+        }
         Vec3 relativeHit = hit.getLocation().subtract(plasticEntity.position());
         InteractionResult result = plasticEntity.interactAtHit(player, relativeHit, hand);
         if (result == InteractionResult.PASS) {
@@ -485,6 +493,10 @@ public class BondedEntityBlockEntity extends BlockEntity
         if (functionalEntity instanceof UniversalPlasticEntity universal) {
             universal.getMoldedItemHandler().refreshCrate();
             universal.plasticraft$tickRedstoneConductor();
+            if (universal.isMoldedSeat()) {
+                universal.tickBondedSeat(serverLevel, this.worldPosition);
+                return;
+            }
             if (universal.isMoldedTray()) {
                 universal.plasticraft$tickBondedTray();
                 return;

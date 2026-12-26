@@ -40,6 +40,7 @@ import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.type.MoldingSeat;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
 import dev.dubhe.anvilcraft.event.giantanvil.GiantAnvilLandingEventListener;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
@@ -1447,6 +1448,39 @@ public final class PlasticMoldingProductionGameTests {
         return entity;
     }
 
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "25x9x13", floor = true)
+    @TestHolder(description = "同一把靠背椅经铸造和打印均保留座位功能")
+    static void seatProduction(ExtendedGameTestHelper helper) {
+        for (boolean printing : new boolean[]{false, true}) {
+            UniversalPlasticEntity product = produceChair(helper, MoldingSeat.defaultModel(), printing);
+            check(product.isMoldedSeat(), (printing ? "打印" : "铸造") + "丢失座位类型");
+        }
+        helper.succeed();
+    }
+
+    private static UniversalPlasticEntity produceChair(ExtendedGameTestHelper helper, EditableMoldingModel model, boolean printing) {
+        var requirements = MoldingModelBaker.bake(model).analysis();
+        AABB bounds;
+        if (printing) {
+            var printer = prepareAutomaticPrinter(helper, new BlockPos(18, 2, 3), MoldingProductionMode.SINGLE,
+                requirements.minimumMeltMillibuckets());
+            check(printer.replaceEditableModel(model, printer.revision()).accepted(), "打印机未接受座位模型");
+            check(printer.requestLock().accepted(), "打印座位时无法锁定模型");
+            waitForPrintingDischarge(printer);
+            bounds = PlasticMoldingChamberStructure.regionBounds(printer.getBlockPos(), Direction.NORTH);
+        } else {
+            ReadyChamber ready = prepareChamber(helper, new BlockPos(6, 2, 3), Direction.NORTH, model,
+                requirements.clayBallRequirement(), MoldingProductionMode.SINGLE, PlasticMoldingAnvilProcessor.OutputMode.ENTITY,
+                DyeColor.BLUE);
+            fireGiantAnvil(helper, ready.topCenter());
+            bounds = ready.bounds();
+        }
+        var products = productEntities(helper.getLevel(), bounds);
+        check(products.size() == 1, (printing ? "打印" : "铸造") + "未产出一把椅子");
+        return products.getFirst();
+    }
+
     private static PlasticMoldingChamberBlockEntity prepareAutomaticPrinter(
         ExtendedGameTestHelper helper,
         BlockPos relativeController,
@@ -1485,8 +1519,11 @@ public final class PlasticMoldingProductionGameTests {
     }
 
     private static void waitForPrintingDischarge(PlasticMoldingChamberBlockEntity chamber) {
-        int limit = chamber.batchFluidCapacity() + 128;
-        while (!chamber.printingDischargeOpen() && limit-- > 0) tick(chamber, 1);
+        // 多像素模型还要走完逐点移动行程，每段至多跨越整个打印区。
+        int limit = chamber.batchFluidCapacity() + 32 * chamber.printingTotal() + 128;
+        while (!chamber.printingDischargeOpen() && limit-- > 0) {
+            tick(chamber, 1);
+        }
         check(chamber.printingDischargeOpen(), "automatic printer did not complete its movement and output");
     }
 

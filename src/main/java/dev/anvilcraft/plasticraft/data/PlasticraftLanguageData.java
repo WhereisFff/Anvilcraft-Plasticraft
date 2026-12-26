@@ -169,6 +169,9 @@ public final class PlasticraftLanguageData {
         // 大型炼药锅不在类型面板中显示，该名称只用于成品后缀。
         provider.add("screen.anvilcraftplasticraft.molding.type.large_cauldron", "Large Cauldron");
         provider.add("screen.anvilcraftplasticraft.molding.type.tray", "Tray");
+        provider.add("screen.anvilcraftplasticraft.molding.type.seat", "Seat");
+        provider.add("tooltip.anvilcraftplasticraft.molded_seat",
+            "Use to sit. Nearby mobs board automatically if they fit. Water ejects riders.");
         provider.add("screen.anvilcraftplasticraft.molding.type.bottle_cap", "Bottle Cap");
         provider.add("screen.anvilcraftplasticraft.molding.type_invalid", "This shape does not seem able to do that");
         provider.add("screen.anvilcraftplasticraft.molding.model_too_large", "Model is too large to process");
