@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.client.gui.floating;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.client.gui.screen.InventoryCrateScreen;
 import dev.anvilcraft.plasticraft.mixin.InventoryWindowSlotAccessor;
 import dev.anvilcraft.plasticraft.mixin.StorageScreenAccessor;
 import net.minecraft.client.Minecraft;
@@ -494,7 +495,9 @@ public final class FloatingScreens {
                 consumePress(mouse.button());
                 event.setCanceled(true);
                 if (mouse.button() == 1) {
-                    child.dismiss.run();
+                    if (!(child.screen instanceof InventoryCrateScreen crate) || !crate.insertFromCursor()) {
+                        child.dismiss.run();
+                    }
                 } else {
                     focusOn(child);
                 }

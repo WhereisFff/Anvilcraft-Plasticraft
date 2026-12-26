@@ -5,11 +5,17 @@ import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticItemHandler;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticNames;
+import dev.anvilcraft.plasticraft.molding.product.storage.CrateTerminals;
+import dev.dubhe.anvilcraft.rpc.StorageServerStub;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ClickAction;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -82,5 +88,28 @@ public class UniversalPlasticBlockItem extends AbstractPlasticEntityItem<Univers
         PlasticEntityOrientation orientation
     ) {
         return new UniversalPlasticEntity(entityType, level, position, displayState, dropStack, orientation);
+    }
+
+    @Override
+    public boolean overrideStackedOnOther(ItemStack stack, Slot slot, ClickAction action, Player player) {
+        var target = CrateTerminals.id(stack);
+        if (target == null || action != ClickAction.SECONDARY || !slot.isActive() || !slot.allowModification(player)) {
+            return super.overrideStackedOnOther(stack, slot, action, player);
+        }
+        if (!(player instanceof ServerPlayer serverPlayer)) {
+            return true;
+        }
+        if (slot.hasItem()) {
+            ItemStack remaining = slot.getItem().copy();
+            remaining.shrink(StorageServerStub.insertIntoTerminal(serverPlayer, target, remaining, remaining.getCount()));
+            slot.set(remaining);
+        } else {
+            ItemStack extracted = StorageServerStub.extractFromTerminal(serverPlayer, target, 64, slot);
+            if (extracted.isEmpty()) {
+                return false;
+            }
+            slot.set(extracted);
+        }
+        return true;
     }
 }

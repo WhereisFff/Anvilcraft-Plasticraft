@@ -18,7 +18,9 @@ An inward-facing volume cube can act as either wall or cavity in all three check
 
 ## Crate
 
-Right-click a crate in your inventory to open it above the current screen. Drag an empty area to move the window or an edge to resize it. The crate remembers its position and size. Right-click the framed crate again to close it.
+Carry crates in your inventory or leggings pockets to supply recipe transfers and refill items you use up. Crafting draws from your inventory, then each carried crate, then connected terminals. When crafting inside a crate, that crate comes first.
+
+Right-click a crate marked with a plus to deposit the items on your cursor. With an empty cursor, right-click a crate in any container slot, including a leggings pocket or an ender chest, to open it above the current screen. Drag an empty area to move the window or an edge to resize it. The crate remembers its position and size. Right-click the framed crate again to close it.
 
 With both a container and a crate open, click the one you want to fill, then Shift-click items in your inventory. Left-click the framed crate to focus its window again.
 

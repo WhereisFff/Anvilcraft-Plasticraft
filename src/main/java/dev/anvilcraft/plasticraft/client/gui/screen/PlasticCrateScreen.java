@@ -39,6 +39,12 @@ public class PlasticCrateScreen extends StorageScreen {
         }
     }
 
+    @Override
+    public void onClose() {
+        super.onClose();
+        InventoryWindows.release(this.getMenu().getSourcePos().asLong());
+    }
+
     public void drawPanel(GuiGraphicsExtractor graphics, Identifier background, boolean flipped, boolean crafting) {
         int category = flipped ? 194 : 0;
         int storage = flipped ? 0 : 106;

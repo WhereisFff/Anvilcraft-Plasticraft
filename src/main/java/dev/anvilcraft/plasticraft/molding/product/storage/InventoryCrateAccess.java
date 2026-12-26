@@ -1,6 +1,7 @@
 package dev.anvilcraft.plasticraft.molding.product.storage;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.UniversalPlasticBlockItem;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticItemHandler;
@@ -25,6 +26,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.item.ItemUtil;
 import net.neoforged.neoforge.transfer.item.PlayerInventoryWrapper;
 import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 import org.jspecify.annotations.Nullable;
@@ -47,29 +49,82 @@ public final class InventoryCrateAccess {
             && MoldedPlasticData.get(stack).filter(data -> MoldingProductTypes.isCrate(data.finalType())).isPresent();
     }
 
-    public static long open(ServerPlayer player, Slot entry) {
+    private static @Nullable MoldedPlasticCrateStorage prepare(ServerPlayer player, Slot entry) {
         Inventory inventory = player.getInventory();
-        if (entry.container != inventory || !isCrate(entry.getItem())) {
-            return 0;
+        if (!isCrate(entry.getItem())) {
+            return null;
         }
         ItemStack stack = entry.getItem();
         var data = MoldedPlasticData.get(stack).orElseThrow();
-        if (data.storageId().isPresent() && (stack.getCount() != 1
-            || Storages.get().get(data.storageId().orElseThrow(), MoldedPlasticCrateStorage.class).isEmpty())) {
-            return 0;
+        if (data.storageId().isPresent()) {
+            return CrateTerminals.storage(stack);
         }
         // 空箱可堆叠，分配独立仓储前把余下的空箱放回背包，避免多个物品共用一个仓储。
-        if (stack.getCount() > 1) {
-            int free = inventory.getFreeSlot();
-            if (free < 0) {
-                player.sendSystemMessage(Component.translatable("message.anvilcraftplasticraft.crate_needs_slot"));
-                return 0;
+        Slot free = null;
+        ItemStack remainder = stack.copyWithCount(stack.getCount() - 1);
+        if (!remainder.isEmpty()) {
+            for (int index = 0; index < Inventory.INVENTORY_SIZE; index++) {
+                if (!inventory.getItem(index).isEmpty()) {
+                    continue;
+                }
+                if (insertionLimit(inventory, index, remainder) >= remainder.getCount()) {
+                    free = player.containerMenu.getSlot(player.containerMenu.findSlot(inventory, index).orElseThrow());
+                    break;
+                }
             }
-            inventory.setItem(free, stack.split(stack.getCount() - 1));
+            if (free == null) {
+                player.sendSystemMessage(Component.translatable("message.anvilcraftplasticraft.crate_needs_slot"));
+                return null;
+            }
         }
-        var items = new MoldedPlasticItemHandler(() -> MoldedPlasticData.get(stack), value -> MoldedPlasticData.set(stack, value));
+        ItemStack single = stack.copyWithCount(1);
+        var items = new MoldedPlasticItemHandler(() -> MoldedPlasticData.get(single), value -> MoldedPlasticData.set(single, value));
         var storage = items.crateStorage(true).orElseThrow();
+        // 物品处理器可能只返回副本，必须通过实际槽位写回独立仓储。
+        if (!entry.mayPlace(single) || entry.getMaxStackSize(single) < 1) {
+            Storages.get().remove(storage.getId());
+            return null;
+        }
+        ItemStack original = stack.copy();
+        entry.set(single);
+        if (!ItemStack.matches(entry.getItem(), single)) {
+            entry.set(original);
+            Storages.get().remove(storage.getId());
+            return null;
+        }
+        if (free != null) {
+            free.set(remainder);
+        }
         inventory.setChanged();
+        return storage;
+    }
+
+    public static ItemStack insert(ServerPlayer player, Slot entry, ItemStack carried) {
+        if (carried.has(PlasticraftDataComponents.MOLDED_PLASTIC.get())) {
+            return carried;
+        }
+        var storage = prepare(player, entry);
+        if (storage == null) {
+            return carried;
+        }
+        ItemStack remaining = ItemUtil.insertItemReturnRemaining(storage.getItems(), carried.copy(), false, null);
+        refresh(entry);
+        return remaining;
+    }
+
+    private static void refresh(Slot slot) {
+        ItemStack stack = slot.getItem().copy();
+        new MoldedPlasticItemHandler(() -> MoldedPlasticData.get(stack), value -> MoldedPlasticData.set(stack, value)).refreshCrate();
+        if (!ItemStack.matches(slot.getItem(), stack)) {
+            slot.set(stack);
+        }
+    }
+
+    public static long open(ServerPlayer player, Slot entry) {
+        var storage = prepare(player, entry);
+        if (storage == null) {
+            return 0;
+        }
         player.containerMenu.broadcastChanges();
         long source = MoldedPlasticCrateAccess.newSource();
         SESSIONS.put(player.inventoryMenu, new Session(source, player.level().dimension(), player.containerMenu, entry,
@@ -78,7 +133,10 @@ public final class InventoryCrateAccess {
     }
 
     public static void revoke(ServerPlayer player) {
-        SESSIONS.remove(player.inventoryMenu);
+        Session session = SESSIONS.remove(player.inventoryMenu);
+        if (session != null && session.slot.container != player.getInventory() && session.valid(player)) {
+            refresh(session.slot);
+        }
     }
 
     /** 本体批量转移直接读取背包。浮窗还需服从原容器对已锁定或隐藏槽位的限制。 */
@@ -91,7 +149,8 @@ public final class InventoryCrateAccess {
         if (session == null || session.menu != player.containerMenu) {
             return true;
         }
-        if (index == session.slot.getContainerSlot() || index < 0 || index >= Inventory.INVENTORY_SIZE) {
+        if (index < 0 || index >= Inventory.INVENTORY_SIZE
+            || session.slot.container == inventory && index == session.slot.getContainerSlot()) {
             return false;
         }
         int id = session.menu.findSlot(inventory, index).orElse(-1);
@@ -154,7 +213,7 @@ public final class InventoryCrateAccess {
     public static void close(ServerPlayer player, long source) {
         Session session = SESSIONS.get(player.inventoryMenu);
         if (session != null && session.source() == source) {
-            SESSIONS.remove(player.inventoryMenu);
+            revoke(player);
         }
     }
 
@@ -181,6 +240,9 @@ public final class InventoryCrateAccess {
         if (!(view.storages.getStorages().get(view.getId()) instanceof MoldedPlasticCrateStorage storage) || !session.valid(player)) {
             SESSIONS.remove(player.inventoryMenu);
             return null;
+        }
+        if (session.slot.container != player.getInventory()) {
+            refresh(session.slot);
         }
         // 校验、解析主仓储和搜索都会访问同一来源。只复用方块实体外壳，菜单与箱体身份仍逐次校验。
         if (view.storage != storage || !view.getBlockPos().equals(player.blockPosition())) {
@@ -218,7 +280,9 @@ public final class InventoryCrateAccess {
 
     @SubscribeEvent
     public static void menuClosed(PlayerContainerEvent.Close event) {
-        SESSIONS.remove(event.getEntity().inventoryMenu);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            revoke(player);
+        }
     }
 
     @SubscribeEvent
@@ -237,7 +301,7 @@ public final class InventoryCrateAccess {
             return !player.isSpectator() && player.isAlive() && this.menu == player.containerMenu && this.menu.stillValid(player)
                 && this.dimension.equals(player.level().dimension()) && this.slot.index >= 0 && this.slot.index < this.menu.slots.size()
                 && this.menu.getSlot(this.slot.index) == this.slot && this.slot.isActive() && this.slot.mayPickup(player)
-                && stack.getCount() == 1 && this.matches(stack);
+                && this.slot.mayPlace(stack) && stack.getCount() == 1 && this.matches(stack);
         }
 
         private boolean matches(ItemStack stack) {
