@@ -21,7 +21,8 @@ abstract class HammerWheelModelMixin {
     @Final
     private WheelMenuModel model;
 
-    @WrapOperation(method = "rebuildWheelWidget", at = @At(value = "NEW",
+    // 砧库在新版中将控件构造从 rebuildWheelWidget 提取到 createWheelWidget。
+    @WrapOperation(method = {"rebuildWheelWidget", "createWheelWidget"}, at = @At(value = "NEW",
         target = "(IIIIFFLjava/util/List;I)Ldev/anvilcraft/lib/v2/wheel/client/gui/component/WheelWidget;"))
     private WheelWidget plasticraft$scaleHammerWheel(
         int x, int y, int width, int height, float inner, float outer, List<WheelWidget.RawSection> sections,
