@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.init;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.BondedFallingChunkData;
+import dev.anvilcraft.plasticraft.entity.CauldronCover;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveElasticMotion;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveTransit;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityAdhesion;
@@ -27,6 +28,11 @@ public final class PlasticraftAttachments {
     private static final DeferredRegister<AttachmentType<?>> ATTACHMENTS = DeferredRegister.create(
         NeoForgeRegistries.Keys.ATTACHMENT_TYPES,
         AnvilcraftPlasticraft.MOD_ID
+    );
+
+    public static final Supplier<AttachmentType<CauldronCover>> CAULDRON_COVER = ATTACHMENTS.register(
+        "cauldron_cover",
+        () -> AttachmentType.builder(() -> new CauldronCover(0, false)).sync(CauldronCover.STREAM_CODEC).build()
     );
 
     public static final Supplier<AttachmentType<EntityAdhesion>> ENTITY_ADHESION = ATTACHMENTS.register(

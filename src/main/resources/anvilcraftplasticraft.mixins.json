@@ -83,7 +83,8 @@
     "ServerLevelTrayRedstoneMixin",
     "SignalGetterMixin",
     "SpawnItemMixin",
-    "VillagerExperienceAccessor"
+    "VillagerExperienceAccessor",
+    "WardenTargetMixin"
   ],
   "client": [
     "FloatingButtonMixin",

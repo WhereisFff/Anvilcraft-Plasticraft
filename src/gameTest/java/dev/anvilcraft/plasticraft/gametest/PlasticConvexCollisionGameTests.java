@@ -12,6 +12,7 @@ import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondManager;
 import dev.anvilcraft.plasticraft.entity.collision.BondedPlasticShapeIndex;
 import dev.anvilcraft.plasticraft.entity.collision.BuiltInPlasticEntityModels;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticCarrierPrediction;
@@ -23,8 +24,11 @@ import dev.anvilcraft.plasticraft.entity.physics.PlasticEntityPhysics;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
+import dev.anvilcraft.plasticraft.item.AbstractPlasticEntityItem;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
+import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
+import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.bake.BakedMoldingModel;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
@@ -33,6 +37,8 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
+import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
+import dev.anvilcraft.plasticraft.molding.type.MoldingSeat;
 import dev.dubhe.anvilcraft.block.entity.BigRedButtonBlockEntity;
 import dev.dubhe.anvilcraft.block.utility.redstone.BigRedButtonBlock;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
@@ -40,12 +46,16 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
+import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.player.Player;
@@ -79,6 +89,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
 
 /** 全部移动者与方块化塑料共享真实凸体 SAT 的专项回归。 */
 public final class PlasticConvexCollisionGameTests {
@@ -992,6 +1003,371 @@ public final class PlasticConvexCollisionGameTests {
             new ReversalContact(rimPlayer, rimCauldron, "rim"),
             new ReversalContact(innerPlayer, innerCauldron, "inner ceiling")
         );
+    }
+
+    @GameTest(timeoutTicks = 135)
+    @EmptyTemplate(value = "19x18x19", floor = true)
+    @TestHolder(description = "创造飞行中倒扣锅紧跟头顶，下降时先分离再落回")
+    static void flyWithUpsideDownCauldron(ExtendedGameTestHelper helper) {
+        flyWithHeadLoad(helper, spawnUpsideDownCauldron(helper, new Vec3(9.5, 9, 9.5)));
+    }
+
+    @GameTest(timeoutTicks = 135)
+    @EmptyTemplate(value = "19x18x19", floor = true)
+    @TestHolder(description = "创造飞行连续变速换向时座椅与乘客留在玩家头上")
+    static void flyWithOccupiedSeat(ExtendedGameTestHelper helper) {
+        var chair = createDynamicPlastic(helper, new Vec3(9.5, 9, 9.5), MoldingSeat.defaultModel(), false);
+        var rider = helper.spawnWithNoFreeWill(EntityTypes.CHICKEN, new Vec3(9.5, 10, 9.5));
+        helper.assertTrue(rider.startRiding(chair), "飞行前乘客未入座");
+        flyWithHeadLoad(helper, chair);
+    }
+
+    @GameTest(timeoutTicks = 135)
+    @EmptyTemplate(value = "56x18x56", floor = true)
+    @TestHolder(description = "五种塑料、两种树脂铁砧和内置成型制品均可在头顶连续变速飞行")
+    static void flyWithPlasticProducts(ExtendedGameTestHelper helper) {
+        List<ItemStack> stacks = new ArrayList<>();
+        for (PlasticMaterial material : PlasticMaterial.values()) {
+            stacks.add(material.productStack(DyeColor.CYAN));
+        }
+        stacks.add(PlasticraftBlocks.RESIN_ANVIL.asStack());
+        stacks.add(PlasticraftBlocks.HARDEND_RESIN_ANVIL.asStack());
+        stacks.addAll(MoldedPlasticDemoItemStacks.all(PlasticMaterial.ENGINEERING));
+        List<AbstractPlasticEntity> loads = new ArrayList<>();
+        for (int index = 0; index < stacks.size(); index++) {
+            ItemStack stack = stacks.get(index);
+            BlockPos pos = helper.absolutePos(new BlockPos(7 + 14 * (index % 4), 9, 7 + 14 * (index / 4)));
+            var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
+            var load = ((AbstractPlasticEntityItem<?>) stack.getItem()).createPlacementEntity(helper.getLevel(), null, stack, hit);
+            if (load == null || !helper.getLevel().addFreshEntity(load)) {
+                throw helper.assertionException("飞行前放置制品失败 " + stack);
+            }
+            loads.add(load);
+        }
+        flyWithHeadLoad(helper, loads.toArray(AbstractPlasticEntity[]::new));
+    }
+
+    @GameTest(timeoutTicks = 135)
+    @EmptyTemplate(value = "19x18x19", floor = true)
+    @TestHolder(description = "偏心顶住斜面飞行时保持实际接触点")
+    static void flyWithSlopedFace(ExtendedGameTestHelper helper) {
+        var slope = createDynamicPlastic(helper, new Vec3(9.5, 9, 9.5), slopedModel(), false);
+        var player = flyingPlayer(helper, slope);
+        player.snapTo(player.position().add(-0.9, 0, 0));
+        player.connection.resetPosition();
+        runHeadFlight(helper, player, slope, () -> {
+            helper.assertTrue(slope.getBoundingBox().minY < player.getBoundingBox().maxY - 0.05, "未顶在倾斜面上");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(timeoutTicks = 135)
+    @EmptyTemplate(value = "19x18x19", floor = true)
+    @TestHolder(description = "顶着胶合组的从实体变速飞行，主实体同步移动")
+    static void flyWithBondedFollower(ExtendedGameTestHelper helper) {
+        var follower = createDynamicPlastic(helper, new Vec3(9.5, 9, 9.5), cubeModel(16), false);
+        var leader = createDynamicPlastic(helper, new Vec3(10.5, 9, 9.5), cubeModel(16), false);
+        helper.assertTrue(EntityBondManager.connect(helper.getLevel(), follower, Direction.EAST, leader, Direction.WEST, true)
+            && EntityBondManager.isFollower(follower), "飞行前胶合失败");
+        Vec3 offset = leader.position().subtract(follower.position());
+        helper.onEachTick(() -> helper.assertTrue(leader.position().subtract(follower.position()).distanceTo(offset) < MODEL_EPSILON,
+            "胶合组飞行时相对位置发生改变"));
+        flyWithHeadLoad(helper, follower);
+    }
+
+    private static void flyWithHeadLoad(ExtendedGameTestHelper helper, AbstractPlasticEntity... loads) {
+        int[] remaining = {loads.length};
+        for (AbstractPlasticEntity load : loads) {
+            runHeadFlight(helper, flyingPlayer(helper, load), load, () -> {
+                if (--remaining[0] == 0) {
+                    helper.succeed();
+                }
+            });
+        }
+    }
+
+    private static void runHeadFlight(ExtendedGameTestHelper helper, GameTestPlayer player, AbstractPlasticEntity load, Runnable finish) {
+        String name = load.getName().getString();
+        Entity passenger = load.getFirstPassenger();
+        Random random = new Random(1467);
+        Vec3 origin = player.position();
+        Vec3[] offset = {Vec3.ZERO};
+        double[] previousGap = {0};
+        int[] step = {0};
+        helper.startSequence().thenIdle(10).thenExecute(() -> {
+            helper.assertTrue(PlasticEntityPhysics.hasImmediateEntityContact(load, player, Direction.DOWN), name + " 起飞前未落在玩家头上");
+            offset[0] = load.position().subtract(player.position());
+        }).thenExecuteFor(108, () -> {
+            int tick = step[0]++;
+            Vec3 drift = player.position().subtract(origin);
+            double speed = random.nextDouble(0.15, 1.65);
+            double dx = Math.clamp(random.nextDouble(-speed, speed) - drift.x * 0.25, -1.6, 1.6);
+            double dz = Math.clamp(random.nextDouble(-speed, speed) - drift.z * 0.25, -1.6, 1.6);
+            double dy = tick == 0 ? 0.92 : random.nextDouble(-0.16, 0.19) - drift.y * 0.06;
+            if (tick == 1) {
+                dy = -0.16;
+            }
+            Vec3 before = load.position();
+            Vec3 oldOffset = before.subtract(player.position());
+            double gap = oldOffset.y - offset[0].y;
+            helper.assertTrue(gap >= -MODEL_EPSILON && gap <= previousGap[0] + MODEL_EPSILON,
+                name + " 第 " + tick + " 步前制品回弹或压入头顶，间隙 " + gap);
+            if (tick == 2) {
+                helper.assertTrue(gap > MODEL_EPSILON && gap < 0.16 - MODEL_EPSILON,
+                    name + " 主动下降后一刻制品应已开始下落，与头顶仍有间隙，实际间隙 " + gap);
+            }
+            helper.assertTrue(oldOffset.subtract(offset[0]).horizontalDistance() < MODEL_EPSILON,
+                name + " 第 " + tick + " 步前制品发生水平漂移 " + oldOffset.subtract(offset[0]) + " 速度 " + load.getDeltaMovement());
+            Vec3 target = player.position().add(dx, dy, dz);
+            flyTo(helper, player, target, tick);
+            Vec3 contact = target.add(offset[0]);
+            Vec3 expected = new Vec3(contact.x, Math.max(contact.y, before.y), contact.z);
+            previousGap[0] = expected.y - contact.y;
+            helper.assertTrue(load.position().distanceTo(expected) < MODEL_EPSILON,
+                name + " 第 " + tick + " 步头顶制品偏离，位移 " + new Vec3(dx, dy, dz) + " 间隙 " + (oldOffset.y - offset[0].y)
+                    + " 制品实际移动 " + load.position().subtract(before) + " 制品速度 " + load.getDeltaMovement());
+            helper.assertTrue(player.getPose() == Pose.STANDING && !intersectsAny(player.getBoundingBox().deflate(EPSILON),
+                load.plasticraft$getCollisionBox().convexComponents()), name + " 第 " + tick + " 步玩家被压低或穿模");
+            if (passenger != null) {
+                helper.assertTrue(passenger.getVehicle() == load, "第 " + tick + " 步乘客跌落");
+                helper.assertTrue(passenger.position().add(passenger.getVehicleAttachmentPoint(load))
+                    .distanceTo(load.getPassengerRidingPosition(passenger)) < MODEL_EPSILON, "第 " + tick + " 步乘客落后于座椅");
+            }
+        }).thenIdle(8).thenExecute(() -> {
+            helper.assertTrue(load.position().distanceTo(player.position().add(offset[0])) < MODEL_EPSILON,
+                name + " 悬停后制品未重新落回头顶");
+            if (passenger != null) {
+                helper.assertTrue(passenger.getVehicle() == load && passenger.getY() > player.getBoundingBox().maxY,
+                    "悬停后乘客离开座位");
+            }
+        }).thenExecute(finish);
+    }
+
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "19x14x19", floor = true)
+    @TestHolder(description = "玩家快速下降越过锅沿后可以横移离开，锅继续独立下落")
+    static void diveOutOfCauldron(ExtendedGameTestHelper helper) {
+        diveAway(helper, spawnUpsideDownCauldron(helper, new Vec3(9.5, 9, 9.5)));
+    }
+
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "19x14x19", floor = true)
+    @TestHolder(description = "俯冲离开平底塑料制品时，制品保留原先水平惯性并独立下落")
+    static void diveOutOfFlatPlastic(ExtendedGameTestHelper helper) {
+        diveAway(helper, createDynamicPlastic(helper, new Vec3(9.5, 9, 9.5), cubeModel(16), false));
+    }
+
+    private static void diveAway(ExtendedGameTestHelper helper, AbstractPlasticEntity load) {
+        GameTestPlayer player = flyingPlayer(helper, load);
+        Vec3[] start = {Vec3.ZERO};
+        helper.startSequence().thenIdle(10).thenExecute(() -> {
+            helper.assertTrue(PlasticEntityPhysics.hasImmediateEntityContact(load, player, Direction.DOWN), "下降前未顶住制品");
+            flyTo(helper, player, player.position().add(0.48, 0, 0), 0);
+        }).thenIdle(1).thenExecute(() -> {
+            start[0] = load.position();
+            flyTo(helper, player, player.position().add(0, -1.25, 1.4), 1);
+            helper.assertTrue(player.getBoundingBox().maxY < load.getBoundingBox().minY, "快速下降时制品黏住了玩家");
+        }).thenIdle(1).thenExecute(() -> {
+            helper.assertTrue(load.getY() < start[0].y, "脱离后制品未开始下落");
+            helper.assertTrue(load.getX() > start[0].x + 0.4 && Math.abs(load.getZ() - start[0].z) < EPSILON,
+                "脱离后制品未沿原飞行方向惯性移动 " + load.position().subtract(start[0]));
+            double speed = load.getDeltaMovement().x;
+            helper.assertTrue(speed > 0 && speed < 0.48, "脱离后水平速度没有受到空气阻力");
+            flyTo(helper, player, player.position().add(0, -0.4, 1.6), 2);
+            helper.assertTrue(Math.abs(load.getZ() - start[0].z) < EPSILON, "脱离后制品仍跟随玩家转向");
+        }).thenIdle(5).thenExecute(() -> helper.assertTrue(load.getY() < start[0].y - 0.5, "玩家离开后制品悬空")).thenSucceed();
+    }
+
+    private static GameTestPlayer flyingPlayer(ExtendedGameTestHelper helper, AbstractPlasticEntity load) {
+        GameTestPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.CREATIVE);
+        var login = player.getOutboundPackets(ClientboundPlayerPositionPacket.class).reduce((a, b) -> b).orElseThrow();
+        player.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(
+            login.id(), player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot()));
+        player.getAbilities().flying = true;
+        AABB box = load.getBoundingBox();
+        player.snapTo(box.getCenter().x, box.minY - player.getBbHeight(), box.getCenter().z);
+        player.connection.resetPosition();
+        return player;
+    }
+
+    private static void flyTo(ExtendedGameTestHelper helper, GameTestPlayer player, Vec3 target, int tick) {
+        player.clearOutboundPackets();
+        player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Pos(target.x, target.y, target.z, false, false));
+        player.connection.handleClientTickEnd(ServerboundClientTickEndPacket.INSTANCE);
+        helper.assertTrue(player.position().distanceTo(target) < EPSILON
+            && player.getOutboundPackets(ClientboundPlayerPositionPacket.class).findAny().isEmpty(),
+            "第 " + tick + " 步飞行被阻挡，期望 " + target + " 实际 " + player.position());
+    }
+
+    @GameTest(timeoutTicks = 25)
+    @EmptyTemplate(value = "9x8x9", floor = true)
+    @TestHolder(description = "头顶平底制品潜行时不藏身，起身能够重新顶起制品")
+    static void sneakWithFlatPlastic(ExtendedGameTestHelper helper) {
+        sneakWithHeadLoad(helper, false);
+    }
+
+    @GameTest(timeoutTicks = 25)
+    @EmptyTemplate(value = "9x8x9", floor = true)
+    @TestHolder(description = "原地顶住胶合从件潜行后可以重新站起")
+    static void sneakWithBondedFollower(ExtendedGameTestHelper helper) {
+        sneakWithHeadLoad(helper, true);
+    }
+
+    private static void sneakWithHeadLoad(ExtendedGameTestHelper helper, boolean bonded) {
+        var load = createDynamicPlastic(helper, new Vec3(4.5, 4, 4.5), cubeModel(16), false);
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        AABB box = load.getBoundingBox();
+        double floor = helper.absolutePos(new BlockPos(0, 2, 0)).getY();
+        player.snapTo(box.getCenter().x, floor, box.getCenter().z);
+        load.setPos(load.getX(), load.getY() + floor + player.getBbHeight() - box.minY, load.getZ());
+        if (bonded) {
+            var leader = createDynamicPlastic(helper, new Vec3(5.5, 4, 4.5), cubeModel(16), false);
+            leader.setPos(load.position().add(1, 0, 0));
+            helper.assertTrue(EntityBondManager.connect(helper.getLevel(), load, Direction.EAST, leader, Direction.WEST, true),
+                "潜行前胶合失败");
+        }
+        helper.startSequence().thenIdle(4).thenExecute(() -> {
+            helper.assertTrue(PlasticEntityPhysics.hasImmediateEntityContact(load, player, Direction.DOWN), "潜行前未顶住平底制品");
+            player.setShiftKeyDown(true);
+        }).thenIdle(6).thenExecute(() -> {
+            helper.assertTrue(player.getPose() == Pose.CROUCHING && !player.isInvisible()
+                && PlasticEntityPhysics.hasImmediateEntityContact(load, player, Direction.DOWN), "平底制品潜行状态异常");
+            player.setShiftKeyDown(false);
+        }).thenIdle(1).thenExecute(() -> {
+            helper.assertTrue(player.getPose() == Pose.STANDING && PlasticEntityPhysics.hasImmediateEntityContact(load, player, Direction.DOWN)
+                && !intersectsAny(player.getBoundingBox().deflate(EPSILON), load.plasticraft$getCollisionBox().convexComponents()),
+                "起身时制品与玩家重叠或压低玩家 " + player.getPose() + " 高差 " + (load.getBoundingBox().minY - player.getBoundingBox().maxY));
+        }).thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 25)
+    @EmptyTemplate(value = "12x12x12", floor = true)
+    @TestHolder(description = "顶住胶合接缝小步换向时整组每步只移动一次")
+    static void carryBondedSeam(ExtendedGameTestHelper helper) {
+        var follower = createDynamicPlastic(helper, new Vec3(5.5, 6, 5.5), cubeModel(16), false);
+        var leader = createDynamicPlastic(helper, new Vec3(6.5, 6, 5.5), cubeModel(16), false);
+        helper.assertTrue(EntityBondManager.connect(helper.getLevel(), follower, Direction.EAST, leader, Direction.WEST, true),
+            "接缝托举前胶合失败");
+        var player = flyingPlayer(helper, follower);
+        player.snapTo(player.position().add(0.5, 0, 0));
+        player.connection.resetPosition();
+        Vec3 start = leader.position().subtract(player.position());
+        int[] step = {0};
+        helper.startSequence().thenIdle(5).thenExecuteFor(12, () -> {
+            int tick = step[0]++;
+            helper.assertTrue(leader.position().subtract(player.position()).distanceTo(start) < MODEL_EPSILON,
+                "胶合接缝重复承载 " + leader.position().subtract(player.position()).subtract(start));
+            flyTo(helper, player, player.position().add(0, 0, tick % 2 == 0 ? 0.1 : -0.1), tick);
+        }).thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 35)
+    @EmptyTemplate(value = "13x8x13", floor = true)
+    @TestHolder(description = "完全藏入倒扣锅后玩家趴下隐身，怪物忘记目标，起身和移走锅解除遮蔽")
+    static void hideUnderCauldron(ExtendedGameTestHelper helper) {
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var pot = spawnUpsideDownCauldron(helper, new Vec3(6.5, 4, 6.5));
+        player.snapTo(pot.getX(), helper.absolutePos(new BlockPos(0, 2, 0)).getY(), pot.getZ());
+        var mob = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5, 2, 6.5));
+        var other = helper.spawnWithNoFreeWill(EntityTypes.CREEPER, new Vec3(9.5, 2, 6.5));
+        // removeFreeWill 仍保留选敌目标。固定两个目标，避免自动换敌掩盖仇恨清理结果。
+        mob.setNoAi(true);
+        other.setNoAi(true);
+        var target = helper.spawnWithNoFreeWill(EntityTypes.COW, new Vec3(10.5, 2, 8.5));
+        var warden = helper.spawnWithNoFreeWill(EntityTypes.WARDEN, new Vec3(6.5, 2, 10.5));
+        helper.startSequence().thenIdle(10).thenExecute(() -> {
+            helper.assertTrue(PlasticEntityPhysics.hasImmediateEntityContact(pot, player, Direction.DOWN), "潜行前未顶住锅");
+            mob.setTarget(player);
+            other.setTarget(target);
+            warden.setNoAi(false);
+            warden.increaseAngerAt(player, 100, false);
+            warden.setNoAi(true);
+            warden.getBrain().setMemory(MemoryModuleType.ROAR_TARGET, player);
+            helper.assertTrue(warden.getAngerManagement().getActiveAnger(player) > 0, "监守者未记住玩家");
+            helper.assertTrue(mob.getTarget() == player && other.getTarget() == target && !player.isInvisible(), "潜行前目标设置失败");
+            player.setShiftKeyDown(true);
+        }).thenIdle(3).thenExecute(() -> {
+            helper.assertTrue(player.getPose() == Pose.SWIMMING && player.isInvisible() && !player.canBeSeenAsEnemy()
+                && !player.shouldRender(player.getX(), player.getY(), player.getZ()),
+                "锅内未趴下隐身，姿态 " + player.getPose() + " 锅沿 " + (pot.getBoundingBox().minY - player.getY()));
+            helper.assertTrue(Math.abs(pot.getBoundingBox().minY - player.getY()) < MODEL_EPSILON
+                && !intersectsAny(player.getBoundingBox().deflate(EPSILON), pot.plasticraft$getCollisionBox().convexComponents()),
+                "锅沿未贴地或玩家穿进锅壁");
+            helper.assertTrue(mob.getTargetUnchecked() == null, "怪物仍保留藏身玩家为攻击目标");
+            helper.assertTrue(other.getTarget() == target, "藏身时误清除其他攻击目标");
+            helper.assertTrue(!warden.canTargetEntity(player) && warden.getAngerManagement().getActiveAnger(player) == 0
+                && !warden.getBrain().hasMemoryValue(MemoryModuleType.ROAR_TARGET), "监守者保留了愤怒或怒吼目标");
+            mob.setTarget(player);
+            helper.assertTrue(mob.getTargetUnchecked() == null, "藏身时怪物重新锁定玩家");
+            helper.setBlock(6, 3, 6, Blocks.STONE);
+        }).thenIdle(2).thenExecute(() -> {
+            helper.assertTrue(player.isInvisible(), "低顶下自动趴伏意外解除藏身");
+            player.setShiftKeyDown(false);
+        }).thenIdle(2).thenExecute(() -> {
+            helper.assertTrue(!player.isInvisible() && player.getPose() == Pose.SWIMMING, "低顶下松手时隐身残留或强行站起");
+            helper.setBlock(6, 3, 6, Blocks.AIR);
+        }).thenIdle(3).thenExecute(() -> {
+            helper.assertTrue(player.getPose() == Pose.STANDING && !player.isInvisible()
+                && player.shouldRender(player.getX(), player.getY(), player.getZ())
+                && PlasticEntityPhysics.hasImmediateEntityContact(pot, player, Direction.DOWN), "起身未恢复站立托举");
+            mob.setTarget(player);
+            helper.assertTrue(mob.getTarget() == player, "起身后仍无法成为目标");
+            player.setShiftKeyDown(true);
+        }).thenIdle(3).thenExecute(() -> {
+            helper.assertTrue(player.isInvisible(), "再次潜行未藏身");
+            player.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 100));
+            pot.discard();
+        }).thenIdle(3).thenExecute(() -> {
+            helper.assertTrue(player.getPose() == Pose.CROUCHING && player.isInvisible() && player.canBeSeenAsEnemy(),
+                "移走锅后未恢复潜行或误清除药水隐身");
+            player.removeEffect(MobEffects.INVISIBILITY);
+        }).thenIdle(2).thenExecute(() -> helper.assertTrue(!player.isInvisible(), "移走锅后残留隐身")).thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 24)
+    @EmptyTemplate(value = "15x8x9", floor = true)
+    @TestHolder(description = "成型锅必须有足够净深才能完全遮住潜行的玩家")
+    static void sneakUnderMoldedCauldron(ExtendedGameTestHelper helper) {
+        for (int depth : new int[]{8, 12}) {
+            var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+            var model = MoldingProductGameTests.cauldronModel(MoldingProductTypes.CAULDRON_ID, 17, 12, depth);
+            var pot = createDynamicPlastic(helper, new Vec3(depth == 8 ? 4 : 10, 4, 4), model, false);
+            pot.setOrientation(new PlasticEntityOrientation(Direction.DOWN, 0));
+            var box = pot.getBoundingBox();
+            double floor = helper.absolutePos(new BlockPos(0, 2, 0)).getY();
+            player.snapTo(box.getCenter().x, floor, box.getCenter().z);
+            pot.setPos(pot.getX(), pot.getY() + floor + player.getBbHeight() - box.minY, pot.getZ());
+            helper.runAfterDelay(10, () -> {
+                helper.assertTrue(pot.plasticraft$isCauldron()
+                    && PlasticEntityPhysics.hasImmediateEntityContact(pot, player, Direction.DOWN), depth + " 像素锅未落在头顶");
+                player.setShiftKeyDown(true);
+            });
+            helper.runAfterDelay(15, () -> helper.assertTrue(player.isInvisible() == (depth == 12)
+                && player.getPose() == (depth == 12 ? Pose.SWIMMING : Pose.CROUCHING),
+                depth + " 像素锅藏身结果错误 " + player.getPose()));
+        }
+        helper.runAfterDelay(16, helper::succeed);
+    }
+
+    @GameTest(timeoutTicks = 22)
+    @EmptyTemplate(value = "9x10x9", floor = true)
+    @TestHolder(description = "高速托举仍受实体锅上方和侧面墙体阻挡，无法穿过锅壁")
+    static void flyWithCauldronAgainstWall(ExtendedGameTestHelper helper) {
+        var pot = spawnUpsideDownCauldron(helper, new Vec3(4.5, 5, 4.5));
+        var player = flyingPlayer(helper, pot);
+        helper.runAfterDelay(10, () -> {
+            helper.assertTrue(PlasticEntityPhysics.hasImmediateEntityContact(pot, player, Direction.DOWN), "未顶住锅");
+            Vec3 offset = pot.position().subtract(player.position());
+            helper.setBlock(4, 6, 4, Blocks.STONE);
+            player.move(MoverType.SELF, new Vec3(0, 1.5, 0));
+            helper.assertTrue(pot.getBoundingBox().maxY <= helper.absolutePos(new BlockPos(4, 6, 4)).getY() + MODEL_EPSILON
+                && offset.distanceTo(pot.position().subtract(player.position())) < MODEL_EPSILON, "高速上升穿过天花板或锅底");
+            helper.setBlock(6, 5, 4, Blocks.STONE);
+            player.move(MoverType.SELF, new Vec3(2, 0, 0));
+            helper.assertTrue(pot.getBoundingBox().maxX <= helper.absolutePos(new BlockPos(6, 5, 4)).getX() + MODEL_EPSILON
+                && offset.distanceTo(pot.position().subtract(player.position())) < MODEL_EPSILON, "高速横移穿过墙或锅壁");
+            helper.succeed();
+        });
     }
 
     private static HardenedResinCauldronEntity spawnUpsideDownCauldron(

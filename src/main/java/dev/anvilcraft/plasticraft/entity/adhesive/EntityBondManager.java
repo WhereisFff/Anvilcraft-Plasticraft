@@ -278,6 +278,7 @@ public final class EntityBondManager {
                 .filter(other -> !PlasticConvexCollisionResolver.hasConvexCollision(other))
                 .map(ShapedCollisionEntity::collisionShape)
                 .toList();
+            double beforeY = allowed.y;
             allowed = ShapedCollisionEntity.collideBoundingBox(
                 member,
                 allowed,
@@ -286,6 +287,10 @@ public final class EntityBondManager {
                 entityCollisions,
                 obstacles::contains
             );
+            if (beforeY < 0 && allowed.y > beforeY && !obstacles.isEmpty()
+                && leader instanceof AbstractPlasticEntity root && member instanceof AbstractPlasticEntity follower) {
+                root.plasticraft$observeFollowerSupport(follower, obstacles);
+            }
         }
         return allowed;
     }
