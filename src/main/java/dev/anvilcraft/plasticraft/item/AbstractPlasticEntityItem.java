@@ -4,6 +4,7 @@ import dev.anvilcraft.plasticraft.api.item.EntityFacePlaceableItem;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticStorageHandle;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -141,11 +142,31 @@ public abstract class AbstractPlasticEntityItem<E extends AbstractPlasticEntity>
             : clickedPos.relative(attachmentFace);
         PlasticEntityOrientation orientation = this.placementOrientation(stack, hit, player);
 
+        E entity = this.createConfiguredEntity(level, player, stack, orientation, Vec3.atBottomCenterOf(occupiedPos));
+        if (entity == null) {
+            return null;
+        }
+        // 保持点击面贴合，同时允许锁定姿态的其他局部面朝向支撑物。
+        Vec3 position = orientation.attachmentFace() == attachmentFace
+            ? entity.plasticraft$placementPosition(occupiedPos, orientation)
+            : entity.plasticraft$placementPosition(occupiedPos, orientation, orientation.localDirection(attachmentFace.getOpposite()));
+        entity.setPos(position);
+        entity.setStartPos(entity.blockPosition());
+        return entity;
+    }
+
+    /** 图标复用放置时的制品外观，预览实体只供渲染使用。 */
+    public final @Nullable E createOrientationPreview(Level level, ItemStack stack, PlasticEntityOrientation orientation) {
+        return this.createConfiguredEntity(level, null, stack, orientation, Vec3.ZERO);
+    }
+
+    private @Nullable E createConfiguredEntity(
+        Level level, @Nullable Player player, ItemStack stack, PlasticEntityOrientation orientation, Vec3 position
+    ) {
         EntityType<? extends E> type = this.entityType.get();
         if (type == null) {
             return null;
         }
-        Vec3 provisionalPosition = Vec3.atBottomCenterOf(occupiedPos);
 
         ItemStack entityStack = this.prepareEntityStack(stack.copyWithCount(1), orientation);
         if (!level.isClientSide && player != null && player.isCreative()) {
@@ -169,10 +190,7 @@ public abstract class AbstractPlasticEntityItem<E extends AbstractPlasticEntity>
         }
         state = orientation.applyToState(state);
 
-        E entity = this.createEntity(type, level, provisionalPosition, state, entityStack, orientation);
-        Vec3 position = entity.plasticraft$placementPosition(occupiedPos, orientation);
-        entity.setPos(position);
-        entity.setStartPos(entity.blockPosition());
+        E entity = this.createEntity(type, level, position, state, entityStack, orientation);
         entity.setMagnetized(PlasticItemData.isMagnetized(entityStack));
         return entity;
     }
@@ -195,13 +213,14 @@ public abstract class AbstractPlasticEntityItem<E extends AbstractPlasticEntity>
         return orientation;
     }
 
-    /** 允许带姿态组件的制品在选择放置面后保留面内旋转。 */
-    public PlasticEntityOrientation placementOrientation(
+    /** 带锁定组件的物品堆在放置预览和实际放置时使用相同的世界朝向。 */
+    public final PlasticEntityOrientation placementOrientation(
         ItemStack stack,
         BlockHitResult hit,
         @Nullable Player player
     ) {
-        return this.placementOrientation(hit, player);
+        PlasticEntityOrientation locked = stack.get(PlasticraftDataComponents.PLACEMENT_ORIENTATION.get());
+        return locked == null ? this.placementOrientation(hit, player) : locked;
     }
 
     protected ItemStack prepareEntityStack(ItemStack stack, PlasticEntityOrientation orientation) {

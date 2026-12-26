@@ -7,6 +7,7 @@ import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
 import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
+import dev.anvilcraft.plasticraft.network.LockPlasticPlacementPacket;
 import dev.dubhe.anvilcraft.block.RedstoneWireBlock;
 import dev.dubhe.anvilcraft.block.RedstoneWireNetworkManager;
 import dev.dubhe.anvilcraft.init.item.ModItems;
@@ -21,6 +22,7 @@ import dev.anvilcraft.plasticraft.block.UniversalPlasticSolidification;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.UniversalPlasticMeltBlockEntity;
 import dev.anvilcraft.plasticraft.entity.ClearPlasticEntity;
+import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.ClearPlasticBeaconInteraction;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.ResinAnvilEntity;
@@ -28,6 +30,7 @@ import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondManager;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityCollisionBox;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
@@ -49,6 +52,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -595,7 +599,7 @@ public final class UniversalPlasticGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate("9x9x9")
-    @TestHolder(description = "Universal plastic item placement attaches its bottom to every clicked face")
+    @TestHolder(description = "塑料制品贴合点击面，锁定的放置姿态经过物品存取后依然生效")
     static void itemPlacementUsesEveryClickedFace(ExtendedGameTestHelper helper) {
         BlockPos clicked = new BlockPos(4, 4, 4);
         helper.setBlock(clicked, Blocks.STONE);
@@ -642,7 +646,51 @@ public final class UniversalPlasticGameTests {
             placed.discard();
             player.discard();
         }
+        checkLockedPlacement(helper, absoluteClicked);
         helper.succeed();
+    }
+
+    private static void checkLockedPlacement(ExtendedGameTestHelper helper, BlockPos clicked) {
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var ops = helper.getLevel().registryAccess().createSerializationContext(NbtOps.INSTANCE);
+        var stacks = List.of(PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack(), PlasticraftBlocks.RESIN_ANVIL.asStack(),
+            PlasticraftBlocks.HARDEND_RESIN_ANVIL.asStack(), PlasticraftBlocks.HARDEND_RESIN_CAULDRON.asStack(),
+            MoldedPlasticDemoItemStacks.product(PlasticMaterial.CLEAR, MoldingProductTypes.SEAT_ID).orElseThrow());
+        var component = PlasticraftDataComponents.PLACEMENT_ORIENTATION.get();
+        for (ItemStack product : stacks) {
+            Item item = product.getItem();
+            for (Direction attachment : Direction.values()) {
+                for (int turn = 0; turn < 4; turn++) {
+                    var expected = new PlasticEntityOrientation(attachment, turn);
+                    String sample = product.getHoverName().getString() + " " + attachment + " " + turn;
+                    Direction hitFace = (turn & 1) == 0 ? attachment.getOpposite() : expected.orthogonalAxis();
+                    var hand = (turn & 1) == 0 ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+                    var stack = product.copyWithCount(2);
+                    player.setItemInHand(hand, stack);
+                    byte slot = (byte) player.getInventory().selected;
+                    new LockPlasticPlacementPacket(hand, slot, item, (byte) -1).handleOnServer(player);
+                    check(!stack.has(component), sample + " 接受了无效朝向");
+                    new LockPlasticPlacementPacket(hand, slot, item, expected.pack()).handleOnServer(player);
+                    var savedStack = ItemStack.CODEC.parse(ops, ItemStack.CODEC.encodeStart(ops, stack).getOrThrow()).getOrThrow();
+                    player.setItemInHand(hand, savedStack);
+                    Vec3 normal = new Vec3(hitFace.getStepX(), hitFace.getStepY(), hitFace.getStepZ());
+                    var hit = new BlockHitResult(Vec3.atCenterOf(clicked).add(normal.scale(0.5)), hitFace, clicked, false);
+                    var result = savedStack.useOn(new UseOnContext(helper.getLevel(), player, hand, savedStack, hit));
+                    check(result.consumesAction() && savedStack.getCount() == 1, sample + " 锁定后未能从其他面放置");
+                    var placed = helper.getLevel().getEntitiesOfClass(
+                        AbstractPlasticEntity.class, new AABB(clicked.relative(hitFace))
+                    ).stream().findFirst().orElseThrow(() -> new GameTestAssertException(sample + " 放置后找不到实体"));
+                    check(expected.equals(placed.getOrientation()), sample + " 放置姿态与锁定值不同");
+                    check(expected.equals(savedStack.get(component)), sample + " 放置后剩余物品失去锁定");
+                    check(expected.equals(placed.getDropStack().get(component)), sample + " 回收物品失去锁定");
+                    var bounds = placed.plasticraft$getCollisionBox().bounds();
+                    check(close(attachmentContact(bounds, hitFace), clickedFaceCoordinate(clicked, hitFace)),
+                        sample + " 锁定姿态没有贴合点击面");
+                    placed.discard();
+                }
+            }
+        }
+        player.discard();
     }
 
     @GameTest(timeoutTicks = 20)

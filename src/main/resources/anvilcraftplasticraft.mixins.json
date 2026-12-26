@@ -83,6 +83,7 @@
     "WardenTargetMixin"
   ],
   "client": [
+    "PlasticOrientationItemModelMixin",
     "FloatingContainerMixin",
     "FloatingMouseMixin",
     "FloatingScreenAccessor",

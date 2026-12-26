@@ -1,15 +1,12 @@
 package dev.anvilcraft.plasticraft.client.event;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.math.Axis;
 import dev.anvilcraft.lib.v2.wheel.api.WheelMenuBuilder;
 import dev.anvilcraft.lib.v2.wheel.api.WheelMenuModel;
 import dev.anvilcraft.lib.v2.wheel.client.gui.screen.WheelScreen;
 import dev.anvilcraft.lib.v2.wheel.client.input.WheelScreenController;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
-import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderHelper;
-import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderTransforms;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticOrientationIcon;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.mixin.WheelScreenAccessor;
@@ -17,12 +14,10 @@ import dev.anvilcraft.plasticraft.network.BondedPlasticHammerRotatePacket;
 import dev.anvilcraft.plasticraft.network.BondedPlasticHammerUsePacket;
 import dev.anvilcraft.plasticraft.network.PlasticEntityHammerRotatePacket;
 import dev.anvilcraft.plasticraft.network.PlasticEntityHammerUsePacket;
-import dev.dubhe.anvilcraft.client.support.RenderSupport;
 import dev.dubhe.anvilcraft.item.AnvilHammerItem;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -167,37 +162,8 @@ public final class PlasticHammerWheel {
     }
 
     private void renderIcon(PoseStack pose, int size, Direction direction) {
-        if (size < 2) {
-            return;
-        }
         var orientation = new PlasticEntityOrientation(direction, this.target.getOrientation().quarterTurn());
-        var geometry = this.target.plasticraft$getGeometry();
-        var bounds = geometry.oriented(orientation).bounds();
-        var view = new PoseStack();
-        view.scale(1, -1, 1);
-        var camera = Minecraft.getInstance().getCameraEntity();
-        if (camera != null) {
-            view.mulPose(Axis.XP.rotationDegrees(camera.getXRot()));
-            view.mulPose(Axis.YP.rotationDegrees(camera.getYRot() + 180));
-        }
-        var rotation = view.last().pose();
-        double width = Math.abs(rotation.m00()) * bounds.getXsize() + Math.abs(rotation.m10()) * bounds.getYsize()
-            + Math.abs(rotation.m20()) * bounds.getZsize();
-        double height = Math.abs(rotation.m01()) * bounds.getXsize() + Math.abs(rotation.m11()) * bounds.getYsize()
-            + Math.abs(rotation.m21()) * bounds.getZsize();
-        final float scale = (float) (size * 0.7f / Math.max(1, Math.max(width, height)));
-        var offset = geometry.entityOrigin().subtract(bounds.getCenter());
-        pose.pushPose();
-        pose.scale(scale, scale, scale);
-        pose.mulPose(rotation);
-        pose.translate(offset.x, offset.y, offset.z);
-        PlasticEntityRenderTransforms.apply(pose, this.target, orientation);
-        RenderSystem.setupGui3DDiffuseLighting(RenderSupport.L1, RenderSupport.L2);
-        var client = Minecraft.getInstance();
-        var buffers = client.renderBuffers().bufferSource();
-        PlasticEntityRenderHelper.renderModel(this.target, client.getBlockRenderer(), pose, buffers, LightTexture.FULL_BLOCK);
-        buffers.endBatch();
-        pose.popPose();
+        PlasticOrientationIcon.renderWheel(pose, size, this.target, orientation);
     }
 
     public record HammerPreview(PlasticEntityOrientation orientation, boolean valid) {

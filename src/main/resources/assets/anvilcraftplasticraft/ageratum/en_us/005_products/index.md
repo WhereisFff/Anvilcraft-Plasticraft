@@ -25,6 +25,8 @@ Choose a type on the left of the [chamber](../004_molding/index.md) before model
 
 ## Place, turn and pack
 
+Hold Alt while holding a plastic product to open the orientation wheel. Scroll through the six faces and pick one of four turns per face. Release Alt over an option to lock that world orientation for the whole stack. The product still sits against the surface you click, and its inventory icon follows your view. Hold Shift before pressing Alt to open the inventory balancing wheel for a crate that acts as a terminal.
+
 Products can fall and slide. Hold right-click with an anvil hammer to turn one. Sneak and right-click to pack it up with its contents. Use [resin glue](../001_resin/040_bonding.md) to mount it on a wall.
 
 Right-click a movable plastic entity with a <ref item="minecraft:lead"/> and walk away. Once the lead pulls tight, the product follows you. You can also pull a group of glued products together. Right-click the tethered product again to release it.
