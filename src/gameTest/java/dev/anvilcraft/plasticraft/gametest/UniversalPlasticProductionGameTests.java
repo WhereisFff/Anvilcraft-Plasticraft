@@ -12,6 +12,7 @@ import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.network.PlasticOilCatalysisSyncPacket;
+import dev.anvilcraft.plasticraft.recipe.CondenserTowerProcess;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
 import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
 import dev.dubhe.anvilcraft.block.GiantAnvilBlock;
@@ -22,6 +23,7 @@ import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
 import dev.dubhe.anvilcraft.block.state.Cube3x3PartHalf;
 import dev.dubhe.anvilcraft.block.state.GiantAnvilCube;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
+import dev.dubhe.anvilcraft.init.block.ModFluids;
 import dev.dubhe.anvilcraft.init.item.ModItems;
 import dev.dubhe.anvilcraft.recipe.FluidMixingRecipe;
 import io.netty.buffer.Unpooled;
@@ -61,6 +63,7 @@ import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /** TODO-00 中保留塑料粒的生产路径及珠宝商交易回归测试。 */
@@ -516,6 +519,52 @@ public final class UniversalPlasticProductionGameTests {
                     && layers.get(1).isEmpty(), "同色熔体没有合并到同一层");
             }
         }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("13x9x10")
+    @TestHolder(description = "相邻四口大锅中只有喷流正上方的锅气化，落砧不会额外消耗油品")
+    static void giantAnvilDoesNotRunPlasmaBlasting(ExtendedGameTestHelper helper) {
+        var base = new BlockPos(6, 3, 3);
+        var heated = placeLargeCauldron(helper, base);
+        var fuel = placeLargeCauldron(helper, base.east(3));
+        var crudeOil = placeLargeCauldron(helper, base.west(3));
+        var plasticOil = placeLargeCauldron(helper, base.south(3));
+        var oil = new FluidStack(ModFluids.OIL.get(), BUCKET);
+        var highHeatFuel = new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 128);
+        var inputs = Map.of(
+            fuel, highHeatFuel,
+            crudeOil, oil,
+            plasticOil, new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), BUCKET)
+        );
+        heated.getFluids().setFluids(List.of(oil.copy()));
+        inputs.forEach((pot, fluid) -> pot.getFluids().setFluids(List.of(fluid.copy())));
+
+        ServerLevel level = helper.getLevel();
+        level.setBlock(heated.getBlockPos().below(2).east(), ModBlocks.PLASMA_JETS.getDefaultState(), Block.UPDATE_ALL);
+        CondenserTowerProcess.tickLargeCauldron(level, heated);
+        var remaining = oil.copyWithAmount(BUCKET - CondenserTowerProcess.VAPORIZATION_PER_JET);
+        helper.assertTrue(FluidStack.matches(heated.getTopFluid(), remaining),
+            "锅底边缘正下方的喷流没有按正常速率气化原油");
+        for (var entry : inputs.entrySet()) {
+            var adjacent = entry.getKey();
+            var before = entry.getValue();
+            CondenserTowerProcess.tickLargeCauldron(level, adjacent);
+            helper.assertTrue(FluidStack.matches(adjacent.getTopFluid(), before), "喷流气化扣除了相邻锅的 " + before);
+            var previews = adjacent.getRecipePreviews();
+            processLargeCauldron(adjacent);
+            helper.assertTrue(FluidStack.matches(adjacent.getTopFluid(), before),
+                "落砧错误执行了喷流灼烧配方，" + before + " 剩余 " + adjacent.getTopFluid().getAmount() + " mB");
+            helper.assertTrue(previews.stream().noneMatch(preview -> "plasma_jet_blasting".equals(preview.categoryPath())),
+                "落砧预览将喷流灼烧列为可执行配方，原料为 " + before);
+        }
+
+        var essence = new FluidStack(PlasticraftFluids.CRUDE_OIL_ACID.get(), highHeatFuel.getAmount());
+        fuel.getFluids().setFluids(List.of(highHeatFuel.copy(), essence));
+        processLargeCauldron(fuel);
+        helper.assertTrue(FluidStack.matches(fuel.getTopFluid(), highHeatFuel.copyWithAmount(highHeatFuel.getAmount() * 5)),
+            "加入原油精华后，落砧没有完整保留增产的高热燃料");
         helper.succeed();
     }
 

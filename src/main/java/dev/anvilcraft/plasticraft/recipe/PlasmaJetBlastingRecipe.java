@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.recipe;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.anvilcraft.lib.v2.recipe.trigger.IRecipeTrigger;
 import dev.anvilcraft.lib.v2.util.predicate.ChanceItemStack;
 import dev.anvilcraft.lib.v2.util.predicate.ItemIngredientPredicate;
 import dev.anvilcraft.plasticraft.init.PlasticraftRecipeTypes;
@@ -80,6 +81,12 @@ public final class PlasmaJetBlastingRecipe extends AbstractProcessRecipe<PlasmaJ
 
     public boolean hasFluidOutput() {
         return this.gasOutput.isPresent() || this.getHasCauldron().produce() > 0;
+    }
+
+    // 父类默认使用落砧触发器，喷流配方只由锅底喷流按刻执行。
+    @Override
+    public IRecipeTrigger trigger() {
+        return PlasticraftRecipeTypes.PLASMA_JET_BLASTING_TRIGGER.get();
     }
 
     @Override
