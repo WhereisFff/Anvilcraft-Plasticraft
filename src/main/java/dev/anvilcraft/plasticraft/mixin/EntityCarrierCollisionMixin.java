@@ -7,6 +7,7 @@ import dev.anvilcraft.plasticraft.api.entity.CarrierMovableEntity;
 import dev.anvilcraft.plasticraft.api.entity.ElasticCollisionEntity;
 import dev.anvilcraft.plasticraft.api.entity.ShapedCollisionEntity;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
+import dev.anvilcraft.plasticraft.entity.CauldronCover;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondManager;
 import dev.anvilcraft.plasticraft.entity.collision.CarrierMoveContext;
 import dev.anvilcraft.plasticraft.entity.collision.CarrierMoveContextHolder;
@@ -18,6 +19,7 @@ import dev.dubhe.anvilcraft.entity.FallingGiantAnvilEntity;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -49,6 +51,16 @@ abstract class EntityCarrierCollisionMixin implements CarrierMoveContextHolder {
     @Invoker("collide")
     protected abstract Vec3 plasticraft$invokeCollide(Vec3 movement);
 
+    @ModifyReturnValue(method = {"isInvisible", "isInvisibleTo"}, at = @At("RETURN"))
+    private boolean plasticraft$hiddenByCauldron(boolean invisible) {
+        return invisible || (Object) this instanceof Player player && CauldronCover.isHidden(player);
+    }
+
+    @ModifyReturnValue(method = "shouldRender", at = @At("RETURN"))
+    private boolean plasticraft$hideCoveredEquipment(boolean visible) {
+        return visible && !((Object) this instanceof Player player && CauldronCover.isHidden(player));
+    }
+
     @WrapOperation(
         method = "collide",
         order = 900,
@@ -62,7 +74,13 @@ abstract class EntityCarrierCollisionMixin implements CarrierMoveContextHolder {
     private List<VoxelShape> plasticraft$includeAdjacentCarrierContacts(
         Level level, Entity entity, AABB queryBounds, Operation<List<VoxelShape>> original
     ) {
-        AABB inflatedBounds = queryBounds.inflate(PlasticEntityPhysics.SUPPORT_PROBE_DEPTH + PlasticEntityPhysics.FACE_EPSILON);
+        double reach = PlasticEntityPhysics.SUPPORT_PROBE_DEPTH + PlasticEntityPhysics.FACE_EPSILON;
+        // 沿用原版的同一次实体查询。只有玩家头顶需要涵盖尚未落回的制品。
+        double above = entity instanceof Player ? PlasticEntityPhysics.HEAD_CARRY_GAP + PlasticEntityPhysics.FACE_EPSILON : reach;
+        AABB inflatedBounds = new AABB(
+            queryBounds.minX - reach, queryBounds.minY - reach, queryBounds.minZ - reach,
+            queryBounds.maxX + reach, queryBounds.maxY + above, queryBounds.maxZ + reach
+        );
         // Lithium 延迟查询会舍弃扩大的范围，承载目标必须在裁剪位移前登记。
         if (plasticraft$isLithiumLoaded()) {
             return level.getEntityCollisions(entity, inflatedBounds);

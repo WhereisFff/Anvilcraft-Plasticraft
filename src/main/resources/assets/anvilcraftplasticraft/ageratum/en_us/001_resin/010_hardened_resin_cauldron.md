@@ -27,6 +27,12 @@ A cauldron you can carry away. Like a resin anvil it is an entity affected by gr
 - Non-placeable fluids such as milk are still emptied, they simply leave no block behind
 - Sneak-use a Magnet or a Multitool in Magnet mode on the cauldron to magnetize it. Repeat to demagnetize it
 
+## Hiding under a cauldron
+
+Carry an upside-down cauldron on your head while walking or flying in Creative mode. When you descend, the cauldron falls behind. To slip out, dive below the rim and fly sideways. The cauldron keeps moving in its original direction for a while.
+
+Hold Sneak on the ground to lie down and lower the rim to the ground. Once the cauldron covers you completely, you and your gear disappear and nearby mobs lose track of you. Release Sneak to lift the cauldron again. This also works with molded plastic cauldrons if the opening is wide enough and the cavity is deep enough to fit you lying down.
+
 <warning>
 A Hardened Resin Cauldron can store lava normally, but its body is not fire-resistant. Touching world lava still destroys the cauldron and its contents
 </warning>

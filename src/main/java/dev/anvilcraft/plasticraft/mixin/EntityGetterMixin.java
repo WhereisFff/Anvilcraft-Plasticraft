@@ -13,6 +13,7 @@ import dev.anvilcraft.plasticraft.entity.collision.CarrierMoveContextHolder;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticEntityPhysics;
 import dev.dubhe.anvilcraft.api.injection.entity.IFallingBlockEntityExtension;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.EntityGetter;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -58,6 +59,10 @@ interface EntityGetterMixin {
                 requestedMovement = context.requestedMovement();
                 if (context.collidesDuringRetry(movable)) {
                     return shaped.plasticraft$getCollisionShape(mover, requestedMovement);
+                }
+                // 查询完候选后再排除同组成员，避免玩家被先枚举到的另一件塑料挡住。
+                if (mover instanceof Player && EntityBondManager.hasBonds(entity) && context.movesWithRecordedTarget(movable)) {
+                    return Shapes.empty();
                 }
             }
         } else if (mover instanceof CarrierMoveContextHolder holder) {
