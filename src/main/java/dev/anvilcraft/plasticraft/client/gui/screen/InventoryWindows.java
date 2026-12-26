@@ -2,11 +2,15 @@ package dev.anvilcraft.plasticraft.client.gui.screen;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.gui.floating.FloatingScreens;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.inventory.InventoryWindowSession;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
+import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.mixin.InventoryWindowSlotAccessor;
 import dev.anvilcraft.plasticraft.mixin.StorageScreenAccessor;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.product.storage.CrateTerminals;
+import dev.anvilcraft.plasticraft.molding.product.storage.InventoryCrateAccess;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.network.InventoryWindowClose;
 import dev.anvilcraft.plasticraft.network.InventoryWindowRequest;
@@ -25,11 +29,14 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ContainerScreenEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jspecify.annotations.Nullable;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 import java.util.UUID;
 
 /** 背包制品共用开窗请求和槽位定位，原菜单被替换时丢弃迟到的响应。 */
@@ -37,42 +44,89 @@ import java.util.UUID;
 public final class InventoryWindows {
     private static int nextRequest;
     private static @Nullable Pending pending;
+    private static int shortcut;
+    private static @Nullable Slot shortcutSlot;
 
     private InventoryWindows() {
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void request(ScreenEvent.MouseButtonPressed.Pre event) {
-        if (!(event.getScreen() instanceof AbstractContainerScreen<?> parent) || event.getButton() != 1 && pending == null) {
+        boolean rightClick = event.getButton() == 1;
+        if (!(event.getScreen() instanceof AbstractContainerScreen<?> parent) || !rightClick && pending == null) {
             return;
         }
         if (parent instanceof StorageScreenAccessor storage
             && (Screen.hasShiftDown() || storage.plasticraft$bulkActionDown() || storage.plasticraft$interactionPending())) {
             return;
         }
-        var player = Minecraft.getInstance().player;
-        if (player == null || player.isSpectator() || !parent.getMenu().getCarried().isEmpty()) {
-            return;
-        }
         Slot slot = ((InventoryWindowSlotAccessor) parent).plasticraft$slotAt(event.getMouseX(), event.getMouseY());
-        if (slot == null || slot.container != player.getInventory() || !slot.mayPickup(player)
-            || !InventoryWindowSession.canOpen(slot.getItem())) {
-            return;
+        if (click(parent, slot, rightClick)) {
+            FloatingScreens.consumePress(event.getButton());
+            event.setCanceled(true);
         }
-        if (pending != null && pending.parent == parent && pending.slot == slot) {
-            if (event.getButton() == 1) {
+    }
+
+    private static boolean click(AbstractContainerScreen<?> parent, @Nullable Slot slot, boolean rightClick) {
+        var player = Minecraft.getInstance().player;
+        if (player == null || player.isSpectator()) {
+            return false;
+        }
+        ItemStack cursor = parent.getMenu().getCarried();
+        if (slot == null || !InventoryWindowSession.canOpen(player, slot)
+            || !cursor.isEmpty() && (!InventoryCrateAccess.isCrate(slot.getItem())
+                || cursor.has(PlasticraftDataComponents.MOLDED_PLASTIC.get()))) {
+            return false;
+        }
+        var menu = parent instanceof CreativeModeInventoryScreen ? player.inventoryMenu : player.containerMenu;
+        int index = parent.getMenu() == menu ? slot.index : menu.findSlot(slot.container, slot.getSlotIndex()).orElse(-1);
+        if (index < 0 || index >= menu.slots.size() || !ItemStack.matches(menu.getSlot(index).getItem(), slot.getItem())) {
+            return false;
+        }
+        if (pending != null && pending.parent == parent && (pending.slot == slot || !pending.cursor.isEmpty())) {
+            if (rightClick && pending.cursor.isEmpty()) {
                 pending = null;
             }
-        } else if (event.getButton() == 1) {
-            FloatingScreens.close(parent);
-            pending = new Pending(++nextRequest, parent, slot, slot.getItem().copy());
-            int menu = parent instanceof CreativeModeInventoryScreen ? player.inventoryMenu.containerId : parent.getMenu().containerId;
-            PacketDistributor.sendToServer(new InventoryWindowRequest(nextRequest, menu, slot.getSlotIndex()));
+        } else if (rightClick) {
+            if (cursor.isEmpty()) {
+                FloatingScreens.close(parent);
+            }
+            pending = new Pending(++nextRequest, parent, slot, slot.getItem().copy(), cursor.copy());
+            send(menu.containerId, index, slot, cursor);
         } else {
+            return false;
+        }
+        return true;
+    }
+
+    private static void send(int menu, int index, Slot slot, ItemStack cursor) {
+        PacketDistributor.sendToServer(new InventoryWindowRequest(nextRequest, menu, index,
+            Optional.ofNullable(CrateTerminals.id(slot.getItem())), cursor));
+    }
+
+    @SubscribeEvent
+    public static void disconnect(ClientPlayerNetworkEvent.LoggingOut event) {
+        pending = null;
+        shortcutSlot = null;
+    }
+
+    @SubscribeEvent
+    public static void insertionHint(ContainerScreenEvent.Render.Foreground event) {
+        var client = Minecraft.getInstance();
+        var screen = event.getContainerScreen();
+        if (client.player == null || client.player.isSpectator()) {
             return;
         }
-        FloatingScreens.consumePress(event.getButton());
-        event.setCanceled(true);
+        ItemStack cursor = screen.getMenu().getCarried();
+        if (cursor.isEmpty() || cursor.has(PlasticraftDataComponents.MOLDED_PLASTIC.get())) {
+            return;
+        }
+        for (Slot slot : screen.getMenu().slots) {
+            if (InventoryCrateAccess.isCrate(slot.getItem()) && InventoryWindowSession.canOpen(client.player, slot)) {
+                event.getGuiGraphics().drawString(client.font, "+", slot.x + 10, slot.y + 1,
+                    0xFFFFFFFF, true);
+            }
+        }
     }
 
     @SubscribeEvent
@@ -82,7 +136,48 @@ public final class InventoryWindows {
         }
     }
 
-    public static void accept(int request, long source) {
+    public static boolean openTerminal() {
+        var client = Minecraft.getInstance();
+        var player = client.player;
+        if (player == null || player.isSpectator() || !player.containerMenu.getCarried().isEmpty()) {
+            return false;
+        }
+        for (Slot slot : player.inventoryMenu.slots) {
+            if (!InventoryCrateAccess.isCrate(slot.getItem()) || !InventoryWindowSession.canOpen(player, slot)) {
+                continue;
+            }
+            if (client.screen instanceof AbstractContainerScreen<?> screen) {
+                for (Slot shown : screen.getMenu().slots) {
+                    if (shown.container == slot.container && shown.getSlotIndex() == slot.getContainerSlot() && shown.isActive()) {
+                        FloatingScreens.close(screen);
+                        pending = new Pending(++nextRequest, screen, shown, shown.getItem().copy(), ItemStack.EMPTY);
+                        send(player.inventoryMenu.containerId, slot.index, slot, ItemStack.EMPTY);
+                        return true;
+                    }
+                }
+            } else if (client.screen == null) {
+                shortcutSlot = slot;
+                shortcut = ++nextRequest;
+                send(player.inventoryMenu.containerId, slot.index, slot, ItemStack.EMPTY);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static void accept(int request, long source, ItemStack remaining) {
+        if (shortcutSlot != null && request == shortcut) {
+            ItemStack stack = shortcutSlot.getItem();
+            shortcutSlot = null;
+            var data = MoldedPlasticData.get(stack).orElse(null);
+            if (source != 0 && Minecraft.getInstance().screen == null && data != null && InventoryCrateAccess.isCrate(stack)) {
+                PlasticCrateScreen.open(BlockPos.of(source), stack.getHoverName(),
+                    PlasticMaterial.fromMelt(data.material()).orElse(PlasticMaterial.UNIVERSAL), PlasticMeltColor.get(data.material()));
+            } else {
+                release(source);
+            }
+            return;
+        }
         Pending opening = pending;
         if (opening == null || opening.request != request) {
             release(source);
@@ -90,6 +185,13 @@ public final class InventoryWindows {
         }
         pending = null;
         var client = Minecraft.getInstance();
+        if (!opening.cursor.isEmpty()) {
+            if (opening.parent instanceof CreativeModeInventoryScreen && client.screen == opening.parent
+                && ItemStack.matches(opening.parent.getMenu().getCarried(), opening.cursor)) {
+                opening.parent.getMenu().setCarried(remaining);
+            }
+            return;
+        }
         var stack = opening.slot.getItem();
         var data = MoldedPlasticData.get(stack).orElse(null);
         var requested = MoldedPlasticData.get(opening.original).orElseThrow();
@@ -122,7 +224,7 @@ public final class InventoryWindows {
         return player + "/" + UUID.nameUUIDFromBytes(identity.toString().getBytes(StandardCharsets.UTF_8));
     }
 
-    private record Pending(int request, AbstractContainerScreen<?> parent, Slot slot, ItemStack original) {
+    private record Pending(int request, AbstractContainerScreen<?> parent, Slot slot, ItemStack original, ItemStack cursor) {
         private boolean open(long source, MoldedPlasticData data, UUID player) {
             ItemStack stack = this.slot.getItem();
             int menuSlot = this.parent.getMenu().slots.indexOf(this.slot);
@@ -131,7 +233,8 @@ public final class InventoryWindows {
                 if (data.storageId().isEmpty()) {
                     return false;
                 }
-                var screen = new InventoryCrateScreen(BlockPos.of(source), stack.getHoverName(), data);
+                var screen = new InventoryCrateScreen(BlockPos.of(source), stack.getHoverName(), data,
+                    () -> click(this.parent, this.slot, true));
                 if (!FloatingScreens.open(this.parent, screen, screen.getXSize(), screen.getYSize(), anchor, screen::onClose)) {
                     return false;
                 }

@@ -124,4 +124,10 @@ public class PlasticCrateScreen extends StorageScreen {
             }
         }
     }
+
+    @Override
+    public void onClose() {
+        super.onClose();
+        InventoryWindows.release(this.getSourcePos().asLong());
+    }
 }

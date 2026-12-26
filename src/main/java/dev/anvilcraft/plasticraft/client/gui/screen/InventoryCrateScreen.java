@@ -17,20 +17,24 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 
+import java.util.function.BooleanSupplier;
+
 /** 复用本体仓储的搜索、排序、合成和存取操作，物品栏与鼠标物品由下层界面绘制。 */
 public final class InventoryCrateScreen extends PlasticCrateScreen implements FloatingScreens.InventoryTarget {
     public static final int ROWS = 11;
     private final BlockPos source;
+    private final BooleanSupplier insert;
     private final boolean creativeInventory;
     private final IntSet withdrawn = new IntOpenHashSet();
     private int inventorySlot = -1;
     private ItemStack lastCursor = ItemStack.EMPTY;
     private boolean closing;
 
-    InventoryCrateScreen(BlockPos source, Component title, MoldedPlasticData data) {
+    InventoryCrateScreen(BlockPos source, Component title, MoldedPlasticData data, BooleanSupplier insert) {
         super(source, title, PlasticMaterial.fromMelt(data.material()).orElse(PlasticMaterial.UNIVERSAL),
             PlasticMeltColor.get(data.material()));
         this.source = source;
+        this.insert = insert;
         this.creativeInventory = Minecraft.getInstance().screen instanceof CreativeModeInventoryScreen;
         // 本体滚动条按可见行数换算滑块比例，分页请求和滚轮输入要使用相同的行数。
         var access = (StorageScreenAccessor) (Object) this;
@@ -185,5 +189,11 @@ public final class InventoryCrateScreen extends PlasticCrateScreen implements Fl
             }
             InventoryWindows.release(this.source.asLong());
         }
+    }
+
+    public boolean insertFromCursor() {
+        var player = Minecraft.getInstance().player;
+        return player != null && !player.containerMenu.getCarried().isEmpty()
+            && (this.waitingForCursor() || this.insert.getAsBoolean());
     }
 }

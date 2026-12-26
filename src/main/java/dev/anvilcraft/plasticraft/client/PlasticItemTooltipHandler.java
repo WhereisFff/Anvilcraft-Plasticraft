@@ -197,7 +197,8 @@ public final class PlasticItemTooltipHandler {
                 ).withStyle(ChatFormatting.GRAY));
             }
             if (InventoryWindowSession.canOpen(stack)) {
-                tooltip.add(Component.translatable("tooltip.anvilcraftplasticraft.inventory_window").withStyle(ChatFormatting.GRAY));
+                String key = MoldingProductTypes.isCrate(data.finalType()) ? "crate_window" : "inventory_window";
+                tooltip.add(Component.translatable("tooltip.anvilcraftplasticraft." + key).withStyle(ChatFormatting.GRAY));
             }
         });
     }

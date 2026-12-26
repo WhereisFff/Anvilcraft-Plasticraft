@@ -47,6 +47,7 @@ import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticFluidHandler;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticItemHandler;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTankFluidGeometry;
 import dev.anvilcraft.plasticraft.molding.product.PlasticCauldronLayout;
+import dev.anvilcraft.plasticraft.molding.product.storage.CrateTerminals;
 import dev.anvilcraft.plasticraft.molding.product.storage.InventoryCrateAccess;
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticCrateAccess;
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticCrateStorage;
@@ -61,13 +62,18 @@ import dev.dubhe.anvilcraft.AnvilCraft;
 import dev.dubhe.anvilcraft.block.ChuteBlock;
 import dev.dubhe.anvilcraft.block.SimpleChuteBlock;
 import dev.dubhe.anvilcraft.block.entity.storage.CrateBlockEntity;
+import dev.dubhe.anvilcraft.init.ModAttributes;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.init.block.ModFluids;
+import dev.dubhe.anvilcraft.init.item.ModComponents;
+import dev.dubhe.anvilcraft.init.item.ModItems;
+import dev.dubhe.anvilcraft.inventory.PocketSlot;
 import dev.dubhe.anvilcraft.rpc.StorageInput;
 import dev.dubhe.anvilcraft.rpc.StorageServerStub;
 import dev.dubhe.anvilcraft.saved.setting.PlayerSettings;
 import dev.dubhe.anvilcraft.saved.storage.BaseStorage;
 import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
+import dev.dubhe.anvilcraft.saved.storage.ShulkerContainerStorage;
 import dev.dubhe.anvilcraft.saved.storage.Storages;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.ints.IntList;
@@ -119,6 +125,7 @@ import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -934,6 +941,136 @@ public final class MoldingProductGameTests {
         helper.succeed();
     }
 
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "5x5x5", floor = true)
+    @TestHolder(description = "末影箱和口袋内开箱时保留实际槽位和访问范围")
+    static void containerCrateAccess(ExtendedGameTestHelper helper) {
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var inventory = player.getInventory();
+        var chest = ChestMenu.threeRows(4, inventory, player.getEnderChestInventory());
+        player.containerMenu = chest;
+        ItemStack crate = MoldedPlasticDemoItemStacks.product(PlasticMaterial.UNIVERSAL, MoldingProductTypes.CRATE_ID).orElseThrow();
+        chest.getSlot(0).set(crate.copyWithCount(2));
+        inventory.setItem(0, new ItemStack(Items.IRON_INGOT, 2));
+        long source = InventoryWindowSession.open(player, chest.containerId, 0);
+        validateCrateRequest(player, source);
+        check(InventoryCrateAccess.mayTransfer(inventory, 0), "末影箱来源遮蔽了同号快捷栏槽");
+        ItemStack opened = player.getEnderChestInventory().getItem(0);
+        UUID id = MoldedPlasticData.get(opened).orElseThrow().storageId().orElseThrow();
+        check(opened.getCount() == 1 && inventory.getItem(1).getCount() == 1, "末影箱空箱分离未写回原槽");
+        check(CrateTerminals.find(player, id).isEmpty(), "末影箱内的箱子被当成随身终端");
+        chest.setCarried(new ItemStack(Items.DIAMOND, 4));
+        InventoryWindowSession.insert(player, chest.containerId, 0, new ItemStack(Items.EMERALD));
+        check(chest.getCarried().getCount() == 4, "过期指针请求改变了原物品");
+        InventoryWindowSession.insert(player, chest.containerId, 0, chest.getCarried().copy());
+        check(chest.getCarried().isEmpty() && Storages.get().get(id).orElseThrow().getItems().getAmountAsLong(0) == 4,
+            "末影箱物品格右键存入没有正确扣除指针物品");
+        chest.getSlot(0).set(ItemStack.EMPTY);
+        check(MoldedPlasticCrateAccess.resolve(player, source) == null, "末影箱取走箱体后仍能访问");
+        player.containerMenu = player.inventoryMenu;
+        player.getAttribute(ModAttributes.POCKET_COUNT).setBaseValue(1);
+        Slot pocket = player.inventoryMenu.slots.stream().filter(PocketSlot.class::isInstance).findFirst().orElseThrow();
+        pocket.set(opened);
+        source = InventoryWindowSession.open(player, player.inventoryMenu.containerId, pocket.index);
+        validateCrateRequest(player, source);
+        check(!CrateTerminals.find(player, id).isEmpty(), "口袋板条箱未参与随身终端查找");
+        long preview = StorageServerStub.openRemote(player.getUUID(), id);
+        validateCrateRequest(player, preview);
+        check(!new StorageServerStub.StorageAccessValidator().validate(
+            new ServerPayloadContext(player.connection, AnvilcraftPlasticraft.of("crate_test")),
+            null, new Object[]{player.getUUID(), preview, false, false, List.of(opened.copy())}
+        ), "终端预览允许把来源板条箱用作自身合成材料");
+        player.getAttribute(ModAttributes.POCKET_COUNT).setBaseValue(0);
+        check(!new StorageServerStub.StorageAccessValidator().validate(
+            new ServerPayloadContext(player.connection, AnvilcraftPlasticraft.of("crate_test")),
+            null, new Object[]{player.getUUID(), preview}
+        ), "口袋停用后仍能访问预览来源");
+        check(MoldedPlasticCrateAccess.resolve(player, source) == null && CrateTerminals.find(player, id).isEmpty(),
+            "停用的口袋仍允许访问板条箱");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "5x5x5", floor = true)
+    @TestHolder(description = "配方转移先用背包，再依次从随身板条箱和潜影终端补齐，箱内合成优先使用当前箱")
+    static void crateTerminalTransfer(ExtendedGameTestHelper helper) {
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var inventory = player.getInventory();
+        var playerId = player.getUUID();
+        ItemStack crate = MoldedPlasticDemoItemStacks.product(PlasticMaterial.UNIVERSAL, MoldingProductTypes.CRATE_ID).orElseThrow();
+        inventory.setItem(0, new ItemStack(Items.IRON_INGOT, 2));
+        inventory.setItem(1, ModItems.SHULKER_TERMINAL.asStack());
+        inventory.setItem(2, ModBlocks.SHULKER_CONTAINER.asStack());
+        UUID shulker = StorageServerStub.terminalTargetId(player, inventory.getItem(1));
+        check(StorageServerStub.openRemote(playerId, shulker) != -1, "潜影终端未连接到随身集装箱");
+        var ref = inventory.getItem(2).get(ModComponents.STORAGE);
+        var remote = Storages.get().getOrCreate(ref.id().orElseThrow(), ShulkerContainerStorage.class);
+        remote.getItems().insertItem(new ItemStack(Items.IRON_INGOT, 100), false);
+        inventory.setItem(9, crate.copy());
+        inventory.setItem(10, crate.copy());
+        long source = 0;
+        for (int slot = 9; slot <= 10; slot++) {
+            source = InventoryWindowSession.open(player, 0, slot);
+            validateCrateRequest(player, source);
+            var storage = CrateTerminals.storage(inventory.getItem(slot));
+            storage.getItems().insertItem(new ItemStack(Items.IRON_INGOT, 2), false);
+        }
+        var first = CrateTerminals.storage(inventory.getItem(9));
+        var second = CrateTerminals.storage(inventory.getItem(10));
+        var targets = CrateTerminals.targets(player, List.of(shulker));
+        check(targets.stream().flatMap(target -> StorageServerStub.getStorageItems(playerId, target).stream())
+            .filter(stack -> stack.is(Items.IRON_INGOT)).mapToInt(ItemStack::getCount).sum() == 104,
+            "配方预览未合并两个随身板条箱和潜影终端");
+        validateCrateRequest(player, source);
+        check(StorageServerStub.craftingStorageContents(playerId, source, 0).getFirst().getCount() == 104,
+            "板条箱合成预览错误计入了重复来源或遗漏了终端");
+        validateCrateRequest(player, source);
+        long version = StorageServerStub.load(playerId, source).version();
+        var iron = new ItemStack(Items.IRON_INGOT);
+        StorageServerStub.terminalWithdrawToInventory(playerId, targets, List.of(iron.copyWithCount(3)));
+        validateCrateRequest(player, source);
+        check(StorageServerStub.load(playerId, source).version() > version && first.getItems().getAmountAsLong(0) == 1
+            && second.getItems().getAmountAsLong(0) == 2, "其他箱取料后合成预览未更新，或随身箱顺序错误");
+        StorageServerStub.terminalWithdrawToInventory(playerId, targets, List.of(iron.copyWithCount(9)));
+        check(inventory.countItem(Items.IRON_INGOT) == 9 && first.getItems().getAmountAsLong(0) == 0
+            && second.getItems().getAmountAsLong(0) == 0 && remote.getItems().getAmountAsLong(0) == 97,
+            "转移铁块配方没有按背包、两只板条箱、潜影集装箱的顺序补齐七个铁锭");
+        inventory.setItem(0, iron.copyWithCount(2));
+        first.getItems().insertItem(iron.copyWithCount(2), false);
+        second.getItems().insertItem(iron.copyWithCount(2), false);
+        second.getItems().insertItem(new ItemStack(Items.CRAFTING_TABLE), false);
+        second.getItems().insertItem(new ItemStack(Items.STONECUTTER), false);
+        validateCrateRequest(player, source);
+        check(StorageServerStub.craftingUnlock(playerId, source), "随身板条箱合成解锁失败");
+        validateCrateRequest(player, source);
+        check(StorageServerStub.craftingTransfer(playerId, source, false, false, List.of(iron), ItemStack.EMPTY, IntList.of(1))
+            && inventory.countItem(Items.IRON_INGOT) == 2 && second.getItems().getAmountAsLong(0) == 1,
+            "箱内合成没有优先使用当前箱的铁锭");
+        validateCrateRequest(player, source);
+        check(StorageServerStub.craftingTransfer(playerId, source, false, false, Collections.nCopies(9, iron), ItemStack.EMPTY,
+            IntList.of(1, 1, 1, 1, 1, 1, 1, 1, 1)) && inventory.countItem(Items.IRON_INGOT) == 0
+            && second.getCrafting().craftingInput().stream().allMatch(stack -> stack.is(Items.IRON_INGOT))
+            && remote.getItems().getAmountAsLong(0) == 94, "箱内合成没有从其余来源补齐九个铁锭");
+        InventoryCrateAccess.close(player, source);
+        inventory.setItem(1, ItemStack.EMPTY);
+        first.getItems().insertItem(iron.copyWithCount(3), false);
+        second.getItems().insertItem(iron.copyWithCount(4), false);
+        StorageServerStub.restockHand(player, iron, 0);
+        check(inventory.getItem(0).getCount() == 7, "没有普通终端时未从两只板条箱补齐手持物品");
+        source = InventoryWindowSession.open(player, 0, 10);
+        validateCrateRequest(player, source);
+        StorageServerStub.craftingClear(playerId, source, true);
+        int before = inventory.countItem(Items.IRON_INGOT);
+        validateCrateRequest(player, source);
+        var request = new StorageServerStub.RecipeCraftRequest(false, StorageServerStub.CraftDestination.CURSOR, 1,
+            List.of(iron), ItemStack.EMPTY, IntList.of(1), ItemStack.EMPTY);
+        check(StorageServerStub.craftingExecuteRecipe(playerId, source, request).changed()
+            && player.containerMenu.getCarried().is(Items.IRON_NUGGET) && inventory.countItem(Items.IRON_INGOT) == before,
+            "直接合成铁粒未优先从当前箱取用铁锭");
+        InventoryCrateAccess.close(player, source);
+        helper.succeed();
+    }
+
     private static void validateCrateRequest(ServerPlayer player, long source) {
         ServerPayloadContext context = new ServerPayloadContext(player.connection, AnvilcraftPlasticraft.of("crate_test"));
         check(new StorageServerStub.StorageAccessValidator().validate(context, null, new Object[]{player.getUUID(), source}),
@@ -1345,6 +1482,7 @@ public final class MoldingProductGameTests {
             && MoldedPlasticData.get(crates).orElseThrow().storageId().isEmpty(), "满背包时开箱改变了空箱堆叠");
         inventory.setItem(0, ItemStack.EMPTY);
         long source = InventoryWindowSession.open(player, 0, 9);
+        crates = inventory.getItem(9);
         validateCrateRequest(player, source);
         check(StorageServerStub.load(player.getUUID(), source).capacity().spaceSize() > 0, "背包板条箱没有可用容量");
         check(crates.getCount() == 1 && inventory.getItem(0).getCount() == 2
@@ -1365,7 +1503,7 @@ public final class MoldingProductGameTests {
         var chest = ChestMenu.threeRows(4, inventory);
         player.containerMenu = chest;
         check(InventoryWindowSession.open(player, 0, 9) == 0, "旧菜单编号仍能申请仓储来源");
-        long reopened = InventoryWindowSession.open(player, chest.containerId, 9);
+        long reopened = InventoryWindowSession.open(player, chest.containerId, chest.findSlot(inventory, 9).orElseThrow());
         InventoryCrateAccess.close(player, source);
         validateCrateRequest(player, reopened);
         StorageServerStub.takeStorageItem(player.getUUID(), reopened, 0, 1, false, new ItemStack(Items.DIAMOND));
@@ -1441,7 +1579,7 @@ public final class MoldingProductGameTests {
         check(MoldedPlasticCrateAccess.resolve(player, reopened) == null, "同槽换箱后仍能操作原库存");
         inventory.setItem(9, crates);
         check(MoldedPlasticCrateAccess.resolve(player, reopened) == null, "放回箱体后旧来源重新生效");
-        long current = InventoryWindowSession.open(player, chest.containerId, 9);
+        long current = InventoryWindowSession.open(player, chest.containerId, chest.findSlot(inventory, 9).orElseThrow());
         check(current != 0, "放回原箱后无法重新打开");
         player.containerMenu = player.inventoryMenu;
         check(MoldedPlasticCrateAccess.resolve(player, current) == null, "菜单已切换但旧来源仍然有效");

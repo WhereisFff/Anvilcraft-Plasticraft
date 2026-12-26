@@ -445,6 +445,8 @@ public final class PlasticraftLanguageData {
         provider.add("tooltip.anvilcraftplasticraft.molding.clay", "Clay slot %1$s, molded %2$s / %3$s");
         provider.add("tooltip.anvilcraftplasticraft.molding.partial_downgrade", "This result will downgrade to a normal product");
         provider.add("tooltip.anvilcraftplasticraft.molded_crate", "A plastic crate that stores %1$s items%2$s");
+        provider.add("tooltip.anvilcraftplasticraft.crate_window",
+            "Right-click to open or deposit items. Acts as a terminal when carried.");
         provider.add("tooltip.anvilcraftplasticraft.inventory_window", "Right-click in your inventory to open or close");
         provider.add("tooltip.anvilcraftplasticraft.tray_filter",
             "Click with an item to set the filter. Right-click empty-handed to clear");

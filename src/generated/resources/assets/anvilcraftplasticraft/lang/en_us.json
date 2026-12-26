@@ -492,6 +492,7 @@
   "screen.anvilcraftplasticraft.molding.writer": "Editing: %s",
   "tooltip.anvilcraftplasticraft.bonded": "Bonded",
   "tooltip.anvilcraftplasticraft.color": "Color: %s",
+  "tooltip.anvilcraftplasticraft.crate_window": "Right-click to open or deposit items. Acts as a terminal when carried.",
   "tooltip.anvilcraftplasticraft.inventory_window": "Right-click in your inventory to open or close",
   "tooltip.anvilcraftplasticraft.item.clear_plastic": "Clear plastic products that tint beacon beams like stained glass and do not conduct redstone",
   "tooltip.anvilcraftplasticraft.item.clear_plastic.shift": "Spectral Anvils can pass through it\nLasers pass through it without dealing damage\nAll 16 dye colours tint beacon beams like their stained-glass counterparts",

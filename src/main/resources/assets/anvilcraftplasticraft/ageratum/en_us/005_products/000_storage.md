@@ -21,9 +21,11 @@ Seal all six sides. Keep the inside empty and leave at least half the volume hol
 - **Crates** hold 2 units per cubic pixel of space inside. Items that stack to 64 cost 1 unit each. Those that stack to 16 cost 4 each. Unstackable items cost 64.
 - **Tanks** hold a bucket for every 171 cubic pixels inside. Fluids share the total capacity. Use buckets or pipes to transfer them. Clear plastic lets you see the liquid level.
 
-## Open a crate in your inventory
+## Opening crates and restocking
 
-Right-click a crate in your inventory to open it above the current screen. Drag an empty area to move the window or an edge to resize it. The crate remembers its position and size. Right-click the framed crate again to close it.
+Carry crates in your inventory or leggings pockets to supply recipe transfers and refill items you use up. Crafting draws from your inventory, then each carried crate, then connected terminals. When crafting inside a crate, that crate comes first.
+
+Right-click a crate marked with a plus to deposit the items on your cursor. With an empty cursor, right-click a crate in any container slot, including a leggings pocket or an ender chest, to open it above the current screen. Drag an empty area to move the window or an edge to resize it. The crate remembers its position and size. Right-click the framed crate again to close it.
 
 With both a container and a crate open, click the one you want to fill, then Shift-click items in your inventory. Left-click the framed crate to focus its window again.
 
