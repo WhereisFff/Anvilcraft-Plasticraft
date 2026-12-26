@@ -22,6 +22,8 @@ Right-click where you want to sit and press Sneak to get up. Nearby mobs can boa
 
 ## Placement and recovery
 
+Hold Alt while holding a plastic product to open the orientation wheel. Scroll through the six faces and pick one of four turns per face. Release Alt over an option to lock that world orientation for the whole stack. The product still sits against the surface you click, and its inventory icon follows your view. Hold Shift before pressing Alt to open the inventory balancing wheel for a crate that acts as a terminal.
+
 The client Placement Preview Mode setting selects Outline, Ghost or Off, with separate opacity controls. Previews cover the molding chamber and its workspace, condenser towers, 3D printing components and all plastic entities. Entity previews use the actual shape, color and orientation, with red outlines when blocked. Aim at ordinary plastic to preview placement and right-click to place an item. Crates, anvils with menus, and cauldrons respond to their own interactions first. Sneak and right-click to place against their surface.
 
 All six faces of a plastic product can support attachments, including parts that extend beyond a bonded product’s anchor cell. Lay dust or rails on top, mount a lever, ladder, or wall torch on a side, or hang a lantern underneath. The collision faces must cover a full cell in one plane. Steps at different heights count separately. An offset of up to 1/16 of a block along each axis is allowed. Attachments drop when moving, rotating, or retrieving the product leaves them without support.

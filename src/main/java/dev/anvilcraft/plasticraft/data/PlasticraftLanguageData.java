@@ -711,6 +711,7 @@ public final class PlasticraftLanguageData {
         provider.add("jei.anvilcraftplasticraft.plasma_jet.enhanced", "Enhanced Plasma Jet");
 
         // 树脂砧锤方向选择界面的六个方向名称。
+        provider.add("screen.anvilcraftplasticraft.placement_orientation", "%s, %s°");
         provider.add("screen.anvilcraftplasticraft.hammer_direction.up", "Up");
         provider.add("screen.anvilcraftplasticraft.hammer_direction.down", "Down");
         provider.add("screen.anvilcraftplasticraft.hammer_direction.north", "North");

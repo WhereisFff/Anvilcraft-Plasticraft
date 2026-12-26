@@ -1,15 +1,10 @@
 package dev.anvilcraft.plasticraft.client.event;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.math.Axis;
 import dev.anvilcraft.lib.v2.wheel.api.WheelMenuBuilder;
 import dev.anvilcraft.lib.v2.wheel.api.WheelMenuModel;
 import dev.anvilcraft.lib.v2.wheel.client.input.WheelScreenController;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
-import dev.anvilcraft.plasticraft.client.renderer.PlasticGeometryPicture;
-import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
-import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderHelper;
-import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderTransforms;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticOrientationIcon;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.mixin.WheelScreenAccessor;
@@ -24,7 +19,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Util;
 import net.minecraft.world.InteractionHand;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
@@ -157,32 +151,8 @@ public final class PlasticHammerWheel {
     }
 
     private void renderIcon(GuiGraphicsExtractor graphics, int size, Direction direction) {
-        if (size < 2) {
-            return;
-        }
         var orientation = new PlasticEntityOrientation(direction, this.target.getOrientation().quarterTurn());
-        var geometry = this.target.plasticraft$getGeometry();
-        var bounds = geometry.oriented(orientation).bounds();
-        var pose = new PoseStack();
-        pose.scale(1, -1, -1);
-        var camera = Minecraft.getInstance().getCameraEntity();
-        if (camera != null) {
-            pose.rotate(Axis.XP.rotationDegrees(camera.getXRot()));
-            pose.rotate(Axis.YP.rotationDegrees(camera.getYRot() + 180));
-        }
-        var rotation = pose.last().pose();
-        double width = Math.abs(rotation.m00()) * bounds.getXsize() + Math.abs(rotation.m10()) * bounds.getYsize()
-            + Math.abs(rotation.m20()) * bounds.getZsize();
-        double height = Math.abs(rotation.m01()) * bounds.getXsize() + Math.abs(rotation.m11()) * bounds.getYsize()
-            + Math.abs(rotation.m21()) * bounds.getZsize();
-        final float scale = (float) (size * 0.7f / Math.max(1, Math.max(width, height)));
-        var offset = geometry.entityOrigin().subtract(bounds.getCenter());
-        pose.translate(offset.x, offset.y, offset.z);
-        PlasticEntityRenderTransforms.apply(pose, this.target, orientation);
-        var buffers = new PlasticRenderGeometry();
-        PlasticEntityRenderHelper.renderModel(this.target, pose, buffers, LightCoordsUtil.pack(15, 0));
-        graphics.nextStratum();
-        PlasticGeometryPicture.add(graphics, buffers, -size / 2, -size / 2, size, size, scale);
+        PlasticOrientationIcon.renderWheel(graphics, size, this.target, orientation);
     }
 
     public record HammerPreview(PlasticEntityOrientation orientation, boolean valid) {
