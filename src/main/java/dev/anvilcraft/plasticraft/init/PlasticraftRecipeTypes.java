@@ -1,5 +1,7 @@
 package dev.anvilcraft.plasticraft.init;
 
+import dev.anvilcraft.lib.v2.recipe.init.LibRegistries;
+import dev.anvilcraft.lib.v2.recipe.trigger.IRecipeTrigger;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.recipe.CondenserRecipe;
 import dev.anvilcraft.plasticraft.recipe.FluidFastCookingRecipe;
@@ -18,6 +20,10 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 /** 复用本体配方类型时所需的附属序列化器。 */
 public final class PlasticraftRecipeTypes {
+    private static final DeferredRegister<IRecipeTrigger> TRIGGERS = DeferredRegister.create(
+        LibRegistries.TRIGGER_REGISTRY,
+        AnvilcraftPlasticraft.MOD_ID
+    );
     private static final DeferredRegister<RecipeType<?>> TYPES = DeferredRegister.create(
         Registries.RECIPE_TYPE,
         AnvilcraftPlasticraft.MOD_ID
@@ -39,6 +45,8 @@ public final class PlasticraftRecipeTypes {
             () -> PlasticMoldingChamberRecipe.SERIALIZER
         );
 
+    public static final DeferredHolder<IRecipeTrigger, IRecipeTrigger> PLASMA_JET_BLASTING_TRIGGER =
+        TRIGGERS.register("plasma_jet_blasting", IRecipeTrigger.Impl::new);
     public static final DeferredHolder<RecipeType<?>, RecipeType<PlasmaJetBlastingRecipe>> PLASMA_JET_BLASTING_TYPE =
         TYPES.register("plasma_jet_blasting", () -> new RecipeType<>() {
             @Override
@@ -67,6 +75,7 @@ public final class PlasticraftRecipeTypes {
 
     public static void register(IEventBus modEventBus) {
         SERIALIZERS.register("fluid_enrichment", () -> PlasticEnrichmentRecipe.SERIALIZER);
+        TRIGGERS.register(modEventBus);
         TYPES.register(modEventBus);
         SERIALIZERS.register(modEventBus);
         INGREDIENT_TYPES.register(modEventBus);
