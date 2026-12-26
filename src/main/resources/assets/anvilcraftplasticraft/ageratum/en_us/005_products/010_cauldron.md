@@ -18,4 +18,10 @@ Keep the mouth upright, toss in ingredients and drop a regular anvil on top. Rig
 
 Any plastic can hold lava. Choose [heat-resistant plastic](../003_plastic/010_processing.md) if lava may touch the outside too.
 
+## Brewing with PigeonPlus
+
+Run a blender with a blaze head under the plastic cauldron. Add water and nether wart, then drop a plastic anvil on the pot. One wart turns all the water into Awkward Potion. Add sugar and strike again to brew Swiftness.
+
+A large plastic cauldron also needs heat underneath. A heated electric blender can do both jobs. Drop a giant plastic anvil on the pot to brew up to eight buckets with one ingredient per strike.
+
 [Widen the mouth for a large cauldron](020_large_cauldron.md)

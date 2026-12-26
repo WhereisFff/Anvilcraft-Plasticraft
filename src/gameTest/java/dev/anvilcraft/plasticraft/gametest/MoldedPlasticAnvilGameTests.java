@@ -1547,7 +1547,7 @@ public final class MoldedPlasticAnvilGameTests {
     }
 
     /** 完整底面加四壁、仅顶面开放；`interiorSize` 同时决定开口面积，因此也决定是否升级为大型锅。 */
-    private static UniversalPlasticEntity createCauldronProduct(
+    static UniversalPlasticEntity createCauldronProduct(
         ExtendedGameTestHelper helper,
         BlockPos occupiedPos,
         int min,
@@ -1662,7 +1662,7 @@ public final class MoldedPlasticAnvilGameTests {
             tier + " molded cauldron left " + sticks + " inputs instead of " + (RECIPE_INPUT_COUNT - passes));
     }
 
-    private static UniversalPlasticEntity createProduct(
+    static UniversalPlasticEntity createProduct(
         ExtendedGameTestHelper helper,
         BlockPos occupiedPos,
         PlasticEntityOrientation orientation,
@@ -1686,7 +1686,7 @@ public final class MoldedPlasticAnvilGameTests {
         return entity;
     }
 
-    private static UniversalPlasticEntity createGiantProduct(
+    static UniversalPlasticEntity createGiantProduct(
         ExtendedGameTestHelper helper,
         BlockPos occupiedPos
     ) {
@@ -1795,7 +1795,7 @@ public final class MoldedPlasticAnvilGameTests {
         return data;
     }
 
-    private static boolean handleGiantLanding(
+    static boolean handleGiantLanding(
         ExtendedGameTestHelper helper,
         UniversalPlasticEntity anvil,
         BlockPos landingPos,
@@ -1809,7 +1809,7 @@ public final class MoldedPlasticAnvilGameTests {
         );
     }
 
-    private static LargeCauldronBlockEntity placeLargeCauldron(
+    static LargeCauldronBlockEntity placeLargeCauldron(
         ExtendedGameTestHelper helper,
         BlockPos base
     ) {

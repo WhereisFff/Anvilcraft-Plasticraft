@@ -26,6 +26,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
@@ -223,7 +224,8 @@ public final class MoldedLargeCauldronRecipes {
     }
 
     private static boolean activeHelper(BlockState state) {
-        return CauldronProcessing.isActive(state);
+        return CauldronProcessing.isActive(state)
+            || ModList.get().isLoaded("anvilcraft_pigeon_plus") && PigeonBrewing.isWorkingBlender(state);
     }
 
     private static boolean heating(BlockState state) {

@@ -29,6 +29,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
@@ -160,8 +161,13 @@ public final class CauldronImpactRecipeProcessor {
         int passes = pot.plasticraft$cauldronLayout().recipePasses();
         beginTargetedRecipe(pot, null);
         try {
-            if (pot instanceof UniversalPlasticEntity molded && MoldedLargeCauldronInteraction.applies(molded)) {
-                return MoldedLargeCauldronRecipes.process(level, anvil, molded, potPosition);
+            if (pot instanceof UniversalPlasticEntity molded) {
+                if (ModList.get().isLoaded("anvilcraft_pigeon_plus") && PigeonBrewing.tryBrew(level, molded, potPosition)) {
+                    return false;
+                }
+                if (MoldedLargeCauldronInteraction.applies(molded)) {
+                    return MoldedLargeCauldronRecipes.process(level, anvil, molded, potPosition);
+                }
             }
             for (BlockPos workBlock : PlasticCauldronWorkBlockFinder.findWorkBlockPositions(pot, potPosition)) {
                 if (level.getBlockState(workBlock).isAir()) continue;

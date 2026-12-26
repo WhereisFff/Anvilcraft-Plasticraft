@@ -11,7 +11,7 @@
   "oxidizer": "anvilcraft_pigeon_plus:liquid_oxygen",
   "oxidizer_amount": 500,
   "interval_ticks": 20,
-  "momentum": 0.25,
+  "momentum": 3.0,
   "priority": 15,
   "render_type": "hydrogen"
 }

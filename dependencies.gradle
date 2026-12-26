@@ -8,7 +8,7 @@ dependencies {
     if (providers.gradleProperty('withPigeonPlus').isPresent()) {
         runtimeOnly(libs.pigeonplus) { transitive = false }
     } else {
-        sourceSets.gameTest.java.exclude('**/PigeonNozzleGameTests.java')
+        sourceSets.gameTest.java.exclude('**/PigeonNozzleGameTests.java', '**/PigeonBrewingGameTests.java')
     }
 
     // AnvilLib 直接用于 Registrum 及其数据提供器。
