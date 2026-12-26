@@ -79,6 +79,8 @@ public final class PlasticOrientationIcon implements SpecialModelRenderer<Abstra
             return;
         }
         var pose = new PoseStack();
+        // 原版物品层会减去半格，轮盘的取景原点需要先移到物品模型中心。
+        pose.translate(0.5f, 0.5f, 0.5f);
         fit(pose, entity, entity.getOrientation());
         var geometry = PlasticRenderGeometry.forItem(collector);
         PlasticEntityRenderHelper.renderModel(entity, pose, geometry, light);
@@ -87,8 +89,8 @@ public final class PlasticOrientationIcon implements SpecialModelRenderer<Abstra
 
     @Override
     public void getExtents(Consumer<Vector3fc> output) {
-        output.accept(new Vector3f(-0.5f, -0.5f, -0.5f));
-        output.accept(new Vector3f(0.5f, 0.5f, 0.5f));
+        output.accept(new Vector3f());
+        output.accept(new Vector3f(1));
     }
 
     @Override
