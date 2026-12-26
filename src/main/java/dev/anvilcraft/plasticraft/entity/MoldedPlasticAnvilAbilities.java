@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.entity;
 
+import dev.anvilcraft.pigeonplus.event.LargeCauldronBrewingEventListener;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.dubhe.anvilcraft.api.IHasMultiBlock;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
@@ -17,6 +18,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
 
 import java.util.List;
 
@@ -64,7 +66,14 @@ public final class MoldedPlasticAnvilAbilities {
             hitPos,
             hitState
         );
-        return cauldron != null && cauldron.handleGiantAnvilImpact(event);
+        if (cauldron == null || !cauldron.handleGiantAnvilImpact(event)) {
+            return false;
+        }
+        // 鸽+ 会搜索落点下方的 3×3 区域，只转发中心格，避免边缘格命中相邻大锅。
+        if (event.getPos().equals(cauldron.getBlockPos().above(2)) && ModList.get().isLoaded("anvilcraft_pigeon_plus")) {
+            LargeCauldronBrewingEventListener.onAnvilLand(event);
+        }
+        return true;
     }
 
     private static boolean handleStonecutterBreaking(

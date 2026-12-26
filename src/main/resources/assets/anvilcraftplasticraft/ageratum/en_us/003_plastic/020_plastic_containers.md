@@ -84,6 +84,12 @@ An opening **larger than** 1600 square pixels turns a cauldron into a Large Plas
 - For a forced type without a cavity, upward-facing model surfaces replace the inner floor for the same nine-cell interactions
 - There is no demonstration blueprint for it; you have to model one yourself
 
+## Brewing with PigeonPlus
+
+Run a blender with a blaze head under the plastic cauldron. Add water and nether wart, then drop a plastic anvil on the pot. One wart turns all the water into Awkward Potion. Add sugar and strike again to brew Swiftness.
+
+A large plastic cauldron also needs heat underneath. A heated electric blender can do both jobs. Drop a giant plastic anvil on the pot to brew up to eight buckets with one ingredient per strike.
+
 ## Type override
 
 When a model does not qualify but you want the type anyway, <ref item="anvilcraft:multiphase_transcendium"/> can force a Crate, Tank or Cauldron. The price is that capacity is calculated from the model's complete outer bounding volume instead of its actual cavity. A forced fluid container still accepts and outputs fluids normally, it just does not render its internal fluid or surface; to see what is inside, use containers, Jade or the Anvil Hammer overlay

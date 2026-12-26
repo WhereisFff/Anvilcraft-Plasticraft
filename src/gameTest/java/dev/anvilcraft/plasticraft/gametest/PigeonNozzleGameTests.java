@@ -5,12 +5,15 @@ import dev.anvilcraft.pigeonplus.block.entity.NozzleExhaustBlockEntity;
 import dev.anvilcraft.pigeonplus.init.AddonBlocks;
 import dev.anvilcraft.pigeonplus.init.AddonFluids;
 import dev.anvilcraft.pigeonplus.util.NozzleExhaustUtil;
+import dev.anvilcraft.pigeonplus.util.StasisTimeFreezeManager;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
@@ -31,11 +34,7 @@ public final class PigeonNozzleGameTests {
         var level = helper.getLevel();
         helper.runAfterDelay(20 - level.getGameTime() % 20, () -> {
             BlockPos center = helper.absolutePos(new BlockPos(4, 4, 4));
-            var block = ModBlocks.LARGE_CAULDRON.get();
-            var state = block.getStateDefinition().getPossibleStates().stream().filter(block::isMainPart).findFirst().orElseThrow();
-            level.setBlockAndUpdate(center, state);
-            block.setPlacedBy(level, center, state, null, ItemStack.EMPTY);
-            var pot = (LargeCauldronBlockEntity) level.getBlockEntity(center);
+            var pot = placePot(helper, center);
             var fuel = PlasticraftFluids.HIGH_HEAT_FUEL.get();
             var oxygen = AddonFluids.LIQUID_OXYGEN.get();
             var fluids = pot.getFluids();
@@ -44,11 +43,8 @@ public final class PigeonNozzleGameTests {
             helper.assertTrue(pot.isIgnited() && !NozzleExhaustUtil.hasAnyPropellant(pot), "敞口锅误触发混合燃烧");
 
             BlockPos pos = center.east(NozzleExhaustUtil.NOZZLE_MAIN_OFFSET_Y);
-            var nozzle = AddonBlocks.NOZZLE.get();
-            var nozzleState = nozzle.getStateDefinition().getPossibleStates().stream().filter(nozzle::isMainPart)
-                .findFirst().orElseThrow().setValue(NozzleBlock.FACING, Direction.EAST);
-            level.setBlockAndUpdate(pos, nozzleState);
-            nozzle.setPlacedBy(level, pos, nozzleState, null, ItemStack.EMPTY);
+            placeNozzle(helper, pos);
+            var nozzleState = level.getBlockState(pos);
             var exhaust = (NozzleExhaustBlockEntity) level.getBlockEntity(pos);
             NozzleExhaustBlockEntity.tick(level, pos, nozzleState, exhaust);
             helper.assertTrue(exhaust.isExhaustStarting() && exhaust.getActivePropellant() == NozzleExhaustUtil.JetPropellant.HYDROGEN,
@@ -69,5 +65,45 @@ public final class PigeonNozzleGameTests {
                 helper.succeed();
             });
         });
+    }
+
+    @GameTest(timeoutTicks = 110)
+    @EmptyTemplate("16x9x9")
+    @TestHolder(description = "单支高热燃料喷管在五秒内将静滞铁砧加速到满级比较器信号所需的速度")
+    static void highHeatNozzleAcceleratesAnvil(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos center = helper.absolutePos(new BlockPos(4, 4, 4));
+        var pot = placePot(helper, center);
+        pot.getFluids().setFluids(List.of(new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 6000),
+            new FluidStack(AddonFluids.LIQUID_OXYGEN.get(), 4000)));
+        placeNozzle(helper, center.east(NozzleExhaustUtil.NOZZLE_MAIN_OFFSET_Y));
+        pot.setIgnited(true);
+        BlockPos target = NozzleExhaustUtil.getJetOutletPos(center, Direction.EAST).east();
+        var anvil = FallingBlockEntity.fall(level, target, Blocks.ANVIL.defaultBlockState());
+        helper.assertTrue(StasisTimeFreezeManager.tryFreeze(anvil, target.below(), level.getGameTime()), "未能锁定铁砧");
+        helper.runAfterDelay(100, () -> {
+            var info = StasisTimeFreezeManager.getInfo(anvil, level.getGameTime());
+            StasisTimeFreezeManager.release(level, anvil.getUUID(), false);
+            helper.assertTrue(info.speed() > 256, "单喷管五秒累计速度不足，实际为 " + info.speed());
+            helper.succeed();
+        });
+    }
+
+    private static LargeCauldronBlockEntity placePot(ExtendedGameTestHelper helper, BlockPos center) {
+        var level = helper.getLevel();
+        var block = ModBlocks.LARGE_CAULDRON.get();
+        var state = block.getStateDefinition().getPossibleStates().stream().filter(block::isMainPart).findFirst().orElseThrow();
+        level.setBlockAndUpdate(center, state);
+        block.setPlacedBy(level, center, state, null, ItemStack.EMPTY);
+        return (LargeCauldronBlockEntity) level.getBlockEntity(center);
+    }
+
+    private static void placeNozzle(ExtendedGameTestHelper helper, BlockPos pos) {
+        var level = helper.getLevel();
+        var nozzle = AddonBlocks.NOZZLE.get();
+        var nozzleState = nozzle.getStateDefinition().getPossibleStates().stream().filter(nozzle::isMainPart)
+            .findFirst().orElseThrow().setValue(NozzleBlock.FACING, Direction.EAST);
+        level.setBlockAndUpdate(pos, nozzleState);
+        nozzle.setPlacedBy(level, pos, nozzleState, null, ItemStack.EMPTY);
     }
 }

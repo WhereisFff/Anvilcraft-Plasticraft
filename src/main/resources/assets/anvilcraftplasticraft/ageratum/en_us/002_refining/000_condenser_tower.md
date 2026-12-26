@@ -36,7 +36,7 @@ A tower stack supports up to five contiguous layers. Crude-oil separation uses t
 
 You can build a four-block-tall tungsten tube flush against the bottom of a Large Cauldron. Enclose all four sides of each layer and both normal and enhanced jets will heat all four layers, with no gap needed.
 
-Fit a PigeonPlus nozzle to a large cauldron and ignite high-heat fuel with liquid oxygen. The white hydrogen plume uses 800 mB of fuel and 500 mB of oxygen every 20 ticks.
+Fit a PigeonPlus nozzle to a large cauldron and ignite high-heat fuel with liquid oxygen. The white hydrogen plume uses 800 mB of fuel and 500 mB of oxygen every 20 ticks. Hold a falling anvil in stasis at the center of the jet. One nozzle adds 3 m/gt each tick, reaching 300 m/gt in five seconds from rest.
 
 Each ordinary jet vaporizes 5 mB per tick and each enhanced jet vaporizes 50 mB per tick. The entire tower shares one 50 mB per tick inlet. Above that rate, backpressure keeps the excess liquid in the cauldron while the jets keep running.
 
