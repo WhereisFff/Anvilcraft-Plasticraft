@@ -1751,7 +1751,17 @@ public final class MoldingProductGameTests {
         source = InventoryWindowSession.open(player, player.inventoryMenu.containerId, pocket.index);
         validateCrateRequest(player, source);
         check(!TerminalSessions.findTerminal(player, id).isEmpty(), "口袋板条箱未参与随身终端查找");
+        long preview = TerminalSessions.open(player, id);
+        validateCrateRequest(player, preview);
+        check(!new StorageServerStub.StorageAccessValidator().validate(
+            new ServerPayloadContext(player.connection, AnvilcraftPlasticraft.of("crate_test")),
+            null, new Object[]{player.getUUID(), preview, false, false, List.of(opened.copy())}
+        ), "终端预览允许把来源板条箱用作自身合成材料");
         player.getAttribute(ModAttributes.POCKET_COUNT).setBaseValue(0);
+        check(!new StorageServerStub.StorageAccessValidator().validate(
+            new ServerPayloadContext(player.connection, AnvilcraftPlasticraft.of("crate_test")),
+            null, new Object[]{player.getUUID(), preview}
+        ), "口袋停用后仍能访问预览来源");
         check(MoldedPlasticCrateAccess.resolve(player, source) == null && TerminalSessions.findTerminal(player, id).isEmpty(),
             "停用的口袋仍允许访问板条箱");
         helper.succeed();
@@ -1821,6 +1831,17 @@ public final class MoldingProductGameTests {
         ItemUtil.insertItemReturnRemaining(second.getItems(), iron.copyWithCount(4), false, null);
         StorageServerStub.restockHand(player, iron, 0);
         check(inventory.getItem(0).getCount() == 7, "没有普通终端时未从两只板条箱补齐手持物品");
+        source = InventoryWindowSession.open(player, 0, 10);
+        validateCrateRequest(player, source);
+        StorageServerStub.craftingClear(playerId, source, true);
+        int before = inventory.countItem(Items.IRON_INGOT);
+        validateCrateRequest(player, source);
+        var request = new StorageServerStub.RecipeCraftRequest(false, StorageServerStub.CraftDestination.CURSOR, 1,
+            List.of(iron), ItemStack.EMPTY, IntList.of(1), ItemStack.EMPTY);
+        check(StorageServerStub.craftingExecuteRecipe(playerId, source, request).changed()
+            && player.containerMenu.getCarried().is(Items.IRON_NUGGET) && inventory.countItem(Items.IRON_INGOT) == before,
+            "直接合成铁粒未优先从当前箱取用铁锭");
+        InventoryCrateAccess.close(player, source);
         helper.succeed();
     }
 

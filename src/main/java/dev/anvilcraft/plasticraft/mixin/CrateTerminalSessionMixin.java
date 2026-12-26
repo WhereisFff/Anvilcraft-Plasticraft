@@ -20,7 +20,8 @@ abstract class CrateTerminalSessionMixin {
             return original;
         }
         ItemStack cursor = player.containerMenu.getCarried();
-        return target.equals(CrateTerminals.id(cursor)) ? cursor : CrateTerminals.find(player, target);
+        ItemStack crate = target.equals(CrateTerminals.id(cursor)) ? cursor : CrateTerminals.find(player, target);
+        return CrateTerminals.storage(crate) == null ? ItemStack.EMPTY : crate;
     }
 
     @ModifyReturnValue(method = "targetStorage", at = @At("RETURN"))

@@ -255,18 +255,23 @@ public final class InventoryCrateAccess {
     /** 合成填充直接从玩家背包取材，不能把打开界面的箱体自身当作原料。 */
     public static boolean usesOpenCrate(ServerPlayer player, long source, Object[] args) {
         Session session = SESSIONS.get(player.inventoryMenu);
-        if (session == null || session.source() != source) {
-            return false;
+        if (session != null && session.source() == source) {
+            return usesCrate(session.view.getId(), args);
         }
+        return false;
+    }
+
+    public static boolean usesCrate(UUID id, Object[] args) {
         for (Object arg : args) {
-            if (arg instanceof ItemStack stack && session.matches(stack)) {
+            if (arg instanceof ItemStack stack && id.equals(CrateTerminals.id(stack))) {
                 return true;
             }
-            if (arg instanceof StorageServerStub.RecipeCraftRequest recipe && recipe.inputs().stream().anyMatch(session::matches)) {
+            if (arg instanceof StorageServerStub.RecipeCraftRequest recipe
+                && recipe.inputs().stream().anyMatch(stack -> id.equals(CrateTerminals.id(stack)))) {
                 return true;
             }
             if (arg instanceof List<?> inputs && !inputs.isEmpty() && inputs.getFirst() instanceof ItemStack
-                && inputs.stream().anyMatch(input -> input instanceof ItemStack stack && session.matches(stack))) {
+                && inputs.stream().anyMatch(input -> input instanceof ItemStack stack && id.equals(CrateTerminals.id(stack)))) {
                 return true;
             }
         }
