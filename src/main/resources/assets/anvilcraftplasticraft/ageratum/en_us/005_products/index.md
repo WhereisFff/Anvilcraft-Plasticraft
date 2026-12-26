@@ -30,6 +30,8 @@ Right-click a movable plastic entity with a <ref item="minecraft:lead"/> and wal
 
 Sneak and right-click with a Magnet or a Multitool in Magnet mode to magnetize a product. Faint red and blue marks appear on its corners. Repeat to demagnetize it.
 
+You can also carry products overhead while flying in Creative mode. An [upside-down cauldron](../001_resin/010_hardened_resin_cauldron.md) can hide you when you sneak on the ground.
+
 ## Unusual shapes
 
 Want a solid statue to hold items? Put <ref item="anvilcraft:multiphase_transcendium"/> in a resource slot and choose Crate or Tank. If the shape fails the type check, locking uses one alloy and bases storage on the outer dimensions. The machine's size limits still apply.

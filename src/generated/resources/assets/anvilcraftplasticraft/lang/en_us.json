@@ -515,6 +515,7 @@
   "tooltip.anvilcraftplasticraft.item.hardend_resin_anvil": "A hardened resin anvil that functions as a complete anvil",
   "tooltip.anvilcraftplasticraft.item.hardend_resin_anvil.shift": "Rename it for free; falling does not damage it\nAny actual bottom-face landing can process recipes, with no minimum drop\nMagnets can pull it when magnetized",
   "tooltip.anvilcraftplasticraft.item.hardend_resin_cauldron": "A portable resin cauldron that catalyzes plastic oil into elastic melt over a cold block",
+  "tooltip.anvilcraftplasticraft.item.hardend_resin_cauldron.shift": "Carry it upside down on your head and sneak on the ground to hide from mobs",
   "tooltip.anvilcraftplasticraft.item.heat_resistant_plastic": "Heat-resistant plastic that blocks lasers and is immune to fire and laser damage",
   "tooltip.anvilcraftplasticraft.item.heat_resistant_plastic.shift": "Molded anvils break targets above stonecutters with Smelting\nThe anvil behaves like an Ember Anvil when it lands\nIt blocks lasers without taking laser damage",
   "tooltip.anvilcraftplasticraft.item.heat_resistant_plastic_granule": "Solid heat-resistant plastic feedstock retaining its melt colour",

@@ -187,7 +187,12 @@ public abstract class AbstractPlasticEntityItem<E extends AbstractPlasticEntity>
 
     /** 允许尺寸不是完整立方体的制品约束放置朝向，确保实体包围盒和局部碰撞保持一致。 */
     protected PlasticEntityOrientation placementOrientation(BlockHitResult hit, @Nullable Player player) {
-        return PlasticEntityOrientation.forPlacement(hit, player);
+        PlasticEntityOrientation orientation = PlasticEntityOrientation.forPlacement(hit, player);
+        // 树脂铁砧的砧面长边沿局部 Z 轴，默认塑料铁砧沿 X 轴。让两者的长边平行于同一条命中边。
+        if (this instanceof ResinAnvilItem || this instanceof HardenedResinAnvilItem) {
+            return new PlasticEntityOrientation(orientation.attachmentFace(), orientation.quarterTurn() + 1);
+        }
+        return orientation;
     }
 
     /** 允许带姿态组件的制品在选择放置面后保留面内旋转。 */

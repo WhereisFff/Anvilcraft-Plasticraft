@@ -104,7 +104,7 @@ public final class PlasticraftModelData {
                 .scale(0.25F)
                 .end()
             .transform(ItemDisplayContext.GUI)
-                .rotation(30f, -135f, 0f)
+                .rotation(30f, -45f, 0f)
                 .scale(0.625F)
                 .end()
             .transform(ItemDisplayContext.FIXED)

@@ -71,6 +71,7 @@
   "tooltip.anvilcraftplasticraft.item.hardend_resin_anvil": "硬化的树脂铁砧，可作为完整的铁砧使用",
   "tooltip.anvilcraftplasticraft.item.hardend_resin_anvil.shift": "可免费重命名，下落不会损坏\n底面朝下真正落地即可加工，不限制下落高度\n磁化后可以被磁铁吸引",
   "tooltip.anvilcraftplasticraft.item.hardend_resin_cauldron": "轻便的树脂炼药锅，可在下方寒冷时将塑料油催化为弹性塑料熔体",
+  "tooltip.anvilcraftplasticraft.item.hardend_resin_cauldron.shift": "把锅倒扣在头上，落地后潜行就能躲进锅里，甩开追你的怪物",
   "tooltip.anvilcraftplasticraft.item.liquid_high_viscosity_resin_bucket": "粘性很大且不会挥发，看起来需要成千上万年才能凝固",
   "tooltip.anvilcraftplasticraft.item.liquid_high_viscosity_resin_bucket.shift": "右击实体选中后右击方块或其它实体，可以把两者粘在一起\n右击方块可以放下一团胶，碰到的实体会被粘住",
   "tooltip.anvilcraftplasticraft.item.condenser_tower": "可堆叠在大型炼药锅上方的 3x3x3 冷凝模块",

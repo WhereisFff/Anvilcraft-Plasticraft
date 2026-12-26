@@ -921,16 +921,10 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         ) * anvilBottom.getAxisDirection().getStep();
         if (openingGap < -PlasticEntityPhysics.FACE_EPSILON) return false;
 
-        VoxelShape localOpening = this.cauldronResinEntryOpening();
-        if (localOpening.isEmpty()) return false;
-        PlasticEntityGeometry entryGeometry = this.cauldronResinEntryGeometry();
-        VoxelShape relativeOpening = PlasticEntityCollisionShapes.rotate(
-            localOpening,
-            this.getOrientation(),
-            entryGeometry.rotationPivot()
-        );
-        Vec3 translation = this.position().subtract(entryGeometry.entityOrigin());
-        AABB opening = relativeOpening.move(translation.x, translation.y, translation.z).bounds();
+        AABB opening = this.worldOpening();
+        if (opening == null) {
+            return false;
+        }
         boolean foundLeadingComponent = false;
         for (AABB component : anvil.plasticraft$getCollisionBox().components()) {
             if (Math.abs(faceCoordinate(component, anvilBottom) - faceCoordinate(anvilBounds, anvilBottom))
@@ -941,6 +935,24 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
             if (!containsTangentially(opening, component, anvilBottom.getAxis())) return false;
         }
         return foundLeadingComponent;
+    }
+
+    boolean openingContains(AABB box) {
+        if (box.maxY > this.headContactY() + PlasticEntityPhysics.FACE_EPSILON) {
+            return false;
+        }
+        AABB opening = this.worldOpening();
+        return opening != null && containsTangentially(opening, box, Direction.Axis.Y);
+    }
+
+    private @Nullable AABB worldOpening() {
+        VoxelShape localOpening = this.cauldronResinEntryOpening();
+        if (localOpening.isEmpty()) {
+            return null;
+        }
+        PlasticEntityGeometry geometry = this.cauldronResinEntryGeometry();
+        VoxelShape opening = PlasticEntityCollisionShapes.rotate(localOpening, this.getOrientation(), geometry.rotationPivot());
+        return opening.bounds().move(this.position().subtract(geometry.entityOrigin()));
     }
 
     private static boolean containsTangentially(AABB outer, AABB inner, Direction.Axis normalAxis) {

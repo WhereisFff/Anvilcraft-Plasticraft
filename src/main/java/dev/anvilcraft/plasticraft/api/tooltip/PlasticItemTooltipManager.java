@@ -143,9 +143,10 @@ public final class PlasticItemTooltipManager {
                 Any actual bottom-face landing can process recipes, with no minimum drop
                 Magnets can pull it when magnetized"""
         );
-        registerNormal(
+        register(
             AnvilcraftPlasticraft.of("hardend_resin_cauldron"),
-            "A portable resin cauldron that catalyzes plastic oil into elastic melt over a cold block"
+            "A portable resin cauldron that catalyzes plastic oil into elastic melt over a cold block",
+            "Carry it upside down on your head and sneak on the ground to hide from mobs"
         );
         register(
             AnvilcraftPlasticraft.of("high_viscosity_resin_block"),

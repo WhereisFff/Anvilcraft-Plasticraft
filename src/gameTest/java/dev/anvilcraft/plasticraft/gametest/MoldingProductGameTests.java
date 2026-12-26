@@ -2354,7 +2354,7 @@ public final class MoldingProductGameTests {
      * 开顶锅模型：底板加四面等高侧壁，顶面留空，壁厚固定 1 px。
      * {@code min} 是外壁最小角，{@code interiorSize} 是内腔的水平边长。
      */
-    private static EditableMoldingModel cauldronModel(
+    static EditableMoldingModel cauldronModel(
         ResourceLocation type,
         int min,
         int interiorSize,

@@ -32,8 +32,10 @@ import dev.anvilcraft.plasticraft.inventory.HardenedResinAnvilMenu;
 import dev.anvilcraft.plasticraft.item.AbstractPlasticEntityItem;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
 import dev.anvilcraft.plasticraft.item.HighViscosityResinBlockItem;
+import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.ResinAnvilHammerItem;
+import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
@@ -199,67 +201,64 @@ public final class PlasticAnvilGameTests {
 
     @GameTest(timeoutTicks = 30)
     @EmptyTemplate("7x7x7")
-    @TestHolder(description = "The actual item path exposes all four in-plane directions on every clicked face")
+    @TestHolder(description = "两种树脂铁砧与默认塑料铁砧在六个面的四个方向上均按相同朝向预览和放置")
     static void itemPlacesOnAllSixFaces(ExtendedGameTestHelper helper) {
         BlockPos clicked = new BlockPos(3, 3, 3);
         helper.setBlock(clicked, Blocks.STONE);
         BlockPos absoluteClicked = helper.absolutePos(clicked);
+        ItemStack plastic = MoldedPlasticDemoItemStacks.product(PlasticMaterial.UNIVERSAL, MoldingProductTypes.ANVIL_ID)
+            .orElseThrow();
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         for (Direction face : Direction.values()) {
-            Vec3 faceCenter = absoluteClicked.getCenter()
-                .add(Vec3.atLowerCornerOf(face.getNormal()).scale(0.5D));
-            for (Direction longAxis : Direction.values()) {
-                if (longAxis.getAxis() == face.getAxis()) continue;
-                ItemStack stack = PlasticraftBlocks.HARDEND_RESIN_ANVIL.asStack();
-                Player player = helper.makeMockPlayer(GameType.SURVIVAL);
-                BlockHitResult hit = new BlockHitResult(
-                    faceCenter.add(Vec3.atLowerCornerOf(longAxis.getNormal()).scale(0.3D)),
-                    face,
-                    absoluteClicked,
-                    false
-                );
-                AbstractPlasticEntity candidate = ((AbstractPlasticEntityItem<?>) stack.getItem())
-                    .createPlacementEntity(helper.getLevel(), player, stack, hit);
-                if (candidate == null) {
-                    throw new GameTestAssertException("放置实体构造失败：" + face + " / " + longAxis);
+            Vec3 faceCenter = Vec3.atCenterOf(absoluteClicked).relative(face, 0.5);
+            for (Direction edge : Direction.values()) {
+                if (edge.getAxis() == face.getAxis()) {
+                    continue;
                 }
-                check(helper.getLevel().getEntity(candidate.getUUID()) == null && stack.getCount() == 1,
-                    "构造放置预览改变了世界或消耗了物品");
-                InteractionResult result = stack.useOn(new UseOnContext(
-                    helper.getLevel(),
-                    player,
-                    InteractionHand.MAIN_HAND,
-                    stack,
-                    hit
-                ));
-                check(result.consumesAction(), "item placement failed on " + face + " toward " + longAxis);
-
-                PlasticEntityOrientation expected = PlasticEntityOrientation.fromLongAxis(face, longAxis);
-                Vec3 expectedCenter = expected.collisionCenter(absoluteClicked.relative(face));
-                HardenedResinAnvilEntity placed = helper.getLevel()
-                    .getEntitiesOfClass(
-                        HardenedResinAnvilEntity.class,
-                        new AABB(expectedCenter, expectedCenter).inflate(0.6D)
-                    )
-                    .stream()
-                    .findFirst()
-                    .orElseThrow(() -> new GameTestAssertException(
-                        "item did not create an entity on " + face + " toward " + longAxis
-                    ));
-                check(placed.position().equals(candidate.position()) && placed.getOrientation().equals(candidate.getOrientation())
-                    && ItemStack.matches(placed.getDropStack(), candidate.getDropStack()),
-                    "实际放置与预览实体的位置、朝向或物品数据不一致");
-                check(placed.getOrientation().equals(expected), "item selected the wrong in-plane direction");
-                check(
-                    close(placed.getBoundingBox().getCenter(), expectedCenter),
-                    "collision box was offset on " + face + " toward " + longAxis
-                );
-                check(Math.abs(placed.getBbWidth() - 1.0F) <= EPSILON, "entity width changed on " + face);
-                check(Math.abs(placed.getBbHeight() - 1.0F) <= EPSILON, "entity height changed on " + face);
-                placed.discard();
-                player.discard();
+                BlockHitResult hit = new BlockHitResult(faceCenter.relative(edge, 0.3), face, absoluteClicked, false);
+                checkAnvilPlacement(helper, player, hit, edge, plastic.copy(), Direction.SOUTH);
+                checkAnvilPlacement(helper, player, hit, edge, PlasticraftBlocks.RESIN_ANVIL.asStack(), Direction.EAST);
+                checkAnvilPlacement(helper, player, hit, edge, PlasticraftBlocks.HARDEND_RESIN_ANVIL.asStack(), Direction.EAST);
             }
         }
+        player.discard();
         helper.succeed();
+    }
+
+    private static void checkAnvilPlacement(
+        ExtendedGameTestHelper helper, Player player, BlockHitResult hit, Direction edge, ItemStack stack, Direction front
+    ) {
+        Direction face = hit.getDirection();
+        String context = stack.getItem() + " / " + face + " / " + edge;
+        AbstractPlasticEntity candidate = ((AbstractPlasticEntityItem<?>) stack.getItem())
+            .createPlacementEntity(helper.getLevel(), player, stack, hit);
+        if (candidate == null) {
+            throw new GameTestAssertException("放置实体构造失败：" + context);
+        }
+        helper.assertTrue(helper.getLevel().getEntity(candidate.getUUID()) == null && stack.getCount() == 1,
+            "构造放置预览改变了世界或消耗了物品：" + context);
+        UseOnContext use = new UseOnContext(helper.getLevel(), player, InteractionHand.MAIN_HAND, stack, hit);
+        InteractionResult result = stack.useOn(use);
+        helper.assertTrue(result.consumesAction(), "铁砧放置失败：" + context);
+
+        Vec3 expectedCenter = Vec3.atCenterOf(hit.getBlockPos().relative(face));
+        AbstractPlasticEntity placed = helper.getLevel()
+            .getEntitiesOfClass(AbstractPlasticEntity.class, new AABB(expectedCenter, expectedCenter).inflate(0.6))
+            .stream().filter(entity -> entity.getType() == candidate.getType()).findFirst()
+            .orElseThrow(() -> new GameTestAssertException("未生成铁砧实体：" + context));
+        helper.assertTrue(placed.position().equals(candidate.position()) && placed.getOrientation().equals(candidate.getOrientation())
+            && ItemStack.matches(placed.getDropStack(), candidate.getDropStack()),
+            "实际放置与预览实体的位置、朝向或物品数据不一致：" + context);
+        VoxelShape shape = placed.plasticraft$getCollisionShape();
+        Direction.Axis across = PlasticEntityOrientation.fromLongAxis(face, edge).orthogonalAxis().getAxis();
+        helper.assertTrue(shape.max(across) - shape.min(across) > shape.max(edge.getAxis()) - shape.min(edge.getAxis()),
+            "铁砧长边应平行于命中的边：" + context);
+        helper.assertTrue(placed.getOrientation().attachmentFace() == face && placed.getOrientation().worldDirection(front) == edge,
+            "铁砧正面未朝向命中的边：" + context);
+        helper.assertTrue(close(placed.getBoundingBox().getCenter(), expectedCenter), "铁砧碰撞箱偏移：" + context);
+        helper.assertTrue(Math.abs(placed.getBbWidth() - 1) <= EPSILON, "铁砧宽度改变：" + context);
+        helper.assertTrue(Math.abs(placed.getBbHeight() - 1) <= EPSILON, "铁砧高度改变：" + context);
+        placed.discard();
     }
 
     @GameTest(timeoutTicks = 40)

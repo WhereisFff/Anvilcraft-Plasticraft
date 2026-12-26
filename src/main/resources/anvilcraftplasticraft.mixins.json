@@ -79,7 +79,8 @@
     "ButtonOffhandMixin",
     "ButtonItemRegistrationMixin",
     "BottleCapBlockMixin",
-    "BottleCapPhysicsMixin"
+    "BottleCapPhysicsMixin",
+    "WardenTargetMixin"
   ],
   "client": [
     "FloatingContainerMixin",

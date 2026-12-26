@@ -26,6 +26,8 @@ import java.util.UUID;
 /** 可移动塑料实体共用的重力、支撑、承载和侧推几何逻辑。 */
 public final class PlasticEntityPhysics {
     public static final double SUPPORT_PROBE_DEPTH = 0.05D;
+    // 平底制品没有向下伸出的锅沿，允许已托起的制品在一次普通潜行的高度差内自然落回。
+    public static final double HEAD_CARRY_GAP = 0.3;
     public static final double FACE_EPSILON = 1.0E-5D;
     public static final double SIDE_PUSH_QUERY_DISTANCE = 0.20D;
     public static final double SIDE_CONTACT_DISTANCE = 1.0E-3D;
