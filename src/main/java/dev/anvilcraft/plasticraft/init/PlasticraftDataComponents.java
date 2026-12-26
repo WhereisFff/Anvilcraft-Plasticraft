@@ -5,6 +5,7 @@ import dev.anvilcraft.plasticraft.button.ButtonCap;
 import dev.anvilcraft.plasticraft.button.MountedButtonBlock;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronContents;
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
+import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
@@ -56,6 +57,11 @@ public final class PlasticraftDataComponents {
     public static final Supplier<DataComponentType<ItemStackTemplate>> PLASTIC_BUTTON_CAP = COMPONENTS.register(
         "plastic_button_cap", () -> DataComponentType.<ItemStackTemplate>builder()
             .persistent(ItemStackTemplate.CODEC).networkSynchronized(ItemStackTemplate.STREAM_CODEC).build()
+    );
+
+    public static final Supplier<DataComponentType<PlasticEntityOrientation>> PLACEMENT_ORIENTATION = COMPONENTS.register(
+        "placement_orientation", () -> DataComponentType.<PlasticEntityOrientation>builder()
+            .persistent(PlasticEntityOrientation.CODEC).networkSynchronized(PlasticEntityOrientation.STREAM_CODEC).build()
     );
 
     public static final Supplier<DataComponentType<MoldedPlasticData>> MOLDED_PLASTIC = COMPONENTS.register(
