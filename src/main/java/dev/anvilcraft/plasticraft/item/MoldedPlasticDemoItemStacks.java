@@ -11,6 +11,7 @@ import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
+import dev.anvilcraft.plasticraft.molding.type.MoldingSeat;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
@@ -32,6 +33,7 @@ public final class MoldedPlasticDemoItemStacks {
         new DemoDefinition("anvil.json", MoldingProductTypes.ANVIL_ID),
         new DemoDefinition("cauldron.json", MoldingProductTypes.CAULDRON_ID),
         new DemoDefinition("bracket.json", MoldingProductTypes.TRAY_ID),
+        new DemoDefinition(MoldingProductTypes.SEAT_ID, MoldingSeat::defaultModel),
         new DemoDefinition(MoldingProductTypes.BOTTLE_CAP_ID, MoldingBottleCap::defaultModel)
     );
     // 大型塑料炼药锅只能由玩家自制大开口模型升级得到，故不列入创造栏演示制品
@@ -42,6 +44,7 @@ public final class MoldedPlasticDemoItemStacks {
         MoldingProductTypes.ANVIL_ID,
         MoldingProductTypes.CAULDRON_ID,
         MoldingProductTypes.TRAY_ID,
+        MoldingProductTypes.SEAT_ID,
         MoldingProductTypes.BOTTLE_CAP_ID
     );
 

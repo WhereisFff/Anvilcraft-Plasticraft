@@ -4,7 +4,7 @@ navigation:
   icon: "anvilcraftplasticraft:universal_plastic"
 ---
 
-Plastic Melt left to cool becomes a block; sent through [Plastic Molding](../004_molding/index.md) it becomes a crate, tank, cauldron, anvil, tray, or bottle cap. All five materials share molding and placement rules, with Elastic Plastic also bouncing on collision. Material differences are collected in [Material Comparison](000_material_comparison.md)
+Plastic Melt left to cool becomes a block. Sent through [Plastic Molding](../004_molding/index.md) it becomes a crate, tank, cauldron, anvil, tray, seat, or bottle cap. All five materials share molding and placement rules, with Elastic Plastic also bouncing on collision. Material differences are collected in [Material Comparison](000_material_comparison.md)
 
 ## Reading order
 

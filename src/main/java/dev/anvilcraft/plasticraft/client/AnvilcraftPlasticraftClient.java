@@ -50,6 +50,7 @@ import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.item.PlasticraftCreativeTabState;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.dubhe.anvilcraft.api.tooltip.HudTooltipManager;
+import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.minecraft.resources.Identifier;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
@@ -198,6 +199,7 @@ public final class AnvilcraftPlasticraftClient {
         event.registerEntityRenderer(PlasticraftEntities.HEAT_RESISTANT_PLASTIC.get(), UniversalPlasticEntityRenderer::new);
         event.registerEntityRenderer(PlasticraftEntities.CLEAR_PLASTIC.get(), UniversalPlasticEntityRenderer::new);
         event.registerEntityRenderer(PlasticraftEntities.ELASTIC_PLASTIC.get(), UniversalPlasticEntityRenderer::new);
+        event.registerEntityRenderer(PlasticraftEntities.BONDED_SEAT.get(), NoopRenderer::new);
         event.registerBlockEntityRenderer(
             PlasticraftBlockEntities.PLASTIC_3D_PRINTING_COMPONENT.get(),
             Plastic3DPrintingComponentRenderer::new
