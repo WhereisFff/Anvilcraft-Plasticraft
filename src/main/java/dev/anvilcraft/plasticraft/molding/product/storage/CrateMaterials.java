@@ -6,11 +6,11 @@ import org.jspecify.annotations.Nullable;
 import java.util.List;
 import java.util.UUID;
 
-/** 合成可额外取用随身材料，仓储的展示、写入、解锁和合成网格仍归当前箱。 */
+/** 展示和取料可合并链接仓储，写入、解锁和合成网格仍归当前箱。 */
 public interface CrateMaterials {
     UUID plasticraft$primaryId();
 
-    void plasticraft$materials(List<BaseStorage<?>> sources);
+    void plasticraft$materials(List<BaseStorage<?>> sources, boolean crafting);
 
     @Nullable MoldedPlasticCrateStorage plasticraft$current();
 

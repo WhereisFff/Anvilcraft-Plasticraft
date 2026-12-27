@@ -1,7 +1,7 @@
 package dev.anvilcraft.plasticraft.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
-import dev.anvilcraft.plasticraft.molding.product.storage.InventoryCrateAccess;
+import dev.anvilcraft.plasticraft.molding.product.storage.CrateTerminals;
 import dev.dubhe.anvilcraft.event.PlayerBalanceHandler;
 import dev.dubhe.anvilcraft.item.TerminalItem;
 import net.minecraft.world.entity.player.Player;
@@ -17,7 +17,7 @@ abstract class CrateBalanceProviderMixin {
             return original;
         }
         for (ItemStack stack : TerminalItem.carriedItems(player)) {
-            if (InventoryCrateAccess.isCrate(stack)) {
+            if (CrateTerminals.id(stack) != null) {
                 return stack;
             }
         }

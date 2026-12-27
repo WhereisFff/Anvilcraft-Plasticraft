@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.anvilcraft.lib.v2.util.UnlimitedItemStack;
+import dev.dubhe.anvilcraft.item.TerminalItem;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.fluids.FluidStack;
@@ -14,11 +15,12 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-/** 保存支架元件和流体快照，完整拾取的炼药锅另带独立的槽位内容。 */
+/** 保存终端槽、支架元件和流体快照，完整拾取的炼药锅另带独立的槽位内容。 */
 public record MoldedPlasticContents(
     List<StoredItem> items,
     List<FluidStack> fluids,
-    List<MoldedTrayComponentPlacement> trayComponents
+    List<MoldedTrayComponentPlacement> trayComponents,
+    ItemStack terminal
 ) {
     public static final int MAX_STORED_FLUIDS = 1024;
     public static final MoldedPlasticContents EMPTY = new MoldedPlasticContents(List.of(), List.of());
@@ -39,7 +41,8 @@ public record MoldedPlasticContents(
         TRAY_COMPONENTS_CODEC.optionalFieldOf("tray_components", List.of())
             .forGetter(MoldedPlasticContents::trayComponents),
         MoldedTrayComponent.CODEC.optionalFieldOf("tray_component")
-            .forGetter(MoldedPlasticContents::legacyTrayComponent)
+            .forGetter(MoldedPlasticContents::legacyTrayComponent),
+        ItemStack.CODEC.optionalFieldOf("terminal", ItemStack.EMPTY).forGetter(MoldedPlasticContents::terminal)
     ).apply(instance, MoldedPlasticContents::decodePersistent));
 
     public MoldedPlasticContents(List<StoredItem> items, List<FluidStack> fluids) {
@@ -60,7 +63,15 @@ public record MoldedPlasticContents(
         );
     }
 
+    public MoldedPlasticContents(List<StoredItem> items, List<FluidStack> fluids, List<MoldedTrayComponentPlacement> trayComponents) {
+        this(items, fluids, trayComponents, ItemStack.EMPTY);
+    }
+
     public MoldedPlasticContents {
+        if (!terminal.isEmpty() && (terminal.getCount() != 1 || !(terminal.getItem() instanceof TerminalItem))) {
+            throw new IllegalArgumentException("Invalid crate terminal");
+        }
+        terminal = terminal.copy();
         Objects.requireNonNull(items, "items");
         Objects.requireNonNull(fluids, "fluids");
         Objects.requireNonNull(trayComponents, "trayComponents");
@@ -102,14 +113,28 @@ public record MoldedPlasticContents(
         return this.fluids.stream().map(FluidStack::copy).toList();
     }
 
+    @Override
+    public ItemStack terminal() {
+        return this.terminal.copy();
+    }
+
+    public boolean hasTerminal() {
+        return !this.terminal.isEmpty();
+    }
+
+    public MoldedPlasticContents withTerminal(ItemStack stack) {
+        return new MoldedPlasticContents(this.items, this.fluids, this.trayComponents, stack);
+    }
+
     public boolean isEmpty() {
-        return this.items.isEmpty() && this.fluids.isEmpty() && this.trayComponents.isEmpty();
+        return this.items.isEmpty() && this.fluids.isEmpty() && this.trayComponents.isEmpty() && !this.hasTerminal();
     }
 
     @Override
     public boolean equals(Object other) {
         if (this == other) return true;
         if (!(other instanceof MoldedPlasticContents that)
+            || !ItemStack.matches(this.terminal, that.terminal)
             || this.items.size() != that.items.size()
             || this.fluids.size() != that.fluids.size()
             || !this.trayComponents.equals(that.trayComponents)) return false;
@@ -127,7 +152,7 @@ public record MoldedPlasticContents(
 
     @Override
     public int hashCode() {
-        int result = 1;
+        int result = this.hasTerminal() ? Objects.hash(this.terminal.getItem(), this.terminal.getComponentsPatch()) : 1;
         for (StoredItem item : this.items) {
             result = 31 * result + item.slot;
             result = 31 * result + Objects.hash(item.stack.typeHolder().unwrapKey().orElse(null), item.stack.getCount(), item.stack.getComponentsPatch());
@@ -142,7 +167,7 @@ public record MoldedPlasticContents(
     public MoldedPlasticContents renderView() {
         return this.items.isEmpty()
             ? this
-            : new MoldedPlasticContents(List.of(), this.fluids, this.trayComponents);
+            : new MoldedPlasticContents(List.of(), this.fluids, this.trayComponents, this.terminal);
     }
 
     public boolean hasInlineStorage() {
@@ -157,10 +182,11 @@ public record MoldedPlasticContents(
         List<StoredItem> items,
         List<FluidStack> fluids,
         List<MoldedTrayComponentPlacement> trayComponents,
-        Optional<MoldedTrayComponent> legacyTrayComponent
+        Optional<MoldedTrayComponent> legacyTrayComponent,
+        ItemStack terminal
     ) {
         if (!trayComponents.isEmpty() || legacyTrayComponent.isEmpty()) {
-            return new MoldedPlasticContents(items, fluids, trayComponents);
+            return new MoldedPlasticContents(items, fluids, trayComponents, terminal);
         }
         return new MoldedPlasticContents(items, fluids, legacyTrayComponent);
     }
@@ -208,6 +234,7 @@ public record MoldedPlasticContents(
         for (MoldedTrayComponentPlacement placement : contents.trayComponents) {
             MoldedTrayComponentPlacement.STREAM_CODEC.encode(buffer, placement);
         }
+        ItemStack.OPTIONAL_STREAM_CODEC.encode(buffer, contents.terminal);
     }
 
     public static MoldedPlasticContents decode(RegistryFriendlyByteBuf buffer) {
@@ -226,7 +253,7 @@ public record MoldedPlasticContents(
         for (int index = 0; index < trayComponentCount; index++) {
             trayComponents.add(MoldedTrayComponentPlacement.STREAM_CODEC.decode(buffer));
         }
-        return new MoldedPlasticContents(items, fluids, trayComponents);
+        return new MoldedPlasticContents(items, fluids, trayComponents, ItemStack.OPTIONAL_STREAM_CODEC.decode(buffer));
     }
 
     private static int boundedCount(RegistryFriendlyByteBuf buffer, int maximum, String name) {

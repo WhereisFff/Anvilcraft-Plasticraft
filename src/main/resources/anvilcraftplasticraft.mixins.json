@@ -78,6 +78,7 @@
     "CrateCraftingTargetMixin",
     "CrateMaterialsMixin",
     "CrateBalanceProviderMixin",
+    "CrateRecipeTerminalMixin",
     "CrateTerminalBalanceMixin",
     "CrateTerminalSessionMixin",
     "PlayerEdgeCollisionMixin",

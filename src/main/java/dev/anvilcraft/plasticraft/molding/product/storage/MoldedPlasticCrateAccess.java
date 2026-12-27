@@ -16,6 +16,7 @@ import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -99,6 +100,14 @@ public final class MoldedPlasticCrateAccess {
             return null;
         }
         return new Source(entity, session.storageId());
+    }
+
+    public static ItemStack terminal(ServerPlayer player, long source) {
+        Session session = SESSIONS.get(player.getUUID());
+        if (session != null && session.source == source && resolve(player, source) instanceof Source placed) {
+            return placed.entity.getMoldedData().orElseThrow().contents().terminal();
+        }
+        return InventoryCrateAccess.terminal(player, source);
     }
 
     public static List<CrateBlockEntity> nearby(Level level, CrateBlockEntity current) {

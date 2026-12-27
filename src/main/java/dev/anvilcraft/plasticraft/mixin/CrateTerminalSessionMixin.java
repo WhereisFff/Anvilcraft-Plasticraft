@@ -26,6 +26,6 @@ abstract class CrateTerminalSessionMixin {
 
     @ModifyReturnValue(method = "targetStorage", at = @At("RETURN"))
     private static @Nullable BaseStorage<?> plasticraft$storage(@Nullable BaseStorage<?> original, ServerPlayer player, ItemStack stack) {
-        return original == null ? CrateTerminals.storage(stack) : original;
+        return original == null && CrateTerminals.id(stack) != null ? CrateTerminals.storage(stack) : original;
     }
 }

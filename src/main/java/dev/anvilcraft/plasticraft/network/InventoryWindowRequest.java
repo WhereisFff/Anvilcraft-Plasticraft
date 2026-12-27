@@ -40,7 +40,7 @@ public record InventoryWindowRequest(int request, int menu, int slot, Optional<U
         if (player instanceof ServerPlayer serverPlayer) {
             var host = serverPlayer.containerMenu;
             if (host.containerId != this.menu || this.slot < 0 || this.slot >= host.slots.size()
-                || !this.storage.equals(Optional.ofNullable(CrateTerminals.id(host.getSlot(this.slot).getItem())))) {
+                || !this.storage.equals(Optional.ofNullable(CrateTerminals.crateId(host.getSlot(this.slot).getItem())))) {
                 PacketDistributor.sendToPlayer(serverPlayer, new InventoryWindowResponse(this.request, 0, this.cursor));
                 return;
             }

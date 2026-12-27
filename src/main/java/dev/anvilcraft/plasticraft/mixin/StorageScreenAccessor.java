@@ -1,6 +1,7 @@
 package dev.anvilcraft.plasticraft.mixin;
 
 import dev.dubhe.anvilcraft.client.gui.screen.StorageScreen;
+import it.unimi.dsi.fastutil.ints.IntList;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
@@ -11,6 +12,15 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 public interface StorageScreenAccessor {
     @Accessor("interactionPending")
     boolean plasticraft$interactionPending();
+
+    @Accessor("order")
+    IntList plasticraft$order();
+
+    @Accessor("displayOrder")
+    IntList plasticraft$displayOrder();
+
+    @Invoker("reorder")
+    void plasticraft$reorder();
 
     @Invoker("isBulkActionDown")
     boolean plasticraft$bulkActionDown();
