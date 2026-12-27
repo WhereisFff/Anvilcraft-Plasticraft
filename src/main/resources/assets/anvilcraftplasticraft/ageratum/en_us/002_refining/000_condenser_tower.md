@@ -7,6 +7,8 @@ items:
   - anvilcraftplasticraft:high_heat_fuel_bucket
   - anvilcraftplasticraft:plastic_oil_bucket
   - anvilcraftplasticraft:crude_oil_acid_bucket
+  - minecraft:lapis_ore
+  - minecraft:deepslate_lapis_ore
 ---
 
 # Condenser Tower
@@ -36,7 +38,7 @@ A tower stack supports up to five contiguous layers. Crude-oil separation uses t
 
 You can build a four-block-tall tungsten tube flush against the bottom of a Large Cauldron. Enclose all four sides of each layer and both normal and enhanced jets will heat all four layers, with no gap needed.
 
-Each ordinary jet vaporizes 5 mB per tick and each enhanced jet vaporizes 50 mB per tick. The entire tower shares one 50 mB per tick inlet. Above that rate, backpressure keeps the excess liquid in the cauldron while the jets keep running.
+An ordinary jet vaporizes 5 mB per tick and an enhanced jet vaporizes 50 mB per tick. The inlet accepts the combined flow. With two enhanced jets heating experience fluid, the first layer condenses 50 mB per tick and the other 50 mB escapes through the open top.
 
 High-heat fuel and plastic oil each condense back into the same volume of liquid on the first layer. That layer condenses up to 50 mB per tick in total. Each tower module stores multiple liquids in a shared 64 B tank and multiple vapors in a separate 64 B buffer. Pipes can extract a specific liquid.
 
@@ -76,9 +78,35 @@ The first layer handles these two jobs on the side:
 | 50mB gaseous water | 50mB water |
 | 50mB gaseous experience | 50mB experience fluid |
 
-Gaseous experience nobody caught drifts out, and players or employed adult villagers within three blocks horizontally and three blocks above an open outlet can absorb it. Without a tower, every open Large Cauldron outlet emits it; with a tower, only the highest layer's open center outlet does, so standing underneath the tower gets you nothing. You gain 1 experience point per 10mB, while a villager advances from novice to master after absorbing 64B; multiple targets split the gas equally
+## Vapor environments
 
-Escaping water vapor helpfully extinguishes flames, campfires, candles, and burning entities in the same area. Crude-oil vapor does the opposite: it gathers into a temporary cloud that can be ignited
+Vapor spreads in a cube centered one block above the Large Cauldron. If the center is blocked, the nearest open outlet becomes the center. A Condenser Tower vents excess vapor only above the top module. Capping the tower stores the excess. Reopening the top releases any vapor left after condensation.
+
+| Escaping vapor | Coverage |
+| ---: | ---: |
+| Below 5 mB/t | None |
+| 5 mB/t | 3×3×3 |
+| 10 mB/t | 5×5×5 |
+| 20 mB/t | 7×7×7 |
+| 40 mB/t | 9×9×9 |
+| 80 mB/t | 11×11×11 |
+
+Each further doubling adds one block of radius. Effects are uniform throughout the cloud and do not consume vapor. Clouds of the same type merge. Where different clouds overlap, the faster source wins. Ties favor steam, then oil vapor, then experience vapor.
+
+- Pale blue steam puts out fires, campfires, candles and burning entities.
+- Amber vapor comes from crude oil, plastic oil or high-heat fuel. Flint and steel, fire charges and dropped fire starters can ignite it. Fire spreads faster, explosions have twice the power and plasma jets can rise 50% higher, from four tube layers to six by default.
+- Yellow-green experience vapor multiplies each XP gain by a random factor between 1 and 2, most often 1.5. Employed adult villagers gain experience steadily, reaching master from novice in about 64 seconds.
+
+## Lapis Lazuli Ore
+
+Drop one blue Universal Plastic Granule onto stone or deepslate and let an anvil fall on it. The granule becomes embedded in the block. This first step works in ordinary air.
+
+Place a lit Corrupted Beacon directly beneath the work in progress. Cover the workpiece with experience vapor and drop the anvil again to time warp it. Stone yields Lapis Lazuli Ore and deepslate yields Deepslate Lapis Lazuli Ore. Two ordinary jets heating experience fluid in an open cauldron can reach a workpiece two blocks to the side and one block above the outlet.
+
+<row halign="center">
+<recipe id="anvilcraftplasticraft:procedural_process/lapis_ore"/>
+<recipe id="anvilcraftplasticraft:procedural_process/deepslate_lapis_ore"/>
+</row>
 
 ## Vapor backpressure
 

@@ -1,11 +1,13 @@
 package dev.anvilcraft.plasticraft.integration.jei;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
-import dev.anvilcraft.plasticraft.recipe.CondenserGas;
+import dev.anvilcraft.plasticraft.recipe.GasEnvironment;
 import mezz.jei.api.gui.ITickTimer;
+import mezz.jei.api.gui.builder.ITooltipBuilder;
 import mezz.jei.api.gui.drawable.IDrawable;
 import mezz.jei.api.helpers.IGuiHelper;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
 final class VaporDrawableSet {
@@ -26,15 +28,26 @@ final class VaporDrawableSet {
     }
 
     void draw(GuiGraphicsExtractor graphics, Identifier gas, int x, int y) {
-        Identifier canonical = CondenserGas.canonicalize(gas);
-        IDrawable[] frames = this.water;
-        if (CondenserGas.GASEOUS_OIL.equals(canonical) || CondenserGas.GASEOUS_HIGH_HEAT_FUEL.equals(canonical)
-            || CondenserGas.GASEOUS_PLASTIC_OIL.equals(canonical)) {
-            frames = this.oil;
-        } else if (CondenserGas.GASEOUS_EXPERIENCE.equals(canonical)) {
-            frames = this.experience;
-        }
+        IDrawable[] frames = switch (GasEnvironment.of(gas)) {
+            case OIL -> this.oil;
+            case EXPERIENCE -> this.experience;
+            case WATER -> this.water;
+            case null -> this.water;
+        };
         frames[this.frameTimer.getValue()].draw(graphics, x, y);
+    }
+
+    static void addEnvironment(ITooltipBuilder tooltip, Identifier gas) {
+        var environment = GasEnvironment.of(gas);
+        if (environment == null) {
+            return;
+        }
+        tooltip.add(Component.translatable(switch (environment) {
+            case WATER -> "jei.anvilcraftplasticraft.environment.water";
+            case OIL -> "jei.anvilcraftplasticraft.environment.oil";
+            case EXPERIENCE -> "jei.anvilcraftplasticraft.environment.experience";
+        }));
+        tooltip.add(Component.translatable("jei.anvilcraftplasticraft.environment.range"));
     }
 
     private static IDrawable[] createFrames(IGuiHelper helper, String texture) {

@@ -9,10 +9,13 @@ import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
+import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
+import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.recipe.CondenserGas;
 import dev.anvilcraft.plasticraft.recipe.CondenserTowerProcess;
 import dev.anvilcraft.plasticraft.recipe.EnhancedPlasmaJets;
 import dev.anvilcraft.plasticraft.recipe.EscapingVaporEffects;
+import dev.anvilcraft.plasticraft.recipe.GasEnvironment;
 import dev.anvilcraft.plasticraft.vapor.IVaporConsumer;
 import dev.anvilcraft.plasticraft.vapor.LargeCauldronVaporHost;
 import dev.anvilcraft.plasticraft.vapor.VaporAction;
@@ -27,6 +30,7 @@ import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.PlasmaJetsBlockEntity;
 import dev.dubhe.anvilcraft.block.fluid.PipeBlock;
 import dev.dubhe.anvilcraft.block.state.Cube3x3PartHalf;
+import dev.dubhe.anvilcraft.block.workstation.CorruptedBeaconBlock;
 import dev.dubhe.anvilcraft.event.giantanvil.GiantAnvilLandingEventListener;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.init.block.ModFluids;
@@ -43,15 +47,19 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.npc.villager.VillagerProfession;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.ServerExplosion;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
@@ -60,6 +68,7 @@ import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.Half;
+import net.minecraft.world.ticks.LevelChunkTicks;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -120,8 +129,8 @@ public final class CondenserTowerGameTests {
         );
         check(cauldron.getTopFluid().getAmount() == 995,
             "a full open condenser incorrectly stopped crude-oil vaporization");
-        check(tower.getGasAmount() == TOWER_CAPACITY,
-            "a full open condenser accepted vapor beyond its capacity");
+        check(tower.getGasAmount() == 0 && GasEnvironment.OIL.contains(helper.getLevel(), tower.getBlockPos().above(2)),
+            "塔顶开放后余气未从出口排出");
 
         CondenserTowerProcess.tickLargeCauldron(
             (ServerLevel) helper.getLevel(),
@@ -129,8 +138,8 @@ public final class CondenserTowerGameTests {
         );
         check(cauldron.getTopFluid().getAmount() == 990,
             "a full open condenser incorrectly stopped crude-oil vaporization");
-        check(tower.getGasAmount() == TOWER_CAPACITY,
-            "a full open condenser accepted vapor beyond its capacity");
+        check(tower.getGasAmount() == 0 && GasEnvironment.OIL.contains(helper.getLevel(), tower.getBlockPos().above(2)),
+            "塔顶开放后余气未从出口排出");
         helper.succeed();
     }
 
@@ -249,6 +258,7 @@ public final class CondenserTowerGameTests {
         BlockPos base = new BlockPos(5, 2, 5);
         var pot = placeLargeCauldron(helper, base);
         var tower = placeTower(helper, helper.absolutePos(base).above(3));
+        helper.getLevel().setBlockAndUpdate(tower.getBlockPos().above(2), Blocks.STONE.defaultBlockState());
         pot.getFluids().setFluids(List.of(new FluidStack(PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get(), 50)));
         BlockPos jet = pot.getBlockPos().below(2);
         setJet(helper.getLevel(), jet);
@@ -290,6 +300,7 @@ public final class CondenserTowerGameTests {
         var base = new BlockPos(5, 2, 5);
         var pot = placeLargeCauldron(helper, base);
         var tower = placeTower(helper, helper.absolutePos(base).above(3));
+        helper.getLevel().setBlockAndUpdate(tower.getBlockPos().above(2), Blocks.STONE.defaultBlockState());
         var full = new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), LargeCauldronFluidHandler.tankCapacity());
         var resin = new FluidStack(PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get(), 50);
         pot.getFluids().setFluids(List.of(full.copyWithAmount(full.getAmount() - 4), resin));
@@ -309,8 +320,8 @@ public final class CondenserTowerGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate("11x16x11")
-    @TestHolder(description = "多条强化喷流共用塔底入口，首层分开储存两种冷凝液，原油精华在锅内还原")
-    static void refinedFluidsShareInlet(ExtendedGameTestHelper helper) {
+    @TestHolder(description = "多条强化喷流的余气从塔顶排出，首层分开储存两种冷凝液，原油精华在锅内还原")
+    static void refinedFluidsVentAboveLastTower(ExtendedGameTestHelper helper) {
         var level = helper.getLevel();
         var base = new BlockPos(5, 2, 5);
         var pot = placeLargeCauldron(helper, base);
@@ -325,12 +336,15 @@ public final class CondenserTowerGameTests {
             EnhancedPlasmaJets.setEnhanced((PlasmaJetsBlockEntity) level.getBlockEntity(pos), true);
         }
         CondenserTowerProcess.tickLargeCauldron(level, pot);
-        helper.assertTrue(pot.getTopFluid().getAmount() == 75 && first.getStoredFluid().is(fuel)
-            && first.getStoredFluid().getAmount() == 50 && second.getStoredFluids().isEmpty(), "多喷流超量气化或燃料未在第一层回收");
+        helper.assertTrue(pot.getTopFluid().getAmount() == 25 && first.getStoredFluid().is(fuel)
+            && first.getStoredFluid().getAmount() == 50 && second.getStoredFluids().isEmpty(), "强化喷流未按总速率气化或首层冷凝量错误");
+        var outlet = second.getBlockPos().above(2);
+        helper.assertTrue(first.getGasAmount() == 0 && GasEnvironment.OIL.contains(level, outlet.offset(4, 4, 4))
+            && !GasEnvironment.OIL.contains(level, outlet.east(5)), "高热燃料蒸汽未按实际余量在最高塔口形成油汽");
         var context = new VaporizationContext(level, new LargeCauldronVaporHost(pot));
         var vapor = new VaporStack(CondenserGas.GASEOUS_PLASTIC_OIL, 50);
         helper.assertTrue(CondenserTowerProcess.receiveVapor(first, vapor, VaporAction.SIMULATE, context) == 0,
-            "切换蒸汽后重复获得进气额度");
+            "切换蒸汽后重复获得首层冷凝额度");
         level.removeBlock(jet, false);
         level.removeBlock(jet.east(), false);
         helper.runAfterDelay(1, () -> {
@@ -364,8 +378,8 @@ public final class CondenserTowerGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate("11x20x11")
-    @TestHolder(description = "塔底总进气受限时多条强化喷流持续工作，三层油气仍按原比例分离")
-    static void excessJetsPressurizeInlet(ExtendedGameTestHelper helper) {
+    @TestHolder(description = "多条强化喷流的原油按三层额度分离，全部余气从塔顶排出")
+    static void excessOilEscapesAfterFractionation(ExtendedGameTestHelper helper) {
         var level = helper.getLevel();
         var base = new BlockPos(5, 2, 5);
         var pot = placeLargeCauldron(helper, base);
@@ -380,18 +394,23 @@ public final class CondenserTowerGameTests {
         }
         pot.getFluids().setFluids(List.of(new FluidStack(ModFluids.OIL.get(), 1000)));
         CondenserTowerProcess.tickLargeCauldron(level, pot);
-        CondenserTowerProcess.tickLargeCauldron(level, pot);
-        helper.assertTrue(pot.getTopFluid().getAmount() == 950 && CondenserTowerProcess.countJetsBelow(level, pot.getBlockPos()) == 3,
-            "超出进气上限的原油被消耗或喷流被熄灭");
+        helper.assertTrue(pot.getTopFluid().getAmount() == 850 && CondenserTowerProcess.countJetsBelow(level, pot.getBlockPos()) == 3,
+            "三条强化喷流未按总量气化原油");
         helper.assertTrue(first.getStoredFluid().getAmount() == 10 && second.getStoredFluid().getAmount() == 30
-            && third.getStoredFluid().getAmount() == 10, "进气限速后油气分馏比例错误");
+            && third.getStoredFluid().getAmount() == 10, "三层油气分馏比例错误");
+        helper.assertTrue(GasEnvironment.OIL.contains(level, third.getBlockPos().above(2).east(5))
+            && !GasEnvironment.OIL.contains(level, third.getBlockPos().above(2).east(6)), "分馏后 100 mB 余气的范围错误");
+        level.setBlockAndUpdate(third.getBlockPos().above(2), Blocks.STONE.defaultBlockState());
+        CondenserTowerProcess.tickLargeCauldron(level, pot);
+        helper.assertTrue(pot.getTopFluid().getAmount() == 700 && first.getGasAmount() == 30
+            && second.getGasAmount() == 90 && third.getGasAmount() == 30, "本刻冷凝额度耗尽后，封顶塔未按分馏比例缓存全部余气");
         helper.succeed();
     }
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate("11x12x11")
-    @TestHolder(description = "开放单层塔将逸散油气计入总流量，切换到普通喷流后能回收少量塑料油")
-    static void ventedOilUsesIntakeCapacity(ExtendedGameTestHelper helper) {
+    @TestHolder(description = "单层塔按实际余量形成油汽，普通喷流能回收少量塑料油")
+    static void ventedOilUsesRemainingRate(ExtendedGameTestHelper helper) {
         var level = helper.getLevel();
         var base = new BlockPos(5, 2, 5);
         var pot = placeLargeCauldron(helper, base);
@@ -401,9 +420,9 @@ public final class CondenserTowerGameTests {
         EnhancedPlasmaJets.setEnhanced((PlasmaJetsBlockEntity) level.getBlockEntity(jet), true);
         pot.getFluids().setFluids(List.of(new FluidStack(ModFluids.OIL.get(), 1000)));
         CondenserTowerProcess.tickLargeCauldron(level, pot);
-        CondenserTowerProcess.tickLargeCauldron(level, pot);
-        helper.assertTrue(pot.getTopFluid().getAmount() == 950 && tower.getStoredFluid().getAmount() == 10,
-            "逸散的 40 mB 油气没有占用入口额度");
+        helper.assertTrue(pot.getTopFluid().getAmount() == 950 && tower.getStoredFluid().getAmount() == 10
+            && tower.getGasAmount() == 0 && GasEnvironment.OIL.contains(level, tower.getBlockPos().above(2).east(4)),
+            "单层分馏后未排出 40 mB 油汽");
         level.removeBlock(jet, false);
         helper.runAfterDelay(1, () -> {
             setJet(level, jet);
@@ -424,6 +443,7 @@ public final class CondenserTowerGameTests {
         var base = new BlockPos(5, 2, 5);
         var pot = placeLargeCauldron(helper, base);
         var tower = placeTower(helper, helper.absolutePos(base).above(3));
+        level.setBlockAndUpdate(tower.getBlockPos().above(2), Blocks.STONE.defaultBlockState());
         tower.collectGas(CondenserGas.GASEOUS_PLASTIC_OIL, 30);
         tower.collectGas(CondenserGas.GASEOUS_HIGH_HEAT_FUEL, 40);
         CondenserTowerProcess.tickLargeCauldron(level, pot);
@@ -491,9 +511,8 @@ public final class CondenserTowerGameTests {
         check(first.getStoredFluid().is(PlasticraftFluids.HIGH_HEAT_FUEL.get())
                 && first.getStoredFluid().getAmount() == 10,
             "the first tower did not condense its 10 mB share");
-        check(second.getGasAmount() == TOWER_CAPACITY
-                && second.getStoredFluid().getAmount() == TOWER_CAPACITY,
-            "the full middle tower changed while bypassing vapor");
+        check(second.getGasAmount() == 0 && second.getStoredFluid().getAmount() == TOWER_CAPACITY,
+            "开口塔中层未排空余气或丢失已有冷凝液");
         check(third.getStoredFluid().is(PlasticraftFluids.CRUDE_OIL_ACID.get())
                 && third.getStoredFluid().getAmount() == 10,
             "vapor did not bypass the full middle tower and reach the third layer");
@@ -555,8 +574,8 @@ public final class CondenserTowerGameTests {
                 new VaporStack(Identifier.fromNamespaceAndPath("test", "custom_vapor"), 250),
                 VaporAction.SIMULATE,
                 new VaporizationContext((ServerLevel) helper.getLevel(), new LargeCauldronVaporHost(cauldron))
-            ) == 50,
-            "模拟输入自定义蒸汽时未遵守塔底进气上限");
+            ) == 250,
+            "封顶塔未接受全部自定义蒸汽");
         check(first.getGasAmount() == 0, "simulating vapor input changed the tower gas buffer");
         check(PlasticraftTestData.fluids(first.getFluidHandler()).getTankCapacity(0) == TOWER_CAPACITY,
             "tower tank capacity is not 64 buckets");
@@ -624,125 +643,219 @@ public final class CondenserTowerGameTests {
     }
 
     @GameTest(timeoutTicks = 20)
-    @EmptyTemplate("11x12x11")
-    @TestHolder(description = "Open experience vapor gives players twice the liquid yield without spawning orbs")
-    static void openExperienceVaporFeedsPlayerWithoutOrbs(ExtendedGameTestHelper helper) {
-        BlockPos base = new BlockPos(5, 2, 5);
-        LargeCauldronBlockEntity cauldron = placeLargeCauldron(helper, base);
-        setJet(helper.getLevel(), cauldron.getBlockPos().below(2));
-        IFluidHandler.of(cauldron.getFluids()).fill(
-            new FluidStack(ModFluids.EXP_FLUID.get(), 20),
-            IFluidHandler.FluidAction.EXECUTE
-        );
-        VaporizationContext context = new VaporizationContext((ServerLevel) helper.getLevel(), new LargeCauldronVaporHost(cauldron));
-        Player player = addMockPlayer(helper, context.outletPos());
-
-        for (int tick = 0; tick < 2; tick++) {
-            CondenserTowerProcess.tickLargeCauldron(
-                (ServerLevel) helper.getLevel(),
-                cauldron
-            );
-            check(cauldron.getTopFluid().getAmount() == 20 - (tick + 1) * 5,
-                "experience fluid was not vaporized at 5 mB per tick");
+    @EmptyTemplate("13x14x13")
+    @TestHolder(description = "经验环境只放大实际获取的经验，同类范围合并且不改变扣除量")
+    static void experienceAmplifiesGains(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var pot = placeLargeCauldron(helper, new BlockPos(4, 2, 6));
+        var context = new VaporizationContext(level, new LargeCauldronVaporHost(pot));
+        var other = placeLargeCauldron(helper, new BlockPos(8, 2, 6));
+        var player = addMockPlayer(helper, context.outletPos().east(2));
+        var outside = addMockPlayer(helper, context.outletPos().north(3));
+        pot.getFluids().setFluids(List.of(new FluidStack(ModFluids.EXP_FLUID.get(), 10)));
+        setJet(level, pot.getBlockPos().below(2));
+        setJet(level, pot.getBlockPos().below(2).east());
+        CondenserTowerProcess.tickLargeCauldron(level, pot);
+        check(pot.getTopFluid().isEmpty() && player.totalExperience == 0, "蒸发经验液直接给玩家增加了经验");
+        var overlap = new VaporizationContext(level, new LargeCauldronVaporHost(other));
+        release(overlap, CondenserGas.GASEOUS_EXPERIENCE, 10);
+        int smallest = Integer.MAX_VALUE;
+        int largest = 0;
+        for (int i = 0; i < 32; i++) {
+            int before = player.totalExperience;
+            player.giveExperiencePoints(4);
+            int gain = player.totalExperience - before;
+            check(gain >= 4 && gain <= 8, "同类重叠区域的经验增幅超出一至两倍");
+            smallest = Math.min(smallest, gain);
+            largest = Math.max(largest, gain);
         }
-        check(player.totalExperience == 1,
-            "10 mB of gaseous experience did not grant exactly one player XP");
-        check(helper.getLevel().getEntitiesOfClass(
-            ExperienceOrb.class,
-            new AABB(cauldron.getBlockPos()).inflate(4.0D)
-        ).isEmpty(), "gaseous-experience vaporization spawned a world experience orb");
-        helper.succeed();
-    }
-
-    @GameTest(timeoutTicks = 20)
-    @EmptyTemplate("11x12x11")
-    @TestHolder(description = "Three entities each receive thirty-three millibuckets from a one-hundred-mB release")
-    static void experienceVaporRoundsEqualShares(ExtendedGameTestHelper helper) {
-        BlockPos base = new BlockPos(5, 2, 5);
-        LargeCauldronBlockEntity cauldron = placeLargeCauldron(helper, base);
-        VaporizationContext context = new VaporizationContext((ServerLevel) helper.getLevel(), new LargeCauldronVaporHost(cauldron));
-        Player first = addMockPlayer(helper, context.outletPos());
-        Player second = addMockPlayer(helper, context.outletPos());
-        Player third = addMockPlayer(helper, context.outletPos());
-
-        for (int release = 0; release < 3; release++) {
-            CondenserTowerProcess.absorbEscapingExperienceVapor(context, 100);
+        check(smallest < largest, "经验增幅没有随机变化");
+        int beforeSingles = player.totalExperience;
+        for (int i = 0; i < 64; i++) {
+            player.giveExperiencePoints(1);
         }
-        check(first.totalExperience == 9 && second.totalExperience == 9 && third.totalExperience == 9,
-            "three 100 mB releases were not rounded to 33 mB per entity and release");
+        int total = player.totalExperience;
+        check(total - beforeSingles > 64 && total - beforeSingles < 128, "单点经验没有按概率获得额外收益");
+        player.giveExperiencePoints(-7);
+        outside.giveExperiencePoints(8);
+        check(player.totalExperience == total - 7 && outside.totalExperience == 8, "扣除经验或范围外的经验受到了增幅");
+        int previous = player.experienceLevel;
+        boolean boosted = false;
+        for (int i = 0; i < 32; i++) {
+            player.giveExperienceLevels(8);
+            int granted = player.experienceLevel - previous;
+            check(granted >= 8 && granted <= 16, "直接获得的经验等级超出增幅范围");
+            boosted |= granted > 8;
+            player.giveExperienceLevels(-granted);
+            check(player.experienceLevel == previous, "扣除等级时重复增幅");
+        }
+        check(boosted, "经验环境未增幅直接授予的等级");
+        check(level.getEntitiesOfClass(ExperienceOrb.class, new AABB(pot.getBlockPos()).inflate(4)).isEmpty(),
+            "蒸发经验液生成了经验球");
         helper.succeed();
     }
 
     @GameTest(timeoutTicks = 20)
-    @EmptyTemplate("11x16x11")
-    @TestHolder(description = "A condenser prioritizes both buffers before exposing overflow near its top opening")
-    static void experienceCondenserPrioritizesBothBuffers(ExtendedGameTestHelper helper) {
-        BlockPos base = new BlockPos(5, 2, 5);
-        LargeCauldronBlockEntity cauldron = placeLargeCauldron(helper, base);
-        CondenserTowerBlockEntity tower = placeTower(helper, helper.absolutePos(base).above(3));
-
-        check(tower.collectGas(CondenserGas.GASEOUS_EXPERIENCE, 50) == 50,
-            "tower did not accept one 50 mB gaseous-experience condensation batch");
-        CondenserTowerProcess.tickLargeCauldron((ServerLevel) helper.getLevel(), cauldron);
-        check(tower.getStoredFluid().is(ModFluids.EXP_FLUID.get())
-                && tower.getStoredFluid().getAmount() == 50
-                && tower.getGasAmount() == 0,
-            "the tower did not condense 50 mB of gaseous experience at 1:1 efficiency");
-        check(tower.collect(new FluidStack(ModFluids.EXP_FLUID.get(), TOWER_CAPACITY - 50))
-                == TOWER_CAPACITY - 50,
-            "failed to fill the experience-fluid buffer");
-        check(tower.collectGas(CondenserGas.GASEOUS_EXPERIENCE, TOWER_CAPACITY - 5)
-                == TOWER_CAPACITY - 5,
-            "failed to prepare the gaseous-experience buffer");
-
-        VaporizationContext context = new VaporizationContext((ServerLevel) helper.getLevel(), new LargeCauldronVaporHost(cauldron));
-        Player lowerPlayer = addMockPlayer(helper, context.outletPos());
-        Player topPlayer = addMockPlayer(helper, tower.getBlockPos().above(5).east(3));
-        setJet(helper.getLevel(), cauldron.getBlockPos().below(2));
-        IFluidHandler.of(cauldron.getFluids()).fill(
-            new FluidStack(ModFluids.EXP_FLUID.get(), 10),
-            IFluidHandler.FluidAction.EXECUTE
-        );
-
-        CondenserTowerProcess.tickLargeCauldron((ServerLevel) helper.getLevel(), cauldron);
-        check(tower.getGasAmount() == TOWER_CAPACITY && topPlayer.totalExperience == 0,
-            "vapor escaped before the condenser gas buffer became full");
-        CondenserTowerProcess.tickLargeCauldron((ServerLevel) helper.getLevel(), cauldron);
-        IFluidHandler.of(cauldron.getFluids()).fill(
-            new FluidStack(ModFluids.EXP_FLUID.get(), 5),
-            IFluidHandler.FluidAction.EXECUTE
-        );
-        CondenserTowerProcess.tickLargeCauldron((ServerLevel) helper.getLevel(), cauldron);
-
-        check(topPlayer.totalExperience == 1,
-            "10 mB of overflow was not absorbed three blocks horizontally and above the top opening");
-        check(lowerPlayer.totalExperience == 0,
-            "a player at the covered cauldron opening absorbed vapor through the condenser");
-        check(tower.getStoredFluid().getAmount() == TOWER_CAPACITY
-                && tower.getGasAmount() == TOWER_CAPACITY,
-            "overflow changed one of the condenser's full 64 B buffers");
-        helper.succeed();
+    @EmptyTemplate("13x16x13")
+    @TestHolder(description = "封顶塔缓存超出冷凝额度的经验气体，开口后只在塔顶按剩余流量形成环境")
+    static void experienceCondenserVentsAtTop(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var base = new BlockPos(6, 2, 6);
+        var pot = placeLargeCauldron(helper, base);
+        var tower = placeTower(helper, helper.absolutePos(base).above(3));
+        var outlet = tower.getBlockPos().above(2);
+        level.setBlockAndUpdate(outlet, Blocks.STONE.defaultBlockState());
+        pot.getFluids().setFluids(List.of(new FluidStack(ModFluids.EXP_FLUID.get(), 100)));
+        var jet = pot.getBlockPos().below(2);
+        for (var pos : List.of(jet, jet.east())) {
+            setJet(level, pos);
+            EnhancedPlasmaJets.setEnhanced((PlasmaJetsBlockEntity) level.getBlockEntity(pos), true);
+        }
+        CondenserTowerProcess.tickLargeCauldron(level, pot);
+        check(pot.getTopFluid().isEmpty() && tower.getStoredFluid().getAmount() == 50 && tower.getGasAmount() == 50
+            && !GasEnvironment.EXPERIENCE.contains(level, outlet), "封顶塔未处理全部进气、缓存余气或错误形成环境");
+        level.removeBlock(outlet, false);
+        CondenserTowerProcess.tickLargeCauldron(level, pot);
+        check(tower.getGasAmount() == 0 && GasEnvironment.EXPERIENCE.contains(level, outlet.offset(4, 4, 4))
+            && !GasEnvironment.EXPERIENCE.contains(level, outlet.east(5))
+            && !GasEnvironment.EXPERIENCE.contains(level, pot.getBlockPos()), "塔顶排气中心或立方体范围错误");
+        helper.runAfterDelay(2, () -> {
+            check(!GasEnvironment.EXPERIENCE.contains(level, outlet), "停止排气后经验环境仍然生效");
+            helper.succeed();
+        });
     }
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate("11x12x11")
-    @TestHolder(description = "An employed villager reaches master after exactly sixty-four buckets of vapor")
-    static void villagerMastersAfterSixtyFourBucketsOfVapor(ExtendedGameTestHelper helper) {
-        BlockPos base = new BlockPos(5, 2, 5);
-        LargeCauldronBlockEntity cauldron = placeLargeCauldron(helper, base);
-        VaporizationContext context = new VaporizationContext((ServerLevel) helper.getLevel(), new LargeCauldronVaporHost(cauldron));
-        Villager villager = new Villager(EntityType.VILLAGER, helper.getLevel());
-        villager.setVillagerData(villager.getVillagerData().withProfession(helper.getLevel().registryAccess(), VillagerProfession.FARMER));
-        villager.snapTo(context.outletPos().getCenter());
-        check(helper.getLevel().addFreshEntity(villager), "failed to add the experience-absorbing villager");
-
-        CondenserTowerProcess.absorbEscapingExperienceVapor(context, 63_999);
-        check(villager.getVillagerData().level() == 4,
-            "the villager reached master before absorbing a full 64 B");
-        CondenserTowerProcess.absorbEscapingExperienceVapor(context, 1);
-        check(villager.getVillagerData().level() == 5 && villager.getVillagerXp() == 250,
-            "the villager did not reach master at exactly 64 B of gaseous experience");
+    @TestHolder(description = "职业村民在经验环境内可晋升大师，离开范围后停止获得经验")
+    static void experienceTrainsVillagers(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var pot = placeLargeCauldron(helper, new BlockPos(5, 2, 5));
+        var context = new VaporizationContext(level, new LargeCauldronVaporHost(pot));
+        Villager villager = new Villager(EntityType.VILLAGER, level);
+        villager.setVillagerData(villager.getVillagerData().withProfession(level.registryAccess(), VillagerProfession.FARMER)
+            .withLevel(4));
+        villager.setVillagerXp(249);
+        villager.snapTo(Vec3.atCenterOf(context.outletPos().east(2)));
+        check(level.addFreshEntity(villager), "未能放置职业村民");
+        release(context, CondenserGas.GASEOUS_EXPERIENCE, 5);
+        for (int i = 0; i < 8; i++) {
+            EscapingVaporEffects.tickEntity(villager);
+        }
+        check(villager.getVillagerXp() == 249, "范围外的村民获得了经验");
+        villager.snapTo(Vec3.atCenterOf(context.outletPos().above()));
+        for (int i = 0; i < 8; i++) {
+            EscapingVaporEffects.tickEntity(villager);
+        }
+        check(villager.getVillagerData().level() == 5 && villager.getVillagerXp() == 250, "职业村民未能晋升大师");
         helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("15x12x15")
+    @TestHolder(description = "蓝色通用塑料粒砸入石头或深板岩后，半成品仅在经验环境和点亮信标上完成时移")
+    static void lapisOreRequiresExperienceAtWip(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var pot = placeLargeCauldron(helper, new BlockPos(7, 2, 7));
+        var context = new VaporizationContext(level, new LargeCauldronVaporHost(pot));
+        var positions = List.of(context.outletPos().east(2), context.outletPos().west(2));
+        var bases = List.of(Blocks.STONE, Blocks.DEEPSLATE);
+        var results = List.of(Blocks.LAPIS_ORE, Blocks.DEEPSLATE_LAPIS_ORE);
+        var beacon = ModBlocks.CORRUPTED_BEACON.getDefaultState();
+        for (int i = 0; i < positions.size(); i++) {
+            var pos = positions.get(i);
+            level.setBlockAndUpdate(pos.below(), beacon.setValue(CorruptedBeaconBlock.LIT, true));
+            level.setBlockAndUpdate(pos, bases.get(i).defaultBlockState());
+            var stack = new ItemStack(PlasticraftItems.UNIVERSAL_PLASTIC_GRANULE.get());
+            PlasticMeltColor.set(stack, DyeColor.LIGHT_BLUE);
+            var item = new ItemEntity(level, pos.getX() + 0.5, pos.getY() + 1, pos.getZ() + 0.5, stack);
+            level.addFreshEntity(item);
+            impact(level, pos);
+            check(level.getBlockState(pos).is(bases.get(i)) && item.isAlive(), "浅蓝色塑料粒触发了青金石矿加工");
+            var blue = stack.copy();
+            PlasticMeltColor.set(blue, DyeColor.BLUE);
+            item.setItem(blue);
+            impact(level, pos);
+            check(level.getBlockState(pos).is(ModBlocks.WIP_BLOCK) && (!item.isAlive() || item.getItem().isEmpty()),
+                "没有经验环境时蓝色塑料粒未能嵌入 " + bases.get(i));
+            impact(level, pos);
+            check(level.getBlockState(pos).is(ModBlocks.WIP_BLOCK), "范围外的半成品发生了时移");
+        }
+        release(context, CondenserGas.GASEOUS_EXPERIENCE, 5);
+        impact(level, positions.getFirst());
+        check(level.getBlockState(positions.getFirst()).is(ModBlocks.WIP_BLOCK), "经验环境未覆盖半成品却完成了时移");
+        release(context, CondenserGas.GASEOUS_EXPERIENCE, 5);
+        for (int i = 0; i < positions.size(); i++) {
+            var pos = positions.get(i);
+            level.setBlockAndUpdate(pos.below(), beacon);
+            impact(level, pos);
+            check(level.getBlockState(pos).is(ModBlocks.WIP_BLOCK), "未点亮的腐化信标完成了时移");
+            level.setBlockAndUpdate(pos.below(), beacon.setValue(CorruptedBeaconBlock.LIT, true));
+            impact(level, pos);
+            check(level.getBlockState(pos).is(results.get(i)), "半成品时移未得到对应的青金石矿 " + bases.get(i));
+        }
+        helper.succeed();
+    }
+
+    private static void impact(ServerLevel level, BlockPos pos) {
+        var anvil = new FallingBlockEntity(EntityType.FALLING_BLOCK, level);
+        anvil.blockState = Blocks.ANVIL.defaultBlockState();
+        anvil.snapTo(Vec3.atBottomCenterOf(pos.above()));
+        NeoForge.EVENT_BUS.post(new AnvilEvent.OnLand(level, pos.above(), anvil, 2));
+    }
+
+    private static void release(VaporizationContext context, Identifier type, int amount) {
+        CondenserTowerProcess.releaseEscapingVapor(context, new VaporStack(type, amount), FluidStack.EMPTY);
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("15x12x15")
+    @TestHolder(description = "重叠环境只按局部最大逸散速度生效，油品再气化也能提高爆炸威力")
+    static void fasterVaporWinsAtExplosion(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var water = placeLargeCauldron(helper, new BlockPos(5, 2, 7));
+        var oil = placeLargeCauldron(helper, new BlockPos(9, 2, 7));
+        var steam = new VaporizationContext(level, new LargeCauldronVaporHost(water));
+        var fuel = new VaporizationContext(level, new LargeCauldronVaporHost(oil));
+        var overlap = steam.outletPos().east(2);
+        release(steam, CondenserGas.GASEOUS_WATER, 12);
+        release(fuel, CondenserGas.GASEOUS_PLASTIC_OIL, 4);
+        check(!GasEnvironment.OIL.contains(level, fuel.outletPos()), "低于首档的油汽形成了环境");
+        release(fuel, CondenserGas.GASEOUS_HIGH_HEAT_FUEL, 6);
+        check(GasEnvironment.WATER.contains(level, overlap) && blast(level, overlap) == 2
+            && blast(level, fuel.outletPos()) == 4, "较慢油汽覆盖了水汽或油汽范围内爆炸未增强");
+        release(fuel, CondenserGas.GASEOUS_OIL, 2);
+        check(GasEnvironment.WATER.contains(level, overlap) && blast(level, overlap) == 2, "流量相等时油汽覆盖了水汽");
+        release(fuel, CondenserGas.GASEOUS_OIL, 1);
+        check(GasEnvironment.OIL.contains(level, overlap) && blast(level, overlap) == 4
+            && blast(level, steam.outletPos()) == 2, "同档位流量变化后未按局部排气速度切换环境");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("13x12x13")
+    @TestHolder(description = "油汽内新点燃的火焰比范围外的火焰更早获得蔓延机会")
+    static void oilAcceleratesFire(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var pot = placeLargeCauldron(helper, new BlockPos(6, 2, 6));
+        var context = new VaporizationContext(level, new LargeCauldronVaporHost(pot));
+        release(context, CondenserGas.GASEOUS_OIL, 10);
+        long inside = nextFireTick(level, context.outletPos().east(2));
+        long outside = nextFireTick(level, context.outletPos().west(3));
+        check(inside > 0 && inside * 5 < outside, "油汽环境内的火焰未加快蔓延");
+        helper.succeed();
+    }
+
+    private static long nextFireTick(ServerLevel level, BlockPos pos) {
+        level.setBlockAndUpdate(pos.below(), Blocks.NETHERRACK.defaultBlockState());
+        level.setBlockAndUpdate(pos, Blocks.FIRE.defaultBlockState());
+        var ticks = (LevelChunkTicks<Block>) level.getChunkAt(pos).getBlockTicks();
+        return ticks.getAll().filter(tick -> tick.type() == Blocks.FIRE && tick.pos().equals(pos))
+            .findFirst().orElseThrow().triggerTick() - level.getGameTime();
+    }
+
+    private static float blast(ServerLevel level, BlockPos pos) {
+        return new ServerExplosion(level, null, null, null, Vec3.atCenterOf(pos), 2, false, Explosion.BlockInteraction.KEEP).radius();
     }
 
     @GameTest(timeoutTicks = 20)
@@ -777,18 +890,17 @@ public final class CondenserTowerGameTests {
 
         CondenserTowerProcess.releaseEscapingVapor(
             context,
-            new VaporStack(CondenserGas.GASEOUS_WATER, 10),
+            new VaporStack(CondenserGas.GASEOUS_WATER, 20),
             new FluidStack(Fluids.WATER, 1)
         );
 
-        check(helper.getLevel().getBlockState(firePos).isAir(),
-            "water vapor did not extinguish fire at the horizontal and vertical range boundary");
-        check(!helper.getLevel().getBlockState(campfirePos).getValue(CampfireBlock.LIT),
-            "water vapor did not extinguish a lit campfire in range");
-        check(!burningPlayer.isOnFire(), "water vapor did not extinguish a burning entity in range");
-        check(!EscapingVaporEffects.isOilVaporIgnited((ServerLevel) helper.getLevel(), cauldron.getBlockPos()),
-            "water vapor did not extinguish an ignited gaseous-oil cloud in range");
-        helper.succeed();
+        helper.runAfterDelay(1, () -> {
+            check(helper.getLevel().getBlockState(firePos).isAir(), "水汽未扑灭边界的火焰");
+            check(!helper.getLevel().getBlockState(campfirePos).getValue(CampfireBlock.LIT), "水汽未熄灭营火");
+            check(!burningPlayer.isOnFire(), "水汽未给范围内的实体灭火");
+            check(!EscapingVaporEffects.isOilVaporIgnited(helper.getLevel(), cauldron.getBlockPos()), "水汽未熄灭燃烧的油汽");
+            helper.succeed();
+        });
     }
 
     @GameTest(timeoutTicks = 20)

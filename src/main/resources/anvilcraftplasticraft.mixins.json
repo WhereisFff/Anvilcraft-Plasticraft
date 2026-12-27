@@ -61,6 +61,9 @@
     "PistonBaseBlockMixin",
     "PistonMovingBlockEntityMixin",
     "PistonStructureResolverMixin",
+    "FireBlockMixin",
+    "ServerExplosionMixin",
+    "ExplosionPacketMixin",
     "PlasmaJetsBlockEntityMixin",
     "PlasticEntityPickBlockMixin",
     "PlasticWorldChangeMixin",
@@ -78,6 +81,7 @@
     "CrateTerminalBalanceMixin",
     "CrateTerminalSessionMixin",
     "PlayerEdgeCollisionMixin",
+    "PlayerExperienceMixin",
     "ProjectileUtilMixin",
     "ServerGamePacketListenerMixin",
     "ServerLevelTrayRedstoneMixin",
@@ -87,6 +91,7 @@
     "WardenTargetMixin"
   ],
   "client": [
+    "WipBlockEntityRendererMixin",
     "PlasticOrientationItemModelMixin",
     "FloatingContainerMixin",
     "FloatingGraphicsAccessor",

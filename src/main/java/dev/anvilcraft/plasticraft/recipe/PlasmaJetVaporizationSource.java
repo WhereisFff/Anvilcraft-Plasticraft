@@ -147,13 +147,6 @@ public final class PlasmaJetVaporizationSource implements VaporizationSource {
         if (cauldron == null) {
             return;
         }
-        // 限流只让多余原料留在锅内，封顶且储存已满时才会熄灭喷流。
-        var consumer = VaporizationManager.findConsumer(context);
-        if (consumer != null && offer.output().amount() == consumer.intakeLimit(context)
-            && FluidStack.isSameFluidSameComponents(context.topFluid(), offer.input())
-            && CondenserTowerProcess.getVaporizationRateBelow(context.level(), context.cauldronPos()) > offer.input().getAmount()) {
-            CondenserTowerProcess.emitPressurizedVaporParticles(context.level(), cauldron, offer.input());
-        }
         Identifier vaporType = CondenserGas.canonicalize(offer.output().type());
         if (CondenserGas.GASEOUS_EXPERIENCE.equals(vaporType)) {
             CondenserTowerProcess.emitLargeCauldronExperienceVaporParticles(

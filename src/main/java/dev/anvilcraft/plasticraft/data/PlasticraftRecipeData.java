@@ -14,9 +14,11 @@ import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItemTags;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
+import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.recipe.CondenserGas;
 import dev.anvilcraft.plasticraft.recipe.CondenserRecipe;
+import dev.anvilcraft.plasticraft.recipe.ExperienceTimeWarpRecipe;
 import dev.anvilcraft.plasticraft.recipe.FluidFastCookingRecipe;
 import dev.anvilcraft.plasticraft.recipe.PlasmaJetBlastingRecipe;
 import dev.anvilcraft.plasticraft.recipe.PlasticMoldingChamberRecipe;
@@ -33,7 +35,9 @@ import dev.dubhe.anvilcraft.item.property.predicate.ItemSavedEntityPredicate;
 import dev.dubhe.anvilcraft.recipe.FluidMixingRecipe;
 import dev.dubhe.anvilcraft.recipe.anvil.builder.ExtendInWorldRecipeBuilder;
 import dev.dubhe.anvilcraft.recipe.anvil.outcome.ResentmentAmberOutcome;
+import dev.dubhe.anvilcraft.recipe.anvil.procedural.ProceduralProcessRecipeBuilder;
 import dev.dubhe.anvilcraft.recipe.anvil.wrap.FastCookingRecipe;
+import dev.dubhe.anvilcraft.recipe.anvil.wrap.ItemInjectRecipe;
 import dev.dubhe.anvilcraft.recipe.anvil.wrap.SolidLiquidRecipe;
 import dev.dubhe.anvilcraft.recipe.anvil.wrap.TimeWarpRecipe;
 import dev.dubhe.anvilcraft.recipe.multiblock.MultiblockConversionRecipe;
@@ -59,6 +63,7 @@ import net.minecraft.world.item.component.CustomModelData;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.ShapedRecipe;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -308,6 +313,8 @@ public final class PlasticraftRecipeData {
         generatePlasticMeltSolidLiquidRecipes(provider);
 
         generateResinTimeWarpRecipes(provider);
+        generateLapisOre(provider, Blocks.STONE, Blocks.LAPIS_ORE);
+        generateLapisOre(provider, Blocks.DEEPSLATE, Blocks.DEEPSLATE_LAPIS_ORE);
     }
 
     private static BlockStatePredicate.Builder condenserPipe(Direction.Axis axis) {
@@ -419,20 +426,19 @@ public final class PlasticraftRecipeData {
             .towerLevel(1)
             .save(provider, AnvilcraftPlasticraft.of("condenser/gaseous_high_heat_fuel_to_high_heat_fuel"));
 
-        // 冷凝配方：第一层把 50 mB 气态水还原为等量水。
+        // 开口塔不积攒余气，等体积还原允许普通喷流的少量蒸汽当刻冷凝。
         CondenserRecipe.builder()
             .gas(CondenserGas.GASEOUS_WATER)
-            .consume(50)
+            .consume(1)
             .fluid(Identifier.fromNamespaceAndPath("minecraft", "water"))
-            .produce(50)
+            .produce(1)
             .save(provider, AnvilcraftPlasticraft.of("condenser/gaseous_water_to_water"));
 
-        // 冷凝配方：第一层把 50 mB 气态经验还原为等量经验液。
         CondenserRecipe.builder()
             .gas(CondenserGas.GASEOUS_EXPERIENCE)
-            .consume(50)
+            .consume(1)
             .fluid(ModFluids.EXP_FLUID.getId())
-            .produce(50)
+            .produce(1)
             .save(provider, AnvilcraftPlasticraft.of("condenser/gaseous_experience_to_experience_fluid"));
 
         // 冷凝配方：冷凝塔第一层从气态原油中分离 10 mB 高热燃料。
@@ -613,6 +619,26 @@ public final class PlasticraftRecipeData {
                 .partial(LibDataComponentPredicates.NOT.get(), NotPredicate.of(ModDataComponentPredicates.SAVED_ENTITY.get(), ItemSavedEntityPredicate.any()))
                 .build())
             .build();
+    }
+
+    private static void generateLapisOre(RegistrumRecipeProvider provider, Block base, Block ore) {
+        String name = BuiltInRegistries.BLOCK.getKey(ore).getPath();
+        var granule = ItemIngredientPredicate.of(PlasticraftItems.UNIVERSAL_PLASTIC_GRANULE.get())
+            .hasComponents(DataComponentMatchers.Builder.components()
+                .exact(DataComponentExactPredicate.builder()
+                    .expect(DataComponents.CUSTOM_DATA, PlasticMeltColor.explicitColorData(DyeColor.BLUE))
+                    .build())
+                .build())
+            .build();
+        ProceduralProcessRecipeBuilder.of(base)
+            .addStep(ItemInjectRecipe.builder()
+                .inputBlock(base).requires(granule)
+                .resultBlock(ModBlocks.WIP_BLOCK).buildRecipe())
+            .addStep(ExperienceTimeWarpRecipe.forWip())
+            .result(ore)
+            .icon(new ItemStackTemplate(ore.asItem()))
+            .displayedModels(AnvilcraftPlasticraft.of("block/wip_display/" + name))
+            .save(provider, AnvilcraftPlasticraft.of("procedural_process/" + name));
     }
 
     private static void generateResinTimeWarpRecipes(RegistrumRecipeProvider provider) {

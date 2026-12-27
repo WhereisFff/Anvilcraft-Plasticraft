@@ -74,24 +74,16 @@ public class CondenserTowerBlockEntity extends BlockEntity implements IFluidReso
         }
 
         @Override
-        public int intakeLimit(VaporizationContext context) {
-            return remainingIntake(context.level().getGameTime());
-        }
-
-        @Override
         public boolean sealsOutlet(VaporizationContext context) {
             return CondenserTowerProcess.isTowerStackSealed(context);
         }
     };
     private final List<BlockPos> registeredInterfaces = new ArrayList<>();
     private final Map<Identifier, Integer> gases = new LinkedHashMap<>();
-    private long intakeTick = Long.MIN_VALUE;
-    private int intakeAmount;
     private long condensationTick = Long.MIN_VALUE;
     private int condensedAmount;
     private int gasAmount;
-    private long vaporRateTick = Long.MIN_VALUE;
-    private int vaporAcceptedThisTick;
+    private int fractionatedAmount;
 
     public CondenserTowerBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -154,46 +146,34 @@ public class CondenserTowerBlockEntity extends BlockEntity implements IFluidReso
         this.sendTankUpdate();
     }
 
-    public int remainingIntake(long time) {
-        return Math.max(0, CondenserTowerProcess.INLET_LIMIT - (intakeTick == time ? intakeAmount : 0));
+    public int remainingCondensation(long time, int layerLimit, int fractionLimit) {
+        int total = layerLimit - (condensationTick == time ? condensedAmount : 0);
+        int oil = fractionLimit - (condensationTick == time ? fractionatedAmount : 0);
+        return Math.min(total, oil);
     }
 
-    public void recordIntake(long time, int amount) {
-        int remaining = remainingIntake(time);
-        intakeAmount = CondenserTowerProcess.INLET_LIMIT - Math.max(0, remaining - amount);
-        intakeTick = time;
-    }
-
-    public int remainingCondensation(long time) {
-        return CondenserTowerProcess.INLET_LIMIT - (condensationTick == time ? condensedAmount : 0);
-    }
-
-    public void recordCondensation(long time, int amount) {
-        condensedAmount = (condensationTick == time ? condensedAmount : 0) + amount;
-        condensationTick = time;
+    public void recordCondensation(long time, int amount, boolean fractionating) {
+        if (condensationTick != time) {
+            condensedAmount = 0;
+            fractionatedAmount = 0;
+            condensationTick = time;
+        }
+        condensedAmount += amount;
+        if (fractionating) {
+            fractionatedAmount += amount;
+        }
     }
 
     public int collectGas(Identifier id, int amount) {
-        return receiveGas(id, amount, Integer.MAX_VALUE, 0, VaporAction.EXECUTE);
-    }
-
-    public int receiveGas(Identifier id, int amount, int rateLimit, long gameTime, VaporAction action) {
         CondenserTowerBlockEntity main = getMainPart();
-        int used = main.vaporRateTick == gameTime && rateLimit != Integer.MAX_VALUE ? main.vaporAcceptedThisTick : 0;
-        int accepted = Math.min(Math.min(amount, rateLimit - used), CAPACITY - main.gasAmount);
+        int accepted = Math.min(amount, CAPACITY - main.gasAmount);
         var key = CondenserGas.canonicalize(id);
         if (key == null || accepted <= 0) {
             return 0;
         }
-        if (action == VaporAction.EXECUTE) {
-            if (rateLimit != Integer.MAX_VALUE) {
-                main.vaporRateTick = gameTime;
-                main.vaporAcceptedThisTick = used + accepted;
-            }
-            main.gases.merge(key, accepted, Integer::sum);
-            main.gasAmount += accepted;
-            main.contentsChanged();
-        }
+        main.gases.merge(key, accepted, Integer::sum);
+        main.gasAmount += accepted;
+        main.contentsChanged();
         return accepted;
     }
 

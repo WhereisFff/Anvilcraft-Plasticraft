@@ -228,9 +228,36 @@ public final class EntityBondManager {
     /** 在同一次推动内对齐全部从实体，避免被直接推动的从实体延迟到下一 tick 才追上主实体。 */
     public static void synchronizeComponent(Entity member) {
         Entity leader = resolveLeader(member.level(), member);
-        if (leader == null || !leader.isAlive()) return;
-        for (Entity componentMember : component(member.level(), leader)) {
-            if (componentMember != leader) enforceFollower(componentMember, leader);
+        if (leader == null || !leader.isAlive()) {
+            return;
+        }
+        synchronizeFollowers(leader, false);
+    }
+
+    /** 托举位置在乘客刻之后确定，座位和乘客必须共用主件的插值区间。 */
+    public static void alignClientHeadLoad(AbstractPlasticEntity leader) {
+        alignPassengers(leader);
+        if (hasBonds(leader)) {
+            synchronizeFollowers(leader, true);
+        }
+    }
+
+    private static void synchronizeFollowers(Entity leader, boolean alignRiders) {
+        for (Entity member : component(leader.level(), leader)) {
+            if (member == leader) {
+                continue;
+            }
+            enforceFollower(member, leader);
+            if (alignRiders && member instanceof AbstractPlasticEntity seat) {
+                alignPassengers(seat);
+            }
+        }
+    }
+
+    private static void alignPassengers(AbstractPlasticEntity seat) {
+        for (Entity passenger : seat.getPassengers()) {
+            seat.positionRider(passenger);
+            alignClientInterpolation(passenger, seat, passenger.position().subtract(seat.position()));
         }
     }
 

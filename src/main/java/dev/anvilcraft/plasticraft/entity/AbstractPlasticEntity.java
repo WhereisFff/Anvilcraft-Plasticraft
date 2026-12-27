@@ -333,6 +333,24 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     }
 
     @Override
+    public void onSyncedDataUpdated(List<SynchedEntityData.DataValue<?>> updates) {
+        super.onSyncedDataUpdated(updates);
+        int id = this.entityData.get(HEAD_CARRIER);
+        if (id == 0 || !this.level().isClientSide() || this.isNoGravity()) {
+            return;
+        }
+        // 承载者和接触偏移分开同步。整批数据生效后，先结束接住前的下落插值，
+        // 否则空中接住的第一步横移会把旧高度误判为玩家已从制品下方飞出。
+        for (var update : updates) {
+            if (update.id() == HEAD_CARRIER.id() && this.level().getEntity(id) instanceof Player player
+                && player.isAlive() && !player.isSpectator()) {
+                this.startClientHeadCarry(player);
+                return;
+            }
+        }
+    }
+
+    @Override
     public final BlockState getBlockState() {
         return this.getDisplayState();
     }
@@ -791,52 +809,11 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
                 this.yOld = this.yo = this.clientCarrierMoveStartY;
                 this.zOld = this.zo = this.clientCarrierMoveStartZ;
             }
-            if (this.tickClientHeadCarry()) {
-                this.firstTick = false;
-                return;
+            if (this.entityData.get(HEAD_CARRIER) != 0 && !this.clientHeadReleased) {
+                ClientHeadCarry.defer(this);
+            } else {
+                this.tickClientSnapshot();
             }
-            boolean receivedSnapshot = this.clientSnapshotPending;
-            if (receivedSnapshot) {
-                if (this.clientCarrierPrediction.reconcile(this.clientPendingServerMovement)) {
-                    this.clientLastPredictionConfirmationGameTime = this.level().getGameTime();
-                }
-                this.clientPendingServerMovement = Vec3.ZERO;
-                this.clientSnapshotPending = false;
-            }
-            boolean predictionCleared = this.clearExpiredClientPrediction();
-            if (predictionCleared && this.clientSnapshotSteps == 0) {
-                this.clientSnapshotSteps = 1;
-            }
-            // 服务端确认量与本刻本地推动在同一处归并，避免包处理顺序让链尾实体重复前进。
-            if (this.clientServerPositionInitialized
-                && (receivedSnapshot || predictionCleared || this.clientSnapshotSteps > 0)) {
-                Vec3 snapshotPosition = new Vec3(
-                    this.clientServerX,
-                    this.clientServerY,
-                    this.clientServerZ
-                ).add(this.clientCarrierPrediction.pendingMovement());
-                if (this.clientSnapshotHardCorrection || this.shouldHardCorrectClientSnapshot(snapshotPosition)) {
-                    this.setPos(snapshotPosition);
-                    this.setRot(this.clientSnapshotYRot, this.clientSnapshotXRot);
-                    this.clientSnapshotSteps = 0;
-                    this.xOld = this.xo = this.getX();
-                    this.yOld = this.yo = this.getY();
-                    this.zOld = this.zo = this.getZ();
-                } else {
-                    int interpolationSteps = Math.max(1, this.clientSnapshotSteps);
-                    this.setPos(this.position().lerp(snapshotPosition, 1.0D / interpolationSteps));
-                    this.setRot(
-                        this.getYRot()
-                            + Mth.wrapDegrees(this.clientSnapshotYRot - this.getYRot()) / interpolationSteps,
-                        this.getXRot()
-                            + Mth.wrapDegrees(this.clientSnapshotXRot - this.getXRot()) / interpolationSteps
-                    );
-                    this.clientSnapshotSteps = interpolationSteps - 1;
-                }
-                this.clientSnapshotHardCorrection = false;
-            }
-            // 仅重建本地玩家碰撞预测所需的支撑关系，实体运动仍由服务端快照决定。
-            this.refreshClientSupportObservation();
             this.firstTick = false;
             return;
         }
@@ -854,6 +831,51 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
                 this.applyAnvilCraftRecipeDamage(damagePos);
             }
         }
+    }
+
+    private void tickClientSnapshot() {
+        boolean receivedSnapshot = this.clientSnapshotPending;
+        if (receivedSnapshot) {
+            if (this.clientCarrierPrediction.reconcile(this.clientPendingServerMovement)) {
+                this.clientLastPredictionConfirmationGameTime = this.level().getGameTime();
+            }
+            this.clientPendingServerMovement = Vec3.ZERO;
+            this.clientSnapshotPending = false;
+        }
+        boolean predictionCleared = this.clearExpiredClientPrediction();
+        if (predictionCleared && this.clientSnapshotSteps == 0) {
+            this.clientSnapshotSteps = 1;
+        }
+        // 服务端确认量与本刻本地推动在同一处归并，避免包处理顺序让链尾实体重复前进。
+        if (this.clientServerPositionInitialized
+            && (receivedSnapshot || predictionCleared || this.clientSnapshotSteps > 0)) {
+            Vec3 snapshotPosition = new Vec3(
+                this.clientServerX,
+                this.clientServerY,
+                this.clientServerZ
+            ).add(this.clientCarrierPrediction.pendingMovement());
+            if (this.clientSnapshotHardCorrection || this.shouldHardCorrectClientSnapshot(snapshotPosition)) {
+                this.setPos(snapshotPosition);
+                this.setRot(this.clientSnapshotYRot, this.clientSnapshotXRot);
+                this.clientSnapshotSteps = 0;
+                this.xOld = this.xo = this.getX();
+                this.yOld = this.yo = this.getY();
+                this.zOld = this.zo = this.getZ();
+            } else {
+                int interpolationSteps = Math.max(1, this.clientSnapshotSteps);
+                this.setPos(this.position().lerp(snapshotPosition, 1d / interpolationSteps));
+                this.setRot(
+                    this.getYRot()
+                        + Mth.wrapDegrees(this.clientSnapshotYRot - this.getYRot()) / interpolationSteps,
+                    this.getXRot()
+                        + Mth.wrapDegrees(this.clientSnapshotXRot - this.getXRot()) / interpolationSteps
+                );
+                this.clientSnapshotSteps = interpolationSteps - 1;
+            }
+            this.clientSnapshotHardCorrection = false;
+        }
+        // 仅重建本地玩家碰撞预测所需的支撑关系，实体运动仍由服务端快照决定。
+        this.refreshClientSupportObservation();
     }
 
     private void tickServerMovement() {
@@ -1256,7 +1278,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     }
 
     // 只在真实接触时记录支撑面偏移，斜面、凹面和实体外框的最低点可以相差很远。
-    private void observeHeadCarry(Player player, AbstractPlasticEntity contact) {
+    final void observeHeadCarry(Player player, AbstractPlasticEntity contact) {
         if (this.entityData.get(HEAD_CARRIER) == player.getId() || this.isNoGravity()) {
             return;
         }
@@ -1284,14 +1306,26 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         return this.getY() - this.entityData.get(HEAD_OFFSET).y();
     }
 
-    private boolean belowHeadLoad(double headY) {
+    private @Nullable AABB headLoadBounds() {
         int id = this.entityData.get(HEAD_FOLLOWER);
         Entity contact = id == 0 ? this : this.level().getEntity(id);
         if (contact == null || (contact != this && !EntityBondManager.areInSameComponent(this, contact))) {
-            return true;
+            return null;
         }
-        return headY < contact.getBoundingBox().minY - PlasticEntityPhysics.FACE_EPSILON
+        return contact.getBoundingBox();
+    }
+
+    private boolean belowHeadLoad(double headY) {
+        return this.belowHeadLoad(headY, this.headLoadBounds());
+    }
+
+    private boolean belowHeadLoad(double headY, @Nullable AABB bounds) {
+        return bounds == null || headY < bounds.minY - PlasticEntityPhysics.FACE_EPSILON
             && this.headContactY() - headY > PlasticEntityPhysics.HEAD_CARRY_GAP + PlasticEntityPhysics.FACE_EPSILON;
+    }
+
+    private static boolean overlapsHorizontally(AABB player, AABB load) {
+        return player.minX < load.maxX && player.maxX > load.minX && player.minZ < load.maxZ && player.maxZ > load.minZ;
     }
 
     /** 起身会直接改变碰撞箱高度，必须先抬起头顶制品，顶到天花板时保留原姿态。 */
@@ -1377,33 +1411,82 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         this.clearHeadMovement = null;
     }
 
+    private void startClientHeadCarry(Player player) {
+        Vector3fc offset = this.entityData.get(HEAD_OFFSET);
+        double height = player.getBoundingBox().maxY - player.getY() + offset.y();
+        double y = player.getY() + height;
+        // 确认可能晚到数刻，只重放本地玩家最后一步下降，不能把多刻缓降的累计落差当成一次俯冲。
+        if (player.isLocalPlayer() && this.clientServerPositionInitialized && player.yo > player.getY() && this.clientServerY > y) {
+            double startY = Math.min(player.yo + height, this.clientServerY);
+            AABB bounds = this.headLoadBounds();
+            AABB box = player.getBoundingBox().move(
+                this.getX() - this.clientServerX, this.getY() - startY, this.getZ() - this.clientServerZ
+            );
+            if (bounds != null && this.belowHeadLoad(box.maxY, bounds)) {
+                this.clientHeadReleased = !overlapsHorizontally(box, bounds);
+                return;
+            }
+            y = this.clientFallTo(startY, y);
+        }
+        this.yOld = player.yOld + height;
+        this.yo = player.yo + height;
+        this.alignClientHeadLoad(player, offset, y);
+    }
+
     // 普通位置包会滞后数刻，托举期间按承载者和首次接触偏移绘制，下降独立积分。
-    private boolean tickClientHeadCarry() {
+    final void tickClientHeadCarry() {
         int id = this.entityData.get(HEAD_CARRIER);
         if (id == 0 || this.clientHeadReleased || this.isNoGravity()
             || !(this.level().getEntity(id) instanceof Player player) || !player.isAlive() || player.isSpectator()) {
             this.clientHeadFallSpeed = 0;
-            return false;
+            this.tickClientSnapshot();
+            return;
         }
         Vector3fc offset = this.entityData.get(HEAD_OFFSET);
-        double contactY = player.getBoundingBox().maxY + offset.y();
+        AABB playerBox = player.getBoundingBox();
+        double contactY = playerBox.maxY + offset.y();
         boolean covered = player.hasPose(Pose.SWIMMING) && CauldronCover.hidesPlayer(player, this.getId());
-        if (!covered && this.belowHeadLoad(player.getBoundingBox().maxY)) {
+        AABB bounds = this.headLoadBounds();
+        if (!covered && this.belowHeadLoad(playerBox.maxY, bounds)) {
+            // 远端玩家插值不经过移动碰撞。仅在本刻从制品下方飞出时锁定脱离，避免误判初次同步的落差。
+            if (bounds != null && !overlapsHorizontally(playerBox, bounds)) {
+                AABB previous = playerBox.move(player.xo - player.getX(), 0, player.zo - player.getZ());
+                this.clientHeadReleased = overlapsHorizontally(previous, bounds);
+            }
             this.clientHeadFallSpeed = 0;
-            return false;
+            this.tickClientSnapshot();
+            return;
         }
         // 本地先趴下、服务端稍后确认隐身。等待期间锅沿也不能穿进脚下的地面。
         double floorY = this.getY() + (player.getY() - this.getBoundingBox().minY);
+        if (covered) {
+            this.clientHeadFallSpeed = 0;
+            this.alignClientHeadLoad(player, offset, floorY);
+            return;
+        }
         double supportY = player.onGround() ? Math.max(floorY, contactY) : contactY;
-        double y = covered ? floorY : Math.max(supportY, this.getY() + this.clientHeadFallSpeed - this.getGravity());
-        this.clientHeadFallSpeed = !covered && y > supportY ? (y - this.getY()) * AIR_DRAG : 0;
+        this.alignClientHeadLoad(player, offset, this.clientFallTo(this.getY(), supportY));
+    }
+
+    private double clientFallTo(double startY, double supportY) {
+        double y = Math.max(supportY, startY + this.clientHeadFallSpeed - this.getGravity());
+        this.clientHeadFallSpeed = y > supportY ? (y - startY) * AIR_DRAG : 0;
+        return y;
+    }
+
+    private void alignClientHeadLoad(Player player, Vector3fc offset, double y) {
+        // 实体渲染读 xOld，透明外壳和选取读 xo。两条路径都使用玩家本刻的起点，竖直方向保留制品自己的落差。
+        this.xOld = player.xOld + offset.x();
+        this.zOld = player.zOld + offset.z();
+        this.xo = player.xo + offset.x();
+        this.zo = player.zo + offset.z();
         this.setPos(player.getX() + offset.x(), y, player.getZ() + offset.z());
+        EntityBondManager.alignClientHeadLoad(this);
         this.clientCarrierPrediction.clear();
         this.clientPendingServerMovement = Vec3.ZERO;
         this.clientSnapshotPending = false;
         this.clientSnapshotSteps = 0;
         this.clientSnapshotHardCorrection = false;
-        return true;
     }
 
     private void refreshClientSupportObservation() {
