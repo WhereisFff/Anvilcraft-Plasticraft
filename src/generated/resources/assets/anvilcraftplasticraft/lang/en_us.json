@@ -499,7 +499,7 @@
   "screen.anvilcraftplasticraft.placement_orientation": "%s, %s°",
   "tooltip.anvilcraftplasticraft.bonded": "Bonded",
   "tooltip.anvilcraftplasticraft.color": "Color: %s",
-  "tooltip.anvilcraftplasticraft.crate_window": "Right-click to open or deposit items. Acts as a terminal when carried.",
+  "tooltip.anvilcraftplasticraft.crate_window": "Right-click to open or deposit items. Equip a terminal in the side slot to access linked storage.",
   "tooltip.anvilcraftplasticraft.inventory_window": "Right-click in your inventory to open or close",
   "tooltip.anvilcraftplasticraft.item.clear_plastic": "Clear plastic products that tint beacon beams like stained glass and do not conduct redstone",
   "tooltip.anvilcraftplasticraft.item.clear_plastic.shift": "Spectral Anvils can pass through it\nLasers pass through it without dealing damage\nAll 16 dye colours tint beacon beams like their stained-glass counterparts",
@@ -582,6 +582,7 @@
   "tooltip.anvilcraftplasticraft.plastic_wallpaper": "Rigid sheet, attaches wherever it fits; remove with an axe",
   "tooltip.anvilcraftplasticraft.resin_anvil.captured": "Contains: %s",
   "tooltip.anvilcraftplasticraft.size": "Size: %1$s x %2$s x %3$s blocks",
+  "tooltip.anvilcraftplasticraft.terminal_slot": "Terminal slot",
   "tooltip.anvilcraftplasticraft.toggle_magnetization": "Sneak-use a Magnet to magnetize or demagnetize this product",
   "tooltip.anvilcraftplasticraft.tray_filter": "Click with an item to set the filter. Right-click empty-handed to clear"
 }

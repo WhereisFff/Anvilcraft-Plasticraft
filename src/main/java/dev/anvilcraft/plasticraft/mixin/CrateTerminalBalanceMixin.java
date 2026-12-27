@@ -1,7 +1,7 @@
 package dev.anvilcraft.plasticraft.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
-import dev.anvilcraft.plasticraft.molding.product.storage.InventoryCrateAccess;
+import dev.anvilcraft.plasticraft.molding.product.storage.CrateTerminals;
 import dev.dubhe.anvilcraft.event.PlayerBalanceHandler;
 import dev.dubhe.anvilcraft.network.TerminalBalanceModePacket;
 import net.minecraft.world.item.ItemStack;
@@ -12,6 +12,6 @@ import org.spongepowered.asm.mixin.injection.At;
 abstract class CrateTerminalBalanceMixin {
     @ModifyReturnValue(method = "isTerminal", at = @At("RETURN"))
     private static boolean plasticraft$terminal(boolean original, ItemStack stack) {
-        return original || InventoryCrateAccess.isCrate(stack);
+        return original || CrateTerminals.id(stack) != null;
     }
 }

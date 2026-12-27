@@ -6,6 +6,7 @@ import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContentSummary;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContents;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.dubhe.anvilcraft.api.itemhandler.unlimited.OverflowDisposalItemStacksResourceHandler;
+import dev.dubhe.anvilcraft.item.TerminalItem;
 import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
 import it.unimi.dsi.fastutil.ints.IntObjectBiConsumer;
 import net.minecraft.world.item.ItemStack;
@@ -30,6 +31,10 @@ public final class MoldedPlasticCrateStorage extends CrateStorage {
         this.getItems().addSpaceSize(current -> space);
     }
 
+    public static boolean accepts(ItemResource resource) {
+        return !(resource.getItem() instanceof TerminalItem) && !resource.has(PlasticraftDataComponents.MOLDED_PLASTIC.get());
+    }
+
     @Override
     protected OverflowDisposalItemStacksResourceHandler constructItemHandler(
         IntObjectBiConsumer<UnlimitedItemStack> onContentsChanged
@@ -37,19 +42,17 @@ public final class MoldedPlasticCrateStorage extends CrateStorage {
         return new OverflowDisposalItemStacksResourceHandler(0) {
             @Override
             public boolean isValid(int index, ItemResource resource) {
-                return !resource.has(PlasticraftDataComponents.MOLDED_PLASTIC.get()) && super.isValid(index, resource);
+                return accepts(resource) && super.isValid(index, resource);
             }
 
             @Override
             public int insert(int index, ItemResource resource, int amount, TransactionContext transaction) {
-                return resource.has(PlasticraftDataComponents.MOLDED_PLASTIC.get())
-                    ? 0 : super.insert(index, resource, amount, transaction);
+                return !accepts(resource) ? 0 : super.insert(index, resource, amount, transaction);
             }
 
             @Override
             public int insert(ItemResource resource, int amount, TransactionContext transaction) {
-                return resource.has(PlasticraftDataComponents.MOLDED_PLASTIC.get())
-                    ? 0 : super.insert(resource, amount, transaction);
+                return !accepts(resource) ? 0 : super.insert(resource, amount, transaction);
             }
 
             @Override

@@ -141,7 +141,7 @@ public final class MoldedPlasticItemHandler implements MoldedItemSlots {
 
     private int crateTransfer(int slot, ItemResource resource, int amount, TransactionContext tx, boolean insert) {
         TransferPreconditions.checkNonEmptyNonNegative(resource, amount);
-        if (amount == 0 || (insert && resource.has(PlasticraftDataComponents.MOLDED_PLASTIC.get()))) {
+        if (amount == 0 || (insert && !MoldedPlasticCrateStorage.accepts(resource))) {
             return 0;
         }
         return this.handle.transfer(tx, nested -> this.crateStorage(insert).map(storage -> {
@@ -222,6 +222,9 @@ public final class MoldedPlasticItemHandler implements MoldedItemSlots {
     @Override
     public long getCapacityAsLong(int slot, ItemResource resource) {
         if (this.handle.isCrate()) {
+            if (!resource.isEmpty() && !MoldedPlasticCrateStorage.accepts(resource)) {
+                return 0;
+            }
             return this.crateStorage(false).map(storage -> {
                 var items = storage.getItems();
                 if (slot == items.size()) {
@@ -254,7 +257,7 @@ public final class MoldedPlasticItemHandler implements MoldedItemSlots {
     public boolean isItemValid(int slot, ItemStack stack) {
         if (this.handle.isCrate()) {
             return this.crateStorage(false).map(storage -> slot >= 0 && slot <= storage.getItems().size()
-                && !stack.has(PlasticraftDataComponents.MOLDED_PLASTIC.get())).orElse(false);
+                && MoldedPlasticCrateStorage.accepts(ItemResource.of(stack))).orElse(false);
         }
         return this.accepts(slot, stack, false);
     }

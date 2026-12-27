@@ -4,6 +4,7 @@ import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.gui.tooltip.MoldedPlasticContentTooltip;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContentSummary;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -28,7 +29,9 @@ public final class MoldedPlasticItemTooltipRenderer {
     @SubscribeEvent
     public static void render(RenderTooltipEvent.Pre event) {
         MoldedPlasticData data = MoldedPlasticData.get(event.getItemStack()).orElse(null);
-        if (data == null) return;
+        if (data == null || MoldingProductTypes.isCrate(data.finalType())) {
+            return;
+        }
         MoldedPlasticContentSummary summary = data.summary().isVacant()
             ? MoldedPlasticContentSummary.create(data.finalType(), data.capacity(), List.of(), List.of())
             : data.summary();

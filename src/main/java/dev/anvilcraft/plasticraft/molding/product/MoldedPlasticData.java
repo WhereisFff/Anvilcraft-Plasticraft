@@ -207,6 +207,9 @@ public record MoldedPlasticData(
         if (!productType.validateCapacity(capacity, cavityMask)) {
             throw new IllegalArgumentException("Molded plastic capacity does not match its cavity volume");
         }
+        if (contents.hasTerminal() && !MoldingProductTypes.isCrate(finalType)) {
+            throw new IllegalArgumentException("Only a molded crate can hold a terminal");
+        }
         switch (productType.storageKind()) {
             case NONE -> {
                 if (capacity != 0 || !contents.isEmpty() || storageId.isPresent()) {

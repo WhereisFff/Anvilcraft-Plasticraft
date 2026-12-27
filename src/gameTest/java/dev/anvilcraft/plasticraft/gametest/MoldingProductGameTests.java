@@ -66,8 +66,10 @@ import dev.dubhe.anvilcraft.block.entity.storage.CrateBlockEntity;
 import dev.dubhe.anvilcraft.init.ModAttributes;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.init.block.ModFluids;
+import dev.dubhe.anvilcraft.init.item.ModComponents;
 import dev.dubhe.anvilcraft.init.item.ModItems;
 import dev.dubhe.anvilcraft.inventory.PocketSlot;
+import dev.dubhe.anvilcraft.item.property.component.TerminalBinding;
 import dev.dubhe.anvilcraft.rpc.StorageInput;
 import dev.dubhe.anvilcraft.rpc.StorageServerStub;
 import dev.dubhe.anvilcraft.saved.setting.PlayerSettings;
@@ -132,6 +134,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -1750,6 +1753,9 @@ public final class MoldingProductGameTests {
         pocket.set(opened);
         source = InventoryWindowSession.open(player, player.inventoryMenu.containerId, pocket.index);
         validateCrateRequest(player, source);
+        check(TerminalSessions.findTerminal(player, id).isEmpty(), "未装终端的板条箱提供了随身仓储");
+        installTerminal(player, source, ModItems.LOCAL_TERMINAL.asStack());
+        opened = pocket.getItem();
         check(!TerminalSessions.findTerminal(player, id).isEmpty(), "口袋板条箱未参与随身终端查找");
         long preview = TerminalSessions.open(player, id);
         validateCrateRequest(player, preview);
@@ -1786,6 +1792,7 @@ public final class MoldingProductGameTests {
         for (int slot = 9; slot <= 10; slot++) {
             source = InventoryWindowSession.open(player, 0, slot);
             validateCrateRequest(player, source);
+            installTerminal(player, source, ModItems.LOCAL_TERMINAL.asStack());
             var storage = TerminalSessions.targetStorage(player, inventory.getItem(slot), false);
             ItemUtil.insertItemReturnRemaining(storage.getItems(), new ItemStack(Items.IRON_INGOT, 2), false, null);
         }
@@ -1805,6 +1812,9 @@ public final class MoldingProductGameTests {
         validateCrateRequest(player, source);
         check(StorageServerStub.load(playerId, source).version() > version && first.getItems().getAmountAsLong(0) == 1
             && second.getItems().getAmountAsLong(0) == 2, "其他箱取料后合成预览未更新，或随身箱顺序错误");
+        validateCrateRequest(player, source);
+        check(StorageServerStub.craftingStorageContents(playerId, source, 0).items().getFirst().count() == 103,
+            "其他箱取料后合成预览仍包含取出的铁锭");
         StorageServerStub.terminalRestock(playerId, 0, targets, List.of(iron.copyWithCount(9)));
         check(inventory.countItem(Items.IRON_INGOT) == 9 && first.getItems().getAmountAsLong(0) == 0
             && second.getItems().getAmountAsLong(0) == 0 && remote.getItems().getAmountAsLong(0) == 97,
@@ -1842,6 +1852,79 @@ public final class MoldingProductGameTests {
             && player.containerMenu.getCarried().is(Items.IRON_NUGGET) && inventory.countItem(Items.IRON_INGOT) == before,
             "直接合成铁粒未优先从当前箱取用铁锭");
         InventoryCrateAccess.close(player, source);
+        helper.succeed();
+    }
+
+    private static void installTerminal(ServerPlayer player, long source, ItemStack terminal) {
+        player.containerMenu.setCarried(terminal);
+        InventoryCrateAccess.swapTerminal(player, source, terminal, ItemStack.EMPTY);
+        check(player.containerMenu.getCarried().isEmpty(), "终端没有移入专用槽");
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "5x5x5", floor = true)
+    @TestHolder(description = "板条箱专用槽保存终端，浮窗从实际链接仓储取物，换下终端即断开")
+    static void crateLinkedStorage(ExtendedGameTestHelper helper) {
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var inventory = player.getInventory();
+        var id = player.getUUID();
+        var menu = player.inventoryMenu;
+        inventory.setItem(9, MoldedPlasticDemoItemStacks.product(PlasticMaterial.UNIVERSAL, MoldingProductTypes.CRATE_ID).orElseThrow());
+        long source = InventoryWindowSession.open(player, 0, 9);
+        var crate = Objects.requireNonNull(CrateTerminals.storage(inventory.getItem(9)));
+        var shulker = ModItems.SHULKER_TERMINAL.asStack();
+        inventory.setItem(2, ModBlocks.SHULKER_CONTAINER.asStack());
+        var remote = Objects.requireNonNull(TerminalSessions.targetStorage(player, shulker, true));
+        var diamond = new ItemStack(Items.DIAMOND, 80);
+        ItemUtil.insertItemReturnRemaining(remote.getItems(), diamond.copy(), false, null);
+        menu.setCarried(diamond.copyWithCount(1));
+        InventoryCrateAccess.swapTerminal(player, source, menu.getCarried(), ItemStack.EMPTY);
+        check(menu.getCarried().is(Items.DIAMOND) && CrateTerminals.id(inventory.getItem(9)) == null, "普通物品占用了终端槽");
+        check(!InventoryCrateAccess.insert(player, menu.getSlot(9), shulker).isEmpty()
+            && !ItemUtil.insertItemReturnRemaining(crate.getItems(), shulker.copy(), false, null).isEmpty(), "普通仓储接受了终端");
+        installTerminal(player, source, shulker);
+        validateCrateRequest(player, source);
+        var metadata = StorageServerStub.load(id, source);
+        var targets = CrateTerminals.targets(player, List.of());
+        check(StorageServerStub.terminalSnapshot(id, targets).items().stream()
+            .anyMatch(stack -> stack.is(Items.DIAMOND) && stack.getCount() == 80), "槽内潜影终端未提供配方材料");
+        check(StorageServerStub.terminalContentsPage(id, List.of(TerminalSessions.shulkerTerminalId(id)), 0).items().stream()
+            .anyMatch(stack -> stack.is(Items.DIAMOND) && stack.getCount() == 80), "配方分页未读取槽内潜影终端");
+        validateCrateRequest(player, source);
+        var updates = StorageServerStub.sync(id, source, IntList.of(0)).updates();
+        check(updates.getFirst().count() == 80 && crate.getItems().getSpace() == 0, "潜影库存未展示或占用了本箱容量");
+        validateCrateRequest(player, source);
+        check(StorageServerStub.takeStorageItem(id, source, 0, 0, false, diamond.copyWithCount(1)).changed()
+            && menu.getCarried().getCount() == 64 && remote.getItems().getAmountAsLong(0) == 16
+            && crate.getItems().getSpace() == 0, "浮窗取物没有从潜影集装箱实际扣除");
+        validateCrateRequest(player, source);
+        check(StorageServerStub.load(id, source).orderVersion() > metadata.orderVersion(), "远端库存变动后浮窗未刷新");
+        var hyper = ModItems.HYPERDIMENSION_TERMINAL.asStack();
+        hyper.set(ModComponents.TERMINAL_BINDING, new TerminalBinding(Optional.of(UUID.randomUUID())));
+        var station = Objects.requireNonNull(TerminalSessions.targetStorage(player, hyper, true));
+        ItemUtil.insertItemReturnRemaining(station.getItems(), new ItemStack(Items.EMERALD, 5), false, null);
+        menu.setCarried(hyper.copy());
+        InventoryCrateAccess.swapTerminal(player, source, hyper, shulker);
+        check(ItemStack.matches(menu.getCarried(), shulker), "换装超维终端未返还潜影终端");
+        var ops = helper.getLevel().registryAccess().createSerializationContext(NbtOps.INSTANCE);
+        var data = MoldedPlasticData.get(inventory.getItem(9)).orElseThrow();
+        var saved = MoldedPlasticData.CODEC.encodeStart(ops, data).getOrThrow();
+        var loaded = MoldedPlasticData.CODEC.parse(ops, saved).getOrThrow();
+        check(ItemStack.matches(loaded.contents().terminal(), hyper), "存档往返丢失了超维终端的绑定信息");
+        menu.setCarried(ItemStack.EMPTY);
+        validateCrateRequest(player, source);
+        check(StorageServerStub.quickMoveFromStorage(id, source, IntList.of(0))
+            && inventory.countItem(Items.EMERALD) == 5 && remote.getItems().getAmountAsLong(0) == 16, "换装后没有从超维存储站取物");
+        ItemUtil.insertItemReturnRemaining(station.getItems(), new ItemStack(Items.EMERALD), false, null);
+        InventoryCrateAccess.swapTerminal(player, source, ItemStack.EMPTY, shulker);
+        check(menu.getCarried().isEmpty(), "过期终端快照改变了指针物品");
+        InventoryCrateAccess.swapTerminal(player, source, ItemStack.EMPTY, hyper);
+        validateCrateRequest(player, source);
+        check(ItemStack.matches(menu.getCarried(), hyper) && StorageServerStub.reorder(id, source).isEmpty()
+            && CrateTerminals.id(inventory.getItem(9)) == null, "取下终端后板条箱仍能访问链接仓储");
+        InventoryCrateAccess.close(player, source);
+        InventoryCrateAccess.swapTerminal(player, source, hyper, ItemStack.EMPTY);
+        check(ItemStack.matches(menu.getCarried(), hyper), "已关闭浮窗仍可安装终端");
         helper.succeed();
     }
 
