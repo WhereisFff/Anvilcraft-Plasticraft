@@ -743,7 +743,18 @@ public final class PlasticraftLanguageData {
         provider.add("jei.anvilcraftplasticraft.gas.gaseous_experience", "Gaseous experience");
         provider.add("jei.anvilcraftplasticraft.gas.gaseous_high_heat_fuel", "High-heat fuel vapor");
         provider.add("jei.anvilcraftplasticraft.gas.gaseous_plastic_oil", "Plastic oil vapor");
-        provider.add("jei.anvilcraftplasticraft.condenser.intake", "Shared tower inlet limit: 50 mB/t");
+        provider.add("jei.anvilcraftplasticraft.condenser.rate",
+            "Layer 1 condenses up to %s mB/t. Excess vents at the open top.");
+        provider.add("jei.anvilcraftplasticraft.environment.water",
+            "Steam puts out fires, campfires, candles and burning entities.");
+        provider.add("jei.anvilcraftplasticraft.environment.oil",
+            "Oil vapor accelerates fire spread, doubles blast power and raises the jet height limit by 50%.");
+        provider.add("jei.anvilcraftplasticraft.environment.experience",
+            "Experience vapor multiplies XP gains by 1–2, trains villagers and enables lapis ore time warping.");
+        provider.add("jei.anvilcraftplasticraft.environment.range",
+            "At 5 mB/t the cloud covers 3×3×3 blocks. Each doubling adds one block of radius.");
+        provider.add("jei.anvilcraftplasticraft.experience_step",
+            "Step %s needs XP vapor");
         provider.add("jei.anvilcraftplasticraft.high_heat_nozzle",
             "Fit a PigeonPlus nozzle to a large cauldron and ignite high-heat fuel with liquid oxygen."
                 + " The white hydrogen plume uses 800 mB of fuel and 500 mB of oxygen every 20 ticks.");

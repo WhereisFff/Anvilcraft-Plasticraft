@@ -12,6 +12,11 @@ import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
+import dev.anvilcraft.plasticraft.recipe.CondenserGas;
+import dev.anvilcraft.plasticraft.recipe.CondenserTowerProcess;
+import dev.anvilcraft.plasticraft.vapor.LargeCauldronVaporHost;
+import dev.anvilcraft.plasticraft.vapor.VaporStack;
+import dev.anvilcraft.plasticraft.vapor.VaporizationContext;
 import dev.dubhe.anvilcraft.AnvilCraft;
 import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
 import dev.dubhe.anvilcraft.api.heat.HeaterManager;
@@ -311,6 +316,38 @@ public final class IgnitedFuelGameTests {
             }
             helper.succeed();
         });
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("17x14x13")
+    @TestHolder(description = "油汽覆盖的等离子喷流能沿完整管壁升高一半，同样的外部喷流保持原高度")
+    static void oilExtendsPlasmaJets(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var source = placeLargeCauldron(helper, new BlockPos(4, 2, 6));
+        var context = new VaporizationContext(level, new LargeCauldronVaporHost(source));
+        CondenserTowerProcess.releaseEscapingVapor(context, new VaporStack(CondenserGas.GASEOUS_PLASTIC_OIL, 40), FluidStack.EMPTY);
+        int height = AnvilCraft.CONFIG.machines.plasmaJets.maxTubeHeight;
+        for (boolean inside : List.of(true, false)) {
+            BlockPos fuel = helper.absolutePos(new BlockPos(inside ? 8 : 13, 2, 6));
+            level.setBlockAndUpdate(fuel.below(), ModBlocks.HEATER.getDefaultState().setValue(HeaterBlock.OVERLOAD, false));
+            level.setBlockAndUpdate(fuel, ModBlocks.FIRE_CAULDRON.get().fullFilled());
+            for (int layer = 1; layer <= height * 2; layer++) {
+                for (Direction side : Direction.Plane.HORIZONTAL) {
+                    level.setBlockAndUpdate(fuel.above(layer).relative(side), ModBlocks.TUNGSTEN_BLOCK.getDefaultState());
+                }
+            }
+            check(PlasmaJetsBlock.trySpawn(fuel.above(), level), "完整管壁内未能启动喷流");
+            int expected = inside ? height + Math.ceilDiv(height, 2) : height;
+            for (int layer = 1; layer <= expected + 1; layer++) {
+                var pos = fuel.above(layer);
+                if (!(level.getBlockEntity(pos) instanceof PlasmaJetsBlockEntity jet)) {
+                    throw new GameTestAssertException("喷流提前停止，位于油汽内 " + inside + "，目标层 " + layer);
+                }
+                PlasmaJetsBlockEntity.tick(level, pos, level.getBlockState(pos), jet);
+            }
+            check(level.getBlockState(fuel.above(expected + 1)).is(ModBlocks.PLASMA_JETS), "喷流越过了对应环境的高度限制");
+        }
+        helper.succeed();
     }
 
     private static void checkJetUnderLargeCauldron(

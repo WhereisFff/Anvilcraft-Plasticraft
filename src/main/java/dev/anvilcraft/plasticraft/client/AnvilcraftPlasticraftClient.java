@@ -272,6 +272,9 @@ public final class AnvilcraftPlasticraftClient {
     }
 
     private static void registerAdditionalModels(ModelEvent.RegisterAdditional event) {
+        for (String name : List.of("lapis_ore", "deepslate_lapis_ore")) {
+            event.register(ModelResourceLocation.standalone(AnvilcraftPlasticraft.of("block/wip_display/" + name)));
+        }
         event.register(PlasticMoldingChamberRenderer.PRINTER_FRAME_MODEL);
         event.register(PlasticMoldingChamberRenderer.PRINTER_GLASS_MODEL);
         event.register(PlasticMoldingChamberRenderer.PRINTER_GUI_MODEL);

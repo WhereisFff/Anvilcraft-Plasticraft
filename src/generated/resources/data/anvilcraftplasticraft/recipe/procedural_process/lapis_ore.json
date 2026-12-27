@@ -1,0 +1,63 @@
+{
+  "type": "anvilcraft:procedural_process",
+  "displayed_models": [
+    "anvilcraftplasticraft:block/wip_display/lapis_ore"
+  ],
+  "icon": {
+    "count": 1,
+    "id": "minecraft:lapis_ore"
+  },
+  "initial_block": {
+    "blocks": "minecraft:stone"
+  },
+  "loop": 1,
+  "result_block": {
+    "block": "minecraft:lapis_ore"
+  },
+  "steps": [
+    {
+      "content": {
+        "type": "anvilcraft:item_inject",
+        "block_ingredient": {
+          "blocks": "minecraft:stone"
+        },
+        "block_result": {
+          "block": "anvilcraft:wip_block"
+        },
+        "ingredients": [
+          {
+            "components": {
+              "minecraft:custom_data": {
+                "PlasticMeltColor": "blue"
+              }
+            },
+            "items": "anvilcraftplasticraft:universal_plastic_granule"
+          }
+        ]
+      },
+      "index": 0
+    },
+    {
+      "content": {
+        "type": "anvilcraftplasticraft:experience_time_warp",
+        "inputs": [
+          {
+            "blocks": "anvilcraft:wip_block"
+          },
+          {
+            "blocks": "anvilcraft:corrupted_beacon",
+            "properties": [
+              {
+                "lit": "true"
+              }
+            ]
+          }
+        ],
+        "result": {
+          "block": "anvilcraft:wip_block"
+        }
+      },
+      "index": 1
+    }
+  ]
+}

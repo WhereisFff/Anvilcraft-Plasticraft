@@ -112,9 +112,9 @@ public final class CondenserCategory implements IRecipeCategory<RecipeHolder<Con
         return this.icon;
     }
 
-    // 按毫桶回收的配方在 JEI 中显示入口满速工作一刻的量。
+    // 按毫桶回收的配方在 JEI 中显示首层满速工作一刻的量。
     private static int displayBatches(CondenserRecipe recipe) {
-        return recipe.towerLevel() == 1 && recipe.consume() == 1 && recipe.produce() == 1 ? CondenserTowerProcess.INLET_LIMIT : 1;
+        return recipe.towerLevel() == 1 && recipe.consume() == 1 && recipe.produce() == 1 ? CondenserTowerProcess.CONDENSATION_RATE : 1;
     }
 
     @Override
@@ -188,7 +188,10 @@ public final class CondenserCategory implements IRecipeCategory<RecipeHolder<Con
             && mouseY >= GAS_FRAME_Y && mouseY < GAS_FRAME_Y + 24) {
             tooltip.add(Component.translatable("jei.anvilcraftplasticraft.gas." + recipe.gas().getPath()));
             tooltip.add(Component.literal(displayBatches(recipe) * recipe.consume() + " mB"));
-            tooltip.add(Component.translatable("jei.anvilcraftplasticraft.condenser.intake"));
+            if (recipe.towerLevel() == 1) {
+                tooltip.add(Component.translatable("jei.anvilcraftplasticraft.condenser.rate", CondenserTowerProcess.CONDENSATION_RATE));
+            }
+            VaporDrawableSet.addEnvironment(tooltip, recipe.gas());
             return;
         }
         boolean insideChamber = mouseX >= 56 && mouseX < 112 && mouseY >= 4 && mouseY < 66;

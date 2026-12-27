@@ -56,7 +56,7 @@ public final class PlasticraftEntityEvents {
             PlasticOilCatalysis.tickLooseCatalyst(item);
             PlasticFluidPhysics.floatPlasticItem(item);
         }
-        EscapingVaporEffects.tryIgniteOilVapor(event.getEntity());
+        EscapingVaporEffects.tickEntity(event.getEntity());
     }
 
     @SubscribeEvent
