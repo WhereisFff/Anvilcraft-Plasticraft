@@ -1886,6 +1886,9 @@ public final class MoldingProductGameTests {
         validateCrateRequest(player, source);
         var metadata = StorageServerStub.load(id, source);
         var targets = CrateTerminals.targets(player, List.of());
+        var context = new ServerPayloadContext(player.connection, AnvilcraftPlasticraft.of("crate_test"));
+        var validator = new StorageServerStub.TerminalRecipeAccessValidator();
+        check(validator.validate(context, null, new Object[]{id, targets}), "配方请求未识别已安装的终端");
         check(StorageServerStub.terminalSnapshot(id, targets).items().stream()
             .anyMatch(stack -> stack.is(Items.DIAMOND) && stack.getCount() == 80), "槽内潜影终端未提供配方材料");
         check(StorageServerStub.terminalContentsPage(id, List.of(TerminalSessions.shulkerTerminalId(id)), 0).items().stream()
@@ -1911,6 +1914,15 @@ public final class MoldingProductGameTests {
         var saved = MoldedPlasticData.CODEC.encodeStart(ops, data).getOrThrow();
         var loaded = MoldedPlasticData.CODEC.parse(ops, saved).getOrThrow();
         check(ItemStack.matches(loaded.contents().terminal(), hyper), "存档往返丢失了超维终端的绑定信息");
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess(), ConnectionType.NEOFORGE);
+        try {
+            MoldedPlasticData.STREAM_CODEC.encode(buffer, loaded);
+            var synced = MoldedPlasticData.STREAM_CODEC.decode(buffer);
+            check(ItemStack.matches(synced.contents().terminal(), hyper) && buffer.readableBytes() == 0,
+                "同步箱体时未完整保留终端及其绑定");
+        } finally {
+            buffer.release();
+        }
         menu.setCarried(ItemStack.EMPTY);
         validateCrateRequest(player, source);
         check(StorageServerStub.quickMoveFromStorage(id, source, IntList.of(0))
@@ -1922,6 +1934,7 @@ public final class MoldingProductGameTests {
         validateCrateRequest(player, source);
         check(ItemStack.matches(menu.getCarried(), hyper) && StorageServerStub.reorder(id, source).isEmpty()
             && CrateTerminals.id(inventory.getItem(9)) == null, "取下终端后板条箱仍能访问链接仓储");
+        check(!validator.validate(context, null, new Object[]{id, targets}), "卸下终端后仍接受旧的配方请求");
         InventoryCrateAccess.close(player, source);
         InventoryCrateAccess.swapTerminal(player, source, hyper, ItemStack.EMPTY);
         check(ItemStack.matches(menu.getCarried(), hyper), "已关闭浮窗仍可安装终端");
