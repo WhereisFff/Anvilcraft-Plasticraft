@@ -28,7 +28,7 @@ import java.util.function.BooleanSupplier;
 /** 复用本体仓储的搜索、排序、合成和存取操作，物品栏与鼠标物品由下层界面绘制。 */
 public final class InventoryCrateScreen extends PlasticCrateScreen implements FloatingScreens.InventoryTarget {
     public static final int ROWS = 11;
-    private static final ResourceLocation EMPTY_TERMINAL = AnvilcraftPlasticraft.of("textures/gui/empty_terminal.png");
+    private static final ResourceLocation EMPTY_TERMINAL = AnvilcraftPlasticraft.of("empty_terminal");
     private final BlockPos source;
     private final Slot crate;
     private int terminalX;
@@ -77,7 +77,7 @@ public final class InventoryCrateScreen extends PlasticCrateScreen implements Fl
         int y = this.topPos + 130;
         var installed = CrateTerminals.terminal(this.crate.getItem());
         if (installed.isEmpty()) {
-            graphics.blit(EMPTY_TERMINAL, this.terminalX, y, 0, 0, 16, 16, 16, 16);
+            graphics.blitSprite(EMPTY_TERMINAL, this.terminalX, y, 16, 16);
         } else {
             graphics.renderItem(installed, this.terminalX, y);
         }
