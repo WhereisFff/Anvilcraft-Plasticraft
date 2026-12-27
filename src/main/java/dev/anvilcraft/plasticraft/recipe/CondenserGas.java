@@ -34,9 +34,7 @@ public final class CondenserGas {
     }
 
     public static boolean isGas(@Nullable Identifier id) {
-        Identifier canonical = canonicalize(id);
-        return VaporTypes.isStandard(canonical) || GASEOUS_EXPERIENCE.equals(canonical)
-            || GASEOUS_HIGH_HEAT_FUEL.equals(canonical) || GASEOUS_PLASTIC_OIL.equals(canonical);
+        return GasEnvironment.of(id) != null;
     }
 
     public static @Nullable Identifier canonicalize(@Nullable Identifier id) {

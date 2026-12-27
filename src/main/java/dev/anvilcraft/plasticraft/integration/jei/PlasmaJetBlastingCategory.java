@@ -294,7 +294,7 @@ public final class PlasmaJetBlastingCategory implements IRecipeCategory<RecipeHo
             Position position = fluidPosition(false, splitOutputColumns, singleOutput);
             if (insideSlotOrCollar(position, singleOutput, mouseX, mouseY)) {
                 tooltip.add(virtualFluidName(gas.id()));
-                tooltip.add(Component.translatable("jei.anvilcraftplasticraft.condenser.intake"));
+                VaporDrawableSet.addEnvironment(tooltip, gas.id());
                 if (CondenserGas.isGas(gas.id())) {
                     tooltip.add(Component.translatable(
                         "jei.anvilcraftplasticraft.vaporization_rate",

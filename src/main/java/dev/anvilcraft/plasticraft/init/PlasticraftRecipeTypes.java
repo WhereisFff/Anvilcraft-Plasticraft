@@ -4,6 +4,7 @@ import dev.anvilcraft.lib.v2.recipe.init.LibRegistries;
 import dev.anvilcraft.lib.v2.recipe.trigger.IRecipeTrigger;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.recipe.CondenserRecipe;
+import dev.anvilcraft.plasticraft.recipe.ExperienceTimeWarpRecipe;
 import dev.anvilcraft.plasticraft.recipe.FluidFastCookingRecipe;
 import dev.anvilcraft.plasticraft.recipe.PlasmaJetBlastingRecipe;
 import dev.anvilcraft.plasticraft.recipe.PlasticEnrichmentRecipe;
@@ -74,6 +75,7 @@ public final class PlasticraftRecipeTypes {
     }
 
     public static void register(IEventBus modEventBus) {
+        SERIALIZERS.register("experience_time_warp", () -> ExperienceTimeWarpRecipe.SERIALIZER);
         SERIALIZERS.register("fluid_enrichment", () -> PlasticEnrichmentRecipe.SERIALIZER);
         TRIGGERS.register(modEventBus);
         TYPES.register(modEventBus);

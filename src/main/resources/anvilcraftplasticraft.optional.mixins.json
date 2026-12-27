@@ -9,6 +9,7 @@
   ],
   "client": [
     "AbstractLiquidCategoryMixin",
+    "ProceduralProcessCategoryMixin",
     "JeiFloatingScreenMixin",
     "JeiPlacementIngredientsMixin"
   ],

@@ -34,7 +34,8 @@ public final class PlasticItemTooltipManager {
             AnvilcraftPlasticraft.of("condenser_tower"),
             "A stackable 3x3x3 module that condenses vapor above a large cauldron",
             """
-                The inlet and first layer each handle up to 50 mB per tick
+                The first layer condenses up to 50 mB per tick
+                Excess vapor escapes at the top or collects in a capped tower
                 Each layer shares 64 B among liquids and another 64 B among vapors, with four output ports
                 Oil is separated into high-heat fuel, plastic oil, and crude-oil essence across the first three layers
                 A capped tower stops when a gas buffer is full and the next batch of condensate will not fit"""

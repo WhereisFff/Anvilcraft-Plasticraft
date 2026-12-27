@@ -1,0 +1,7 @@
+{
+  "parent": "anvilcraftplasticraft:block/wip_display/lapis_ore",
+  "textures": {
+    "side": "minecraft:block/deepslate",
+    "end": "minecraft:block/deepslate_top"
+  }
+}

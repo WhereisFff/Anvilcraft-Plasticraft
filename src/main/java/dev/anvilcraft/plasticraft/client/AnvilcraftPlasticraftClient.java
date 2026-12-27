@@ -40,9 +40,11 @@ import dev.anvilcraft.plasticraft.init.PlasticraftParticles;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.item.PlasticraftCreativeTabState;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import dev.anvilcraft.plasticraft.mixin.WipBlockEntityRendererMixin;
 import dev.dubhe.anvilcraft.api.tooltip.HudTooltipManager;
 import net.minecraft.client.core.registries.ClientRegistries;
 import net.minecraft.client.particle.ParticleResources;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.resources.Identifier;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
@@ -57,6 +59,8 @@ import net.neoforged.neoforge.client.event.RegisterFluidModelsEvent;
 import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
 import net.neoforged.neoforge.client.extensions.common.IClientFluidExtensions;
 import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
+import net.neoforged.neoforge.client.model.standalone.SimpleUnbakedStandaloneModel;
+import net.neoforged.neoforge.client.model.standalone.StandaloneModelKey;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.registries.RegisterEvent;
 
@@ -201,6 +205,12 @@ public final class AnvilcraftPlasticraftClient {
     }
 
     private static void registerAdditionalModels(ModelEvent.RegisterStandalone event) {
+        for (String name : List.of("lapis_ore", "deepslate_lapis_ore")) {
+            Identifier id = AnvilcraftPlasticraft.of("block/wip_display/" + name);
+            var key = WipBlockEntityRendererMixin.plasticraft$modelKeys()
+                .computeIfAbsent(id, model -> new StandaloneModelKey<BlockStateModel>(model::toString));
+            event.register(key, SimpleUnbakedStandaloneModel.blockStateModel(id));
+        }
         PlasticMoldingChamberRenderer.PRINTER_FRAME_MODEL.register(event);
         PlasticMoldingChamberRenderer.PRINTER_GLASS_MODEL.register(event);
         PlasticMoldingChamberRenderer.PRINTER_GUI_MODEL.register(event);
