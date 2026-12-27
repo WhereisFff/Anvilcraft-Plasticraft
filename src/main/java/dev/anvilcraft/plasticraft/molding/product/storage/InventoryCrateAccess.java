@@ -9,6 +9,7 @@ import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.dubhe.anvilcraft.block.entity.storage.CrateBlockEntity;
 import dev.dubhe.anvilcraft.init.block.ModBlockEntities;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
+import dev.dubhe.anvilcraft.item.TerminalItem;
 import dev.dubhe.anvilcraft.rpc.StorageServerStub;
 import dev.dubhe.anvilcraft.saved.storage.IStorageType;
 import dev.dubhe.anvilcraft.saved.storage.Storages;
@@ -119,7 +120,7 @@ public final class InventoryCrateAccess {
     }
 
     public static ItemStack insert(ServerPlayer player, Slot entry, ItemStack carried) {
-        if (carried.has(PlasticraftDataComponents.MOLDED_PLASTIC.get())) {
+        if (carried.getItem() instanceof TerminalItem || carried.has(PlasticraftDataComponents.MOLDED_PLASTIC.get())) {
             return carried;
         }
         var storage = prepare(player, entry);
@@ -129,6 +130,44 @@ public final class InventoryCrateAccess {
         ItemStack remaining = storage.getItems().insertItem(carried.copy(), false);
         refresh(entry);
         return remaining;
+    }
+
+    static ItemStack terminal(ServerPlayer player, long source) {
+        Session session = SESSIONS.get(player.inventoryMenu);
+        if (session != null && session.source == source) {
+            return CrateTerminals.terminal(session.slot.getItem());
+        }
+        var previews = PREVIEWS.get(player.inventoryMenu);
+        UUID id = previews == null ? null : previews.get(source);
+        return id == null ? ItemStack.EMPTY : CrateTerminals.terminal(CrateTerminals.find(player, id));
+    }
+
+    /** 鼠标物品与终端槽必须都符合点击时的快照，避免连续点击或另一名玩家换装后取错物品。 */
+    public static void swapTerminal(ServerPlayer player, long source, ItemStack expected, ItemStack installed) {
+        Session session = SESSIONS.get(player.inventoryMenu);
+        if (session == null || session.source != source || resolve(player, source) == null) {
+            return;
+        }
+        var cursor = session.menu.getCarried();
+        var original = session.slot.getItem().copy();
+        var data = MoldedPlasticData.get(original).orElseThrow();
+        var terminal = data.contents().terminal();
+        if (!ItemStack.matches(cursor, expected) || !ItemStack.matches(terminal, installed)
+            || !cursor.isEmpty() && (cursor.getCount() != 1 || !(cursor.getItem() instanceof TerminalItem))) {
+            return;
+        }
+        var updated = original.copy();
+        MoldedPlasticData.set(updated, data.withContents(data.contents().withTerminal(cursor)));
+        if (!session.slot.mayPlace(updated) || session.slot.getMaxStackSize(updated) < 1) {
+            return;
+        }
+        session.slot.set(updated);
+        if (!ItemStack.matches(session.slot.getItem(), updated)) {
+            session.slot.set(original);
+            return;
+        }
+        session.menu.setCarried(terminal);
+        session.menu.broadcastChanges();
     }
 
     private static void refresh(Slot slot) {
@@ -284,15 +323,15 @@ public final class InventoryCrateAccess {
 
     public static boolean usesCrate(UUID id, Object[] args) {
         for (Object arg : args) {
-            if (arg instanceof ItemStack stack && id.equals(CrateTerminals.id(stack))) {
+            if (arg instanceof ItemStack stack && id.equals(CrateTerminals.crateId(stack))) {
                 return true;
             }
             if (arg instanceof StorageServerStub.RecipeCraftRequest recipe
-                && recipe.inputs().stream().anyMatch(stack -> id.equals(CrateTerminals.id(stack)))) {
+                && recipe.inputs().stream().anyMatch(stack -> id.equals(CrateTerminals.crateId(stack)))) {
                 return true;
             }
             if (arg instanceof List<?> inputs && !inputs.isEmpty() && inputs.getFirst() instanceof ItemStack
-                && inputs.stream().anyMatch(input -> input instanceof ItemStack stack && id.equals(CrateTerminals.id(stack)))) {
+                && inputs.stream().anyMatch(input -> input instanceof ItemStack stack && id.equals(CrateTerminals.crateId(stack)))) {
                 return true;
             }
         }

@@ -23,7 +23,9 @@ Seal all six sides. Keep the inside empty and leave at least half the volume hol
 
 ## Opening crates and restocking
 
-Carry crates in your inventory or leggings pockets to supply recipe transfers and refill items you use up. Crafting draws from your inventory, then each carried crate, then connected terminals. When crafting inside a crate, that crate comes first.
+Right-click a crate with an empty cursor, then put one terminal in the slot below the scrollbar. Regular storage slots reject terminals. A crate in your inventory or leggings pocket supplies recipe transfers and restocks your hand while a terminal is installed. Removing the terminal leaves the crate usable on its own.
+
+The window combines local items with the linked inventory. Local terminals look for a nearby large crate, shulker terminals prefer a carried shulker container, and hyperdimension terminals use their bound station. Linked items take up no crate space. Withdrawing or crafting consumes them directly from their source. Deposits still go into the crate.
 
 Right-click a crate marked with a plus to deposit the items on your cursor. With an empty cursor, right-click a crate in any container slot, including a leggings pocket or an ender chest, to open it above the current screen. Drag an empty area to move the window or an edge to resize it. The crate remembers its position and size. Right-click the framed crate again to close it.
 

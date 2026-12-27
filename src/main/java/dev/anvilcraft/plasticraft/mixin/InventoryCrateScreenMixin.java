@@ -82,6 +82,11 @@ abstract class InventoryCrateScreenMixin {
         return (Object) this instanceof InventoryCrateScreen ? InventoryCrateScreen.ROWS : original;
     }
 
+    @ModifyConstant(method = "init", constant = {@Constant(intValue = 139), @Constant(intValue = 161)})
+    private int plasticraft$transferButtons(int original) {
+        return (Object) this instanceof InventoryCrateScreen ? original + 12 : original;
+    }
+
     @ModifyConstant(method = "mouseScrolled", constant = @Constant(intValue = 108))
     private int plasticraft$gridBottom(int original) {
         return (Object) this instanceof InventoryCrateScreen ? 18 * InventoryCrateScreen.ROWS : original;
@@ -94,10 +99,14 @@ abstract class InventoryCrateScreenMixin {
     )
     private void plasticraft$drawBackground(
         GuiGraphics graphics, ResourceLocation texture, int x, int y, float u, float v,
-        int width, int height, int textureWidth, int textureHeight, Operation<Void> original
+        int width, int height, int textureWidth, int textureHeight, Operation<Void> original,
+        @Local(argsOnly = true, ordinal = 0) int mouseX, @Local(argsOnly = true, ordinal = 1) int mouseY
     ) {
         if ((Object) this instanceof PlasticCrateScreen crate) {
             crate.drawPanel(graphics, texture, this.flipped);
+            if (crate instanceof InventoryCrateScreen inventory) {
+                inventory.drawTerminal(graphics, this.flipped, mouseX, mouseY);
+            }
         } else {
             original.call(graphics, texture, x, y, u, v, width, height, textureWidth, textureHeight);
         }
@@ -168,7 +177,7 @@ abstract class InventoryCrateScreenMixin {
 
     @Inject(method = {"getStorageSlot(DD)Ljava/lang/Integer;", "getFluidSlotAt"}, at = @At("HEAD"), cancellable = true)
     private void plasticraft$skipGridForInventory(CallbackInfoReturnable<Integer> callback) {
-        if ((Object) this instanceof InventoryCrateScreen crate && crate.inventorySlot() >= 0) {
+        if ((Object) this instanceof InventoryCrateScreen crate && (crate.inventorySlot() >= 0 || crate.swapping())) {
             callback.setReturnValue(null);
         }
     }

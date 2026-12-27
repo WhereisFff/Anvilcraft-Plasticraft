@@ -15,6 +15,8 @@ import dev.dubhe.anvilcraft.api.itemhandler.unlimited.UnlimitedItemStacksResourc
 import dev.dubhe.anvilcraft.block.container.storage.CrateBlock;
 import dev.dubhe.anvilcraft.block.entity.storage.CrateBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.storage.StorageBlockEntity;
+import dev.dubhe.anvilcraft.init.item.ModItems;
+import dev.dubhe.anvilcraft.item.TerminalItem;
 import dev.dubhe.anvilcraft.rpc.StorageServerStub;
 import dev.dubhe.anvilcraft.saved.storage.BaseStorage;
 import dev.dubhe.anvilcraft.saved.storage.CraftingStorage;
@@ -23,10 +25,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.jspecify.annotations.Nullable;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -39,6 +43,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -136,6 +142,13 @@ abstract class PlasticCrateStorageViewMixin {
 
     @Shadow
     private long version;
+    @Shadow
+    private long orderVersion;
+    @Shadow
+    @Final
+    private Map<?, ?> orders;
+    @Unique
+    private @Nullable BaseStorage<?> plasticraft$linked;
     @Unique
     private Set<UUID> plasticraft$dependencies = Set.of();
 
@@ -144,6 +157,31 @@ abstract class PlasticCrateStorageViewMixin {
 
     @Shadow
     private static native List<BaseStorage<?>> boundStorages(ServerPlayer player);
+
+    @Shadow
+    private static native List<BaseStorage<?>> terminalStorages(ServerPlayer player, UUID target);
+
+    @Shadow
+    private static native Optional<UUID> findOrGrantFrontmostShulkerContainer(ServerPlayer player);
+
+    @WrapOperation(
+        method = {"boundStorages", "holdsItem", "buildingMaterialSources", "buildingFluidSources", "ownsBoundTerminal"},
+        at = @At(value = "INVOKE", target = "Ldev/dubhe/anvilcraft/item/TerminalItem;"
+            + "getAll(Lnet/minecraft/world/entity/player/Player;)Ljava/util/List;")
+    )
+    private static List<ItemStack> plasticraft$terminals(Player player, Operation<List<ItemStack>> original) {
+        return CrateTerminals.withInstalled(player, original.call(player));
+    }
+
+    @WrapOperation(
+        method = "undo",
+        at = @At(value = "INVOKE", target = "Ldev/dubhe/anvilcraft/rpc/StorageServerStub;"
+            + "countInStorage(Ldev/dubhe/anvilcraft/rpc/StorageServerStub$StorageView;Lnet/minecraft/world/item/ItemStack;I)I")
+    )
+    private static int plasticraft$undo(@Coerce Object view, ItemStack stack, int amount, Operation<Integer> original) {
+        ((CrateMaterials) view).plasticraft$materials(List.of(), false);
+        return original.call(view, stack, amount);
+    }
 
     @ModifyReturnValue(method = "boundStorages", at = @At("RETURN"))
     private static List<BaseStorage<?>> plasticraft$carried(List<BaseStorage<?>> original, ServerPlayer player) {
@@ -160,11 +198,28 @@ abstract class PlasticCrateStorageViewMixin {
         @Local ServerPlayer player
     ) {
         CrateMaterials view = (CrateMaterials) callback.getReturnValue();
-        var sources = crafting ? boundStorages(player) : List.<BaseStorage<?>>of();
-        view.plasticraft$materials(sources);
+        UUID primary = view.plasticraft$primaryId();
+        var stub = (PlasticCrateStorageViewMixin) (Object) get(id, primary);
+        if (view.plasticraft$current() != null) {
+            var terminal = MoldedPlasticCrateAccess.terminal(player, source);
+            var target = StorageServerStub.terminalTargetId(player, terminal);
+            if (terminal.is(ModItems.SHULKER_TERMINAL)) {
+                findOrGrantFrontmostShulkerContainer(player);
+            }
+            var linked = target == null ? null : terminalStorages(player, target).stream().findFirst().orElse(null);
+            if (stub.plasticraft$linked != linked) {
+                stub.plasticraft$linked = linked;
+                stub.orderVersion = ++stub.version;
+                stub.orders.clear();
+            }
+        }
+        // 链接仓储只参与展示和取料，容量、存入目标与合成网格继续由本箱决定。
         if (crafting) {
-            UUID primary = view.plasticraft$primaryId();
-            var stub = (PlasticCrateStorageViewMixin) (Object) get(id, primary);
+            var sources = new ArrayList<>(boundStorages(player));
+            if (stub.plasticraft$linked != null) {
+                sources.add(stub.plasticraft$linked);
+            }
+            view.plasticraft$materials(sources, true);
             Set<UUID> dependencies = new HashSet<>();
             for (var storage : sources) {
                 if (!primary.equals(storage.getId())) {
@@ -175,6 +230,8 @@ abstract class PlasticCrateStorageViewMixin {
                 stub.plasticraft$dependencies = dependencies;
                 stub.version++;
             }
+        } else {
+            view.plasticraft$materials(stub.plasticraft$linked == null ? List.of() : List.of(stub.plasticraft$linked), false);
         }
     }
 
@@ -187,6 +244,9 @@ abstract class PlasticCrateStorageViewMixin {
         StorageServerStub owner, Operation<List<BaseStorage<?>>> original, @Local(argsOnly = true) UUID changed
     ) {
         var stub = (PlasticCrateStorageViewMixin) (Object) owner;
+        if (stub.plasticraft$linked != null && stub.plasticraft$linked.getId().equals(changed)) {
+            return List.of(stub.plasticraft$linked);
+        }
         if (stub.plasticraft$dependencies.contains(changed)) {
             stub.version++;
         }
@@ -282,6 +342,19 @@ abstract class PlasticCrateStorageViewMixin {
         ServerPlayer player = getServerPlayer(playerId);
         if (CrateTerminals.isStorage(id) || !CrateTerminals.find(player, id).isEmpty()) {
             callback.setReturnValue(InventoryCrateAccess.preview(player, id));
+            return;
+        }
+        // 本体独立会话会把合成网格写回手持终端。只携带槽内终端时，网格必须由板条箱保存。
+        if (id.equals(StorageServerStub.terminalTargetId(player, player.containerMenu.getCarried()))
+            || TerminalItem.getAll(player).stream().anyMatch(stack -> id.equals(StorageServerStub.terminalTargetId(player, stack)))) {
+            return;
+        }
+        for (ItemStack stack : CrateTerminals.carriedItems(player)) {
+            UUID crate = CrateTerminals.id(stack);
+            if (crate != null && id.equals(StorageServerStub.terminalTargetId(player, CrateTerminals.terminal(stack)))) {
+                callback.setReturnValue(InventoryCrateAccess.preview(player, crate));
+                return;
+            }
         }
     }
 

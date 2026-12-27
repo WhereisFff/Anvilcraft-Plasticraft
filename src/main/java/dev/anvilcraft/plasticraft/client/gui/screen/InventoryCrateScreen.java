@@ -1,19 +1,25 @@
 package dev.anvilcraft.plasticraft.client.gui.screen;
 
 import dev.anvilcraft.lib.v2.util.Scrollable;
+import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.gui.floating.FloatingScreens;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.mixin.StorageScreenAccessor;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.product.storage.CrateTerminals;
 import dev.anvilcraft.plasticraft.network.InventoryCrateCursor;
 import dev.dubhe.anvilcraft.client.gui.component.category.CategoryList;
+import dev.dubhe.anvilcraft.item.TerminalItem;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntSet;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -22,7 +28,10 @@ import java.util.function.BooleanSupplier;
 /** 复用本体仓储的搜索、排序、合成和存取操作，物品栏与鼠标物品由下层界面绘制。 */
 public final class InventoryCrateScreen extends PlasticCrateScreen implements FloatingScreens.InventoryTarget {
     public static final int ROWS = 11;
+    private static final ResourceLocation EMPTY_TERMINAL = AnvilcraftPlasticraft.of("textures/gui/empty_terminal.png");
     private final BlockPos source;
+    private final Slot crate;
+    private int terminalX;
     private final BooleanSupplier insert;
     private final boolean creativeInventory;
     private final IntSet withdrawn = new IntOpenHashSet();
@@ -30,10 +39,11 @@ public final class InventoryCrateScreen extends PlasticCrateScreen implements Fl
     private ItemStack lastCursor = ItemStack.EMPTY;
     private boolean closing;
 
-    InventoryCrateScreen(BlockPos source, Component title, MoldedPlasticData data, BooleanSupplier insert) {
-        super(source, title, PlasticMaterial.fromMelt(data.material()).orElse(PlasticMaterial.UNIVERSAL),
+    InventoryCrateScreen(BlockPos source, Slot crate, MoldedPlasticData data, BooleanSupplier insert) {
+        super(source, crate.getItem().getHoverName(), PlasticMaterial.fromMelt(data.material()).orElse(PlasticMaterial.UNIVERSAL),
             PlasticMeltColor.get(data.material()));
         this.source = source;
+        this.crate = crate;
         this.insert = insert;
         this.creativeInventory = Minecraft.getInstance().screen instanceof CreativeModeInventoryScreen;
         // 本体滚动条按可见行数换算滑块比例，分页请求和滚轮输入要使用相同的行数。
@@ -62,6 +72,48 @@ public final class InventoryCrateScreen extends PlasticCrateScreen implements Fl
         });
     }
 
+    public void drawTerminal(GuiGraphics graphics, boolean flipped, int mouseX, int mouseY) {
+        this.terminalX = this.leftPos + (flipped ? 173 : 279);
+        int y = this.topPos + 130;
+        var installed = CrateTerminals.terminal(this.crate.getItem());
+        if (installed.isEmpty()) {
+            graphics.blit(EMPTY_TERMINAL, this.terminalX, y, 0, 0, 16, 16, 16, 16);
+        } else {
+            graphics.renderItem(installed, this.terminalX, y);
+        }
+        if (this.overTerminal(mouseX, mouseY)) {
+            graphics.fill(this.terminalX, y, this.terminalX + 16, y + 16, 0x80FFFFFF);
+            if (this.getMinecraft().player != null && this.getMinecraft().player.containerMenu.getCarried().isEmpty()) {
+                if (installed.isEmpty()) {
+                    graphics.renderTooltip(this.font, Component.translatable("tooltip.anvilcraftplasticraft.terminal_slot"),
+                        mouseX, mouseY);
+                } else {
+                    graphics.renderTooltip(this.font, installed, mouseX, mouseY);
+                }
+            }
+        }
+    }
+
+    private boolean overTerminal(double x, double y) {
+        return x >= this.terminalX && x < this.terminalX + 16 && y >= this.topPos + 130 && y < this.topPos + 146;
+    }
+
+    public boolean swapping() {
+        return InventoryWindows.swapping(this);
+    }
+
+    void finishSwap(ItemStack remaining) {
+        // 槽号只对上一次的仓储组合有效，不能让快捷键在新列表返回前命中旧物品。
+        var storage = (StorageScreenAccessor) (Object) this;
+        storage.plasticraft$order().clear();
+        storage.plasticraft$displayOrder().clear();
+        storage.plasticraft$reorder();
+        if (this.creativeInventory && this.getMinecraft().player != null) {
+            this.getMinecraft().player.containerMenu.setCarried(remaining);
+            this.lastCursor = remaining.copy();
+        }
+    }
+
     @Override
     protected void containerTick() {
         this.syncCreativeCursor();
@@ -79,7 +131,7 @@ public final class InventoryCrateScreen extends PlasticCrateScreen implements Fl
 
     @Override
     public void clickInventory(int slot, int button) {
-        if (this.closing) {
+        if (this.closing || this.swapping()) {
             return;
         }
         this.syncCreativeCursor();
@@ -105,11 +157,21 @@ public final class InventoryCrateScreen extends PlasticCrateScreen implements Fl
 
     @Override
     public boolean mouseClicked(double x, double y, int button) {
-        if (this.closing) {
+        if (this.closing || this.swapping()) {
             return true;
         }
         this.syncCreativeCursor();
         this.withdrawn.clear();
+        if (this.overTerminal(x, y)) {
+            if (!this.waitingForCursor() && this.getMinecraft().player != null && (button == 0 || button == 1)) {
+                var cursor = this.getMinecraft().player.containerMenu.getCarried();
+                var installed = CrateTerminals.terminal(this.crate.getItem());
+                if (cursor.isEmpty() ? !installed.isEmpty() : cursor.getItem() instanceof TerminalItem && cursor.getCount() == 1) {
+                    InventoryWindows.swapTerminal(this, this.source.asLong(), cursor, installed);
+                }
+            }
+            return true;
+        }
         if (button == 0 && hasShiftDown()) {
             Integer slot = ((StorageScreenAccessor) (Object) this).plasticraft$storageSlot(x, y);
             if (slot != null && slot >= 0) {
@@ -160,7 +222,7 @@ public final class InventoryCrateScreen extends PlasticCrateScreen implements Fl
 
     @Override
     public boolean waitingForCursor() {
-        return ((StorageScreenAccessor) (Object) this).plasticraft$interactionPending();
+        return this.swapping() || ((StorageScreenAccessor) (Object) this).plasticraft$interactionPending();
     }
 
     @Override

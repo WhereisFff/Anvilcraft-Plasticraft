@@ -7,6 +7,7 @@ import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContentSummary;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContents;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.dubhe.anvilcraft.api.itemhandler.unlimited.OverflowDisposalItemStacksResourceHandler;
+import dev.dubhe.anvilcraft.item.TerminalItem;
 import dev.dubhe.anvilcraft.saved.storage.BaseStorage;
 import dev.dubhe.anvilcraft.saved.storage.IStorageType;
 import net.minecraft.core.Holder;
@@ -30,6 +31,10 @@ public final class MoldedPlasticCrateStorage extends BaseStorage<OverflowDisposa
         this.getItems().addSpaceSize(current -> space);
     }
 
+    private static boolean accepts(ItemStack stack) {
+        return !(stack.getItem() instanceof TerminalItem) && !stack.has(PlasticraftDataComponents.MOLDED_PLASTIC.get());
+    }
+
     @Override
     protected OverflowDisposalItemStacksResourceHandler constructItemHandler(
         BiConsumer<Integer, UnlimitedItemStack> onContentsChanged
@@ -37,12 +42,12 @@ public final class MoldedPlasticCrateStorage extends BaseStorage<OverflowDisposa
         return new OverflowDisposalItemStacksResourceHandler(0) {
             @Override
             public boolean isItemValid(int slot, ItemStack stack) {
-                return !stack.has(PlasticraftDataComponents.MOLDED_PLASTIC.get()) && super.isItemValid(slot, stack);
+                return accepts(stack) && super.isItemValid(slot, stack);
             }
 
             @Override
             public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
-                if (stack.has(PlasticraftDataComponents.MOLDED_PLASTIC.get())) {
+                if (!accepts(stack)) {
                     return stack;
                 }
                 return super.insertItem(slot, stack, simulate);
@@ -50,7 +55,7 @@ public final class MoldedPlasticCrateStorage extends BaseStorage<OverflowDisposa
 
             @Override
             public ItemStack insertItem(ItemStack stack, boolean simulate) {
-                if (stack.has(PlasticraftDataComponents.MOLDED_PLASTIC.get())) {
+                if (!accepts(stack)) {
                     return stack;
                 }
                 return super.insertItem(stack, simulate);

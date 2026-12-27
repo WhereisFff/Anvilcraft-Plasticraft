@@ -9,6 +9,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -20,6 +21,11 @@ public final class CrateTerminals {
     }
 
     public static @Nullable UUID id(ItemStack stack) {
+        UUID id = crateId(stack);
+        return id != null && MoldedPlasticData.get(stack).orElseThrow().contents().hasTerminal() ? id : null;
+    }
+
+    public static @Nullable UUID crateId(ItemStack stack) {
         if (stack.getCount() != 1 || !InventoryCrateAccess.isCrate(stack)) {
             return null;
         }
@@ -47,7 +53,7 @@ public final class CrateTerminals {
     }
 
     public static @Nullable MoldedPlasticCrateStorage storage(ItemStack stack) {
-        UUID id = id(stack);
+        UUID id = crateId(stack);
         if (id == null) {
             return null;
         }
@@ -73,6 +79,9 @@ public final class CrateTerminals {
     public static List<BaseStorage<?>> sources(Player player, List<BaseStorage<?>> terminals) {
         var result = new LinkedHashMap<UUID, BaseStorage<?>>();
         for (ItemStack stack : carriedItems(player)) {
+            if (id(stack) == null) {
+                continue;
+            }
             var storage = storage(stack);
             if (storage != null) {
                 result.putIfAbsent(storage.getId(), storage);
@@ -82,6 +91,21 @@ public final class CrateTerminals {
             result.putIfAbsent(storage.getId(), storage);
         }
         return List.copyOf(result.values());
+    }
+
+    public static ItemStack terminal(ItemStack stack) {
+        return MoldedPlasticData.get(stack).map(data -> data.contents().terminal()).orElse(ItemStack.EMPTY);
+    }
+
+    /** 只在本体收集材料时加入终端副本，合成网格仍保存在板条箱的仓储中。 */
+    public static List<ItemStack> withInstalled(Player player, List<ItemStack> terminals) {
+        var result = new ArrayList<>(terminals);
+        for (ItemStack stack : carriedItems(player)) {
+            if (id(stack) != null) {
+                result.add(terminal(stack));
+            }
+        }
+        return result;
     }
 
     public static List<ItemStack> carriedItems(Player player) {

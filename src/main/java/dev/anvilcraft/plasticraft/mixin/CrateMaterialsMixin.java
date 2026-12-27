@@ -31,12 +31,12 @@ abstract class CrateMaterialsMixin implements CrateMaterials {
     }
 
     @Override
-    public void plasticraft$materials(List<BaseStorage<?>> sources) {
-        if (this.plasticraft$sources != null) {
-            this.entries = null;
-            this.plasticraft$sources = null;
-        }
+    public void plasticraft$materials(List<BaseStorage<?>> sources, boolean crafting) {
         if (sources.isEmpty() || sources.equals(this.storages)) {
+            if (this.plasticraft$sources != null) {
+                this.plasticraft$sources = null;
+                this.entries = null;
+            }
             return;
         }
         var merged = new LinkedHashMap<UUID, BaseStorage<?>>();
@@ -51,7 +51,7 @@ abstract class CrateMaterialsMixin implements CrateMaterials {
             merged.putIfAbsent(storage.getId(), storage);
         }
         var materials = List.copyOf(merged.values());
-        if (!materials.equals(this.storages)) {
+        if (crafting || !materials.equals(this.plasticraft$sources)) {
             this.plasticraft$sources = materials;
             this.entries = null;
         }
