@@ -6,7 +6,7 @@ jade = "26.4.1+neoforge"
 sodium = "0.9.4+mc26.4"
 anvillib = "2.0.1+snapshot.756"
 ageratum = "1.0.1+build.177"
-anvilcraft = "1.6.1+build.3255"
+anvilcraft = "1.6.1+build.3310"
 modDevGradle = "2.0.151"
 
 [libraries]

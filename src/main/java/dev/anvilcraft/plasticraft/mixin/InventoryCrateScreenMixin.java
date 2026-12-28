@@ -17,9 +17,7 @@ import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
@@ -28,7 +26,6 @@ import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Vector2f;
 import org.joml.Vector2i;
-import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -48,8 +45,6 @@ abstract class InventoryCrateScreenMixin {
     private boolean flipped;
     @Shadow
     private boolean craftingMode;
-    @Shadow
-    private @Nullable EditBox search;
     @Shadow
     private boolean flyoutAtClick;
     @Shadow
@@ -86,7 +81,7 @@ abstract class InventoryCrateScreenMixin {
         return (Object) this instanceof InventoryCrateScreen ? InventoryCrateScreen.ROWS * 9 : original;
     }
 
-    @ModifyConstant(method = "getMaxScrollRow(Lit/unimi/dsi/fastutil/ints/IntList;)I", constant = @Constant(intValue = 6))
+    @ModifyConstant(method = "getMaxScrollRow()I", constant = @Constant(intValue = 6))
     private int plasticraft$rows(int original) {
         return (Object) this instanceof InventoryCrateScreen ? InventoryCrateScreen.ROWS : original;
     }
@@ -227,19 +222,6 @@ abstract class InventoryCrateScreenMixin {
     private void plasticraft$readCursor(CallbackInfo callback) {
         if ((Object) this instanceof InventoryCrateScreen || FloatingScreens.isHost((Screen) (Object) this)) {
             this.carried = this.player.containerMenu.getCarried();
-        }
-    }
-
-    @Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
-    private void plasticraft$clearSearch(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> callback) {
-        var screen = (Screen) (Object) this;
-        if ((screen instanceof PlasticCrateScreen || FloatingScreens.isHost(screen)) && event.isRightMouse()
-            && this.search != null && this.search.isMouseOver(event.x(), event.y())) {
-            if (!this.search.getValue().isEmpty()) {
-                this.search.setValue("");
-            }
-            screen.setFocused(this.search);
-            callback.setReturnValue(true);
         }
     }
 
