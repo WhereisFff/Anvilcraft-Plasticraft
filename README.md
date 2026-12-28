@@ -27,8 +27,8 @@
 | --- | --- |
 | Minecraft | 26.4.1 |
 | 模组加载器 | NeoForge 26.4.1.3-beta 或更新版本 |
-| 前置模组 | AnvilCraft 1.6.1+build.3254 或更新版本、AnvilLib 2.0.1+snapshot.756 或更新版本 |
-| 可选模组 | JEI、Jade、Ageratum |
+| 前置模组 | AnvilCraft 1.6.1+build.3310 或更新版本、AnvilLib 2.0.1+snapshot.783 或更新版本 |
+| 可选模组 | JEI、Jade、Ageratum 1.0.1+build.201 或更新版本 |
 
 将构建产物和所需前置模组放入游戏实例的 `mods` 目录。Gradle 默认从 Maven 仓库解析铁砧工艺。
 
