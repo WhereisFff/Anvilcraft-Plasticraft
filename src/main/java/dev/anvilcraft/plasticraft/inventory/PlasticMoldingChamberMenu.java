@@ -678,7 +678,7 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
         public boolean mayPlace(ItemStack stack) {
             ItemStack stored = this.getItem();
             // 光标交换也会在单格拖拽结束时触发，超出单组时只允许合堆。
-            return resourceFilter(this.resourceIndex).matches(stack) && (stored.getCount() <= stored.getMaxStackSize()
+            return resourceFilter(this.resourceIndex).accepts(stack, formingMode()) && (stored.getCount() <= stored.getMaxStackSize()
                 || ItemStack.isSameItemSameComponents(stored, stack));
         }
 

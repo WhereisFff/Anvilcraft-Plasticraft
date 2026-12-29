@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
+import dev.anvilcraft.plasticraft.molding.model.MoldingModelBounds;
 import it.unimi.dsi.fastutil.floats.FloatArrayList;
 
 /** 在局部空间沿熔体界面裁切已有的顶点和 UV，保留原始外轮廓，不给颜色交界处添加内壁。 */
@@ -9,11 +10,42 @@ final class MeltMesh {
     private MeltMesh() {
     }
 
+    // 舱门高度换算到制品局部坐标。两侧分别裁切，跨门的长面也能保留原始纹理比例。
+    static float[] atDoor(float[] vertices, float door, float opening) {
+        if (vertices.length == 0) {
+            return vertices;
+        }
+        var result = new FloatArrayList(vertices.length);
+        if (door <= 0) {
+            result.addElements(0, vertices);
+        } else {
+            slice(vertices, door, Float.POSITIVE_INFINITY, result);
+        }
+        float scale = (float) MoldingModelBounds.PRINT_SCALE;
+        float lift = door > 0 ? 0 : (1 - opening)
+            * (float) (MoldingModelBounds.PRINTING_WORKSPACE_VERTICAL_MIN / MoldingModelBounds.PIXELS_PER_BLOCK);
+        float[] inside = result.elements();
+        for (int i = 0; i < result.size(); i += STRIDE) {
+            inside[i] = 1.5f + (inside[i] - 1.5f) * scale;
+            inside[i + 1] = door + (inside[i + 1] - door) * scale + lift;
+            inside[i + 2] = 1.5f + (inside[i + 2] - 1.5f) * scale;
+        }
+        if (door > 0) {
+            slice(vertices, Float.NEGATIVE_INFINITY, door, result);
+        }
+        return result.size() == result.elements().length ? result.elements() : result.toFloatArray();
+    }
+
     static float[] slice(float[] vertices, float bottom, float top) {
         if (vertices.length == 0) {
             return vertices;
         }
         var result = new FloatArrayList();
+        slice(vertices, bottom, top, result);
+        return result.toFloatArray();
+    }
+
+    private static void slice(float[] vertices, float bottom, float top, FloatArrayList result) {
         float[] first = new float[6 * STRIDE];
         float[] second = new float[6 * STRIDE];
         for (int offset = 0; offset < vertices.length; offset += 4 * STRIDE) {
@@ -48,7 +80,6 @@ final class MeltMesh {
                 }
             }
         }
-        return result.toFloatArray();
     }
 
     private static int clip(float[] input, float[] output, int count, float height, boolean above) {

@@ -18,7 +18,7 @@ Jade places the current state at the right of the name. The energy bar directly 
 
 Place a <ref item="anvilcraftplasticraft:plastic_molding_chamber"/> and it reserves a 3x3x3 forming region behind the block — that is where your product shows up. Model coordinates use pixels: the ordinary workspace is 48x48x48px, with 16px per world block. A model may contain volumetric Cubes and zero-thickness planes
 
-The two forming methods have different size gates. Casting accepts an outer span of at most 48px on every axis; 3D Printing is stricter and only accepts a model inside the 32x32x32px printing region, with 8px margins on the X/Z edges and a 1px bottom margin. An oversized model can still be loaded and edited, it just cannot be locked for processing
+Casting allows a span of up to 48 pixels on each axis. The default 32×32×32 print area leaves an 8-pixel margin on each side and 1 pixel at the bottom. A Space Overcompressor in either resource slot opens the full 48×48×48 workspace for printing. You can still load and edit models outside the current limits.
 
 ## Starting a cycle
 

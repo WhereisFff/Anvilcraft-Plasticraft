@@ -1311,8 +1311,37 @@ public final class PlasticMoldingProductionGameTests {
         helper.succeed();
     }
 
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x8x11", floor = true)
+    @TestHolder(description = "跨两罐供料的彩色制品保留三原色配额，槽底杂色留在暂存罐")
+    static void expandedColorPrinting(ExtendedGameTestHelper helper) {
+        var chamber = prepareAutomaticPrinter(helper, new BlockPos(5, 2, 3), MoldingProductionMode.SINGLE, 7);
+        chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT, ModBlocks.SPACE_OVERCOMPRESSOR.asStack());
+        check(chamber.replaceEditableModel(texturedCube(48), chamber.revision()).accepted(), "未接受整舱彩色模型");
+        var fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
+        var execute = IFluidHandler.FluidAction.EXECUTE;
+        int share = chamber.batchFluidCapacity() / 3;
+        int firstYellow = PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY - 7 - share;
+        check(fluids.fill(melt(share, DyeColor.RED), execute) == share
+            && fluids.fill(melt(firstYellow, DyeColor.YELLOW), execute) == firstYellow && chamber.requestLock().accepted(),
+            "无法准备第一罐彩色熔体");
+        tick(chamber, 60);
+        int rest = share - firstYellow;
+        check(fluids.fill(melt(rest, DyeColor.YELLOW), execute) == rest
+            && fluids.fill(melt(share, DyeColor.BLUE), execute) == share, "首批未给剩余原色腾出空间");
+        for (int t = 0; t < 80 && chamber.machineState() != PlasticMoldingMachineState.PROCESS_READY; t++) {
+            tick(chamber, 1);
+        }
+        check(chamber.machineState() == PlasticMoldingMachineState.PROCESS_READY
+            && PrintingPalette.fromBatch(chamber.batchLayers()) == PrintingPalette.FULL
+            && chamber.stagingLayers().amount(DyeColor.WHITE) == 7, "分批补料改变了整件原色配额");
+        helper.succeed();
+    }
+
     private static EditableMoldingModel texturedCube(int size) {
-        var source = cube("方块", 16, 16, 16, 16 + size, 16 + size, 16 + size);
+        int start = Math.min(16, 48 - size);
+        int end = start + size;
+        var source = cube("方块", start, start, start, end, end, end);
         var faces = new CubeFaces(Collections.nCopies(6, new FaceUv(0, 0, 0, 1, 1, 0)));
         var element = new MoldingElement(source.id(), source.name(), source.groupId(), source.from(), source.to(),
             source.transform(), true, false, faces);
@@ -1321,6 +1350,110 @@ public final class PlasticMoldingProductionGameTests {
             List.of(new int[]{0xFF1288DC, 0x80D22350}));
         return new EditableMoldingModel(EditableMoldingModel.CURRENT_FORMAT_VERSION, "彩色模型", EditableMoldingModel.NORMAL_TYPE,
             List.of(element), List.of(), textures);
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x10x11", floor = true)
+    @TestHolder(description = "完整打印区能分批备齐实心制品的全部熔体，移走超压器时暂停加工")
+    static void expandedPrintingBatch(ExtendedGameTestHelper helper) {
+        int staging = PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY;
+        var chamber = prepareAutomaticPrinter(helper, new BlockPos(5, 5, 3), MoldingProductionMode.SINGLE, staging);
+        int slot = PlasticMoldingChamberBlockEntity.RESOURCE_SLOT;
+        chamber.inventory().setItem(slot, ModBlocks.SPACE_OVERCOMPRESSOR.asStack());
+        check(chamber.replaceEditableModel(model("越界", cube("外沿", 0, 0, 0, 49, 1, 1)), chamber.revision()).accepted()
+            && !chamber.requestLock().accepted(), "安装超压器后仍应拒绝超出三格的几何体");
+        var full = model("整舱", cube("实心", 0, 0, 0, 48, 48, 48));
+        check(chamber.replaceEditableModel(full, chamber.revision()).accepted() && chamber.requestLock().accepted(),
+            "无法锁定完整三格实心模型");
+        tick(chamber, 70);
+        check(chamber.batchFluidAmount() == staging && chamber.stagingFluidAmount() == 0, "打印组件未收下第一罐熔体");
+        int remainder = chamber.batchFluidCapacity() - staging;
+        check(PlasticraftTestData.fluids(chamber.fluidHandler()).fill(
+            melt(remainder, DyeColor.WHITE), IFluidHandler.FluidAction.EXECUTE) == remainder,
+            "未能补齐剩余熔体");
+        tick(chamber, 50);
+        check(chamber.isPrintingProcess() && chamber.printingTotal() == chamber.bakedModel().analysis().volume(),
+            "打印没有按原尺寸备料并开始加工");
+        var removed = chamber.inventory().removeItem(slot, 1);
+        int amount = chamber.batchFluidAmount();
+        tick(chamber, 80);
+        check(chamber.waitReason() == MoldingWaitReason.MISSING_OVERCOMPRESSOR && chamber.batchFluidAmount() == amount,
+            "取走超压器后继续消耗大模型的熔体");
+        chamber.inventory().setItem(slot, removed);
+        tick(chamber, 80);
+        check(chamber.printingProgress() > 0 && chamber.batchFluidAmount() < amount, "放回超压器没有恢复加工");
+        chamber.inventory().setItem(slot + 1, ModBlocks.SPACETIME_SUPERCOMPUTER.asStack());
+        int limit = chamber.printingTotal();
+        while (!chamber.printingDischargeOpen() && limit-- > 0) {
+            if (chamber.energyStored() < MoldingPowerBridge.energyPerWorkingTick()) {
+                PlasticraftTestData.energy(chamber.energyStorage()).receiveEnergy(MoldingPowerBridge.capacity(), false);
+            }
+            tick(chamber, 1);
+        }
+        var bounds = PlasticMoldingChamberStructure.regionBounds(chamber.getBlockPos(), Direction.NORTH);
+        var product = onlyPlasticEntity(helper, bounds);
+        var data = product.getMoldedData().orElseThrow();
+        check(chamber.printingDischargeOpen() && chamber.batchFluidAmount() == 0
+            && data.volumeMask().volume() == chamber.bakedModel().analysis().volume(), "整舱打印丢失体积或未耗尽整批熔体");
+        for (int t = 0; t < 30; t++) {
+            tick(chamber, 1);
+            product.tick();
+        }
+        check(product.getBoundingBox().maxY <= bounds.minY && product.expansionDoor() == null,
+            "实心制品未完整离舱或仍在缩小");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "31x10x11", floor = true)
+    @TestHolder(description = "空间超压器按占用槽数决定出料形态，制品离舱后保持完整几何")
+    static void spaceOvercompressorDischarge(ExtendedGameTestHelper helper) {
+        for (int mode = 0; mode < 3; mode++) {
+            var chamber = prepareAutomaticPrinter(helper, new BlockPos(5 + 10 * mode, 5, 3), MoldingProductionMode.SINGLE, 250);
+            int slot = PlasticMoldingChamberBlockEntity.RESOURCE_SLOT;
+            chamber.inventory().setItem(slot, ModBlocks.SPACE_OVERCOMPRESSOR.asStack().copyWithCount(2));
+            if (mode > 0) {
+                var wide = model("长条", cube("横梁", 0, 1, 20, 48, 2, 21));
+                check(chamber.replaceEditableModel(wide, chamber.revision()).accepted(), "未能放入三格长条");
+            }
+            if (mode == 2) {
+                chamber.inventory().setItem(slot + 1, ModBlocks.SPACE_OVERCOMPRESSOR.asStack());
+            }
+            check(chamber.requestLock().accepted(), "安装超压器后无法锁定打印模型");
+            tick(chamber, 3);
+            var target = chamber.printingMotion().to();
+            check(mode == 0 ? target.equals(new MoldingVec3(16, 16, 16)) : target.x() >= 8 && target.x() < 40,
+                "小模型打印位置发生变化或大模型打印头越界");
+            waitForPrintingDischarge(chamber);
+            var bounds = PlasticMoldingChamberStructure.regionBounds(chamber.getBlockPos(), Direction.NORTH);
+            var items = productItems(helper.getLevel(), bounds);
+            Entity output;
+            if (mode == 2) {
+                check(items.size() == 1 && productEntities(helper.getLevel(), bounds).isEmpty(), "双槽打印应只生成一个掉落物");
+                var item = items.getFirst();
+                check(MoldedPlasticData.get(item.getItem()).isPresent() && chamber.inventory().getItem(slot + 1).getCount() == 1,
+                    "掉落物丢失制品数据或消耗了右槽超压器");
+                output = item;
+            } else {
+                var product = onlyPlasticEntity(helper, bounds);
+                check(items.isEmpty() && (mode == 0 ? product.expansionDoor() == null
+                    : chamber.getBlockPos().equals(product.expansionDoor()) && product.getBoundingBox().getXsize() >= 2.99),
+                    "单槽打印改变了普通制品或缩小了长条的实际尺寸");
+                output = product;
+            }
+            check(chamber.inventory().getItem(slot).getCount() == 2, "消耗了左槽内堆叠的超压器");
+            for (int t = 0; t < 36; t++) {
+                tick(chamber, 1);
+                output.tick();
+            }
+            check(output.getBoundingBox().maxY <= bounds.minY && !chamber.printingDischargeOpen(),
+                "制品未穿过舱门或出料后未关门，模式 " + mode);
+            if (mode == 1 && output instanceof UniversalPlasticEntity product) {
+                check(product.expansionDoor() == null && product.getBoundingBox().getXsize() >= 2.99,
+                    "出舱后的长条仍然受到舱内缩放影响");
+            }
+        }
+        helper.succeed();
     }
 
     @GameTest(timeoutTicks = 20)

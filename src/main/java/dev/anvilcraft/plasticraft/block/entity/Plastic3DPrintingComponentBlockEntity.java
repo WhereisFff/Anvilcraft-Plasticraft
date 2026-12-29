@@ -33,7 +33,15 @@ public final class Plastic3DPrintingComponentBlockEntity extends BlockEntity {
         super(type, pos, state);
     }
 
+    public int capacity() {
+        boolean expanded = this.level != null
+            && this.level.getBlockEntity(this.worldPosition.below()) instanceof PlasticMoldingChamberBlockEntity chamber
+            && chamber.hasSpaceOvercompressor();
+        return expanded || this.fluidAmount() > CAPACITY ? MeltLayers.MAX_BANDS : CAPACITY;
+    }
+
     MoldingMeltTank tank() {
+        this.tank.setCapacity(this.capacity());
         return this.tank;
     }
 
@@ -50,7 +58,7 @@ public final class Plastic3DPrintingComponentBlockEntity extends BlockEntity {
     }
 
     public int fillFromChamber(FluidStack resource, IFluidHandler.FluidAction action) {
-        return this.tank.fill(resource, action);
+        return this.tank().fill(resource, action);
     }
 
     public FluidStack consumeForPrinting(int amount, IFluidHandler.FluidAction action) {

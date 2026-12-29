@@ -30,7 +30,7 @@ A Spacetime Supercomputer speeds up casting, printing, and imprinting. A stack o
 
 The arithmetic is easy: one complete product needs 1mB of melt for every 4 cubic pixels, rounded up, with a minimum batch of 250mB
 
-The printing component holds 8192 mB and starts once the full amount for one product has been pumped in, then consumes at most 1 mB/gt at normal printing speed
+The printing component holds 8,192 mB of melt, or 27,648 mB with a Space Overcompressor. Printing starts once the component has enough melt for one product and consumes up to 1 mB per tick at normal speed.
 
 ## Casting clay
 
@@ -50,10 +50,18 @@ The printing component uses its model cubes for outlines and precise selection, 
 
 Hold a <ref item="anvilcraftplasticraft:plastic_3d_printing_component"/> and right-click any face of a chamber without one to install it exactly one block above. No Shift is needed, and this click does not open the GUI. If the space above is obstructed, installation fails without consuming the item. Installing it selects 3D Printing; right-clicking the component also opens the chamber
 
-Printing creates a complete plastic entity in the forming region — no clay, no 3x3 platform, no giant anvil needed. Casting's platform and output rules are in [Production modes, platform and logistics](030_production_modes.md)
+Printing normally produces a plastic entity without clay, a crafting platform or a giant anvil. For casting, see [Production modes, platform and logistics](030_production_modes.md).
+
+## Space Overcompressors
+
+While printing, place a <ref item="anvilcraft:space_overcompressor"/> in either resource slot to use the full 3×3×3 block workspace. Each axis runs from -16 to 32 in the editor. A stack in one slot counts as one upgrade.
+
+Models that already fit print as usual. Larger models print at a reduced scale and use the full amount of melt. As the product drops through the violet light, each part returns to full size while the rest stays small inside the chamber.
+
+With an overcompressor in each slot, the finished product drops through the doors as an item. Overcompressors are reusable. Removing the printer leaves them in their slots for retrieval. Casting and imprinting do not accept them.
 
 ## Color printing
 
-For a textured model, stock enough melt for one complete print. The printer splits the cost evenly across red, yellow and blue melt of the same plastic. All three preserve the original colors, UVs and animated frames. Colors with spare stock cover any rounding. A 250 mB print can use 84 mB of red, 83 mB of yellow and 83 mB of blue.
+For textured models, stock enough melt for a complete print. If the print needs more than 16 B, refill the staging tank as the first batch moves into the printer. The printer splits the cost evenly across red, yellow and blue melt of the same plastic. All three preserve the original colors, UVs and animated frames. Colors with spare stock cover any rounding. A 250 mB print can use 84 mB of red, 83 mB of yellow and 83 mB of blue.
 
 If only two primaries can each cover half, the printer shifts the texture toward red and yellow, red and blue, or yellow and blue. With fewer than two, the product uses layers of the actual melt drawn from the bottom up. Models without textures use the plastic’s default texture.

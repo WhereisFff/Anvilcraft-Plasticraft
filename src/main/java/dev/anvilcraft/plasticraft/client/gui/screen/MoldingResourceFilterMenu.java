@@ -29,7 +29,7 @@ final class MoldingResourceFilterMenu {
         this.formingMode = menu.formingMode();
         this.productionMode = menu.productionMode();
         for (MoldingResourceFilter filter : MoldingResourceFilter.values()) {
-            if (filter.selectable() && filter != MoldingResourceFilter.NONE) {
+            if (filter.selectable(this.formingMode) && filter != MoldingResourceFilter.NONE) {
                 this.rows.add(new Row(filter));
             }
         }
@@ -105,8 +105,11 @@ final class MoldingResourceFilterMenu {
         }
 
         private Row(MoldingResourceFilter filter, ItemStack icon) {
-            this(filter, icon, filter == MoldingResourceFilter.NONE ? Component.translatable(PREFIX + "clear") : icon.getHoverName(),
-                Component.translatable(PREFIX + filter.getSerializedName()));
+            this(filter, icon, switch (filter) {
+                case NONE -> Component.translatable(PREFIX + "clear");
+                case PLASTIC_MELT -> Component.translatable(PREFIX + "plastic_melt.name");
+                default -> icon.getHoverName();
+            }, Component.translatable(PREFIX + filter.getSerializedName()));
         }
     }
 }

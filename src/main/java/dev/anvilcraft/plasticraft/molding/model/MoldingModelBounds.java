@@ -15,6 +15,8 @@ public record MoldingModelBounds(MoldingVec3 minimum, MoldingVec3 maximum) {
     public static final double PRINTING_WORKSPACE_HORIZONTAL_MAX = 40.0D;
     public static final double PRINTING_WORKSPACE_VERTICAL_MIN = 1.0D;
     public static final double PRINTING_WORKSPACE_VERTICAL_MAX = 33.0D;
+    public static final double PRINT_SCALE = (PRINTING_WORKSPACE_HORIZONTAL_MAX - PRINTING_WORKSPACE_HORIZONTAL_MIN)
+        / MoldingCoordinateSystem.WORKSPACE_MAX;
     private static final double EPSILON = 1.0E-7D;
     private static final MoldingModelBounds EMPTY = new MoldingModelBounds(MoldingVec3.ZERO, MoldingVec3.ZERO);
 
@@ -59,6 +61,10 @@ public record MoldingModelBounds(MoldingVec3 minimum, MoldingVec3 maximum) {
             && this.maximum.x() <= MoldingCoordinateSystem.WORKSPACE_MAX + EPSILON
             && this.maximum.y() <= MoldingCoordinateSystem.WORKSPACE_MAX + EPSILON
             && this.maximum.z() <= MoldingCoordinateSystem.WORKSPACE_MAX + EPSILON;
+    }
+
+    public boolean fitsPrintingWorkspace(boolean expanded) {
+        return expanded ? this.fitsWorkspace() : this.fitsPrintingWorkspace();
     }
 
     public boolean fitsPrintingWorkspace() {
