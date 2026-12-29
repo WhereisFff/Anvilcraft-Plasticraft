@@ -116,6 +116,7 @@ public class BigRedButtonBlockEntityRenderer
         state.plastic = state.appearance == null ? null : state.appearance.data();
         if (state.plastic != null) {
             var cap = MountedBottleCap.get(blockEntity);
+            state.bottleOrientation = MountedBottleCap.orientation(state.facing, components);
             state.origin = cap.installed() ? cap.modelOrigin() : MountedBottleCap.modelOrigin(state.plastic);
             state.progress = cap.progress(partialTick);
         } else {
@@ -249,7 +250,7 @@ public class BigRedButtonBlockEntityRenderer
 
     private static void applyCapPose(BigRedButtonRenderState state, PoseStack pose) {
         if (state.plastic != null) {
-            BottleCapModel.applyBottlePose(pose, state.facing, state.progress, state.origin);
+            BottleCapModel.applyBottlePose(pose, state.bottleOrientation, state.progress, state.origin);
             return;
         }
         pose.translate(0.5, 0.5, 0.5);

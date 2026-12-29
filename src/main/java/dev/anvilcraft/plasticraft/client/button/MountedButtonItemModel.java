@@ -61,9 +61,21 @@ public record MountedButtonItemModel(ModelRenderProperties properties, Matrix4fc
         layer.setupSpecialModel(this, frame);
         layer.setLocalTransform(this.transform);
         var plastic = material == null ? null : material.get(PlasticraftDataComponents.MOLDED_PLASTIC.get());
-        layer.setExtents(() -> corners(material == null || plastic == null ? MountedBlockProjection.fit(block).bounds()
-            : BottleCapModel.bounds(BottleCapModel.appearance(material)).move(
-                MountedBottleCap.mountPoint(Direction.UP, 0).subtract(MountedBottleCap.modelOrigin(plastic)))));
+        if (material != null && plastic != null) {
+            var orientation = MountedBottleCap.orientation(Direction.UP, stack);
+            output.appendModelIdentityElement(orientation);
+            layer.setExtents(() -> {
+                var pose = new PoseStack();
+                BottleCapModel.applyBottlePose(pose, orientation, 0, MountedBottleCap.modelOrigin(plastic));
+                var points = corners(BottleCapModel.bounds(BottleCapModel.appearance(material)));
+                for (var point : points) {
+                    point.mulPosition(pose.last().pose());
+                }
+                return points;
+            });
+        } else {
+            layer.setExtents(() -> corners(MountedBlockProjection.fit(block).bounds()));
+        }
         this.properties.applyToLayer(layer, context);
     }
 
@@ -78,9 +90,10 @@ public record MountedButtonItemModel(ModelRenderProperties properties, Matrix4fc
         if (material != null && plastic != null) {
             var model = BottleCapModel.geometry(BottleCapModel.appearance(material), null, Direction.UP, false);
             Vec3 origin = MountedBottleCap.modelOrigin(plastic);
+            var orientation = MountedBottleCap.orientation(Direction.UP, stack);
             return (pose, collector, camera, light, overlay, outline) -> {
                 pose.pushPose();
-                BottleCapModel.applyBottlePose(pose, Direction.UP, 0, origin);
+                BottleCapModel.applyBottlePose(pose, orientation, 0, origin);
                 model.submit(pose, collector, camera, light, overlay, outline);
                 pose.popPose();
             };
@@ -111,8 +124,8 @@ public record MountedButtonItemModel(ModelRenderProperties properties, Matrix4fc
         }
     }
 
-    private static Vector3fc[] corners(AABB bounds) {
-        var corners = new Vector3fc[8];
+    private static Vector3f[] corners(AABB bounds) {
+        var corners = new Vector3f[8];
         for (int index = 0; index < corners.length; index++) {
             corners[index] = new Vector3f((float) ((index & 1) == 0 ? bounds.minX : bounds.maxX),
                 (float) ((index & 2) == 0 ? bounds.minY : bounds.maxY), (float) ((index & 4) == 0 ? bounds.minZ : bounds.maxZ));
