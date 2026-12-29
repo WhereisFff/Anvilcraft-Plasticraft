@@ -1,15 +1,21 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.anvilcraft.lib.v2.rendering.ALRPostEffects;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.network.GasEnvironmentPacket;
 import dev.anvilcraft.plasticraft.recipe.GasEnvironment;
 import dev.anvilcraft.plasticraft.recipe.GasEnvironment.Volume;
+import dev.dubhe.anvilcraft.client.renderer.RenderState;
 import dev.dubhe.anvilcraft.integration.iris.IrisState;
 import it.unimi.dsi.fastutil.HashCommon;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.RenderPassLayouts;
+import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.oit.OitStage;
 import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.client.renderer.pipeline.variant.EntityRenderPipelineVariant;
@@ -34,9 +40,11 @@ import net.neoforged.neoforge.event.level.ChunkEvent;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.WeakHashMap;
 
 /** 按相机视角绘制合并后的气体外沿，雾带与内部轻雾共享出口的渐变进度。 */
@@ -44,6 +52,7 @@ import java.util.WeakHashMap;
 public final class GasEnvironmentRenderer {
     private static final Map<Level, GasEnvironmentRenderer> LEVELS = new WeakHashMap<>();
     private static final ContextKey<Frame> FRAME = new ContextKey<>(AnvilcraftPlasticraft.of("gas_environment"));
+    private static final ContextKey<StagedVertexBuffer.Draw> FOG_DRAW = new ContextKey<>(AnvilcraftPlasticraft.of("gas_draw"));
     private static final EntityRenderPipelineVariant EMISSIVE = EntityRenderPipelineVariant.TRANSLUCENT_EMISSIVE;
     // 原版实体的透明度裁剪会截断雾边。保留深度测试，让实体与方块遮挡背面的气体。
     private static final EntityRenderPipelineVariant FOG = new EntityRenderPipelineVariant(
@@ -133,39 +142,107 @@ public final class GasEnvironmentRenderer {
         var right = new Vec3(new Vector3f(1, 0, 0).rotate(camera.orientation)).normalize();
         var up = new Vec3(new Vector3f(0, 1, 0).rotate(camera.orientation)).normalize();
         var view = new GasOutline(camera.pos, right, up);
-        event.getSubmitNodeCollector().submitCustomGeometry(event.getPoseStack(), TYPE, (pose, out) -> {
-            for (var region : frame.clouds) {
-                draw(pose, out, view, region, frame.time);
-            }
-        });
+        List<Border> borders = borders(view, frame.clouds, frame.time);
+        boolean bloom = RenderState.isEnhancedRenderingAvailable() && RenderState.isBloomEffectEnabled();
+        var renderer = Minecraft.getInstance().gameRenderer;
+        if (bloom && renderer.useImprovedTransparency()) {
+            // OIT 合成会把最近的透明像素写入主深度，砧库随后用它裁剪泛光。
+            // 顶点随世界几何一起上传，等天空绘制完成后再按普通混合绘制气体。
+            var buffer = renderer.renderBuffers().stagedVertexBuffer();
+            var batch = buffer.appendDraw(TYPE.format(), TYPE.primitiveTopology(), RenderSystem.getProjectionType().vertexSorting());
+            draw(event.getPoseStack().last(), buffer.getVertexBuilder(batch), view, frame.clouds, borders, frame.time);
+            state.setRenderData(FOG_DRAW, batch);
+        } else {
+            event.getSubmitNodeCollector().submitCustomGeometry(event.getPoseStack(), TYPE,
+                (pose, out) -> draw(pose, out, view, frame.clouds, borders, frame.time));
+        }
+        if (bloom && !borders.isEmpty()) {
+            ALRPostEffects.getBloomPostEffect().drawBloomed((collectorForBloom, stack) ->
+                collectorForBloom.submitCustomGeometry(stack, TYPE, (pose, out) -> glow(pose, out, borders)));
+        }
     }
 
-    static void draw(PoseStack.Pose pose, VertexConsumer out, GasOutline view, GasCloud region, double time) {
-        int rgb = switch (region.gas()) {
+    /** 在天空合成与透明深度统计之间只读场景深度，让气体后的光源保持连续。 */
+    public static void drawBeforeOit() {
+        var renderer = Minecraft.getInstance().gameRenderer;
+        var batch = renderer.gameRenderState().levelRenderState.getRenderData(FOG_DRAW);
+        if (batch == null || batch.isEmpty()) {
+            return;
+        }
+        var info = renderer.renderBuffers().stagedVertexBuffer().getExecuteInfo(batch);
+        if (info == null) {
+            return;
+        }
+        var target = renderer.mainRenderTarget();
+        var type = TYPE.prepare();
+        try (var pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+            () -> "Plasticraft gas", RenderPassLayouts.COLOR_DEPTH,
+            Objects.requireNonNull(target.getColorTextureView()), Objects.requireNonNull(target.getDepthTextureView())
+        )) {
+            type.drawFromBuffer(info, pass);
+        }
+    }
+
+    private record Border(int rgb, Rim[] points) {
+    }
+
+    private static List<Border> borders(GasOutline view, List<GasCloud> clouds, double time) {
+        var borders = new ArrayList<Border>();
+        for (var region : clouds) {
+            double distance = Double.POSITIVE_INFINITY;
+            var envelope = region.boxes().getFirst();
+            for (var box : region.boxes()) {
+                distance = Math.min(distance, box.distanceToSqr(view.eye()));
+                envelope = envelope.minmax(box);
+            }
+            double opacity = region.opacity() * Mth.smoothstep((float) Math.min(1, Math.sqrt(distance)));
+            double range = Math.max(1, envelope.getCenter().distanceTo(view.eye()));
+            for (var ring : view.rings(region.boxes())) {
+                var curve = GasOutline.round(ring);
+                var points = new Rim[curve.size()];
+                for (int i = 0; i < points.length; i++) {
+                    points[i] = rim(view, curve, i, time, opacity, range);
+                }
+                borders.add(new Border(color(region.gas()), points));
+            }
+        }
+        return borders;
+    }
+
+    private static int color(GasEnvironment gas) {
+        return switch (gas) {
             case WATER -> 0xC6E9FF;
             case OIL -> 0xFFAF58;
             case EXPERIENCE -> 0xA8FF65;
         };
-        double distance = Double.POSITIVE_INFINITY;
-        var envelope = region.boxes().getFirst();
-        for (var box : region.boxes()) {
-            distance = Math.min(distance, box.distanceToSqr(view.eye()));
-            envelope = envelope.minmax(box);
+    }
+
+    private static void draw(
+        PoseStack.Pose pose, VertexConsumer out, GasOutline view, List<GasCloud> clouds, List<Border> borders, double time
+    ) {
+        for (var region : clouds) {
+            for (var box : region.boxes()) {
+                haze(pose, out, view, box, color(region.gas()), region.opacity(), time);
+            }
         }
-        double opacity = region.opacity() * Mth.smoothstep((float) Math.min(1, Math.sqrt(distance)));
-        double range = Math.max(1, envelope.getCenter().distanceTo(view.eye()));
-        for (var ring : view.rings(region.boxes())) {
-            var curve = GasOutline.round(ring);
-            var previous = rim(view, curve, curve.size() - 1, time, opacity, range);
-            for (int i = 0; i < curve.size(); i++) {
-                var next = rim(view, curve, i, time, opacity, range);
-                band(pose, out, previous, next, rgb, false);
-                band(pose, out, previous, next, rgb, true);
+        for (var border : borders) {
+            var previous = border.points[border.points.length - 1];
+            for (var next : border.points) {
+                band(pose, out, previous, next, border.rgb, false, 160);
+                band(pose, out, previous, next, border.rgb, true, 82);
                 previous = next;
             }
         }
-        for (var box : region.boxes()) {
-            haze(pose, out, view, box, rgb, region.opacity(), time);
+    }
+
+    private static void glow(PoseStack.Pose pose, VertexConsumer out, List<Border> borders) {
+        // 只把窄雾带的一小部分亮度送入模糊，内部粒子和宽雾带不参与泛光。
+        for (var border : borders) {
+            var previous = border.points[border.points.length - 1];
+            for (var next : border.points) {
+                band(pose, out, previous, next, border.rgb, false, 36);
+                previous = next;
+            }
         }
     }
 
@@ -189,8 +266,7 @@ public final class GasEnvironmentRenderer {
         return new Rim(pos, normal, wave, opacity * fade, core, halo);
     }
 
-    private static void band(PoseStack.Pose pose, VertexConsumer out, Rim a, Rim b, int rgb, boolean halo) {
-        int alpha = halo ? 82 : 160;
+    private static void band(PoseStack.Pose pose, VertexConsumer out, Rim a, Rim b, int rgb, boolean halo, int alpha) {
         int start = (int) Math.round(alpha * a.opacity);
         int end = (int) Math.round(alpha * b.opacity);
         if (start == 0 && end == 0) {
