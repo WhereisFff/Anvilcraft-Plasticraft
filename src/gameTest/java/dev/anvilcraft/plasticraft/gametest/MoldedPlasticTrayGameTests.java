@@ -29,7 +29,7 @@ import dev.anvilcraft.plasticraft.molding.product.MoldedTrayComponentGeometry;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTrayComponentPlacement;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductPreview;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
-import dev.anvilcraft.plasticraft.molding.type.MoldingTrayIconModel;
+import dev.anvilcraft.plasticraft.molding.type.MoldingTray;
 import dev.anvilcraft.plasticraft.molding.type.MoldingTypeValidation;
 import dev.anvilcraft.plasticraft.network.InventoryTrayEdit;
 import dev.dubhe.anvilcraft.block.entity.AdvancedComparatorBlockEntity;
@@ -167,7 +167,7 @@ public final class MoldedPlasticTrayGameTests {
             new MoldingVec3(0, 45, 0)
         );
         checkValid(trayModel(List.of(rotated)), "flat tray rotated around Y was rejected");
-        checkValid(MoldingTrayIconModel.model(), "bundled open-frame tray icon model was rejected");
+        checkValid(MoldingTray.defaultModel(), "默认支架无法承载红石元件");
         EditableMoldingModel corner = trayModel(List.of(cube("Corner", 0, 0, 0, 16, 2, 16)));
         checkValid(corner, "single corner-cell tray was rejected");
         MoldingTrayShapeAnalysis cornerAnalysis = MoldingTrayShapeAnalyzer.analyze(
@@ -257,7 +257,7 @@ public final class MoldedPlasticTrayGameTests {
     @EmptyTemplate(value = "5x5x5", floor = true)
     @TestHolder(description = "Offset thin products drop beside their real geometry on all attachment faces")
     static void offsetTrayDropsOutsideItsSupport(ExtendedGameTestHelper helper) {
-        MoldedPlasticData data = manufactureTray(MoldingTrayIconModel.model());
+        MoldedPlasticData data = manufactureTray(MoldingTray.defaultModel());
         BlockPos occupiedPos = new BlockPos(2, 2, 2);
         for (Direction attachmentFace : Direction.values()) {
             PlasticEntityOrientation orientation = new PlasticEntityOrientation(attachmentFace, 0);
