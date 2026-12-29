@@ -1210,6 +1210,9 @@ public final class PlasticMoldingProductionGameTests {
             var chamber = prepareAutomaticPrinter(helper, pos, MoldingProductionMode.SINGLE, 7);
             if (supply.textured()) {
                 check(chamber.replaceEditableModel(texturedCube(1), chamber.revision()).accepted(), "未接受带贴图模型");
+            } else {
+                var sheet = model("薄片", cube("纸面", 16, 16, 16, 18, 24, 16));
+                check(chamber.replaceEditableModel(sheet, chamber.revision()).accepted(), "未接受无贴图薄片");
             }
             var fluids = chamber.fluidHandler();
             var execute = IFluidHandler.FluidAction.EXECUTE;
@@ -1260,6 +1263,11 @@ public final class PlasticMoldingProductionGameTests {
             if (supply.expected() == PrintingPalette.MELT) {
                 check(data.finish().print().isEmpty() && data.finish().bands().size() == batch.size(),
                     "缺料或无图打印没有保留实际颜色层");
+                if (!supply.textured()) {
+                    var bands = data.finish().bands();
+                    check(Math.abs(bands.getFirst().top() - (16 + 8f * 7 / 250)) < 1e-5 && bands.getLast().top() == 24,
+                        "没有实体体积的薄片应按表面高度分配实际色层");
+                }
             } else {
                 var finish = data.finish().print().orElseThrow();
                 check(finish.palette() == supply.expected() && finish.textures().equals(chamber.model().textures())

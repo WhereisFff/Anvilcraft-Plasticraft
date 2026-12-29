@@ -43,13 +43,28 @@ public record MoldedFinish(List<Band> bands, Optional<MoldedPrint> print) {
         }
         double bottom = geometry.collisionHulls().stream().mapToDouble(hull -> hull.bounds().minimum().y()).min().orElse(0);
         double top = geometry.collisionHulls().stream().mapToDouble(hull -> hull.bounds().maximum().y()).max().orElse(0);
+        if (geometry.collisionHulls().isEmpty()) {
+            // 仅有薄片的模型没有体素体积，改用可见表面范围分配各色高度。
+            bottom = Double.POSITIVE_INFINITY;
+            top = Double.NEGATIVE_INFINITY;
+            for (var face : geometry.surfaceMesh()) {
+                double first = face.first().y();
+                double second = face.second().y();
+                double third = face.third().y();
+                double fourth = face.fourth().y();
+                bottom = Math.min(bottom, Math.min(Math.min(first, second), Math.min(third, fourth)));
+                top = Math.max(top, Math.max(Math.max(first, second), Math.max(third, fourth)));
+            }
+        }
         // 极薄的制品可能跨不到一个完整像素。此时用实际高度在这一层内插值。
         List<Band> bands = new ArrayList<>(layers.size());
         int consumed = 0;
         for (int i = 0; i < layers.size(); i++) {
             consumed += layers.amountAt(i);
             double fraction = (double) consumed / layers.amount();
-            double boundary = top - bottom <= 1 ? bottom + (top - bottom) * fraction : baked.cutHeight(cells * fraction, bottom);
+            double boundary = cells == 0 || top - bottom <= 1
+                ? bottom + (top - bottom) * fraction
+                : baked.cutHeight(cells * fraction, bottom);
             bands.add(new Band(layers.color(i), (float) Math.min(top, boundary)));
         }
         return new MoldedFinish(bands, Optional.empty());
