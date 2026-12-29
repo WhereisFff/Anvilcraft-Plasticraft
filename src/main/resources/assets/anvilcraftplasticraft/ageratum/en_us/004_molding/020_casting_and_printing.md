@@ -51,3 +51,9 @@ The printing component uses its model cubes for outlines and precise selection, 
 Hold a <ref item="anvilcraftplasticraft:plastic_3d_printing_component"/> and right-click any face of a chamber without one to install it exactly one block above. No Shift is needed, and this click does not open the GUI. If the space above is obstructed, installation fails without consuming the item. Installing it selects 3D Printing; right-clicking the component also opens the chamber
 
 Printing creates a complete plastic entity in the forming region — no clay, no 3x3 platform, no giant anvil needed. Casting's platform and output rules are in [Production modes, platform and logistics](030_production_modes.md)
+
+## Color printing
+
+For a textured model, stock enough melt for one complete print. The printer splits the cost evenly across red, yellow and blue melt of the same plastic. All three preserve the original colors, UVs and animated frames. Colors with spare stock cover any rounding. A 250 mB print can use 84 mB of red, 83 mB of yellow and 83 mB of blue.
+
+If only two primaries can each cover half, the printer shifts the texture toward red and yellow, red and blue, or yellow and blue. With fewer than two, the product uses layers of the actual melt drawn from the bottom up. Models without textures use the plastic’s default texture.

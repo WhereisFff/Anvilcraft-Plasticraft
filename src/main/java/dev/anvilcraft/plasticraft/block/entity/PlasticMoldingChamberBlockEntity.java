@@ -34,6 +34,7 @@ import dev.anvilcraft.plasticraft.molding.machine.MoldingProductionMode;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingResourceFilter;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingWaitReason;
 import dev.anvilcraft.plasticraft.molding.machine.PlasticMoldingAnvilProcessor;
+import dev.anvilcraft.plasticraft.molding.machine.PrintingPalette;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingCommand;
 import dev.anvilcraft.plasticraft.molding.model.MoldingModelBounds;
@@ -753,6 +754,10 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
 
     public FluidStack batchFluid() {
         return this.batchLayers().get(0);
+    }
+
+    public MeltLayers printingLayers() {
+        return this.printingMaterial;
     }
 
     public FluidStack printingMaterial() {
@@ -2341,7 +2346,16 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
             this.setWaitReason(MoldingWaitReason.MISSING_PRINTING_COMPONENT);
             return;
         }
-        MeltLayers requested = this.stagingLayers().first(transfer);
+        boolean colorPrinting = this.cycleFormingMode == MoldingFormingMode.PRINTING && !this.model.textures().isEmpty()
+            && !MoldingModelBaker.createManufacturedGeometry(this.model, 1).printFaces().isEmpty();
+        // 管道可能依次送来不同原色。整件料未齐时先取底层，会使首色超过整件配额。
+        if (colorPrinting && this.stagingFluidAmount() < remaining) {
+            this.setWaitReason(MoldingWaitReason.MOLD_READY);
+            return;
+        }
+        MeltLayers requested = colorPrinting
+            ? PrintingPalette.pump(this.batchFluidCapacity(), this.stagingLayers(), target.layers(), transfer)
+            : this.stagingLayers().first(transfer);
         int energyBefore = this.energy;
         if (!this.consumeWorkingEnergy()) {
             this.setWaitReason(MoldingWaitReason.MISSING_POWER);

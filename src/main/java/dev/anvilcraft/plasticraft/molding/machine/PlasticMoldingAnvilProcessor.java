@@ -291,15 +291,7 @@ public final class PlasticMoldingAnvilProcessor {
         if (material.isEmpty()) material = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 1);
         PlasticMaterial plasticMaterial = PlasticMaterial.fromMelt(material)
             .orElseThrow(() -> new IllegalArgumentException("Unsupported molding material"));
-        MoldedPlasticData data = MoldedPlasticData.manufacture(
-            snapshot.model(),
-            snapshot.bakedModel(),
-            material,
-            snapshot.batchLayers().amount(),
-            snapshot.typeOverride(),
-            snapshot.creativeOverride(),
-            snapshot.batchLayers()
-        );
+        MoldedPlasticData data = MoldedPlasticData.manufacture(snapshot, material);
         ItemStack product = plasticMaterial.productStack(PlasticMeltColor.get(material));
         MoldedPlasticData.set(product, data);
         BlockState displayState = plasticMaterial.displayState(PlasticMeltColor.get(material));

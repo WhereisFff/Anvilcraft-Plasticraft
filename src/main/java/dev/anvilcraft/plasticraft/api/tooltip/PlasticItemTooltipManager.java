@@ -42,7 +42,7 @@ public final class PlasticItemTooltipManager {
         );
         registerNormal(
             AnvilcraftPlasticraft.of("plastic_3d_printing_component"),
-            "Installed above the Plastic Molding Chamber, it prints precise plastic products"
+            "Mount above the Plastic Molding Chamber. Use red, yellow and blue melt for full-color prints."
         );
         registerNormal(
             AnvilcraftPlasticraft.of("high_heat_fuel_bucket"),

@@ -52,6 +52,14 @@ public record FaceUv(int texture, float u0, float v0, float u1, float v1, int tu
         return corner == 0 || corner == 3 ? this.v0 : this.v1;
     }
 
+    public float u(float x, float y) {
+        return this.u(0) + (this.u(1) - this.u(0)) * x + (this.u(3) - this.u(0)) * y;
+    }
+
+    public float v(float x, float y) {
+        return this.v(0) + (this.v(1) - this.v(0)) * x + (this.v(3) - this.v(0)) * y;
+    }
+
     public void write(DataOutput output) throws IOException {
         output.writeByte(this.texture);
         if (this.texture >= 0) {

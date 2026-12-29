@@ -33,10 +33,14 @@ public record CubeFaces(List<FaceUv> faces) {
         return this.faces.isEmpty() ? FaceUv.PLAIN : this.faces.get(face);
     }
 
-    public FaceUv sheet(MoldingElement element, boolean back) {
+    public FaceUv sheet(MoldingElement element, boolean back, boolean mirrored) {
         int axis = element.from().x() == element.to().x() ? 0 : element.from().y() == element.to().y() ? 1 : 2;
-        FaceUv face = this.get(2 * axis + (back ? 0 : 1));
-        return back ? face.shift(1) : face;
+        boolean negative = back != mirrored;
+        FaceUv face = this.get(2 * axis + (negative ? 0 : 1));
+        if (negative) {
+            face = face.shift(1);
+        }
+        return mirrored ? face.reversed() : face;
     }
 
     public void write(FriendlyByteBuf buffer) {

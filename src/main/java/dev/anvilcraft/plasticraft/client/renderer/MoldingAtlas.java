@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.client.renderer;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.molding.scene.ModelAtlasLayout;
+import dev.anvilcraft.plasticraft.molding.machine.PrintingPalette;
 import dev.anvilcraft.plasticraft.molding.model.MoldingTextures;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
@@ -16,7 +17,7 @@ import java.util.Map;
 /** 只为可见模型上传当前帧。按贴图复用显存，移动模型或切换选区不会重建图集。 */
 public final class MoldingAtlas {
     private static final int MAX_BYTES = 64 * 1024 * 1024;
-    private static final Map<MoldingTextures, MoldingAtlas> CACHE = new LinkedHashMap<>(32, 0.75f, true);
+    private static final Map<Key, MoldingAtlas> CACHE = new LinkedHashMap<>(32, 0.75f, true);
     private static int nextId;
     private static long tick;
     private static long usageTick;
@@ -30,7 +31,12 @@ public final class MoldingAtlas {
     private boolean translucent;
     private long lastUse;
 
-    private MoldingAtlas(MoldingTextures source) {
+    private record Key(MoldingTextures textures, PrintingPalette palette, boolean magnetized) {
+    }
+
+    private MoldingAtlas(Key key) {
+        var source = key.textures;
+        var overlay = key.magnetized ? DynamicPlasticTextureManager.INSTANCE.magneticOverlay() : null;
         this.id = AnvilcraftPlasticraft.of("dynamic/molding/" + nextId++);
         ModelAtlasLayout layout = ModelAtlasLayout.of(source);
         int memory = layout.width() * layout.height() * Integer.BYTES;
@@ -39,7 +45,16 @@ public final class MoldingAtlas {
             atlas.setPixel(0, 0, -1);
             for (int i = 0; i < source.images().size(); i++) {
                 var image = source.images().get(i);
-                var animation = new Animation(image, layout.regions().get(i), pixels.get(i));
+                int[] colors = pixels.get(i);
+                if (key.palette != PrintingPalette.FULL) {
+                    for (int pixel = 0; pixel < colors.length; pixel++) {
+                        colors[pixel] = convert(colors[pixel], key.palette);
+                    }
+                }
+                if (overlay != null) {
+                    overlay.apply(colors, image.width(), image.height());
+                }
+                var animation = new Animation(image, layout.regions().get(i), colors);
                 this.translucent |= animation.translucent();
                 animation.draw(atlas, tick, animation.region.x(), animation.region.y());
                 if (image.sequence().size() > 1) {
@@ -68,10 +83,15 @@ public final class MoldingAtlas {
     }
 
     public static MoldingAtlas get(MoldingTextures source) {
-        MoldingAtlas atlas = CACHE.get(source);
+        return get(source, PrintingPalette.FULL, false);
+    }
+
+    public static MoldingAtlas get(MoldingTextures source, PrintingPalette palette, boolean magnetized) {
+        var key = new Key(source, palette, magnetized);
+        MoldingAtlas atlas = CACHE.get(key);
         if (atlas == null) {
-            atlas = new MoldingAtlas(source);
-            CACHE.put(source, atlas);
+            atlas = new MoldingAtlas(key);
+            CACHE.put(key, atlas);
             usedBytes += atlas.bytes;
         }
         if (atlas.lastUse != usageTick) {
@@ -79,6 +99,23 @@ public final class MoldingAtlas {
             atlas.update();
         }
         return atlas;
+    }
+
+    // 原色缺一时保留灰阶和透明度，把彩色部分限制在剩余两种颜料及其混合色之间。
+    static int convert(int color, PrintingPalette palette) {
+        int r = color >>> 16 & 255;
+        int g = color >>> 8 & 255;
+        int b = color & 255;
+        int base = Math.min(r, Math.min(g, b));
+        int peak = Math.max(r, Math.max(g, b));
+        int alpha = color & 0xFF000000;
+        return switch (palette) {
+            case FULL -> color;
+            case RED_YELLOW -> alpha | peak << 16 | (g + Math.max(0, b - Math.max(r, g)) / 2) << 8 | base;
+            case RED_BLUE -> alpha | Math.max(r, g - b + base) << 16 | base << 8 | Math.max(b, g - r + base);
+            case YELLOW_BLUE -> alpha | Math.min(r, g) << 16 | Math.max(g, r) << 8 | b;
+            case MELT -> throw new IllegalArgumentException("Melt layers have no printed palette");
+        };
     }
 
     public static void clientTick(ClientTickEvent.Post event) {

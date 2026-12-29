@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.client.renderer;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.anvilcraft.plasticraft.client.molding.scene.ModelAtlasLayout;
+import dev.anvilcraft.plasticraft.molding.machine.PrintingPalette;
 import dev.anvilcraft.plasticraft.molding.model.MoldingTextures;
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +13,22 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MoldingAtlasTest {
+    @Test
+    void twoPigmentPrintsKeepAlphaAndGraysButReplaceUnsupportedPrimaries() {
+        for (var palette : List.of(PrintingPalette.FULL, PrintingPalette.RED_YELLOW, PrintingPalette.RED_BLUE,
+            PrintingPalette.YELLOW_BLUE)) {
+            assertEquals(0x80444444, MoldingAtlas.convert(0x80444444, palette));
+            assertEquals(0, MoldingAtlas.convert(0, palette));
+        }
+        assertEquals(0x80112233, MoldingAtlas.convert(0x80112233, PrintingPalette.FULL));
+        int warm = MoldingAtlas.convert(0x800000FF, PrintingPalette.RED_YELLOW);
+        assertEquals(0x80FF0000, warm & 0xFFFF00FF);
+        assertTrue((warm & 0x0000FF00) != 0);
+        assertEquals(0x80FF00FF, MoldingAtlas.convert(0x8000FF00, PrintingPalette.RED_BLUE));
+        assertEquals(0x8000FF00, MoldingAtlas.convert(0x80FF0000, PrintingPalette.YELLOW_BLUE));
+        assertEquals(0x80FFFF00, MoldingAtlas.convert(0x80FFFF00, PrintingPalette.YELLOW_BLUE));
+    }
+
     @Test
     void animationUploadsOnlyWhenDueAndInterpolatesAcrossTheLoop() {
         var frames = List.of(new MoldingTextures.Frame(1, 4), new MoldingTextures.Frame(0, 2));
