@@ -6,6 +6,7 @@ import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingVolumeMask;
 import net.minecraft.world.item.DyeColor;
+import net.neoforged.neoforge.fluids.FluidInstance;
 import net.neoforged.neoforge.fluids.FluidStack;
 import org.jspecify.annotations.Nullable;
 
@@ -14,14 +15,19 @@ import java.util.List;
 
 /** 按槽底到槽顶保存各色熔体。事务、加工快照和存档共享不可变的层序。 */
 public final class MeltLayers {
+    public static final int STAGING_CAPACITY = 16 * FluidInstance.BUCKET_VOLUME;
     public static final int COLORS = DyeColor.values().length;
     public static final int MAX_BANDS = MoldingVolumeMask.CELL_COUNT / 4;
     public static final MeltLayers EMPTY = new MeltLayers(List.of());
     public static final Codec<MeltLayers> CODEC = FluidStack.CODEC.listOf(0, COLORS).comapFlatMap(
-        fluids -> decode(fluids, false), layers -> layers.fluids
+        fluids -> decode(fluids, false, STAGING_CAPACITY), layers -> layers.fluids
+    );
+    // 锁定值在抽空后仍然生效，每种颜色都可以曾经单独占满整槽。
+    public static final Codec<MeltLayers> LIMITS_CODEC = FluidStack.CODEC.listOf(0, COLORS).comapFlatMap(
+        fluids -> decode(fluids, false, COLORS * STAGING_CAPACITY), layers -> layers.fluids
     );
     public static final Codec<MeltLayers> BATCH_CODEC = FluidStack.CODEC.listOf(0, MAX_BANDS).comapFlatMap(
-        fluids -> decode(fluids, true), layers -> layers.fluids
+        fluids -> decode(fluids, true, MAX_BANDS), layers -> layers.fluids
     );
 
     private final List<FluidStack> fluids;
@@ -36,13 +42,13 @@ public final class MeltLayers {
         this.amount = total;
     }
 
-    private static DataResult<MeltLayers> decode(List<FluidStack> fluids, boolean ordered) {
+    private static DataResult<MeltLayers> decode(List<FluidStack> fluids, boolean ordered, int capacity) {
         MeltLayers palette = EMPTY;
         long total = 0;
         for (FluidStack fluid : fluids) {
             total += fluid.getAmount();
             boolean repeated = palette.indexOf(PlasticMeltColor.get(fluid)) >= 0;
-            if (total > MAX_BANDS || !palette.accepts(fluid) || !ordered && repeated) {
+            if (total > capacity || !palette.accepts(fluid) || !ordered && (repeated || fluid.getAmount() > STAGING_CAPACITY)) {
                 return DataResult.error(() -> "Invalid molding melt layers");
             }
             if (!repeated) {

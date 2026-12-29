@@ -66,7 +66,7 @@ public final class PlasticraftDataComponents {
     );
 
     public static final Supplier<DataComponentType<MeltLayers>> MELT_LIMITS = COMPONENTS.register(
-        "melt_limits", () -> DataComponentType.<MeltLayers>builder().persistent(MeltLayers.CODEC).build()
+        "melt_limits", () -> DataComponentType.<MeltLayers>builder().persistent(MeltLayers.LIMITS_CODEC).build()
     );
     public static final Supplier<DataComponentType<MoldedPlasticData>> MOLDED_PLASTIC = COMPONENTS.register(
         "molded_plastic",
