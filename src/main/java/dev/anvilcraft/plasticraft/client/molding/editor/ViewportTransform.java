@@ -65,6 +65,10 @@ public final class ViewportTransform {
         return new Vector3d(this.position);
     }
 
+    public int height() {
+        return this.height;
+    }
+
     public boolean perspective() {
         return this.perspective;
     }

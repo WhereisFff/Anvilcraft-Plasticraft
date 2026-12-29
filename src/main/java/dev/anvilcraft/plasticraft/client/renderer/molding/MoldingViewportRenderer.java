@@ -9,6 +9,7 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
@@ -55,7 +56,9 @@ import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
+import org.lwjgl.system.MemoryUtil;
 
+import java.nio.ByteBuffer;
 import java.util.EnumMap;
 import java.util.Locale;
 import java.util.Map;
@@ -69,6 +72,14 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
     private int maxIndexCount;
     private final Map<EditorDrawPhase, CachedBuffer> buffers = new EnumMap<>(EditorDrawPhase.class);
     private static final Map<EditorDrawState, RenderPipeline> PIPELINES = new EnumMap<>(EditorDrawState.class);
+    private static final VertexFormat EDGE = VertexFormat.builder(1)
+        .addAttribute("StartPos", GpuFormat.RGB32_FLOAT)
+        .addAttribute("EndPos", GpuFormat.RGB32_FLOAT)
+        .addAttribute("Color", GpuFormat.RGBA8_UNORM)
+        .build();
+    private static final Map<OitStage, RenderPipeline> EDGE_OIT = new EnumMap<>(OitStage.class);
+    private static final RenderPipeline OUTLINES;
+    private static final RenderPipeline SELECTION;
     private final ProjectionMatrixBuffer projection = new ProjectionMatrixBuffer("Plastic molding viewport");
 
     static {
@@ -84,12 +95,34 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
             } else {
                 builder.withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, solid));
             }
+            if (state == EditorDrawState.OPAQUE) {
+                builder.withVertexShader(AnvilcraftPlasticraft.of("core/molding_surface"));
+            }
             PIPELINES.put(state, builder.build());
         }
+        OUTLINES = edgePipeline(PIPELINES.get(EditorDrawState.TRANSLUCENT), "outline");
+        SELECTION = edgePipeline(PIPELINES.get(EditorDrawState.ALWAYS_VISIBLE), "selection");
+        for (OitStage stage : OitStage.values()) {
+            var base = RenderPipelines.debugPrimitive(new RenderPipelines.DebugPrimitiveParameters(
+                DebugPrimitiveRenderPipelineVariant.QUADS, stage));
+            EDGE_OIT.put(stage, edgePipeline(base, "outline_" + stage.name().toLowerCase(Locale.ROOT)));
+        }
+    }
+
+    private static RenderPipeline edgePipeline(RenderPipeline template, String name) {
+        return template.toBuilder()
+            .withLocation(AnvilcraftPlasticraft.of("pipeline/editor_" + name))
+            .withVertexShader(AnvilcraftPlasticraft.of("core/molding_outline"))
+            .withVertexBinding(0, EDGE)
+            .withCull(false)
+            .build();
     }
 
     public static void register(RegisterRenderPipelinesEvent event) {
         PIPELINES.values().forEach(pipeline -> event.registerStaticPipeline(pipeline, RenderPassLayouts.COLOR_DEPTH));
+        event.registerStaticPipeline(SELECTION, RenderPassLayouts.COLOR_DEPTH);
+        event.registerDynamicPipelines((registrar, context) ->
+            registrar.registerOit(stage -> stage == null ? OUTLINES : EDGE_OIT.get(stage)));
     }
 
     private final MoldingViewportTargetLifecycle<TextureTarget> targetLifecycle =
@@ -147,7 +180,8 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         for (Map.Entry<EditorDrawPhase, EditorScenePart> entry : replacements.entrySet()) {
             CachedBuffer current = this.buffers.get(entry.getKey());
             EditorScenePart replacement = entry.getValue();
-            if (current != null && current.part == replacement) {
+            if (current != null && current.part.geometry() == replacement.geometry()) {
+                current.part = replacement;
                 continue;
             }
             long fingerprint = fingerprint(replacement);
@@ -196,7 +230,14 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
             RenderSystem.setProjectionMatrix(this.projection.getBuffer(projectionMatrix),
                 transform.perspective() ? ProjectionType.PERSPECTIVE : ProjectionType.ORTHOGRAPHIC);
             var view = transform.viewMatrix();
-            final var uniforms = RenderSystem.getDynamicUniforms().writeTransform(view, new Vector4f(1), new Vector3f(), new Matrix4f());
+            var uniforms = new EnumMap<EditorDrawPhase, GpuBufferSlice>(EditorDrawPhase.class);
+            var dynamic = RenderSystem.getDynamicUniforms();
+            var base = dynamic.writeTransform(view, new Vector4f(1), new Vector3f(), new Matrix4f());
+            for (var batch : this.buffers.values()) {
+                var part = batch.part;
+                uniforms.put(part.phase(), part.phase().outline() || part.hovered() != null
+                    ? dynamic.writeTransform(view, new Vector4f(1), part.shaderParameters(transform), new Matrix4f()) : base);
+            }
             PoseStack pose = new PoseStack();
             pose.mulPose(view);
             var models = new PlasticRenderGeometry();
@@ -254,7 +295,9 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         return state == EditorDrawState.OPAQUE || state == EditorDrawState.DOUBLE_SIDED;
     }
 
-    private void drawScene(RenderPass pass, GpuBufferSlice transform, EditorDrawState state, @Nullable OitStage stage) {
+    private void drawScene(
+        RenderPass pass, Map<EditorDrawPhase, GpuBufferSlice> uniforms, EditorDrawState state, @Nullable OitStage stage
+    ) {
         var pipeline = stage == null ? PIPELINES.get(state) : RenderPipelines.debugPrimitive(
             new RenderPipelines.DebugPrimitiveParameters(DebugPrimitiveRenderPipelineVariant.QUADS, stage));
         var indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
@@ -263,12 +306,18 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
                 continue;
             }
             final var batch = entry.getValue();
-            pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline, pass.activeSubpass()));
+            var active = switch (entry.getKey()) {
+                case SOURCE_OUTLINE -> stage == null ? OUTLINES : EDGE_OIT.get(stage);
+                case SELECTION -> SELECTION;
+                default -> pipeline;
+            };
+            pass.setPipeline(RenderSystem.getCompiledPipeline(active, pass.activeSubpass()));
             RenderSystem.bindDefaultUniforms(pass);
-            pass.setUniform("DynamicTransforms", transform);
+            pass.setUniform("DynamicTransforms", uniforms.get(entry.getKey()));
             pass.setVertexBuffer(0, batch.buffer.slice());
             pass.setIndexBuffer(indices.getBuffer(), indices.type());
-            pass.drawIndexed(batch.indexCount, 1, 0, 0, 0);
+            int instances = entry.getKey().outline() ? batch.part.geometry().size() / 2 : 1;
+            pass.drawIndexed(batch.indexCount, instances, 0, 0, 0);
         }
     }
 
@@ -429,11 +478,29 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
     }
 
     private static CachedBuffer upload(EditorScenePart part, long fingerprint) {
-        int[] indices = part.indices();
-        try (var memory = new ByteBufferBuilder(indices.length * DefaultVertexFormat.POSITION_COLOR.getVertexSize())) {
+        var geometry = part.geometry();
+        if (part.phase().outline()) {
+            // 每个实例只上传两个端点和颜色，六个索引在所有边之间共享。
+            ByteBuffer data = MemoryUtil.memAlloc(geometry.size() / 2 * EDGE.getVertexSize());
+            try {
+                for (int i = 0; i < geometry.size(); i += 2) {
+                    EditorVertex a = geometry.get(i);
+                    EditorVertex b = geometry.get(i + 1);
+                    data.putFloat(a.x()).putFloat(a.y()).putFloat(a.z());
+                    data.putFloat(b.x()).putFloat(b.y()).putFloat(b.z());
+                    int color = a.color();
+                    data.put((byte) (color >>> 16)).put((byte) (color >>> 8)).put((byte) color).put((byte) (color >>> 24));
+                }
+                GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> "Molding " + part.phase(),
+                    GpuBuffer.USAGE_VERTEX, data.flip());
+                return new CachedBuffer(part, fingerprint, buffer, 6);
+            } finally {
+                MemoryUtil.memFree(data);
+            }
+        }
+        try (var memory = new ByteBufferBuilder(geometry.size() * DefaultVertexFormat.POSITION_COLOR.getVertexSize())) {
             var builder = new BufferBuilder(memory, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_COLOR);
-            for (int index : indices) {
-                EditorVertex vertex = part.vertices().get(index);
+            for (EditorVertex vertex : geometry) {
                 builder.addVertex(vertex.x(), vertex.y(), vertex.z()).setColor(vertex.color());
             }
             try (MeshData mesh = builder.buildOrThrow()) {
@@ -447,13 +514,12 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
     private static long fingerprint(EditorScenePart part) {
         long hash = 0xCBF29CE484222325L;
         hash = mix(hash, part.phase().ordinal());
-        for (EditorVertex vertex : part.vertices()) {
+        for (EditorVertex vertex : part.geometry()) {
             hash = mix(hash, Float.floatToIntBits(vertex.x()));
             hash = mix(hash, Float.floatToIntBits(vertex.y()));
             hash = mix(hash, Float.floatToIntBits(vertex.z()));
             hash = mix(hash, vertex.color());
         }
-        for (int index : part.indices()) hash = mix(hash, index);
         return hash;
     }
 

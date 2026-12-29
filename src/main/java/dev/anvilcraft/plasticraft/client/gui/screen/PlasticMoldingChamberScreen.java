@@ -30,6 +30,7 @@ import dev.anvilcraft.plasticraft.client.molding.editor.ViewportRay;
 import dev.anvilcraft.plasticraft.client.molding.editor.ViewportTransform;
 import dev.anvilcraft.plasticraft.client.molding.scene.EditorSceneMesh;
 import dev.anvilcraft.plasticraft.client.molding.scene.MoldingSceneBuilder;
+import dev.anvilcraft.plasticraft.client.molding.scene.MoldingScenePreview;
 import dev.anvilcraft.plasticraft.client.molding.scene.PrintingViewportScene;
 import dev.anvilcraft.plasticraft.client.molding.scene.ViewportFrame;
 import dev.anvilcraft.plasticraft.client.renderer.AntialiasedGuiLineRenderer;
@@ -331,6 +332,12 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private int blueprintScrollRow;
     private long seenBlueprintListGeneration = -1L;
     private @Nullable MoldingBlueprintSummary blueprintSelection;
+    private final MoldingScenePreview preview = new MoldingScenePreview();
+    private @Nullable EditorSceneMesh cachedSource;
+    private @Nullable EditableMoldingModel outlinerModel;
+    private List<MoldingOutliner.Row> cachedRows = List.of();
+    private Set<UUID> cachedCollapsed = Set.of();
+    private String cachedSearch = "";
     private long dynamicSceneRevision;
     @Nullable
     private EditorSceneMesh cachedScene;
@@ -1242,7 +1249,10 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             return true;
         }
         if (this.modelDragAxis != null && button == 0) {
-            this.editor.finishDrag();
+            var beforeRelease = this.editor.model();
+            if (!this.editor.finishDrag() && !beforeRelease.equals(this.editor.model())) {
+                feedback("transform_rejected");
+            }
             this.modelDragAxis = null;
             this.modelDragTransform = null;
             this.modelDragOrigin = null;
@@ -1749,6 +1759,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             return;
         }
         this.removed = true;
+        this.preview.clear();
+        this.cachedSource = null;
+        this.cachedScene = null;
         this.viewportBackend.close();
         this.textures.clear();
         this.colorPanel.close();
@@ -1979,7 +1992,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             && this.menu.waitReason() != MoldingWaitReason.PROCESS_READY) {
             lines.add(waitReasonText(this.menu.waitReason()).copy().withStyle(ChatFormatting.YELLOW));
         }
-        if (!imprinting() && this.cachedBaked != null) {
+        if (!imprinting() && !this.editor.isDragging() && this.cachedBaked != null) {
             lines.add(Component.translatable(
                 "screen.anvilcraftplasticraft.molding.analysis",
                 this.cachedBaked.analysis().volume(),
@@ -3077,7 +3090,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     }
 
     private boolean willCurrentResultDowngrade() {
-        if (imprinting() || displayedFormingMode() == MoldingFormingMode.PRINTING
+        if (this.editor.isDragging() || imprinting() || displayedFormingMode() == MoldingFormingMode.PRINTING
             || this.menu.batchFluidAmount() < PlasticMoldingChamberBlockEntity.MINIMUM_PROCESS_MELT
             || MoldingProductTypes.NORMAL_ID.equals(this.editor.model().requestedType())
             || typeOverrideActive()) {
@@ -3630,7 +3643,19 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         double mouseX,
         double mouseY
     ) {
-        ViewportHover hover = viewportHover(transform, mouseX, mouseY);
+        EditableMoldingModel model = this.editor.model();
+        boolean dragging = this.editor.isDragging();
+        EditorSceneMesh source = this.preview.update(this.editor.authoritativeRevision(), model, dragging);
+        ViewportHover hover = dragging ? ViewportHover.NONE : viewportHover(transform, mouseX, mouseY);
+        if (!dragging && this.cachedSceneModel != model) {
+            try {
+                this.cachedBaked = MoldingModelBaker.bake(model);
+            } catch (IllegalArgumentException failure) {
+                AnvilcraftPlasticraft.LOGGER.debug("Cannot analyze molding preview {}", model.name(), failure);
+                this.cachedBaked = null;
+            }
+            this.cachedSceneModel = model;
+        }
         Vector3d gizmoOrigin = this.editor.gizmoOrigin();
         MoldingGizmoBasis gizmoBasis = this.editor.gizmoBasis();
         double gizmoWorldUnitsPerPixel = transform.worldUnitsPerPixel(gizmoOrigin);
@@ -3639,51 +3664,22 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         boolean printingWorkspace = displayedFormingMode() == MoldingFormingMode.PRINTING;
         boolean sceneViewChanged = Math.abs(gizmoWorldUnitsPerPixel - this.cachedGizmoWorldUnitsPerPixel) > 1.0E-9D
             || gizmoCameraDirection.distanceSquared(this.cachedGizmoCameraDirection) > 1.0E-12D;
-        boolean gizmoViewChanged = hasSelection && sceneViewChanged;
-        boolean rebuildStaticScene = this.cachedScene == null
-            || this.cachedSceneModel != this.editor.model();
-        boolean rebuildViewDependent = rebuildStaticScene
+        boolean hoverChanged = !Objects.equals(this.cachedHoveredElement, hover.elementId());
+        boolean rebuildViewDependent = this.cachedScene == null || this.cachedSource != source
             || !this.cachedSelection.equals(this.editor.selection())
             || this.cachedInvalid != this.editor.invalidPreview()
             || this.cachedShowGrid != this.showGrid
             || this.cachedShowAxes != this.showAxes
             || this.cachedPrintingWorkspace != printingWorkspace
-            || !Objects.equals(this.cachedHoveredElement, hover.elementId())
             || sceneViewChanged;
         boolean rebuildGizmo = hasSelection
-            && (rebuildViewDependent
-            || this.cachedTool != this.editor.tool()
-            || gizmoViewChanged
-            || this.cachedHoveredGizmoAxis != hover.gizmoAxis());
-        if (!rebuildViewDependent && !rebuildGizmo) return;
-        if (rebuildStaticScene) {
-            BakedMoldingModel baked = null;
-            try {
-                baked = MoldingModelBaker.bake(this.editor.model());
-            } catch (IllegalArgumentException ignored) {
-            }
-            this.cachedBaked = baked;
-            this.cachedScene = MoldingSceneBuilder.buildEditor(
-                this.editor.authoritativeRevision(),
-                ++this.dynamicSceneRevision,
-                this.editor.model(),
-                baked,
-                this.editor.selection(),
-                this.editor.tool(),
-                gizmoOrigin,
-                gizmoWorldUnitsPerPixel,
-                gizmoCameraDirection,
-                this.editor.invalidPreview(),
-                this.showGrid,
-                this.showAxes,
-                hover.elementId(),
-                hover.gizmoAxis(),
-                transform,
-                printingWorkspace
-            );
-        } else if (rebuildViewDependent) {
+            && (this.cachedTool != this.editor.tool() || this.cachedHoveredGizmoAxis != hover.gizmoAxis());
+        if (!rebuildViewDependent && !rebuildGizmo && !hoverChanged) {
+            return;
+        }
+        if (rebuildViewDependent) {
             this.cachedScene = MoldingSceneBuilder.replaceViewDependent(
-                this.cachedScene,
+                source == this.cachedSource && this.cachedScene != null ? this.cachedScene : source,
                 ++this.dynamicSceneRevision,
                 this.editor.model(),
                 this.editor.selection(),
@@ -3700,19 +3696,24 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 printingWorkspace
             );
         } else {
-            this.cachedScene = MoldingSceneBuilder.replaceGizmo(
-                this.cachedScene,
-                ++this.dynamicSceneRevision,
-                gizmoOrigin,
-                this.editor.tool(),
-                gizmoBasis,
-                gizmoWorldUnitsPerPixel,
-                gizmoCameraDirection,
-                hover.gizmoAxis(),
-                transform
-            );
+            if (hoverChanged) {
+                this.cachedScene = this.cachedScene.withHover(++this.dynamicSceneRevision, hover.elementId());
+            }
+            if (rebuildGizmo) {
+                this.cachedScene = MoldingSceneBuilder.replaceGizmo(
+                    this.cachedScene,
+                    ++this.dynamicSceneRevision,
+                    gizmoOrigin,
+                    this.editor.tool(),
+                    gizmoBasis,
+                    gizmoWorldUnitsPerPixel,
+                    gizmoCameraDirection,
+                    hover.gizmoAxis(),
+                    transform
+                );
+            }
         }
-        this.cachedSceneModel = this.editor.model();
+        this.cachedSource = source;
         this.cachedSelection = this.editor.selection();
         this.cachedTool = this.editor.tool();
         this.cachedInvalid = this.editor.invalidPreview();
@@ -3746,7 +3747,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             );
             if (gizmo.isPresent()) return new ViewportHover(null, gizmo.get().axis());
         }
-        return MoldingHitTester.hitElement(this.editor.model(), ray)
+        return this.editor.hitElement(ray)
             .map(hit -> new ViewportHover(hit.id(), null))
             .orElse(ViewportHover.NONE);
     }
@@ -3822,7 +3823,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             mouseX - this.leftPos - viewportX(),
             mouseY - this.topPos - viewportY()
         );
-        Optional<MoldingHitTester.ElementHit> hit = MoldingHitTester.hitElement(this.editor.model(), ray);
+        Optional<MoldingHitTester.ElementHit> hit = this.editor.hitElement(ray);
         if (hit.isPresent()) {
             UUID id = hit.get().id();
             this.editor.selectViewport(id, Minecraft.getInstance().hasControlDown(), Minecraft.getInstance().hasShiftDown());
@@ -3841,7 +3842,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             mouseX - this.leftPos - viewportX(),
             mouseY - this.topPos - viewportY()
         );
-        MoldingHitTester.hitElement(this.editor.model(), ray).ifPresent(hit -> {
+        this.editor.hitElement(ray).ifPresent(hit -> {
             this.elementSelectionAnchor = hit.id();
             if (this.editor.selection().contains(hit.id())) return;
             this.editor.select(hit.id(), false);
@@ -3890,8 +3891,13 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 / this.modelDragWorldUnitsPerLocalUnit;
         }
         double step = Minecraft.getInstance().hasAltDown() ? 0.0D : numericStep(this.editor.tool() == MoldingTool.ROTATE);
-        if (!this.editor.updateDrag(amount, step)) feedback("transform_rejected");
-        refreshNumericFields();
+        var previous = this.editor.model();
+        if (!this.editor.updateDrag(amount, step)) {
+            feedback("transform_rejected");
+        }
+        if (previous != this.editor.model()) {
+            refreshNumericFields();
+        }
     }
 
     private boolean handleFixedControlClick(double mouseX, double mouseY, int button) {
@@ -5064,9 +5070,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     }
 
     private void refreshNumericFields() {
+        boolean visible = !imprinting();
+        boolean active = visible && this.editor.writable() && this.editor.hasTransformableSelection();
         for (NumericField field : this.numericFields) {
-            field.box.setVisible(!imprinting());
-            field.box.active = !imprinting() && this.editor.writable() && this.editor.hasTransformableSelection();
+            field.box.setVisible(visible);
+            field.box.active = active;
             if (field.box.isFocused() && field.box.active) continue;
             if (!field.box.active) {
                 clearFieldFocus(field.box);
@@ -5414,7 +5422,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     }
 
     private int currentClayRequirement() {
-        if (this.menu.formingMode() != MoldingFormingMode.CASTING) return 0;
+        if (this.editor.isDragging() || this.menu.formingMode() != MoldingFormingMode.CASTING) {
+            return 0;
+        }
         try {
             BakedMoldingModel baked = MoldingModelBaker.bake(this.editor.model());
             return baked.analysis().empty() ? 0 : baked.analysis().clayBallRequirement();
@@ -5424,7 +5434,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     }
 
     private Optional<MoldingTypeValidation> currentTypeValidation() {
-        if (imprinting()) {
+        if (this.editor.isDragging() || imprinting()) {
             return Optional.empty();
         }
         EditableMoldingModel model = this.editor.model();
@@ -5949,12 +5959,13 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     }
 
     private void focusModel() {
+        var groups = this.editor.model().groupMap();
         List<MoldingOutliner.Row> rows = MoldingOutliner.rows(this.editor.model(), Set.of(), "");
         Set<UUID> visible = new HashSet<>();
         rows.stream().filter(row -> !row.group() && row.visible()).forEach(row -> visible.add(row.id()));
         List<MoldingVec3> vertices = this.editor.model().elements().stream()
             .filter(element -> visible.contains(element.id()))
-            .flatMap(element -> MoldingModelBaker.transformedVertices(this.editor.model(), element).stream()).toList();
+            .flatMap(element -> MoldingModelBaker.transformedVertices(groups, element).stream()).toList();
         if (vertices.isEmpty()) {
             this.camera.reset();
             return;
@@ -5989,6 +6000,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             selectViewportAt(this.boxEndX, this.boxEndY);
             return;
         }
+        var groups = this.editor.model().groupMap();
         Set<UUID> selectable = new HashSet<>();
         MoldingOutliner.rows(this.editor.model(), Set.of(), "").stream()
             .filter(row -> !row.group() && row.visible() && !row.locked()).forEach(row -> selectable.add(row.id()));
@@ -5996,7 +6008,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         List<UUID> selected = new ArrayList<>();
         for (MoldingElement element : this.editor.model().elements()) {
             if (!selectable.contains(element.id())) continue;
-            List<Vector2d> points = MoldingModelBaker.transformedVertices(this.editor.model(), element).stream()
+            List<Vector2d> points = MoldingModelBaker.transformedVertices(groups, element).stream()
                 .map(vertex -> transform.project(new Vector3d(vertex.x(), vertex.y(), vertex.z())))
                 .flatMap(Optional::stream).toList();
             if (points.isEmpty()) continue;
@@ -6064,8 +6076,16 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     }
 
     private List<MoldingOutliner.Row> outlinerRows() {
-        return MoldingOutliner.rows(this.editor.model(), this.collapsedGroups,
-            this.outlinerSearch == null ? "" : this.outlinerSearch.getValue());
+        String search = this.outlinerSearch == null ? "" : this.outlinerSearch.getValue();
+        // 拖动只改变变换，列表继续使用按下时的名称、层级和显隐状态。
+        if (this.outlinerModel == null || (!this.editor.isDragging() && this.outlinerModel != this.editor.model())
+            || !search.equals(this.cachedSearch) || !this.cachedCollapsed.equals(this.collapsedGroups)) {
+            this.outlinerModel = this.editor.model();
+            this.cachedCollapsed = Set.copyOf(this.collapsedGroups);
+            this.cachedSearch = search;
+            this.cachedRows = MoldingOutliner.rows(this.outlinerModel, this.cachedCollapsed, search);
+        }
+        return this.cachedRows;
     }
 
     private void renderOutliner(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {

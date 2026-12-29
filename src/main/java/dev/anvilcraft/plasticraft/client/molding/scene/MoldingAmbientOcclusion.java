@@ -14,17 +14,28 @@ final class MoldingAmbientOcclusion {
     private static final double RADIUS = 6;
     private static final double SURFACE_OFFSET = 0.02;
     private static final Vector3d KEY_LIGHT = new Vector3d(-0.4, 0.85, -0.35).normalize();
+    private static final Vector3d[] HEMISPHERE = hemisphere();
+    private static final Comparator<Vector3d> VERTEX_ORDER = Comparator.comparingDouble((Vector3d vertex) -> vertex.x)
+        .thenComparingDouble(vertex -> vertex.y).thenComparingDouble(vertex -> vertex.z);
     private final Node root;
     private final int maxSteps;
+    // 每次构建场景独立持有一组采样向量，同一面所有细分顶点共享法线和采样方向。
+    private final Vector3d sampledNormal = new Vector3d(Double.NaN);
+    private final Vector3d tangent = new Vector3d();
+    private final Vector3d bitangent = new Vector3d();
+    private final Vector3d origin = new Vector3d();
+    private final Vector3d[] directions = new Vector3d[SAMPLES];
+    private double illumination;
 
     MoldingAmbientOcclusion(List<List<Vector3d>> faces) {
-        List<Face> occluders = new ArrayList<>();
-        Set<List<Vector3d>> unique = new HashSet<>();
+        for (int sample = 0; sample < SAMPLES; sample++) {
+            this.directions[sample] = new Vector3d();
+        }
+        List<Face> occluders = new ArrayList<>(faces.size());
+        Set<List<Vector3d>> unique = HashSet.newHashSet(faces.size());
         for (List<Vector3d> face : faces) {
-            List<Vector3d> key = face.stream().map(Vector3d::new)
-                .sorted(Comparator.comparingDouble((Vector3d vertex) -> vertex.x)
-                    .thenComparingDouble(vertex -> vertex.y).thenComparingDouble(vertex -> vertex.z))
-                .toList();
+            List<Vector3d> key = new ArrayList<>(face);
+            key.sort(VERTEX_ORDER);
             if (!unique.add(key)) {
                 continue;
             }
@@ -42,32 +53,49 @@ final class MoldingAmbientOcclusion {
     }
 
     int color(int color, Vector3d point, Vector3d normal) {
-        double brightness = illumination(normal) * this.visibility(point, normal);
+        if (!this.sampledNormal.equals(normal)) {
+            this.prepareDirections(normal);
+        }
+        double brightness = this.illumination * this.visibility(point);
         int red = (int) Math.round(((color >> 16) & 255) * brightness);
         int green = (int) Math.round(((color >> 8) & 255) * brightness);
         int blue = (int) Math.round((color & 255) * brightness);
         return color & 0xFF000000 | red << 16 | green << 8 | blue;
     }
 
-    private static double illumination(Vector3d normal) {
-        // 有方向差异的环境光保留背光面的形状，主光仍按连续法线产生明暗。
-        double ambient = 0.46 + 0.12 * normal.y + 0.08 * normal.x + 0.025 * normal.z;
-        return Math.clamp(ambient + 0.36 * Math.max(0, normal.dot(KEY_LIGHT)), 0, 1);
+    private static Vector3d[] hemisphere() {
+        Vector3d[] samples = new Vector3d[SAMPLES];
+        for (int index = 0; index < SAMPLES; index++) {
+            double radius = Math.sqrt((index + 0.5) / SAMPLES);
+            double angle = index * Math.PI * (3 - Math.sqrt(5));
+            samples[index] = new Vector3d(radius * Math.cos(angle), radius * Math.sin(angle), Math.sqrt(1 - radius * radius));
+        }
+        return samples;
     }
 
-    private double visibility(Vector3d point, Vector3d normal) {
-        Vector3d tangent = Math.abs(normal.y) < 0.9 ? new Vector3d(0, 1, 0) : new Vector3d(1, 0, 0);
-        tangent.cross(normal).normalize();
-        Vector3d bitangent = new Vector3d(normal).cross(tangent);
-        Vector3d origin = new Vector3d(point).fma(SURFACE_OFFSET, normal);
+    private void prepareDirections(Vector3d normal) {
+        this.sampledNormal.set(normal);
+        // 有方向差异的环境光保留背光面的形状，主光仍按连续法线产生明暗。
+        double ambient = 0.46 + 0.12 * normal.y + 0.08 * normal.x + 0.025 * normal.z;
+        this.illumination = Math.clamp(ambient + 0.36 * Math.max(0, normal.dot(KEY_LIGHT)), 0, 1);
+        if (Math.abs(normal.y) < 0.9) {
+            this.tangent.set(0, 1, 0);
+        } else {
+            this.tangent.set(1, 0, 0);
+        }
+        this.tangent.cross(normal).normalize();
+        this.bitangent.set(normal).cross(this.tangent);
+        for (int index = 0; index < SAMPLES; index++) {
+            Vector3d sample = HEMISPHERE[index];
+            this.directions[index].set(normal).mul(sample.z).fma(sample.x, this.tangent).fma(sample.y, this.bitangent);
+        }
+    }
+
+    private double visibility(Vector3d point) {
+        this.origin.set(point).fma(SURFACE_OFFSET, this.sampledNormal);
         double occlusion = 0;
-        for (int sample = 0; sample < SAMPLES; sample++) {
-            double radius = Math.sqrt((sample + 0.5) / SAMPLES);
-            double angle = sample * Math.PI * (3 - Math.sqrt(5));
-            Vector3d direction = new Vector3d(normal).mul(Math.sqrt(1 - radius * radius))
-                .fma(radius * Math.cos(angle), tangent)
-                .fma(radius * Math.sin(angle), bitangent);
-            double distance = this.root.intersection(origin, direction, RADIUS);
+        for (Vector3d direction : this.directions) {
+            double distance = this.root.intersection(this.origin, direction, RADIUS);
             if (distance < RADIUS) {
                 double attenuation = 1 - distance / RADIUS;
                 occlusion += attenuation * attenuation;
@@ -129,8 +157,10 @@ final class MoldingAmbientOcclusion {
     private static final class Node {
         private final Vector3d min = new Vector3d(Double.POSITIVE_INFINITY);
         private final Vector3d max = new Vector3d(Double.NEGATIVE_INFINITY);
-        private final List<Face> faces;
-        private final List<Node> children;
+        private static final Face[] NO_FACES = new Face[0];
+        private static final Node[] NO_CHILDREN = new Node[0];
+        private final Face[] faces;
+        private final Node[] children;
 
         private Node(List<Face> faces) {
             for (Face face : faces) {
@@ -138,15 +168,15 @@ final class MoldingAmbientOcclusion {
                 this.max.max(face.max);
             }
             if (faces.size() <= 8) {
-                this.faces = List.copyOf(faces);
-                this.children = List.of();
+                this.faces = faces.toArray(Face[]::new);
+                this.children = NO_CHILDREN;
             } else {
                 Vector3d size = new Vector3d(this.max).sub(this.min);
                 int axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
                 faces.sort(Comparator.comparingDouble(face -> face.min.get(axis) + face.max.get(axis)));
                 int middle = faces.size() / 2;
-                this.faces = List.of();
-                this.children = List.of(new Node(faces.subList(0, middle)), new Node(faces.subList(middle, faces.size())));
+                this.faces = NO_FACES;
+                this.children = new Node[]{new Node(faces.subList(0, middle)), new Node(faces.subList(middle, faces.size()))};
             }
         }
 
