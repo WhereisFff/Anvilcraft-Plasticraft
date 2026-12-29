@@ -605,6 +605,22 @@ public final class PlasticAnvilGameTests {
     }
 
     @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("5x5x5")
+    @TestHolder(description = "铁砧锤潜行右击高粘性树脂块时只回收命中的方块")
+    static void hammerRemovesHighViscosityResin(ExtendedGameTestHelper helper) {
+        var pos = new BlockPos(2, 2, 2);
+        var resin = PlasticraftBlocks.HIGH_VISCOSITY_RESIN_BLOCK;
+        helper.setBlock(pos, resin.get());
+        helper.setBlock(pos.east(), resin.get());
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        PlasticraftTestData.dismantle(player, helper.absolutePos(pos));
+        helper.assertTrue(helper.getBlockState(pos).isAir() && player.getInventory().countItem(resin.asItem()) == 1,
+            "铁砧锤未回收高粘性树脂块");
+        helper.assertTrue(helper.getBlockState(pos.east()).is(resin.get()), "误拆相邻的高粘性树脂块");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
     @EmptyTemplate
     @TestHolder(description = "Large hostile mobs ignore resin size limits but still require Weakness")
     static void highViscosityResinCapturesLargeMobs(ExtendedGameTestHelper helper) {

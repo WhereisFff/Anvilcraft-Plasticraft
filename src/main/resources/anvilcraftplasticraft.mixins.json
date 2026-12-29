@@ -20,6 +20,7 @@
     "SnowLayerTopSupportMixin",
     "WallDecorationSupportMixin",
     "WallItemContactMixin",
+    "MoldingChamberHammerMixin",
     "ImprintBlockPlaceContextMixin",
     "ImprintedSurfaceShapeMixin",
     "MoldingResourceDragMixin",
