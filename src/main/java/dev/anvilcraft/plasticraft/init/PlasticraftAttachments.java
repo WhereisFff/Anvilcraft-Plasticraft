@@ -110,6 +110,10 @@ public final class PlasticraftAttachments {
             .build()
     );
 
+    public static final Supplier<AttachmentType<Integer>> IMPRINT_ROTATION = ATTACHMENTS.register(
+        "imprint_rotation", () -> AttachmentType.builder(() -> 0).build()
+    );
+
     public static final Supplier<AttachmentType<ImprintedSurfaces>> IMPRINTED_SURFACES = ATTACHMENTS.register(
         "imprinted_surfaces", () -> AttachmentType.builder(() -> ImprintedSurfaces.EMPTY)
             .serialize(ImprintedSurfaces.CODEC)

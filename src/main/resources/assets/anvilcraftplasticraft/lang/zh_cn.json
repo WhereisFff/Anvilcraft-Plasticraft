@@ -580,6 +580,8 @@
   "screen.anvilcraftplasticraft.molding.texture.single": "没有更多可选贴图",
   "screen.anvilcraftplasticraft.molding.type.sticker": "贴纸",
   "screen.anvilcraftplasticraft.molding.type.wallpaper": "墙纸",
+  "hud.anvilcraftplasticraft.imprint.wheel": "滚轮",
+  "hud.anvilcraftplasticraft.imprint.controls": "%s 贴放   %s 自由移动   %s 固定预览\n%s + %s 旋转（%s°）",
   "tooltip.anvilcraftplasticraft.plastic_sticker": "可贴在方块和塑料实体表面，用斧头揭下",
   "tooltip.anvilcraftplasticraft.plastic_wallpaper": "硬硬的，可以贴在能贴下的地方，可以用斧除墙纸"
 }

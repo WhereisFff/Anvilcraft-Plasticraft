@@ -4,13 +4,13 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
-import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.ImprintedSheetItem;
-import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker.Plane;
+import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker.Patch;
 import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker.Point;
 import dev.anvilcraft.plasticraft.molding.imprint.EntityStickerTarget;
 import dev.anvilcraft.plasticraft.molding.imprint.EntityStickerTarget.Contact;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPlacement;
 import dev.anvilcraft.plasticraft.network.EntityStickerPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -27,6 +27,8 @@ import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jspecify.annotations.Nullable;
 
+import java.util.List;
+
 /** 冻结位置和释放后的偏移都属于当前宿主的局部平面。 */
 final class EntityStickerAim {
     private @Nullable Contact last;
@@ -39,7 +41,7 @@ final class EntityStickerAim {
     private ItemStack held = ItemStack.EMPTY;
     private @Nullable Preview cached;
 
-    private record Preview(Contact contact, Point center, ImprintPattern pattern, long tick, boolean valid) {
+    private record Preview(Point center, ImprintPattern pattern, long tick, List<Patch> patches) {
     }
 
     void clear() {
@@ -67,10 +69,6 @@ final class EntityStickerAim {
             return null;
         }
         ItemStack stack = player.getItemInHand(selected);
-        if (!EntityStickerTarget.isSticker(stack) && !stack.is(ItemTags.AXES)) {
-            clear();
-            return null;
-        }
         float partial = minecraft.getTimer().getGameTimeDeltaPartialTick(true);
         var ray = ((StickerSelection) player).plasticraft$stickerRay();
         var eye = InteractionSpace.eye(player, partial);
@@ -94,7 +92,7 @@ final class EntityStickerAim {
             hand = selected;
             slot = currentSlot;
         }
-        var pattern = stack.get(PlasticraftDataComponents.IMPRINT_PATTERN.get());
+        var pattern = ImprintPlacement.pattern(player, stack);
         if (pattern != null) {
             Point point = contact.hit().point();
             boolean alt = Screen.hasAltDown();
@@ -121,20 +119,21 @@ final class EntityStickerAim {
             && (EntityStickerTarget.isSticker(player.getOffhandItem()) || player.getOffhandItem().is(ItemTags.AXES))) {
             selected = InteractionHand.OFF_HAND;
         }
-        var contact = resolve(minecraft, selected);
-        if (contact == null) {
-            return false;
-        }
         var stack = player.getItemInHand(selected);
         boolean axe = stack.is(ItemTags.AXES);
-        if (axe && contact.sticker() == null) {
+        // 原版先尝试主手，普通物品的事件不能清除副手已经固定的贴放中心。
+        if (!axe && !EntityStickerTarget.isSticker(stack)) {
+            return false;
+        }
+        var contact = resolve(minecraft, selected);
+        if (contact == null || axe && contact.sticker() == null) {
             return false;
         }
         final boolean swing = event.shouldSwingHand();
         event.setCanceled(true);
         event.setSwingHand(false);
         var target = contact.target();
-        var pattern = stack.get(PlasticraftDataComponents.IMPRINT_PATTERN.get());
+        var pattern = ImprintPlacement.pattern(player, stack);
         if (!axe && (pattern == null || center == null || !target.canPlace(player, contact, stack, center))) {
             return true;
         }
@@ -163,7 +162,7 @@ final class EntityStickerAim {
             return false;
         }
         var contact = resolve(minecraft, selected);
-        var pattern = stack.get(PlasticraftDataComponents.IMPRINT_PATTERN.get());
+        var pattern = ImprintPlacement.pattern(player, stack);
         if (contact == null || center == null || pattern == null) {
             return false;
         }
@@ -172,31 +171,11 @@ final class EntityStickerAim {
         pose.mulPose(InteractionSpace.at(player.level(), origin, contact.partialTick()).model(origin, camera));
         pose.mulPose(contact.pose().matrix());
         long tick = player.level().getGameTime();
-        if (cached == null || cached.tick != tick || cached.pattern != pattern || !cached.center.equals(center)
-            || cached.contact != contact) {
-            cached = new Preview(contact, center, pattern, tick, contact.target().canPlace(player, contact, stack, center));
+        if (cached == null || cached.tick != tick || cached.pattern != pattern || !cached.center.equals(center)) {
+            cached = new Preview(center, pattern, tick, contact.target().plan(player, contact, stack, center));
         }
-        int color = cached.valid ? 0xFF85EBAB : 0xFFEC5951;
-        frame(contact.plane(), center, pattern, pose, buffers, color);
+        ImprintGhost.entity(pose.last(), buffers.getBuffer(RenderType.debugQuads()), contact.plane(), center, pattern, cached.patches);
         pose.popPose();
         return true;
-    }
-
-    private static void frame(Plane plane, Point center, ImprintPattern pattern, PoseStack pose, MultiBufferSource buffers, int color) {
-        var lines = buffers.getBuffer(RenderType.lines());
-        double width = pattern.width() / 32d;
-        double height = pattern.height() / 32d;
-        var bias = plane.normal().scale(StickerMesh.BIAS * 2);
-        Vec3[] ring = {plane.point(center.u() - width, center.v() - height), plane.point(center.u() + width, center.v() - height),
-            plane.point(center.u() + width, center.v() + height), plane.point(center.u() - width, center.v() + height)};
-        for (int index = 0; index < ring.length; index++) {
-            Vec3 start = ring[index].add(bias);
-            Vec3 end = ring[(index + 1) % ring.length].add(bias);
-            Vec3 normal = end.subtract(start).normalize();
-            for (Vec3 vertex : new Vec3[]{start, end}) {
-                lines.addVertex(pose.last(), (float) vertex.x, (float) vertex.y, (float) vertex.z).setColor(color)
-                    .setNormal(pose.last(), (float) normal.x, (float) normal.y, (float) normal.z);
-            }
-        }
     }
 }

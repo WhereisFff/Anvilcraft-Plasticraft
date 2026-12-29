@@ -1,6 +1,9 @@
 package dev.anvilcraft.plasticraft.molding.imprint;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
+import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.ImprintedSheetItem;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
@@ -10,6 +13,8 @@ import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile.Area;
 import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -27,6 +32,7 @@ import java.util.UUID;
 
 /** 预览与实际放置按真实命中点居中，将着色区域按宿主格和可见碰撞面连续裁切。 */
 public final class ImprintPlacement {
+    private static final Cache<ImprintPattern, ImprintPattern> CLOCKWISE = CacheBuilder.newBuilder().weakKeys().build();
     private static final Area CELL = new Area(0, 0, ImprintTile.SIZE, ImprintTile.SIZE, -1);
     // 精细模型可能为避免共面闪烁而偏离碰撞面少量距离，例如横向简易溜槽的管壁。
     private static final double MODEL_FACE_TOLERANCE = 1d / 256;
@@ -56,8 +62,17 @@ public final class ImprintPlacement {
         return tiles;
     }
 
-    public static boolean canPlace(UseOnContext context) {
-        return layout(context) != null;
+    /** 在吸附、裁切和叠贴前共用同一张旋转图，避免改变原物品的堆叠条件。 */
+    public static @Nullable ImprintPattern pattern(@Nullable Player player, ItemStack stack) {
+        var pattern = stack.get(PlasticraftDataComponents.IMPRINT_PATTERN.get());
+        if (pattern == null || player == null) {
+            return pattern;
+        }
+        int turns = player.getData(PlasticraftAttachments.IMPRINT_ROTATION);
+        for (int turn = 0; turn < turns; turn++) {
+            pattern = CLOCKWISE.asMap().computeIfAbsent(pattern, ImprintPattern::clockwise);
+        }
+        return pattern;
     }
 
     static List<Area> supportedAreas(Level level, ImprintTile tile) {
@@ -81,7 +96,7 @@ public final class ImprintPlacement {
 
     private static @Nullable Layout layout(UseOnContext context) {
         var stack = context.getItemInHand();
-        var pattern = stack.get(PlasticraftDataComponents.IMPRINT_PATTERN.get());
+        var pattern = pattern(context.getPlayer(), stack);
         if (!(stack.getItem() instanceof ImprintedSheetItem item) || pattern == null) {
             return null;
         }

@@ -434,7 +434,7 @@ public final class ImprintTile {
         };
     }
 
-    static List<Area> rectangles(ImprintPattern pattern) {
+    public static List<Area> rectangles(ImprintPattern pattern) {
         return INK.asMap().computeIfAbsent(pattern, key -> mergeRectangles(key, false));
     }
 

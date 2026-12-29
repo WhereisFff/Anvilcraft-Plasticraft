@@ -58,6 +58,7 @@ import dev.anvilcraft.plasticraft.molding.type.MoldingProductPreview;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.molding.type.MoldingTypeValidation;
 import dev.anvilcraft.plasticraft.network.EntityStickerPacket;
+import dev.anvilcraft.plasticraft.network.ImprintRotationPacket;
 import dev.dubhe.anvilcraft.AnvilCraft;
 import dev.dubhe.anvilcraft.block.ChuteBlock;
 import dev.dubhe.anvilcraft.block.SimpleChuteBlock;
@@ -3032,6 +3033,33 @@ public final class MoldingProductGameTests {
             "斧头未一起揭下新贴纸的两个裁片，或被覆盖的旧像素重新出现");
     }
 
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "5x5x5", floor = true)
+    @TestHolder(description = "旋转放置的贴纸和墙纸保留透明孔，物品堆中的剩余印品保持原图")
+    static void rotatedSheetsKeepTheirOriginalPrint(ExtendedGameTestHelper helper) {
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var level = helper.getLevel();
+        var source = new ImprintPattern(3, 1, new int[]{-1, 0, 0x80884422});
+        var pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        for (var item : List.of(PlasticraftItems.PLASTIC_STICKER, PlasticraftItems.PLASTIC_WALLPAPER)) {
+            level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+            var hit = new BlockHitResult(Vec3.atCenterOf(pos).add(0, 0.5, 0), Direction.UP, pos, false);
+            var stack = item.asStack(2);
+            stack.set(PlasticraftDataComponents.IMPRINT_PATTERN.get(), source);
+            player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+            new ImprintRotationPacket(1).handleOnServer(player);
+            check(stack.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit)).consumesAction()
+                && stack.getCount() == 1 && source.equals(stack.get(PlasticraftDataComponents.IMPRINT_PATTERN.get())),
+                "旋转放置后剩余印品的数据或数量错误");
+            var data = ImprintedSurfaces.get(level, pos);
+            check(data != null && data.tilesAt(pos).stream().anyMatch(tile -> tile.contains(8, 7)
+                && tile.contains(8, 9) && !tile.contains(8, 8) && !tile.contains(7, 8)),
+                "旋转后未按竖向保留两端着色像素和透明孔");
+            pos = pos.east();
+        }
+        helper.succeed();
+    }
+
     private static boolean useSheet(Player player, BlockHitResult hit, ItemStack sheet, int width, int height, int[] pixels) {
         sheet.set(PlasticraftDataComponents.IMPRINT_PATTERN.get(), new ImprintPattern(width, height, pixels));
         player.setItemInHand(InteractionHand.MAIN_HAND, sheet);
@@ -3148,11 +3176,18 @@ public final class MoldingProductGameTests {
         player.setXRot(-90);
         var back = stickerContact(helper, player);
         helper.assertTrue(front.plane().normal().dot(back.plane().normal()) < -0.99d, "零厚度面的背面未被单独选取");
-        ItemStack backSheet = stickerStack(3, 3);
+        ItemStack backSheet = stickerStack(3, 1);
         player.setItemInHand(InteractionHand.MAIN_HAND, backSheet);
+        new ImprintRotationPacket(3).handleOnServer(player);
         new EntityStickerPacket(thin.getId(), null, InteractionHand.MAIN_HAND, back.plane(), 0, 0, true, false).handleOnServer(player);
         helper.assertTrue(backSheet.isEmpty() && thin.stickers().size() == 3 && thin.stickers().contains(front),
             "两侧的图案共用同一重叠检查或背面贴放包未生效");
+        var rotated = thin.stickers().getLast().patches().getFirst().vertices();
+        var width = rotated.stream().mapToDouble(p -> p.u()).summaryStatistics();
+        var height = rotated.stream().mapToDouble(p -> p.v()).summaryStatistics();
+        helper.assertTrue(height.getMax() - height.getMin() > width.getMax() - width.getMin(),
+            "实体表面未按旋转后的宽高贴放");
+        new ImprintRotationPacket(0).handleOnServer(player);
         assertStickerSurfaceBoundaries(helper, player, adjacent);
         player.discard();
         helper.succeed();

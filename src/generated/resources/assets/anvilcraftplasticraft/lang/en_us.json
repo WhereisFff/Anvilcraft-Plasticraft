@@ -94,6 +94,8 @@
   "gui.anvilcraftplasticraft.category.condenser": "Condensation",
   "gui.anvilcraftplasticraft.category.plasma_jet_blasting": "Plasma Jet Blasting",
   "gui.anvilcraftplasticraft.category.plastic_melt_catalysis": "Plastic Melt Catalysis",
+  "hud.anvilcraftplasticraft.imprint.controls": "%s Place   %s Free placement   %s Pin preview\n%s + %s Rotate (%s°)",
+  "hud.anvilcraftplasticraft.imprint.wheel": "Scroll",
   "item.anvilcraftplasticraft.clear_plastic": "Clear Plastic Block",
   "item.anvilcraftplasticraft.clear_plastic_granule": "Clear Plastic Granule",
   "item.anvilcraftplasticraft.clear_plastic_melt_bucket": "Clear Plastic Melt Bucket",

@@ -7,7 +7,6 @@ import dev.anvilcraft.lib.v2.cube.client.CubeSelection;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.UniversalPlasticShape;
 import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
-import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.ImprintedSheetItem;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPlacement;
@@ -306,7 +305,7 @@ public final class ImprintedSurfaceRenderer {
         InteractionHand hand = player.getMainHandItem().getItem() instanceof ImprintedSheetItem
             ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
         var stack = player.getItemInHand(hand);
-        var pattern = stack.get(PlasticraftDataComponents.IMPRINT_PATTERN.get());
+        var pattern = ImprintPlacement.pattern(player, stack);
         if (!(stack.getItem() instanceof ImprintedSheetItem) || pattern == null) {
             clearEntityAim();
             return null;
@@ -430,7 +429,7 @@ public final class ImprintedSurfaceRenderer {
         var pose = event.getPoseStack();
         if (!minecraft.options.hideGui && EntityStickerAim.plasticHit(minecraft)
             && ENTITY_AIM.preview(minecraft, event.getCamera().getPosition(), pose, buffers)) {
-            buffers.endBatch(RenderType.lines());
+            buffers.endBatch(RenderType.debugQuads());
             cached = null;
             return;
         }
@@ -440,7 +439,7 @@ public final class ImprintedSurfaceRenderer {
             return;
         }
         var stack = context.getItemInHand();
-        var pattern = stack.get(PlasticraftDataComponents.IMPRINT_PATTERN.get());
+        var pattern = ImprintPlacement.pattern(minecraft.player, stack);
         if (pattern == null || !(stack.getItem() instanceof ImprintedSheetItem item)) {
             return;
         }
@@ -450,42 +449,22 @@ public final class ImprintedSurfaceRenderer {
         if (cached == null || cached.level != level || cached.tick != tick || cached.pattern != pattern || cached.item != item
             || !cached.frame.equals(frame)) {
             cached = new Preview(level, tick, frame, pattern, item,
-                canReachTarget(minecraft.player, context) && ImprintPlacement.canPlace(context));
+                canReachTarget(minecraft.player, context) ? ImprintPlacement.plan(context) : List.of());
         }
-        int color = cached.valid ? 0xFF85EBAB : 0xFFEC5951;
-        VertexConsumer lines = buffers.getBuffer(RenderType.lines());
         Vec3 origin = Vec3.atLowerCornerOf(frame.pos());
         float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(true);
         var space = InteractionSpace.at(level, origin, partialTick);
-        double endX = frame.x() + pattern.width();
-        double endY = frame.y() + pattern.height();
-        double depth = frame.depth() + SURFACE_BIAS;
-        Vec3 a = ImprintTile.point(frame.face(), frame.x(), frame.y(), depth);
-        Vec3 b = ImprintTile.point(frame.face(), frame.x(), endY, depth);
-        Vec3 c = ImprintTile.point(frame.face(), endX, endY, depth);
-        Vec3 d = ImprintTile.point(frame.face(), endX, frame.y(), depth);
         pose.pushPose();
         try {
             pose.mulPose(space.model(origin, event.getCamera().getPosition()));
-            line(pose.last(), lines, a, b, color);
-            line(pose.last(), lines, b, c, color);
-            line(pose.last(), lines, c, d, color);
-            line(pose.last(), lines, d, a, color);
+            ImprintGhost.blocks(pose.last(), buffers.getBuffer(RenderType.debugQuads()), frame, pattern, cached.tiles);
         } finally {
             pose.popPose();
         }
-        buffers.endBatch(RenderType.lines());
-    }
-
-    private static void line(PoseStack.Pose pose, VertexConsumer lines, Vec3 a, Vec3 b, int color) {
-        Vec3 normal = b.subtract(a).normalize();
-        lines.addVertex(pose, (float) a.x, (float) a.y, (float) a.z).setColor(color)
-            .setNormal(pose, (float) normal.x, (float) normal.y, (float) normal.z);
-        lines.addVertex(pose, (float) b.x, (float) b.y, (float) b.z).setColor(color)
-            .setNormal(pose, (float) normal.x, (float) normal.y, (float) normal.z);
+        buffers.endBatch(RenderType.debugQuads());
     }
 
     private record Preview(ClientLevel level, long tick, ImprintPlacement.Frame frame, ImprintPattern pattern,
-                           ImprintedSheetItem item, boolean valid) {
+                           ImprintedSheetItem item, List<ImprintTile> tiles) {
     }
 }
