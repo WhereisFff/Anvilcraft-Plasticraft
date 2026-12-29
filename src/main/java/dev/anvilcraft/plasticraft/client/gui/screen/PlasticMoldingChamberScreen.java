@@ -3067,10 +3067,13 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.melt_layer",
                     Component.translatable("color.minecraft." + selected.color().getName()),
                     Component.translatable("material.anvilcraftplasticraft." + material.key()), selected.amount()));
+                boolean canLock = this.menu.writable() && !imprintReadOnly() && this.menu.getCarried().isEmpty();
                 if (selected.limit() > 0) {
-                    lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.melt_locked", selected.limit())
-                        .withStyle(ChatFormatting.GOLD));
-                } else {
+                    String key = canLock
+                        ? "screen.anvilcraftplasticraft.molding.melt_locked"
+                        : "screen.anvilcraftplasticraft.molding.melt_limit";
+                    lines.add(Component.translatable(key, selected.limit()).withStyle(ChatFormatting.GOLD));
+                } else if (canLock) {
                     lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.melt_lock").withStyle(ChatFormatting.GRAY));
                 }
             }
@@ -3079,29 +3082,37 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 fluidAmount,
                 capacity
             ));
-            lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.clay_balls",
-                clayCount, displayedResourceLimit(CLAY_LIMIT_INDEX)));
+            boolean details = Screen.hasShiftDown();
+            int clayLimit = displayedResourceLimit(CLAY_LIMIT_INDEX);
+            if (details || clayCount > 0 || clayLimit != PlasticMoldingChamberBlockEntity.DEFAULT_CLAY_LIMIT
+                || this.menu.getCarried().is(Items.CLAY_BALL)) {
+                lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.clay_balls", clayCount, clayLimit));
+            }
             boolean printing = displayedFormingMode() == MoldingFormingMode.PRINTING;
             if (!printing && this.menu.requiredClayBalls() > 0) {
                 lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.molded_clay",
                     this.menu.moldedClayBalls(), this.menu.requiredClayBalls()));
             }
-            lines.add(Component.translatable(
-                printing
-                    ? "screen.anvilcraftplasticraft.molding.fluid_printing_component"
-                    : "screen.anvilcraftplasticraft.molding.fluid_batch",
-                this.menu.batchFluidAmount(),
-                this.menu.batchFluidCapacity()
-            ));
-            lines.add(Component.translatable(
-                printing
-                    ? "screen.anvilcraftplasticraft.molding.printing_transfer_rate"
-                    : "screen.anvilcraftplasticraft.molding.pump_rate",
-                pumpRate(printing)
-            ));
-            if (printing) {
-                lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.printing_consumption_rate",
-                    PlasticMoldingChamberBlockEntity.PRINTING_CONSUMPTION_RATE * processingSpeedMultiplier()));
+            if (details || this.menu.batchFluidAmount() > 0) {
+                lines.add(Component.translatable(
+                    printing
+                        ? "screen.anvilcraftplasticraft.molding.fluid_printing_component"
+                        : "screen.anvilcraftplasticraft.molding.fluid_batch",
+                    this.menu.batchFluidAmount(),
+                    this.menu.batchFluidCapacity()
+                ));
+            }
+            if (details) {
+                lines.add(Component.translatable(
+                    printing
+                        ? "screen.anvilcraftplasticraft.molding.printing_transfer_rate"
+                        : "screen.anvilcraftplasticraft.molding.pump_rate",
+                    pumpRate(printing)
+                ));
+                if (printing) {
+                    lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.printing_consumption_rate",
+                        PlasticMoldingChamberBlockEntity.PRINTING_CONSUMPTION_RATE * processingSpeedMultiplier()));
+                }
             }
             if (this.willCurrentResultDowngrade()) {
                 lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.partial_downgrade")
