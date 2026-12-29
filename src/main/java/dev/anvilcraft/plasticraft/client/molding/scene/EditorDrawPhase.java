@@ -18,4 +18,8 @@ public enum EditorDrawPhase {
     public EditorDrawState drawState() {
         return this.drawState;
     }
+
+    public boolean outline() {
+        return this == SOURCE_OUTLINE || this == SELECTION;
+    }
 }

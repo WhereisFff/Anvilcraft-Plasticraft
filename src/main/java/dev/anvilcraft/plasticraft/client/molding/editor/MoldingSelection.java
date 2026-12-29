@@ -67,6 +67,11 @@ public record MoldingSelection(List<UUID> ids) {
         return new MoldingSelection(this.ids.stream().filter(available::contains).toList());
     }
 
+    /** 轮廓和编辑命令共用相同的组展开顺序，锁定元素仍保留选中轮廓。 */
+    public List<MoldingElement> elements(EditableMoldingModel model) {
+        return resolve(model).elements();
+    }
+
     Resolved resolve(EditableMoldingModel model) {
         Map<UUID, MoldingGroup> groups = model.groupMap();
         if (isEmpty()) {

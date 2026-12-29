@@ -38,6 +38,7 @@ import dev.anvilcraft.plasticraft.client.renderer.entity.HardenedResinAnvilRende
 import dev.anvilcraft.plasticraft.client.renderer.entity.HardenedResinCauldronRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.entity.ResinAnvilRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.entity.UniversalPlasticEntityRenderer;
+import dev.anvilcraft.plasticraft.client.renderer.molding.MoldingViewportBackend1211;
 import dev.anvilcraft.plasticraft.client.renderer.molding.MoldingViewportResources;
 import dev.anvilcraft.plasticraft.client.selection.PlasticSelectionGeometry;
 import dev.anvilcraft.plasticraft.client.selection.PlasticSelectionIntegration;
@@ -100,6 +101,7 @@ public final class AnvilcraftPlasticraftClient {
         modEventBus.addListener(AnvilcraftPlasticraftClient::registerBlockColors);
         modEventBus.addListener(AnvilcraftPlasticraftClient::registerItemColors);
         modEventBus.addListener(AnvilcraftPlasticraftClient::registerClientExtensions);
+        modEventBus.addListener(MoldingViewportBackend1211::registerShaders);
         modEventBus.addListener(PlasticPreviewRenderTypes::registerShader);
         modEventBus.addListener(StickerRenderTypes::registerShader);
         modEventBus.addListener(PlasticTextureSpriteSource::registerType);

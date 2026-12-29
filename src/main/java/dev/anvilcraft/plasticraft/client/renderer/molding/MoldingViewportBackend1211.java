@@ -11,6 +11,7 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
+import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.molding.scene.EditorDrawPhase;
 import dev.anvilcraft.plasticraft.client.molding.scene.EditorDrawState;
 import dev.anvilcraft.plasticraft.client.molding.scene.EditorSceneMesh;
@@ -33,9 +34,12 @@ import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelResourceLocation;
+import net.neoforged.neoforge.client.event.RegisterShadersEvent;
+import org.jspecify.annotations.Nullable;
 import org.joml.Matrix4fStack;
 import org.joml.Vector3d;
 
+import java.io.IOException;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
@@ -43,6 +47,10 @@ import java.util.Objects;
 /** 仅适用于 1.21.1 的 TextureTarget 与 VertexBuffer 后端。 */
 public final class MoldingViewportBackend1211 implements MoldingViewportBackend {
     private static final int BLOCK_BUFFER_CAPACITY = 786432;
+    @Nullable
+    private static ShaderInstance surfaceShader;
+    @Nullable
+    private static ShaderInstance outlineShader;
     private final Map<EditorDrawPhase, CachedBuffer> buffers = new EnumMap<>(EditorDrawPhase.class);
     private final MoldingViewportCompositor1211 compositor = new MoldingViewportCompositor1211();
     private final ByteBufferBuilder blockBuffer = new ByteBufferBuilder(BLOCK_BUFFER_CAPACITY);
@@ -80,6 +88,23 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
         MoldingViewportResources.INSTANCE.register(this);
     }
 
+    /** 资源重载时由游戏替换着色器，视口只持有本轮注册成功的实例。 */
+    public static void registerShaders(RegisterShadersEvent event) {
+        try {
+            var resources = event.getResourceProvider();
+            event.registerShader(
+                new ShaderInstance(resources, AnvilcraftPlasticraft.of("molding_surface"), DefaultVertexFormat.POSITION_COLOR),
+                loaded -> surfaceShader = loaded
+            );
+            event.registerShader(
+                new ShaderInstance(resources, AnvilcraftPlasticraft.of("molding_outline"), DefaultVertexFormat.POSITION_TEX_COLOR),
+                loaded -> outlineShader = loaded
+            );
+        } catch (IOException exception) {
+            throw new IllegalStateException("Unable to load the molding viewport shaders", exception);
+        }
+    }
+
     @Override
     public void ensureTarget(int width, int height) {
         requireOpen();
@@ -91,7 +116,10 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
     public void updateMesh(EditorSceneMesh mesh) {
         requireOpen();
         RenderSystem.assertOnRenderThread();
-        if (this.uploadedMesh == mesh) return;
+        if (this.uploadedMesh == mesh) {
+            return;
+        }
+        this.uploadedMesh = null;
         Map<EditorDrawPhase, EditorScenePart> replacements = new EnumMap<>(EditorDrawPhase.class);
         for (EditorScenePart part : mesh.parts()) replacements.put(part.phase(), part);
         this.buffers.entrySet().removeIf(entry -> {
@@ -102,14 +130,19 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
         for (Map.Entry<EditorDrawPhase, EditorScenePart> entry : replacements.entrySet()) {
             CachedBuffer current = this.buffers.get(entry.getKey());
             EditorScenePart replacement = entry.getValue();
-            if (current != null && current.part == replacement) continue;
+            if (current != null && current.part.geometry() == replacement.geometry()) {
+                current.part = replacement;
+                continue;
+            }
             long fingerprint = fingerprint(replacement);
             if (current != null && current.fingerprint == fingerprint) {
                 current.part = replacement;
                 continue;
             }
-            if (current != null) current.close();
             this.buffers.put(entry.getKey(), upload(replacement, fingerprint));
+            if (current != null) {
+                current.close();
+            }
         }
         this.uploadedMesh = mesh;
     }
@@ -156,12 +189,18 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
             if (cached == null) {
                 continue;
             }
+            ShaderInstance program = shader;
+            if (phase == EditorDrawPhase.MANUFACTURING_SURFACE || phase.outline()) {
+                program = Objects.requireNonNull(phase.outline() ? outlineShader : surfaceShader, "Molding viewport shader is unavailable");
+                Objects.requireNonNull(program.getUniform("EditorData"), "Missing EditorData uniform")
+                    .set(cached.part.shaderParameters(frame.transform()));
+            }
             configure(phase.drawState());
             cached.buffer.bind();
             cached.buffer.drawWithShader(
                 frame.transform().viewMatrix(),
                 frame.transform().projectionMatrix(),
-                shader
+                program
             );
         }
     }
@@ -345,20 +384,30 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
     }
 
     private static CachedBuffer upload(EditorScenePart part, long fingerprint) {
-        return new CachedBuffer(part, fingerprint, upload(part, part.indices()));
-    }
-
-    private static VertexBuffer upload(EditorScenePart part, int[] indices) {
-        BufferBuilder builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        for (int index : indices) {
-            EditorVertex vertex = part.vertices().get(index);
-            builder.addVertex(vertex.x(), vertex.y(), vertex.z()).setColor(vertex.color());
+        boolean outline = part.phase().outline();
+        BufferBuilder builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS,
+            outline ? DefaultVertexFormat.POSITION_TEX_COLOR : DefaultVertexFormat.POSITION_COLOR);
+        var vertices = part.geometry();
+        if (outline) {
+            for (int i = 0; i < vertices.size(); i += 2) {
+                addEdge(builder, vertices.get(i), vertices.get(i + 1));
+            }
+        } else {
+            for (EditorVertex vertex : vertices) {
+                builder.addVertex(vertex.x(), vertex.y(), vertex.z()).setColor(vertex.color());
+            }
         }
         VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
         buffer.bind();
-        buffer.upload(builder.buildOrThrow());
-        VertexBuffer.unbind();
-        return buffer;
+        try {
+            buffer.upload(builder.buildOrThrow());
+            return new CachedBuffer(part, fingerprint, buffer);
+        } catch (RuntimeException exception) {
+            buffer.close();
+            throw exception;
+        } finally {
+            VertexBuffer.unbind();
+        }
     }
 
     private static void configure(EditorDrawState drawState) {
@@ -392,16 +441,32 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
         }
     }
 
+    private static void addEdge(BufferBuilder builder, EditorVertex start, EditorVertex end) {
+        // 用八面体编码把世界空间方向放入 UV0，转动相机时由顶点着色器重新计算线宽。
+        float x = end.x() - start.x();
+        float y = end.y() - start.y();
+        float z = end.z() - start.z();
+        float length = Math.abs(x) + Math.abs(y) + Math.abs(z);
+        if (length > 0) {
+            x /= length;
+            y /= length;
+        }
+        float u = z < 0 ? (1 - Math.abs(y)) * (x < 0 ? -1 : 1) : x;
+        float v = z < 0 ? (1 - Math.abs(x)) * (y < 0 ? -1 : 1) : y;
+        builder.addVertex(start.x(), start.y(), start.z()).setUv(u, v).setColor(start.color());
+        builder.addVertex(end.x(), end.y(), end.z()).setUv(u, v).setColor(end.color());
+        builder.addVertex(end.x(), end.y(), end.z()).setUv(u, v).setColor(end.color());
+        builder.addVertex(start.x(), start.y(), start.z()).setUv(u, v).setColor(start.color());
+    }
+
     private static long fingerprint(EditorScenePart part) {
         long hash = 0xCBF29CE484222325L;
-        hash = mix(hash, part.phase().ordinal());
-        for (EditorVertex vertex : part.vertices()) {
+        for (EditorVertex vertex : part.geometry()) {
             hash = mix(hash, Float.floatToIntBits(vertex.x()));
             hash = mix(hash, Float.floatToIntBits(vertex.y()));
             hash = mix(hash, Float.floatToIntBits(vertex.z()));
             hash = mix(hash, vertex.color());
         }
-        for (int index : part.indices()) hash = mix(hash, index);
         return hash;
     }
 
