@@ -12,6 +12,7 @@ import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.molding.type.MoldingSeat;
+import dev.anvilcraft.plasticraft.molding.type.MoldingTray;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
@@ -32,7 +33,7 @@ public final class MoldedPlasticDemoItemStacks {
         new DemoDefinition("fluid-tank.json", MoldingProductTypes.TANK_ID),
         new DemoDefinition("anvil.json", MoldingProductTypes.ANVIL_ID),
         new DemoDefinition("cauldron.json", MoldingProductTypes.CAULDRON_ID),
-        new DemoDefinition("bracket.json", MoldingProductTypes.TRAY_ID),
+        new DemoDefinition(MoldingProductTypes.TRAY_ID, MoldingTray::defaultModel),
         new DemoDefinition(MoldingProductTypes.SEAT_ID, MoldingSeat::defaultModel),
         new DemoDefinition(MoldingProductTypes.BOTTLE_CAP_ID, MoldingBottleCap::defaultModel)
     );
