@@ -211,12 +211,6 @@ class MoldingEditorControllerTest {
             hovered.parts().stream().mapToInt(part -> part.vertices().size()).sum());
         var entered = scene(model, camera, original, cube.id());
         assertEquals(surface.vertices(), entered.parts(EditorDrawPhase.MANUFACTURING_SURFACE).getFirst().vertices());
-        var outline = original.parts(EditorDrawPhase.SOURCE_OUTLINE).getFirst().vertices();
-        var tintedOutline = entered.parts(EditorDrawPhase.SOURCE_OUTLINE).getFirst().vertices();
-        assertNotEquals(outline, tintedOutline);
-        var exited = scene(model, camera, entered, null);
-        assertEquals(outline, exited.parts(EditorDrawPhase.SOURCE_OUTLINE).getFirst().vertices());
-
         camera.orbit(0.8, -0.3);
         var rotated = scene(model, camera, hovered, cube.id());
         assertSame(surface, rotated.parts(EditorDrawPhase.MANUFACTURING_SURFACE).getFirst());

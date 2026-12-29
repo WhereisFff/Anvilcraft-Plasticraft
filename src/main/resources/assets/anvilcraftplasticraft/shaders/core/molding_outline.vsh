@@ -13,7 +13,6 @@ layout(location = 0) out vec4 vertexColor;
 void main() {
     int corner = gl_VertexIndex % 4;
     bool atEnd = corner == 1 || corner == 2;
-    int edge = gl_InstanceIndex * 2;
     vec3 position = atEnd ? EndPos : StartPos;
     vec3 direction = EndPos - StartPos;
     vec4 point = ProjMat * (ModelViewMat * vec4(position, 1.0));
@@ -28,6 +27,5 @@ void main() {
     vec2 offset = (atEnd ? tangent : -tangent) + (corner < 2 ? -normal : normal);
     point.xy += offset * vec2(ratio, 1.0) * (ModelOffset.z * point.w);
     gl_Position = point;
-    bool hovered = edge >= ModelOffset.x && edge < ModelOffset.y;
-    vertexColor = hovered ? mix(Color, vec4(1.0), 0.3) : Color;
+    vertexColor = Color;
 }

@@ -84,7 +84,6 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
     private static final Map<OitStage, RenderPipeline> SURFACE_OIT = new EnumMap<>(OitStage.class);
     private static final Map<OitStage, RenderPipeline> EDGE_OIT = new EnumMap<>(OitStage.class);
     private static final RenderPipeline OUTLINES;
-    private static final RenderPipeline SELECTION;
     private final ProjectionMatrixBuffer projection = new ProjectionMatrixBuffer("Plastic molding viewport");
 
     static {
@@ -110,7 +109,6 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         }
         TRANSLUCENT_SURFACE = surfacePipeline(PIPELINES.get(EditorDrawState.TRANSLUCENT), "translucent");
         OUTLINES = edgePipeline(PIPELINES.get(EditorDrawState.TRANSLUCENT), "outline");
-        SELECTION = edgePipeline(PIPELINES.get(EditorDrawState.ALWAYS_VISIBLE), "selection");
         for (OitStage stage : OitStage.values()) {
             var base = RenderPipelines.debugPrimitive(new RenderPipelines.DebugPrimitiveParameters(
                 DebugPrimitiveRenderPipelineVariant.QUADS, stage));
@@ -142,7 +140,6 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
 
     public static void register(RegisterRenderPipelinesEvent event) {
         PIPELINES.values().forEach(pipeline -> event.registerStaticPipeline(pipeline, RenderPassLayouts.COLOR_DEPTH));
-        event.registerStaticPipeline(SELECTION, RenderPassLayouts.COLOR_DEPTH);
         event.registerDynamicPipelines((registrar, context) -> {
             registrar.registerOit(stage -> stage == null ? OUTLINES : EDGE_OIT.get(stage));
             registrar.registerOit(stage -> stage == null ? TRANSLUCENT_SURFACE : SURFACE_OIT.get(stage));
@@ -336,8 +333,7 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
             final var batch = entry.getValue();
             var active = switch (entry.getKey()) {
                 case MANUFACTURING_SURFACE -> !translucent ? pipeline : stage == null ? TRANSLUCENT_SURFACE : SURFACE_OIT.get(stage);
-                case SOURCE_OUTLINE -> stage == null ? OUTLINES : EDGE_OIT.get(stage);
-                case SELECTION -> SELECTION;
+                case SELECTION -> stage == null ? OUTLINES : EDGE_OIT.get(stage);
                 default -> pipeline;
             };
             pass.setPipeline(RenderSystem.getCompiledPipeline(active, pass.activeSubpass()));

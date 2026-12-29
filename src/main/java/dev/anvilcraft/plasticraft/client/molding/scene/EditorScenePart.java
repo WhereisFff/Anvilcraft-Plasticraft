@@ -31,12 +31,12 @@ public record EditorScenePart(
         }
     }
 
-    /** 端点索引与面顶点索引分别属于各自批次，线宽按逻辑视口高度换算到裁剪空间。 */
+    /** 悬停区间只用于模型表面，选中线宽按逻辑视口高度换算到裁剪空间。 */
     public Vector3f shaderParameters(ViewportTransform transform) {
         return new Vector3f(
             this.hovered == null ? 0 : this.hovered.start,
             this.hovered == null ? 0 : this.hovered.end,
-            MoldingSceneBuilder.SOURCE_LINE_WIDTH_PIXELS / transform.height()
+            MoldingSceneBuilder.SELECTION_LINE_WIDTH_PIXELS / transform.height()
         );
     }
 
