@@ -2863,7 +2863,7 @@ public final class PlasticMoldingChamberGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "9x7x9", floor = true)
-    @TestHolder(description = "熔体与压印组件的颜料共同解锁色域，替换组件后保留草图并重新解锁颜色")
+    @TestHolder(description = "熔体与颜料共同解锁色域，拆装时压印组件保留颜料，成型舱保留草图")
     static void imprintPigmentsUnlockTheDrawing(ExtendedGameTestHelper helper) throws BlueprintException {
         var chamber = placeChamber(helper, new BlockPos(4, 2, 2));
         helper.getLevel().setBlockAndUpdate(chamber.getBlockPos().above(),
@@ -2964,18 +2964,14 @@ public final class PlasticMoldingChamberGameTests {
         check(restoredComponent.pigmentMask() == ImprintPalette.ALL_PIGMENTS, "单独重载压印组件后未保留十六色颜料");
 
         player.setPos(controllerPos.getCenter().relative(Direction.NORTH, 2));
-        check(level.destroyBlock(componentPos, true) && menu.pigmentMask() == 0, "拆除压印组件后菜单仍提供颜料");
-        var componentItem = PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.asStack();
-        var drops = level.getEntitiesOfClass(ItemEntity.class, new AABB(componentPos).inflate(1),
-            entity -> entity.getItem().is(componentItem.getItem()));
-        check(drops.size() == 1 && ItemStack.matches(drops.getFirst().getItem(), componentItem), "压印组件未掉落一个全新组件物品");
-        var recovered = drops.getFirst().getItem().copy();
-        drops.getFirst().discard();
-        player.setItemInHand(InteractionHand.MAIN_HAND, recovered);
         var hit = new BlockHitResult(controllerPos.getCenter().relative(Direction.NORTH, 0.5), Direction.NORTH, controllerPos, false);
-        check(player.gameMode.useItemOn(player, level, recovered, InteractionHand.MAIN_HAND, hit).consumesAction()
+        reinstallImprintingComponent(helper, player, menu, hit);
+        var componentItem = PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.asStack();
+        check(level.destroyBlock(componentPos, false), "无法取下已恢复颜料的压印组件");
+        player.setItemInHand(InteractionHand.MAIN_HAND, componentItem);
+        check(player.gameMode.useItemOn(player, level, componentItem, InteractionHand.MAIN_HAND, hit).consumesAction()
             && level.getBlockState(componentPos).is(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get())
-            && menu.pigmentMask() == 0, "重新安装掉落的压印组件后颜料未清空");
+            && menu.pigmentMask() == 0, "全新压印组件继承了旧组件的颜料");
         check(imported.equals(chamber.imprintPattern())
             && chamber.editImprint(player, id, chamber.revision(), ImprintPattern.EMPTY, true).accepted(), "更换组件后草图丢失或无法清空");
         check(!chamber.editImprint(player, id, chamber.revision(), imported, true).accepted()
@@ -2984,6 +2980,7 @@ public final class PlasticMoldingChamberGameTests {
         check(chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.ADD_PIGMENT, 0).accepted()
             && chamber.editImprint(player, id, chamber.revision(), smoothRed, true).accepted()
             && !chamber.editImprint(player, id, chamber.revision(), imported, true).accepted(), "重新加入红色染料后解锁的色域有误");
+        reinstallImprintingComponent(helper, player, menu, hit);
         var remainingDyes = new ArrayList<>(intermediateDyes);
         remainingDyes.addAll(List.of(Items.BLUE_DYE, Items.WHITE_DYE));
         for (var dye : remainingDyes) {
@@ -2994,6 +2991,24 @@ public final class PlasticMoldingChamberGameTests {
         check(chamber.editImprint(player, id, chamber.revision(), imported, true).accepted(), "重新集齐十六色后未解锁半透明自定义颜色");
         player.discard();
         helper.succeed();
+    }
+
+    private static void reinstallImprintingComponent(
+        ExtendedGameTestHelper helper, ServerPlayer player, PlasticMoldingChamberMenu menu, BlockHitResult hit
+    ) {
+        var level = helper.getLevel();
+        var componentPos = hit.getBlockPos().above();
+        int pigments = menu.pigmentMask();
+        check(level.destroyBlock(componentPos, true) && menu.pigmentMask() == 0, "拆除压印组件后菜单仍提供颜料");
+        var drops = level.getEntitiesOfClass(ItemEntity.class, new AABB(componentPos).inflate(1),
+            entity -> entity.getItem().is(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.asItem()));
+        check(drops.size() == 1 && drops.getFirst().getItem().getCount() == 1, "拆下压印组件时未掉落恰好一个组件");
+        var recovered = drops.getFirst().getItem().copy();
+        drops.getFirst().discard();
+        player.setItemInHand(InteractionHand.MAIN_HAND, recovered);
+        check(player.gameMode.useItemOn(player, level, recovered, InteractionHand.MAIN_HAND, hit).consumesAction()
+            && level.getBlockState(componentPos).is(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get())
+            && menu.pigmentMask() == pigments, "重装压印组件后颜色发生变化，拆下前的染料种数为 " + Integer.bitCount(pigments));
     }
 
     @GameTest(timeoutTicks = 160)
@@ -3026,7 +3041,8 @@ public final class PlasticMoldingChamberGameTests {
         assertImprintPlatformSelectionShapes(chamber);
         var fluids = chamber.fluidHandler();
         fluids.fill(melt.copy(), IFluidHandler.FluidAction.EXECUTE);
-        check(chamber.editImprint(player, id, chamber.revision(), pattern, false).accepted(), "熔体默认色无法绘制");
+        boolean wallpaper = chamber.sessionSnapshot(player, id).imprintWallpaper();
+        check(chamber.editImprint(player, id, chamber.revision(), pattern, wallpaper).accepted(), "熔体默认色无法绘制");
         check(!chamber.editImprint(player, id, chamber.revision() - 1, ImprintPattern.EMPTY, true).accepted(),
             "过期修订覆盖了已保存的笔画");
         check(!chamber.applyMachineAction(player, id, chamber.revision(), MoldingMachineAction.TOGGLE_LOCK, 0).accepted()

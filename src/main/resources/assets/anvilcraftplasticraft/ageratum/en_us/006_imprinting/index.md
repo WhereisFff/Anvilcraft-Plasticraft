@@ -10,11 +10,11 @@ items:
 
 ![The roller prints a resin drop and anvil on the bed](../../textures/imprint.png)
 
-Right-click an idle [molding chamber](../004_molding/index.md) with a plastic imprinting component. It mounts on top and opens a flat bed behind the machine.
+Right-click an idle [molding chamber](../004_molding/index.md) with a plastic imprinting component. It mounts on top and opens a flat bed behind the machine. The component keeps its dyes when removed. Reinstall it to use those colors again.
 
 <recipe id="anvilcraftplasticraft:plastic_imprinting_component"/>
 
-1. Add plastic melt. Open the type selector on the left and choose **Wallpaper** or **Sticker**.
+1. Add plastic melt. The chamber makes **Stickers** by default. Select **Wallpaper** on the left to switch.
 2. Draw on the [canvas](000_canvas.md). Each painted pixel costs 1 mB of melt. Clear pixels cost nothing. A full 48×48 canvas takes 2,304 mB.
 3. Click the lock to review and again to confirm. When the roller returns, collect the sheet from the front of the top attachment.
 
