@@ -308,10 +308,10 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
         int completed, boolean transparent, float brightness
     ) {
         var texture = surface.texture();
-        var type = transparent || texture.translucent() ? ClearPlasticRenderTypes.molded(texture.id())
-            : RenderType.entityCutout(texture.id());
-        var consumer = buffers.getBuffer(type);
-        for (var part : surface.parts(completed, geometry)) {
+        for (var part : surface.parts(completed, geometry, texture.translucentImages())) {
+            var type = transparent || part.translucent() ? ClearPlasticRenderTypes.molded(texture.id())
+                : RenderType.entityCutout(texture.id());
+            var consumer = buffers.getBuffer(type);
             float[] vertices = part.vertices();
             int base = (transparent ? CLEAR_PLASTIC_PREVIEW_ALPHA : 0xFF000000) | part.tint() & 0xFFFFFF;
             for (int i = 0; i < vertices.length; i += 32) {
