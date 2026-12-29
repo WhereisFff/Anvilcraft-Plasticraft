@@ -59,29 +59,50 @@ import java.util.OptionalInt;
 public final class MoldingViewportRenderer implements MoldingViewportBackend {
     private static final int BLOCK_BUFFER_CAPACITY = 786432;
     private final Map<EditorDrawPhase, CachedBuffer> buffers = new EnumMap<>(EditorDrawPhase.class);
-    private static final Map<EditorDrawState, RenderPipeline> PIPELINES = new EnumMap<>(EditorDrawState.class);
+    private static final Map<EditorDrawPhase, RenderPipeline> PIPELINES = new EnumMap<>(EditorDrawPhase.class);
     private final ProjectionMatrixBuffer projection = new ProjectionMatrixBuffer("Plastic molding viewport");
 
     static {
-        for (EditorDrawState state : EditorDrawState.values()) {
+        Map<EditorDrawState, RenderPipeline> shared = new EnumMap<>(EditorDrawState.class);
+        for (EditorDrawPhase phase : EditorDrawPhase.values()) {
+            EditorDrawState state = phase.drawState();
+            if (!usesEditorShader(phase) && shared.containsKey(state)) {
+                PIPELINES.put(phase, shared.get(state));
+                continue;
+            }
             boolean solid = isSolid(state);
+            String name = usesEditorShader(phase) ? phase.name() : state.name();
             var builder = RenderPipeline.builder(RenderPipelines.DEBUG_FILLED_SNIPPET)
-                .withLocation(AnvilcraftPlasticraft.of("pipeline/editor_" + state.name().toLowerCase(Locale.ROOT)))
-                .withVertexFormat(DefaultVertexFormat.POSITION_COLOR, VertexFormat.Mode.QUADS)
+                .withLocation(AnvilcraftPlasticraft.of("pipeline/editor_" + name.toLowerCase(Locale.ROOT)))
                 .withCull(state == EditorDrawState.OPAQUE)
                 .withColorTargetState(solid ? ColorTargetState.DEFAULT : new ColorTargetState(BlendFunction.TRANSLUCENT));
+            if (phase.outline()) {
+                builder.withVertexShader(AnvilcraftPlasticraft.of("core/molding_outline"))
+                    .withVertexFormat(DefaultVertexFormat.POSITION_TEX_COLOR, VertexFormat.Mode.QUADS);
+            } else if (phase == EditorDrawPhase.MANUFACTURING_SURFACE) {
+                builder.withVertexShader(AnvilcraftPlasticraft.of("core/molding_surface"));
+            }
             if (state == EditorDrawState.ALWAYS_VISIBLE) {
                 builder.withDepthStencilState(Optional.empty());
             } else {
                 builder.withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, solid));
             }
-            PIPELINES.put(state, builder.build());
+            RenderPipeline pipeline = builder.build();
+            PIPELINES.put(phase, pipeline);
+            if (!usesEditorShader(phase)) {
+                shared.put(state, pipeline);
+            }
         }
     }
 
     public static void register(RegisterRenderPipelinesEvent event) {
-        PIPELINES.values().forEach(event::registerPipeline);
+        PIPELINES.values().stream().distinct().forEach(event::registerPipeline);
     }
+
+    private static boolean usesEditorShader(EditorDrawPhase phase) {
+        return phase == EditorDrawPhase.MANUFACTURING_SURFACE || phase.outline();
+    }
+
     private final ByteBufferBuilder blockBuffer = new ByteBufferBuilder(BLOCK_BUFFER_CAPACITY);
     private final ByteBufferBuilder translucentBuffer = new ByteBufferBuilder(Sheets.translucentBlockSheet().bufferSize());
     private final MultiBufferSource.BufferSource blockBuffers = MultiBufferSource.immediateWithBuffers(
@@ -126,7 +147,10 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
     public void updateMesh(EditorSceneMesh mesh) {
         requireOpen();
         RenderSystem.assertOnRenderThread();
-        if (this.uploadedMesh == mesh) return;
+        if (this.uploadedMesh == mesh) {
+            return;
+        }
+        this.uploadedMesh = null;
         Map<EditorDrawPhase, EditorScenePart> replacements = new EnumMap<>(EditorDrawPhase.class);
         for (EditorScenePart part : mesh.parts()) replacements.put(part.phase(), part);
         this.buffers.entrySet().removeIf(entry -> {
@@ -137,14 +161,19 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         for (Map.Entry<EditorDrawPhase, EditorScenePart> entry : replacements.entrySet()) {
             CachedBuffer current = this.buffers.get(entry.getKey());
             EditorScenePart replacement = entry.getValue();
-            if (current != null && current.part == replacement) continue;
+            if (current != null && current.part.geometry() == replacement.geometry()) {
+                current.part = replacement;
+                continue;
+            }
             long fingerprint = fingerprint(replacement);
             if (current != null && current.fingerprint == fingerprint) {
                 current.part = replacement;
                 continue;
             }
-            if (current != null) current.close();
             this.buffers.put(entry.getKey(), upload(replacement, fingerprint));
+            if (current != null) {
+                current.close();
+            }
         }
         this.uploadedMesh = mesh;
     }
@@ -176,10 +205,21 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
             RenderSystem.setProjectionMatrix(this.projection.getBuffer(projectionMatrix),
                 frame.transform().perspective() ? ProjectionType.PERSPECTIVE : ProjectionType.ORTHOGRAPHIC);
             PoseStack pose = new PoseStack();
-            pose.mulPose(frame.transform().viewMatrix());
-            var transform = RenderSystem.getDynamicUniforms().writeTransform(frame.transform().viewMatrix(),
-                new Vector4f(1), new Vector3f(), new Matrix4f());
-            drawScene(target, transform, true);
+            Matrix4f view = frame.transform().viewMatrix();
+            pose.mulPose(view);
+            var uniforms = RenderSystem.getDynamicUniforms();
+            var white = new Vector4f(1);
+            var identity = new Matrix4f();
+            var transform = uniforms.writeTransform(view, white, new Vector3f(), identity);
+            // 在开启绘制通道前写入各阶段的悬停区间，避免绘制中更新统一缓冲区。
+            Map<EditorDrawPhase, GpuBufferSlice> transforms = new EnumMap<>(EditorDrawPhase.class);
+            for (CachedBuffer batch : this.buffers.values()) {
+                EditorDrawPhase phase = batch.part.phase();
+                transforms.put(phase, usesEditorShader(phase)
+                    ? uniforms.writeTransform(view, white, batch.part.shaderParameters(frame.transform()), identity)
+                    : transform);
+            }
+            drawScene(target, transforms, true);
             if (frame.controllerState() != null) {
                 renderController(frame, pose);
             }
@@ -187,7 +227,7 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
                 renderPrinterOpaque(frame, pose);
             }
             this.blockBuffers.endBatch();
-            drawScene(target, transform, false);
+            drawScene(target, transforms, false);
         } finally {
             modelView.popMatrix();
             RenderSystem.restoreProjectionMatrix();
@@ -200,7 +240,7 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         return state == EditorDrawState.OPAQUE || state == EditorDrawState.DOUBLE_SIDED;
     }
 
-    private void drawScene(TextureTarget target, GpuBufferSlice transform, boolean solid) {
+    private void drawScene(TextureTarget target, Map<EditorDrawPhase, GpuBufferSlice> transforms, boolean solid) {
         int maxIndexCount = this.buffers.entrySet().stream()
             .filter(entry -> isSolid(entry.getKey().drawState()) == solid)
             .mapToInt(entry -> entry.getValue().indexCount).max().orElse(0);
@@ -217,9 +257,9 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
                 if (batch == null || isSolid(phase.drawState()) != solid) {
                     continue;
                 }
-                pass.setPipeline(PIPELINES.get(phase.drawState()));
+                pass.setPipeline(PIPELINES.get(phase));
                 RenderSystem.bindDefaultUniforms(pass);
-                pass.setUniform("DynamicTransforms", transform);
+                pass.setUniform("DynamicTransforms", transforms.get(phase));
                 pass.setVertexBuffer(0, batch.buffer);
                 pass.setIndexBuffer(indexBuffer, indices.type());
                 pass.drawIndexed(0, 0, batch.indexCount, 1);
@@ -376,10 +416,18 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
     }
 
     private static CachedBuffer upload(EditorScenePart part, long fingerprint) {
-        BufferBuilder builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
-        for (int index : part.indices()) {
-            EditorVertex vertex = part.vertices().get(index);
-            builder.addVertex(vertex.x(), vertex.y(), vertex.z()).setColor(vertex.color());
+        boolean outline = part.phase().outline();
+        BufferBuilder builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS,
+            outline ? DefaultVertexFormat.POSITION_TEX_COLOR : DefaultVertexFormat.POSITION_COLOR);
+        var vertices = part.geometry();
+        if (outline) {
+            for (int i = 0; i < vertices.size(); i += 2) {
+                addEdge(builder, vertices.get(i), vertices.get(i + 1));
+            }
+        } else {
+            for (EditorVertex vertex : vertices) {
+                builder.addVertex(vertex.x(), vertex.y(), vertex.z()).setColor(vertex.color());
+            }
         }
         try (MeshData mesh = builder.buildOrThrow()) {
             GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> "Molding " + part.phase(),
@@ -388,16 +436,32 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         }
     }
 
+    private static void addEdge(BufferBuilder builder, EditorVertex start, EditorVertex end) {
+        // 用八面体编码把世界空间方向放入 UV0，转动相机时由顶点着色器重新计算线宽。
+        float x = end.x() - start.x();
+        float y = end.y() - start.y();
+        float z = end.z() - start.z();
+        float length = Math.abs(x) + Math.abs(y) + Math.abs(z);
+        if (length > 0) {
+            x /= length;
+            y /= length;
+        }
+        float u = z < 0 ? (1 - Math.abs(y)) * (x < 0 ? -1 : 1) : x;
+        float v = z < 0 ? (1 - Math.abs(x)) * (y < 0 ? -1 : 1) : y;
+        builder.addVertex(start.x(), start.y(), start.z()).setUv(u, v).setColor(start.color());
+        builder.addVertex(end.x(), end.y(), end.z()).setUv(u, v).setColor(end.color());
+        builder.addVertex(end.x(), end.y(), end.z()).setUv(u, v).setColor(end.color());
+        builder.addVertex(start.x(), start.y(), start.z()).setUv(u, v).setColor(start.color());
+    }
+
     private static long fingerprint(EditorScenePart part) {
         long hash = 0xCBF29CE484222325L;
-        hash = mix(hash, part.phase().ordinal());
-        for (EditorVertex vertex : part.vertices()) {
+        for (EditorVertex vertex : part.geometry()) {
             hash = mix(hash, Float.floatToIntBits(vertex.x()));
             hash = mix(hash, Float.floatToIntBits(vertex.y()));
             hash = mix(hash, Float.floatToIntBits(vertex.z()));
             hash = mix(hash, vertex.color());
         }
-        for (int index : part.indices()) hash = mix(hash, index);
         return hash;
     }
 
