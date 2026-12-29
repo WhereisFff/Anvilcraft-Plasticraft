@@ -97,6 +97,7 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.FluidType;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
@@ -120,6 +121,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /** TODO-01 成型舱空间结构、原子占用和编辑租约回归测试。 */
 public final class PlasticMoldingChamberGameTests {
@@ -220,6 +222,71 @@ public final class PlasticMoldingChamberGameTests {
             for (BlockPos region : regions) {
                 check(helper.getLevel().getBlockState(region).isAir(), "controller removal left a region part");
             }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x7x9", floor = true)
+    @TestHolder(description = "铁砧锤可单独回收两种顶装组件，拆除成型舱后清空加工区域")
+    static void hammerRemovesChamberAndComponents(ExtendedGameTestHelper helper) {
+        var chamber = placeChamber(helper, new BlockPos(4, 2, 2));
+        var pos = chamber.getBlockPos();
+        var level = helper.getLevel();
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        for (Block component : List.<Block>of(
+            PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.get(),
+            PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get()
+        )) {
+            level.setBlockAndUpdate(pos.above(), component.defaultBlockState());
+            PlasticraftTestData.dismantle(player, pos.above());
+            helper.assertTrue(level.getBlockState(pos.above()).isAir() && player.getInventory().countItem(component.asItem()) == 1,
+                "铁砧锤未单独回收组件 " + component);
+            helper.assertTrue(level.getBlockEntity(pos) == chamber && chamber.structureComplete(), "拆除组件时损坏成型舱 " + component);
+        }
+        PlasticraftTestData.dismantle(player, pos);
+        helper.assertTrue(level.getBlockState(pos).isAir()
+            && player.getInventory().countItem(PlasticraftBlocks.PLASTIC_MOLDING_CHAMBER.asItem()) == 1,
+            "铁砧锤未回收成型舱");
+        for (var region : PlasticMoldingChamberStructure.regionPositions(pos, Direction.NORTH)) {
+            helper.assertTrue(level.getBlockState(region).isAir(), "拆除成型舱后残留区域部件 " + region);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x7x9", floor = true)
+    @TestHolder(description = "铁砧锤命中打印舱外壳时整舱拆除，主机和组件各回收一件")
+    static void hammerRemovesPrintingCabin(ExtendedGameTestHelper helper) {
+        var chamber = placeChamber(helper, new BlockPos(4, 2, 2));
+        var pos = chamber.getBlockPos();
+        var level = helper.getLevel();
+        level.setBlockAndUpdate(pos.above(), PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.getDefaultState());
+        helper.assertTrue(chamber.hasEnclosedFormingRegion(), "未形成打印舱外壳");
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var shell = pos.south().east().above();
+        Consumer<BreakBlockEvent> protect = event -> {
+            if (event.getPlayer() == player && event.getPos().equals(pos)) {
+                event.setCanceled(true);
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(BreakBlockEvent.class, protect);
+        try {
+            PlasticraftTestData.dismantle(player, shell);
+            helper.assertTrue(level.getBlockEntity(pos) == chamber && chamber.structureComplete() && chamber.hasEnclosedFormingRegion(),
+                "主机拒绝拆卸时打印舱受损");
+        } finally {
+            NeoForge.EVENT_BUS.unregister(protect);
+        }
+        PlasticraftTestData.dismantle(player, shell);
+        helper.assertTrue(level.getBlockState(pos).isAir() && level.getBlockState(pos.above()).isAir(), "拆除外壳后主机或组件残留");
+        helper.assertTrue(player.getInventory().countItem(PlasticraftBlocks.PLASTIC_MOLDING_CHAMBER.asItem()) == 1,
+            "从外壳拆卸时成型舱未进入背包");
+        var drops = level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(2));
+        for (var item : List.of(PlasticraftBlocks.PLASTIC_MOLDING_CHAMBER.asItem(),
+            PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.asItem())) {
+            int dropped = drops.stream().map(ItemEntity::getItem).filter(stack -> stack.is(item)).mapToInt(ItemStack::getCount).sum();
+            helper.assertTrue(player.getInventory().countItem(item) + dropped == 1, "从外壳拆除打印舱时回收数量有误 " + item);
         }
         helper.succeed();
     }

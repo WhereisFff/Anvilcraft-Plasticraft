@@ -37,6 +37,7 @@
     "PlasticItemFrameSupportMixin",
     "PlasticPaintingSupportMixin",
     "PlasticSpawnEggMixin",
+    "MoldingChamberHammerMixin",
     "ImprintBlockPlaceContextMixin",
     "ImprintedSurfaceShapeMixin",
     "ChunkMapUnloadMixin",
