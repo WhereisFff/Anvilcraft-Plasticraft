@@ -18,13 +18,19 @@ The recipe accepts a charged or empty Super Capacitor, and the chamber inherits 
 
 ## Melt and batch size
 
-The chamber's staging tank holds 8B, or 8000mB, and accepts universal, engineering, clear, heat-resistant and elastic plastic melt. Each stored clay ball uses 4mB of the same tank. With 250 clay balls in storage, 7000mB remains for melt. Clay in the mold frees up its storage space. Both resource slots work at once. They can discharge two capacitors or empty two melt containers in the same tick when the chamber has room for both. Note that the casting batch and printing component have their own separate storage and do not share this capacity. The base pump rate is 250 mB/gt.
+The melt tank holds 16 B independently of the clay slot. All colors must use the same plastic. The first color settles at the bottom. Adding more of a color fills its existing layer.
+
+Hover over a layer and left- or right-click with an empty cursor to cap that color at its current amount. For example, add 8 B of red universal plastic, lock it, then add 8 B of blue universal plastic. The limit survives draining and replacing the chamber. Click a locked layer or its empty color marker twice to unlock it.
+
+Casting draws melt from the bottom up. Mixed-color products have a layer for each color used. The volume of each layer follows the amount consumed.
+
+Both resource slots work at once. They can discharge two capacitors or empty two melt containers in the same tick when the chamber has room for both. Note that the casting batch and printing component have their own separate storage and do not share this capacity. The base pump rate is 250 mB/gt.
 
 A Spacetime Supercomputer speeds up casting, printing, and imprinting. A stack of any size in one slot gives 4× speed. Putting one in each slot gives 16× speed and raises the pump rate to 4000 mB/gt.
 
 The arithmetic is easy: one complete product needs 1mB of melt for every 4 cubic pixels, rounded up, with a minimum batch of 250mB
 
-The first melt entering a batch fixes its fluid, color and material until the storage is empty. The printing component holds 8192mB; it only starts once the full amount for one product has been pumped in, then consumes at most 1 mB/gt at normal printing speed
+The printing component holds 8192 mB and starts once the full amount for one product has been pumped in, then consumes at most 1 mB/gt at normal printing speed
 
 ## Casting clay
 

@@ -307,7 +307,19 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.molding.state.processing", "Processing");
         provider.add("screen.anvilcraftplasticraft.molding.state.waiting_next_cycle", "Waiting for next cycle");
         provider.add("screen.anvilcraftplasticraft.molding.clay_status", "Clay: %1$s / %2$s / %3$s");
-        provider.add("screen.anvilcraftplasticraft.molding.clay_balls", "Clay balls: %1$s / %2$s (%3$s mB)");
+        provider.add("item.anvilcraftplasticraft.mixed_product_name",
+            "Mixed-Color %1$s %2$s");
+        provider.add("color.anvilcraftplasticraft.mixed",
+            "Mixed");
+        provider.add("screen.anvilcraftplasticraft.molding.melt_layer",
+            "%1$s %2$s Melt: %3$s mB");
+        provider.add("screen.anvilcraftplasticraft.molding.melt_locked",
+            "Limit: %s mB. Click twice with an empty cursor to unlock");
+        provider.add("screen.anvilcraftplasticraft.molding.melt_lock",
+            "Left- or right-click with an empty cursor to set the current amount as the limit");
+        provider.add("message.anvilcraftplasticraft.molding.confirm_melt_unlock",
+            "Click again to unlock");
+        provider.add("screen.anvilcraftplasticraft.molding.clay_balls", "Clay balls: %1$s / %2$s");
         provider.add("screen.anvilcraftplasticraft.molding.molded_clay", "Molded: %1$s / %2$s required");
         provider.add("screen.anvilcraftplasticraft.molding.clay_lock_status", "Clay: %1$s / %2$s");
         provider.add("screen.anvilcraftplasticraft.molding.lock", "Lock and start");

@@ -21,6 +21,7 @@ import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingTrayShapeAnalysis;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingTrayShapeAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingVolumeMask;
+import dev.anvilcraft.plasticraft.molding.machine.MeltLayers;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductPreview;
@@ -65,9 +66,10 @@ public record MoldedPlasticData(
     List<MoldingConvexHull> collisionHulls,
     boolean limitOverride,
     Optional<UUID> storageId,
-    MoldedPlasticContentSummary summary
+    MoldedPlasticContentSummary summary,
+    MoldedFinish finish
 ) {
-    public static final int CURRENT_FORMAT_VERSION = 6;
+    public static final int CURRENT_FORMAT_VERSION = 7;
     private static final int SINGLE_TRAY_COMPONENT_FORMAT_VERSION = 4;
     public static final int MAX_SURFACE_QUADS = MoldedPlasticSurfaceAdapter.MAX_SURFACES;
     public static final int MAX_COLLISION_HULLS = EditableMoldingModel.MAX_ELEMENTS;
@@ -128,7 +130,7 @@ public record MoldedPlasticData(
         ORIENTATION_CODEC.fieldOf("orientation").forGetter(MoldedPlasticData::orientation),
         COLLISION_HULLS_CODEC.fieldOf("collision_hulls").forGetter(MoldedPlasticData::collisionHulls),
         Codec.BOOL.fieldOf("limit_override").forGetter(MoldedPlasticData::limitOverride),
-        StorageFields.MAP_CODEC.forGetter(StorageFields::from)
+        ExtraFields.MAP_CODEC.forGetter(ExtraFields::from)
     ).apply(instance, (
         formatVersion,
         modelHash,
@@ -163,7 +165,8 @@ public record MoldedPlasticData(
         collisionHulls,
         limitOverride,
         storage.storageId(),
-        storage.summary()
+        storage.summary(),
+        storage.finish()
     )));
     public static final StreamCodec<RegistryFriendlyByteBuf, MoldedPlasticData> STREAM_CODEC = StreamCodec.of(
         MoldedPlasticData::encode,
@@ -200,6 +203,7 @@ public record MoldedPlasticData(
         Objects.requireNonNull(contents, "contents");
         storageId = Objects.requireNonNull(storageId, "storageId");
         summary = Objects.requireNonNull(summary, "summary");
+        Objects.requireNonNull(finish, "finish");
         MoldingProductType productType = MoldingProductTypes.get(finalType)
             .orElseThrow(() -> new IllegalArgumentException("Unknown molded plastic product type " + finalType));
         if (capacity < 0) throw new IllegalArgumentException("Molded plastic capacity must not be negative");
@@ -326,7 +330,8 @@ public record MoldedPlasticData(
             collisionHulls,
             limitOverride,
             Optional.empty(),
-            MoldedPlasticContentSummary.EMPTY
+            MoldedPlasticContentSummary.EMPTY,
+            MoldedFinish.PLAIN
         );
     }
 
@@ -346,6 +351,18 @@ public record MoldedPlasticData(
         int meltMillibuckets,
         boolean typeOverride,
         boolean creativeOverride
+    ) {
+        return manufacture(model, baked, material, meltMillibuckets, typeOverride, creativeOverride, MeltLayers.EMPTY);
+    }
+
+    public static MoldedPlasticData manufacture(
+        EditableMoldingModel model,
+        BakedMoldingModel baked,
+        FluidStack material,
+        int meltMillibuckets,
+        boolean typeOverride,
+        boolean creativeOverride,
+        MeltLayers layers
     ) {
         MoldingProductPreview preview = MoldingProductPreview.evaluate(
             model,
@@ -381,7 +398,10 @@ public record MoldedPlasticData(
             entityOrigin(paidVolume),
             PlasticEntityOrientation.DEFAULT,
             geometry.collisionHulls(),
-            typeOverride || creativeOverride
+            typeOverride || creativeOverride,
+            Optional.empty(),
+            MoldedPlasticContentSummary.EMPTY,
+            MoldedFinish.layered(layers, baked, geometry, paidVolume.volume())
         );
     }
 
@@ -412,7 +432,8 @@ public record MoldedPlasticData(
             this.collisionHulls,
             this.limitOverride,
             this.storageId,
-            this.summary
+            this.summary,
+            this.finish
         );
     }
 
@@ -468,7 +489,8 @@ public record MoldedPlasticData(
             this.collisionHulls,
             this.limitOverride,
             Optional.empty(),
-            MoldedPlasticContentSummary.EMPTY
+            MoldedPlasticContentSummary.EMPTY,
+            this.finish
         );
     }
 
@@ -479,7 +501,7 @@ public record MoldedPlasticData(
         return new MoldedPlasticData(
             this.formatVersion, this.modelHash, this.volumeMask, this.cavityMask, this.surfaceMesh, this.material,
             this.finalType, this.capacity, stored, this.name, this.rotationPivot, this.entityOrigin, this.orientation,
-            this.collisionHulls, this.limitOverride, id, contentSummary
+            this.collisionHulls, this.limitOverride, id, contentSummary, this.finish
         );
     }
 
@@ -527,7 +549,8 @@ public record MoldedPlasticData(
             this.collisionHulls,
             this.limitOverride,
             this.storageId,
-            this.summary
+            this.summary,
+            this.finish
         );
     }
 
@@ -645,6 +668,7 @@ public record MoldedPlasticData(
         buffer.writeBoolean(data.limitOverride);
         ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC).encode(buffer, data.storageId);
         MoldedPlasticContentSummary.STREAM_CODEC.encode(buffer, data.summary);
+        data.finish.write(buffer);
     }
 
     private static MoldedPlasticData decode(RegistryFriendlyByteBuf buffer) {
@@ -686,7 +710,8 @@ public record MoldedPlasticData(
             collisionHulls,
             limitOverride,
             storageId,
-            summary
+            summary,
+            MoldedFinish.read(buffer)
         );
     }
 
@@ -829,6 +854,7 @@ public record MoldedPlasticData(
             && this.contents.equals(data.contents)
             && this.storageId.equals(data.storageId)
             && this.summary.equals(data.summary)
+            && this.finish.equals(data.finish)
             && this.name.equals(data.name)
             && this.rotationPivot.equals(data.rotationPivot)
             && this.entityOrigin.equals(data.entityOrigin)
@@ -849,6 +875,7 @@ public record MoldedPlasticData(
             this.contents,
             this.storageId,
             this.summary,
+            this.finish,
             this.name,
             this.rotationPivot,
             this.entityOrigin,
@@ -904,16 +931,17 @@ public record MoldedPlasticData(
     record ShapeKey(String modelHash, int formedCells, int sizeX, int sizeY, int sizeZ) {
     }
 
-    /** 把仓储 UUID 与摘要编进同一层 NBT，避免 RecordCodecBuilder 超过 16 个字段。 */
-    private record StorageFields(Optional<UUID> storageId, MoldedPlasticContentSummary summary) {
-        private static final MapCodec<StorageFields> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
-            UUIDUtil.CODEC.optionalFieldOf("storage_id").forGetter(StorageFields::storageId),
+    /** 把仓储和外观数据编进同一层 NBT，避免 RecordCodecBuilder 超过 16 个字段。 */
+    private record ExtraFields(Optional<UUID> storageId, MoldedPlasticContentSummary summary, MoldedFinish finish) {
+        private static final MapCodec<ExtraFields> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
+            UUIDUtil.CODEC.optionalFieldOf("storage_id").forGetter(ExtraFields::storageId),
             MoldedPlasticContentSummary.CODEC.optionalFieldOf("summary", MoldedPlasticContentSummary.EMPTY)
-                .forGetter(StorageFields::summary)
-        ).apply(instance, StorageFields::new));
+                .forGetter(ExtraFields::summary),
+            MoldedFinish.CODEC.optionalFieldOf("finish", MoldedFinish.PLAIN).forGetter(ExtraFields::finish)
+        ).apply(instance, ExtraFields::new));
 
-        private static StorageFields from(MoldedPlasticData data) {
-            return new StorageFields(data.storageId(), data.summary());
+        private static ExtraFields from(MoldedPlasticData data) {
+            return new ExtraFields(data.storageId(), data.summary(), data.finish());
         }
     }
 }

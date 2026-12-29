@@ -55,7 +55,7 @@ public record BakedMoldingModel(
         return this.volumeMask.firstCells(count);
     }
 
-    double cutHeight(double paidCells, double minimumY) {
+    public double cutHeight(double paidCells, double minimumY) {
         return this.volumeMask.cutHeight(paidCells, minimumY);
     }
 }
