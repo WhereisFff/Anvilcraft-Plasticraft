@@ -21,7 +21,6 @@ vec3 decodeDirection(vec2 packedAxis) {
 void main() {
     int corner = gl_VertexID % 4;
     bool atEnd = corner == 1 || corner == 2;
-    int edge = (gl_VertexID / 4) * 2;
     vec3 position = Position;
     vec3 direction = decodeDirection(UV0);
     vec4 point = ProjMat * (ModelViewMat * vec4(position, 1.0));
@@ -36,6 +35,5 @@ void main() {
     vec2 offset = (atEnd ? tangent : -tangent) + (corner < 2 ? -normal : normal);
     point.xy += offset * vec2(ratio, 1.0) * (EditorData.z * point.w);
     gl_Position = point;
-    bool hovered = edge >= EditorData.x && edge < EditorData.y;
-    vertexColor = hovered ? mix(Color, vec4(1.0), 0.3) : Color;
+    vertexColor = Color;
 }

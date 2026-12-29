@@ -75,21 +75,21 @@ class MoldingScenePreviewTest {
         var rotated = MoldingSceneBuilder.replaceViewDependent(hovered, 3, this.model,
             new MoldingSelection(List.of(this.plane.id())), MoldingTool.MOVE, center,
             view.worldUnitsPerPixel(center), view.directionToCamera(center), false, true, true, this.cube.id(), null, view);
-        for (var phase : List.of(EditorDrawPhase.SOURCE_OUTLINE, EditorDrawPhase.MANUFACTURING_SURFACE)) {
-            var base = original.parts(phase).getFirst();
-            var thin = hovered.parts(phase).getFirst();
-            var solid = rotated.parts(phase).getFirst();
-            assertNull(base.hovered());
-            assertSame(base.geometry(), thin.geometry());
-            assertSame(base.geometry(), solid.geometry());
-            assertEquals(thin.ranges().get(this.plane.id()), thin.hovered());
-            assertEquals(solid.ranges().get(this.cube.id()), solid.hovered());
-            assertNotEquals(thin.shaderParameters(view), solid.shaderParameters(view));
-            assertEquals(thin.hovered().start(), thin.shaderParameters(view).x);
-            assertEquals(thin.hovered().end(), thin.shaderParameters(view).y);
-            assertEquals(base.geometry(), thin.withHover(null).vertices());
-        }
+        var base = original.parts(EditorDrawPhase.MANUFACTURING_SURFACE).getFirst();
+        var thin = hovered.parts(EditorDrawPhase.MANUFACTURING_SURFACE).getFirst();
+        var solid = rotated.parts(EditorDrawPhase.MANUFACTURING_SURFACE).getFirst();
+        assertNull(base.hovered());
+        assertSame(base.geometry(), thin.geometry());
+        assertSame(base.geometry(), solid.geometry());
+        assertEquals(thin.ranges().get(this.plane.id()), thin.hovered());
+        assertEquals(solid.ranges().get(this.cube.id()), solid.hovered());
+        assertNotEquals(thin.shaderParameters(view), solid.shaderParameters(view));
+        assertEquals(thin.hovered().start(), thin.shaderParameters(view).x);
+        assertEquals(thin.hovered().end(), thin.shaderParameters(view).y);
+        assertEquals(base.geometry(), thin.withHover(null).vertices());
         var edges = rotated.parts(EditorDrawPhase.SELECTION).getFirst();
+        assertEquals(List.of(edges), rotated.parts().stream().filter(part -> part.phase().outline()).toList());
+        assertNotEquals(rotated.parts(EditorDrawPhase.GIZMO).getFirst().phase().drawState(), edges.phase().drawState());
         var next = camera.transform(1280, 720);
         var resized = MoldingSceneBuilder.replaceViewDependent(rotated, 4, this.model, rotated.selection(), MoldingTool.MOVE,
             center, next.worldUnitsPerPixel(center), next.directionToCamera(center), false, true, true, null, null, next);

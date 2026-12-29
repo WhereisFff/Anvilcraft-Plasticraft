@@ -32,7 +32,6 @@ public final class MoldingSceneBuilder {
     private static final int FINE_GRID_COLOR = 0xFF343A3F;
     private static final int MAIN_GRID_COLOR = 0xFF69737C;
     private static final int WORKSPACE_OUTLINE_COLOR = 0xFF8A9197;
-    private static final int SOURCE_COLOR = 0xFFA4A8B0;
     private static final int SURFACE_COLOR = 0xFFFFFFFF;
     private static final int HOVER_COLOR = 0x78FFFFFF;
     private static final int SELECTION_COLOR = 0xE8FFD75A;
@@ -47,7 +46,7 @@ public final class MoldingSceneBuilder {
     private static final double FINE_LINE_WIDTH_PIXELS = 0.5D;
     private static final double MAIN_LINE_WIDTH_PIXELS = 0.6D;
     private static final double WORKSPACE_LINE_WIDTH_PIXELS = 0.65D;
-    static final float SOURCE_LINE_WIDTH_PIXELS = 0.65f;
+    static final float SELECTION_LINE_WIDTH_PIXELS = 0.65f;
     private static final double GROUND_AXIS_WIDTH_PIXELS = 0.75D;
     private static final double WORLD_MAIN_LINE_WIDTH_PIXELS = 1.0D;
     private static final double WORLD_WORKSPACE_LINE_WIDTH_PIXELS = 1.1D;
@@ -240,11 +239,7 @@ public final class MoldingSceneBuilder {
         boolean reuseSelection = source.selection().equals(selection) && source.invalid() == invalidPreview;
         if (!selection.isEmpty() && !reuseSelection) {
             int color = invalidPreview ? INVALID_COLOR : SELECTION_COLOR;
-            for (EditorScenePart part : source.parts()) {
-                if (part.phase() == EditorDrawPhase.SOURCE_OUTLINE) {
-                    addSelection(scene.accumulator(EditorDrawPhase.SELECTION), part, selection.elements(model), color);
-                }
-            }
+            addSelection(scene.accumulator(EditorDrawPhase.SELECTION), model, selection, color);
         }
         if (!selection.isEmpty()) {
             addGizmo(
@@ -259,7 +254,7 @@ public final class MoldingSceneBuilder {
         }
         List<EditorScenePart> parts = new ArrayList<>();
         for (EditorScenePart part : source.parts()) {
-            if (part.phase() == EditorDrawPhase.MANUFACTURING_SURFACE || part.phase() == EditorDrawPhase.SOURCE_OUTLINE) {
+            if (part.phase() == EditorDrawPhase.MANUFACTURING_SURFACE) {
                 parts.add(part.withHover(hoveredElement));
             } else if (part.phase() == EditorDrawPhase.SELECTION && reuseSelection) {
                 parts.add(part);
@@ -330,7 +325,7 @@ public final class MoldingSceneBuilder {
         );
     }
 
-    /** 交互期间仅建立模型的原始面和边，环境光计算可独立替换面。 */
+    /** 模型表面独立于选区，环境光计算完成后可复用当前选区。 */
     static EditorSceneMesh buildModel(long revision, EditableMoldingModel model, boolean occlusion) {
         return buildModel(revision, model, occlusion, () -> false);
     }
@@ -675,15 +670,21 @@ public final class MoldingSceneBuilder {
         mesh.segment(origin, new Vector3d(16.0D, 16.04D, 32.0D), width, Z_COLOR);
     }
 
-    private static void addSelection(MeshAccumulator mesh, EditorScenePart edges, List<MoldingElement> selected, int color) {
-        for (MoldingElement element : selected) {
-            var range = edges.ranges().get(element.id());
-            if (range == null) {
+    private static void addSelection(MeshAccumulator mesh, EditableMoldingModel model, MoldingSelection selection, int color) {
+        Map<UUID, MoldingGroup> groups = model.groupMap();
+        for (MoldingElement element : selection.elements(model)) {
+            if (!isVisible(element, groups)) {
                 continue;
             }
-            for (int i = range.start(); i < range.end(); i++) {
-                EditorVertex vertex = edges.geometry().get(i);
-                mesh.vertices.add(new EditorVertex(vertex.x(), vertex.y(), vertex.z(), color));
+            var vertices = MoldingModelBaker.transformedVertices(groups, element).stream().map(MoldingSceneBuilder::vector).toList();
+            if (element.hasVolume()) {
+                for (int[] edge : CUBE_EDGES) {
+                    mesh.edge(vertices.get(edge[0]), vertices.get(edge[1]), color);
+                }
+            } else {
+                for (int i = 0; i < 4; i++) {
+                    mesh.edge(vertices.get(i), vertices.get((i + 1) % 4), color);
+                }
             }
         }
     }
@@ -738,22 +739,9 @@ public final class MoldingSceneBuilder {
             target.atlas = atlas;
             int start = target.vertices.size();
             addElementSurface(target, shape, SURFACE_COLOR, lighting, editor);
-            if (!editor) {
-                continue;
+            if (editor) {
+                target.ranges.put(element.id(), new EditorScenePart.Range(start, target.vertices.size()));
             }
-            target.ranges.put(element.id(), new EditorScenePart.Range(start, target.vertices.size()));
-            MeshAccumulator edges = scene.accumulator(EditorDrawPhase.SOURCE_OUTLINE);
-            int first = edges.vertices.size();
-            if (element.hasVolume()) {
-                for (int[] edge : CUBE_EDGES) {
-                    edges.edge(shape.vertices.get(edge[0]), shape.vertices.get(edge[1]));
-                }
-            } else {
-                for (int j = 0; j < 4; j++) {
-                    edges.edge(shape.vertices.get(j), shape.vertices.get((j + 1) % 4));
-                }
-            }
-            edges.ranges.put(element.id(), new EditorScenePart.Range(first, edges.vertices.size()));
         }
     }
 
@@ -1166,10 +1154,10 @@ public final class MoldingSceneBuilder {
                 this.atlas.u(face.texture(), u), this.atlas.v(face.texture(), v)));
         }
 
-        private void edge(Vector3d from, Vector3d to) {
+        private void edge(Vector3d from, Vector3d to, int color) {
             if (from.distanceSquared(to) >= 1e-12) {
-                this.vertices.add(vertex(from, SOURCE_COLOR));
-                this.vertices.add(vertex(to, SOURCE_COLOR));
+                this.vertices.add(vertex(from, color));
+                this.vertices.add(vertex(to, color));
             }
         }
 

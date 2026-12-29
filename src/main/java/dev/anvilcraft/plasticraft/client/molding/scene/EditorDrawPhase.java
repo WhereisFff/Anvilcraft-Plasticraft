@@ -6,8 +6,7 @@ public enum EditorDrawPhase {
     FINE_GRID(EditorDrawState.TRANSLUCENT),
     MAIN_GRID(EditorDrawState.TRANSLUCENT),
     WORKSPACE_OUTLINE(EditorDrawState.TRANSLUCENT),
-    SOURCE_OUTLINE(EditorDrawState.TRANSLUCENT),
-    SELECTION(EditorDrawState.ALWAYS_VISIBLE),
+    SELECTION(EditorDrawState.TRANSLUCENT),
     GIZMO(EditorDrawState.ALWAYS_VISIBLE);
 
     private final EditorDrawState drawState;
@@ -20,6 +19,6 @@ public enum EditorDrawPhase {
     }
 
     public boolean outline() {
-        return this == SOURCE_OUTLINE || this == SELECTION;
+        return this == SELECTION;
     }
 }
