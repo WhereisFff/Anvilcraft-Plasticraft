@@ -21,6 +21,8 @@ public final class MoldedPlasticNames {
             .orElseThrow(() -> new IllegalArgumentException(
                 "Unknown molded plastic product type " + data.finalType()
             ));
-        return Component.translatable("item.anvilcraftplasticraft.molded_product_name", material, suffix);
+        String key = data.finish().mixed() ? "item.anvilcraftplasticraft.mixed_product_name"
+            : "item.anvilcraftplasticraft.molded_product_name";
+        return Component.translatable(key, material, suffix);
     }
 }

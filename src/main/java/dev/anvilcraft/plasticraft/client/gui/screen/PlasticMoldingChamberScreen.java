@@ -40,6 +40,7 @@ import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.inventory.PlasticMoldingChamberMenu;
 import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
+import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.bake.BakedMoldingModel;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
@@ -51,6 +52,7 @@ import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintSummary;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintCycle;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPalette;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
+import dev.anvilcraft.plasticraft.molding.machine.MeltLayers;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingFormingMode;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingMachineAction;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingPowerBridge;
@@ -177,6 +179,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private static final int BLUEPRINT_SCROLL_HANDLE_HEIGHT = 12;
     private static final int BLUEPRINT_SCROLL_HANDLE_TEXTURE_WIDTH = 8;
     private static final GuiRect OPERATE_RECT = new GuiRect(6, 142, 75, 18);
+    private static final int CLAY_STRIP = 5;
     private static final GuiRect FLUID_FRAME = new GuiRect(5, 163, 32, 35);
     private static final GuiRect FLUID_CONTENTS = new GuiRect(8, 166, 26, 29);
     private static final GuiRect[] RESOURCE_FRAMES = {
@@ -360,6 +363,10 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private boolean cachedModelFitsWorkspace = true;
     @Nullable
     private EditableMoldingModel cachedDowngradeModel;
+    private MeltLayers gaugeLayers = MeltLayers.EMPTY;
+    private MeltLayers gaugeLimits = MeltLayers.EMPTY;
+    private boolean gaugeClay;
+    private List<MeltBand> gaugeBands = List.of();
     private int cachedDowngradeMelt = -1;
     private boolean cachedDowngrade;
     private MoldingSelection cachedSelection = MoldingSelection.EMPTY;
@@ -2845,7 +2852,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 Component.translatable("screen.anvilcraftplasticraft.molding.mode_roller_hint")
             );
         }
-        renderStagingTank(graphics, staging, mouseX, mouseY);
+        renderStagingTank(graphics, chamber, mouseX, mouseY);
         int resource = resourceIndexAt(mouseX, mouseY);
         if (resource >= 0 && this.resourceFilterMenu == null && resourceStack(resource).isEmpty()) {
             tooltip(RESOURCE_FRAMES[resource], mouseX, mouseY, "screen.anvilcraftplasticraft.molding.resource_slot.menu_hint");
@@ -2967,35 +2974,113 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         }
     }
 
-    private void renderStagingTank(GuiGraphics graphics, FluidStack staging, int mouseX, int mouseY) {
+    private List<MeltBand> meltBands(@Nullable PlasticMoldingChamberBlockEntity chamber) {
+        MeltLayers layers = chamber == null ? MeltLayers.EMPTY : chamber.stagingLayers();
+        MeltLayers limits = chamber == null ? MeltLayers.EMPTY : chamber.meltLimits();
+        boolean clay = !this.menu.getSlot(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getItem().isEmpty();
+        if (layers == this.gaugeLayers && limits == this.gaugeLimits && clay == this.gaugeClay) {
+            return this.gaugeBands;
+        }
+        this.gaugeLayers = layers;
+        this.gaugeLimits = limits;
+        this.gaugeClay = clay;
+        List<MeltBand> bands = new ArrayList<>();
+        int left = FLUID_CONTENTS.x;
+        int bottom = FLUID_CONTENTS.y + FLUID_CONTENTS.height - (clay ? CLAY_STRIP : 0);
+        for (int i = 0; i < limits.size(); i++) {
+            if (layers.amount(limits.color(i)) == 0) {
+                int slot = bands.size();
+                GuiRect marker = new GuiRect(left + 1 + (slot % 8) * 3, FLUID_CONTENTS.y + (slot / 8) * 4, 3, 4);
+                bands.add(new MeltBand(marker, limits.get(i), 0, limits.amountAt(i)));
+            }
+        }
+        int height = bottom - FLUID_CONTENTS.y - Math.ceilDiv(bands.size(), 8) * 4;
+        int capacity = PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY;
+        int filled = Math.max(layers.size(), Math.ceilDiv(layers.amount() * height, capacity));
+        int used = 0;
+        int amount = 0;
+        for (int i = 0; i < layers.size(); i++) {
+            amount += layers.amountAt(i);
+            // 累计取整并给其余颜色各留一个像素，使极少的余料也能单独选中。
+            int top = Math.clamp(Math.round((float) amount * filled / layers.amount()), used + 1, filled - layers.size() + i + 1);
+            GuiRect band = new GuiRect(left, bottom - top, FLUID_CONTENTS.width, top - used);
+            bands.add(new MeltBand(band, layers.get(i), layers.amountAt(i), limits.amount(layers.color(i))));
+            used = top;
+        }
+        this.gaugeBands = List.copyOf(bands);
+        return this.gaugeBands;
+    }
+
+    private @Nullable MeltBand hoveredMelt(double mouseX, double mouseY) {
+        for (MeltBand band : meltBands(clientChamber())) {
+            if (band.area().contains(this.leftPos, this.topPos, mouseX, mouseY)) {
+                return band;
+            }
+        }
+        return null;
+    }
+
+    private record MeltBand(GuiRect area, FluidStack fluid, int amount, int limit) {
+        private DyeColor color() {
+            return PlasticMeltColor.get(this.fluid);
+        }
+    }
+
+    private void renderStagingTank(GuiGraphics graphics, @Nullable PlasticMoldingChamberBlockEntity chamber,
+                                   int mouseX, int mouseY) {
         int capacity = PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY;
         int clayCount = this.menu.getSlot(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getItem().getCount();
-        int clayVolume = clayCount * PlasticMoldingChamberBlockEntity.CLAY_BALL_VOLUME;
-        int clayHeight = Math.ceilDiv(clayVolume * FLUID_CONTENTS.height, capacity);
         int fluidAmount = this.menu.stagingFluidAmount();
-        int fluidHeight = Math.min(FLUID_CONTENTS.height - clayHeight, Math.ceilDiv(fluidAmount * FLUID_CONTENTS.height, capacity));
         int bottom = this.topPos + FLUID_CONTENTS.y + FLUID_CONTENTS.height;
-        if (clayHeight > 0) {
+        if (clayCount > 0) {
             TextureAtlasSprite clay = this.minecraft.getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
                 .apply(ResourceLocation.withDefaultNamespace("block/clay"));
-            renderTankLayer(graphics, bottom, clayHeight, clay, -1);
+            renderTankLayer(graphics, bottom, CLAY_STRIP, clay, -1);
         }
-        if (!staging.isEmpty() && fluidHeight > 0) {
-            TextureAtlasSprite melt = this.minecraft.getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
-                .apply(IClientFluidTypeExtensions.of(staging.getFluid()).getStillTexture(staging));
-            int tint = IClientFluidTypeExtensions.of(staging.getFluid()).getTintColor(staging);
-            renderTankLayer(graphics, bottom - clayHeight, fluidHeight, melt, (tint >>> 24) == 0 ? tint | 0xFF000000 : tint);
+        MeltBand selected = null;
+        for (MeltBand band : meltBands(chamber)) {
+            GuiRect area = band.area();
+            int x = this.leftPos + area.x;
+            int y = this.topPos + area.y;
+            if (band.amount() == 0) {
+                graphics.fill(x, y, x + area.width - 1, y + area.height - 1, PlasticMeltColor.tint(band.color()) | 0xFF000000);
+            } else {
+                TextureAtlasSprite melt = this.minecraft.getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
+                    .apply(IClientFluidTypeExtensions.of(band.fluid().getFluid()).getStillTexture(band.fluid()));
+                int tint = IClientFluidTypeExtensions.of(band.fluid().getFluid()).getTintColor(band.fluid());
+                renderTankLayer(graphics, y + area.height, area.height, melt, (tint >>> 24) == 0 ? tint | 0xFF000000 : tint);
+                if (band.limit() > 0) {
+                    graphics.fill(x + area.width - 2, y, x + area.width, y + area.height, 0xFFFFCB4A);
+                }
+            }
+            if (area.contains(this.leftPos, this.topPos, mouseX, mouseY)) {
+                selected = band;
+                graphics.fill(x, y, x + area.width, y + area.height, 0x66FFFFFF);
+                graphics.renderOutline(x, y, area.width, area.height, 0xD0FFFFFF);
+            }
         }
         boolean hovered = FLUID_FRAME.contains(this.leftPos, this.topPos, mouseX, mouseY);
         if (hovered) {
             List<Component> lines = new ArrayList<>();
+            if (selected != null) {
+                var material = PlasticMaterial.fromMelt(selected.fluid()).orElseThrow();
+                lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.melt_layer",
+                    Component.translatable("color.minecraft." + selected.color().getName()),
+                    Component.translatable("material.anvilcraftplasticraft." + material.key()), selected.amount()));
+                if (selected.limit() > 0) {
+                    lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.melt_locked", selected.limit())
+                        .withStyle(ChatFormatting.GOLD));
+                } else {
+                    lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.melt_lock").withStyle(ChatFormatting.GRAY));
+                }
+            }
             lines.add(Component.translatable(
                 "screen.anvilcraftplasticraft.molding.fluid_staging",
                 fluidAmount,
-                capacity - clayVolume
+                capacity
             ));
             lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.clay_balls",
-                clayCount, displayedResourceLimit(CLAY_LIMIT_INDEX), clayVolume));
+                clayCount, displayedResourceLimit(CLAY_LIMIT_INDEX)));
             boolean printing = displayedFormingMode() == MoldingFormingMode.PRINTING;
             if (!printing && this.menu.requiredClayBalls() > 0) {
                 lines.add(Component.translatable("screen.anvilcraftplasticraft.molding.molded_clay",
@@ -3973,7 +4058,10 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             this.handledResourceButton = button;
             if (this.menu.writable() && !imprintReadOnly()) {
                 ItemStack carried = this.menu.getCarried();
-                if (PlasticMoldingChamberBlockEntity.isFluidContainer(carried)) {
+                MeltBand band = hoveredMelt(mouseX, mouseY);
+                if (carried.isEmpty() && band != null) {
+                    sendMachineAction(MoldingMachineAction.TOGGLE_MELT_LIMIT, band.color().getId());
+                } else if (PlasticMoldingChamberBlockEntity.isFluidContainer(carried)) {
                     sendMachineAction(MoldingMachineAction.INTERACT_STAGING_FLUID, 0);
                 } else if (carried.isEmpty() || carried.is(Items.CLAY_BALL)) {
                     Slot claySlot = this.menu.getSlot(PlasticMoldingChamberBlockEntity.CLAY_SLOT);

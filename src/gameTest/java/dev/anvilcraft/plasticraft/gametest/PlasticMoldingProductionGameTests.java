@@ -969,6 +969,51 @@ public final class PlasticMoldingProductionGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "13x8x13", floor = true)
+    @TestHolder(description = "欠料铸造按各色实际用量分层，加工失败后保留各色用量")
+    static void layeredCastingAndRollback(ExtendedGameTestHelper helper) {
+        var chamber = placeChamber(helper, new BlockPos(6, 2, 3), Direction.NORTH);
+        check(chamber.replaceEditableModel(almostFullModel(), chamber.revision()).accepted(), "分层铸造模型未载入");
+        chamber.inventory().setItem(0, new ItemStack(Items.CLAY_BALL));
+        chamber.energyStorage().receiveEnergy(MoldingPowerBridge.capacity(), false);
+        check(chamber.requestLock().accepted(), "分层铸造未能锁定");
+        tick(chamber, PlasticMoldingChamberBlockEntity.MOLD_FILL_TICKS);
+        var fluids = chamber.fluidHandler();
+        var execute = IFluidHandler.FluidAction.EXECUTE;
+        check(fluids.fill(melt(100, DyeColor.RED), execute) == 100
+            && fluids.fill(melt(200, DyeColor.BLUE), execute) == 200, "红蓝熔体未能分层注入");
+        tick(chamber, 1);
+        var layers = chamber.batchLayers();
+        check(layers.size() == 2 && layers.color(0) == DyeColor.RED && layers.amountAt(0) == 100
+            && layers.color(1) == DyeColor.BLUE && layers.amountAt(1) == 150 && chamber.stagingFluidAmount() == 50,
+            "跨层泵送未按从下到上的顺序扣料");
+        check(chamber.unlock().accepted() && chamber.stagingLayers().color(0) == DyeColor.RED
+            && chamber.stagingLayers().amountAt(1) == 200, "退料改变了暂存槽层序或数量");
+        check(chamber.requestLock().accepted(), "退料后未能重新锁定");
+        tick(chamber, PlasticMoldingChamberBlockEntity.MOLD_FILL_TICKS + 1);
+        check(fluids.fill(melt(250, DyeColor.RED), execute) == 250, "跨刻补充红色失败");
+        tick(chamber, 1);
+        layers = chamber.batchLayers();
+        check(layers.size() == 3 && layers.amountAt(0) == 100 && layers.amountAt(1) == 200 && layers.amountAt(2) == 200,
+            "两次红色之间的蓝色层被错误合并");
+        var snapshot = chamber.beginProcessing().orElseThrow();
+        check(chamber.abortProcessing(snapshot) && chamber.batchLayers().equals(layers), "加工回滚未恢复分层批次");
+        var top = topCenter(chamber.getBlockPos(), Direction.NORTH);
+        placeTopStructure(helper.getLevel(), top, PlasticMoldingAnvilProcessor.OutputMode.ITEM);
+        fireGiantAnvil(helper, top);
+        var bounds = PlasticMoldingChamberStructure.regionBounds(chamber.getBlockPos(), Direction.NORTH);
+        var stack = productItems(helper.getLevel(), bounds).getFirst().getItem();
+        var data = MoldedPlasticData.get(stack).orElseThrow();
+        var bands = data.finish().bands();
+        check(bands.size() == 3 && bands.getFirst().color() == DyeColor.RED && bands.get(1).color() == DyeColor.BLUE
+            && bands.getLast().color() == DyeColor.RED && Math.abs(bands.getFirst().top() / bands.getLast().top() - 0.2) < 1e-5
+            && Math.abs(bands.get(1).top() / bands.getLast().top() - 0.6) < 1e-5,
+            "欠料成品的分界未对应红蓝红三段实际消耗量");
+        check(chamber.stagingFluidAmount() == 50 && chamber.batchFluidAmount() == 0, "成品消耗了暂存槽中的余料");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "13x8x13", floor = true)
     @TestHolder(description = "Overcompressor output recovers one clay ball, preserves staging melt, and ignores duplicate impacts")
     static void itemProductionRecoversOneClayWithoutDuplication(ExtendedGameTestHelper helper) {
         ReadyChamber ready = prepareChamber(helper, new BlockPos(6, 2, 3), Direction.NORTH, almostFullModel(), 1, MoldingProductionMode.REDSTONE, PlasticMoldingAnvilProcessor.OutputMode.ITEM, DyeColor.RED);
@@ -1125,7 +1170,7 @@ public final class PlasticMoldingProductionGameTests {
         check(restored.machineState() == PlasticMoldingMachineState.PROCESSING, "saved interruption did not retain its transaction marker");
         restored.onLoad();
         check(restored.machineState() == PlasticMoldingMachineState.PROCESS_READY, "interrupted transaction did not return to process-ready after load");
-        check(restored.batchFluidAmount() == snapshot.batchFluid().getAmount(), "interrupted transaction lost its batch melt");
+        check(restored.batchFluidAmount() == snapshot.batchLayers().amount(), "interrupted transaction lost its batch melt");
         check(restored.stagingFluidAmount() == STAGING_RESERVE, "interrupted transaction changed independently staged melt");
         check(restored.moldedClayBalls() == snapshot.moldedClayBalls(), "interrupted transaction lost molded clay");
         check(restored.cycleMode() == MoldingProductionMode.SINGLE, "interrupted transaction changed its cycle mode");

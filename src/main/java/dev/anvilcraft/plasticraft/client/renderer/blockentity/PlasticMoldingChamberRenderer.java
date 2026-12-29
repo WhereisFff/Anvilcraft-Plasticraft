@@ -147,14 +147,10 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
         MultiBufferSource bufferSource,
         int packedLight
     ) {
-        FluidStack fluid = chamber.stagingFluid();
-        if (fluid.isEmpty()) return;
-        float fill = Mth.clamp(
-            (float) fluid.getAmount() / PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY,
-            0.0F,
-            1.0F
-        );
-        float fluidTop = Mth.lerp(fill, TANK_MIN_Y, TANK_MAX_Y);
+        var layers = chamber.stagingLayers();
+        if (layers.isEmpty()) {
+            return;
+        }
         Direction facing = chamber.getBlockState().getValue(PlasticMoldingChamberBlock.FACING);
         float blockRotation = (facing.toYRot() + 180.0F) % 360.0F;
 
@@ -165,20 +161,29 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
         poseStack.translate(TANK_ORIGIN_X, TANK_ORIGIN_Y, TANK_ORIGIN_Z);
         poseStack.mulPose(Axis.YP.rotationDegrees(45.0F));
         poseStack.translate(-TANK_ORIGIN_X, -TANK_ORIGIN_Y, -TANK_ORIGIN_Z);
-        FluidRenderHelper.INSTANCE.renderFluidBox(
-            fluid,
-            TANK_MIN_X,
-            TANK_MIN_Y,
-            TANK_MIN_Z,
-            TANK_MAX_X,
-            fluidTop,
-            TANK_MAX_Z,
-            FluidRenderOpacity.vertices(bufferSource, fluid),
-            poseStack,
-            packedLight,
-            true,
-            false
-        );
+        float fluidBottom = TANK_MIN_Y;
+        int amount = 0;
+        for (int i = 0; i < layers.size(); i++) {
+            FluidStack fluid = layers.get(i);
+            amount += fluid.getAmount();
+            float fill = (float) amount / PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY;
+            float fluidTop = Mth.lerp(fill, TANK_MIN_Y, TANK_MAX_Y);
+            FluidRenderHelper.INSTANCE.renderFluidBox(
+                fluid,
+                TANK_MIN_X,
+                fluidBottom,
+                TANK_MIN_Z,
+                TANK_MAX_X,
+                fluidTop,
+                TANK_MAX_Z,
+                FluidRenderOpacity.vertices(bufferSource, fluid),
+                poseStack,
+                packedLight,
+                true,
+                false
+            );
+            fluidBottom = fluidTop;
+        }
         poseStack.popPose();
     }
 

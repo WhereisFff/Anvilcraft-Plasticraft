@@ -9,6 +9,7 @@ import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
+import dev.anvilcraft.plasticraft.molding.machine.MeltLayers;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
@@ -43,6 +44,9 @@ public final class PlasticraftDataComponents {
             .persistent(PlasticEntityOrientation.CODEC).networkSynchronized(PlasticEntityOrientation.STREAM_CODEC).build()
     );
 
+    public static final Supplier<DataComponentType<MeltLayers>> MELT_LIMITS = COMPONENTS.register(
+        "melt_limits", () -> DataComponentType.<MeltLayers>builder().persistent(MeltLayers.CODEC).build()
+    );
     public static final Supplier<DataComponentType<MoldedPlasticData>> MOLDED_PLASTIC = COMPONENTS.register(
         "molded_plastic",
         () -> DataComponentType.<MoldedPlasticData>builder()

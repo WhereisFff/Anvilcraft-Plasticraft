@@ -12,7 +12,8 @@ public enum MoldingMachineAction {
     SET_RESOURCE_FILTER(6),
     SET_RESOURCE_LIMIT(7),
     SET_RESOURCE_FILTER_2(8),
-    SET_RESOURCE_LIMIT_2(9);
+    SET_RESOURCE_LIMIT_2(9),
+    TOGGLE_MELT_LIMIT(10);
 
     private final int protocolId;
 

@@ -585,7 +585,7 @@ public class PlasticMoldingChamberMenu extends AbstractContainerMenu {
             -10000,
             -10000,
             Filter.CLAY,
-            () -> PlasticMoldingChamberBlockEntity.clayCapacity(this.clayLimit(), this.stagingFluidAmount())
+            this::clayLimit
         ));
         this.addSlot(new FilteredSlot(
             machine,

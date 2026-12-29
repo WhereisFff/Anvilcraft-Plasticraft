@@ -2,9 +2,11 @@ package dev.anvilcraft.plasticraft.block.entity;
 
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import dev.anvilcraft.plasticraft.molding.machine.MeltLayers;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
@@ -14,24 +16,13 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.fluids.capability.templates.FluidTank;
 
 /** 保存单件打印制品所需的塑料熔体，并只允许下方成型舱驱动转移。 */
 public final class Plastic3DPrintingComponentBlockEntity extends BlockEntity {
     public static final int CAPACITY = 8192;
     private static final String TAG_TANK = "Tank";
 
-    private final FluidTank tank = new FluidTank(CAPACITY) {
-        @Override
-        public boolean isFluidValid(FluidStack stack) {
-            return PlasticMaterial.isMelt(stack);
-        }
-
-        @Override
-        protected void onContentsChanged() {
-            Plastic3DPrintingComponentBlockEntity.this.syncContents();
-        }
-    };
+    private final MoldingMeltTank tank = new MoldingMeltTank(CAPACITY, this::syncContents, PlasticMaterial::isMelt);
 
     public Plastic3DPrintingComponentBlockEntity(BlockPos pos, BlockState state) {
         this(PlasticraftBlockEntities.PLASTIC_3D_PRINTING_COMPONENT.get(), pos, state);
@@ -41,8 +32,12 @@ public final class Plastic3DPrintingComponentBlockEntity extends BlockEntity {
         super(type, pos, state);
     }
 
+    MoldingMeltTank tank() {
+        return this.tank;
+    }
+
     public FluidStack fluid() {
-        return this.tank.getFluid().copy();
+        return this.tank.getFluid();
     }
 
     public int fluidAmount() {
@@ -57,26 +52,27 @@ public final class Plastic3DPrintingComponentBlockEntity extends BlockEntity {
         return this.tank.drain(amount, action);
     }
 
-    public void setFluidFromChamber(FluidStack fluid) {
-        this.tank.setFluid(fluid.copy());
-    }
-
     @Override
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider provider) {
         super.saveAdditional(tag, provider);
-        tag.put(TAG_TANK, this.tank.writeToNBT(provider, new CompoundTag()));
+        tag.put(TAG_TANK, MeltLayers.BATCH_CODEC.encodeStart(
+            provider.createSerializationContext(NbtOps.INSTANCE), this.tank.layers()
+        ).getOrThrow());
     }
 
     @Override
     public void loadAdditional(CompoundTag tag, HolderLookup.Provider provider) {
         super.loadAdditional(tag, provider);
-        this.tank.readFromNBT(provider, tag.getCompound(TAG_TANK));
+        var ops = provider.createSerializationContext(NbtOps.INSTANCE);
+        this.tank.load(MeltLayers.BATCH_CODEC.parse(ops, tag.get(TAG_TANK)).result().orElse(MeltLayers.EMPTY), MeltLayers.EMPTY);
     }
 
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider provider) {
         CompoundTag tag = super.getUpdateTag(provider);
-        tag.put(TAG_TANK, this.tank.writeToNBT(provider, new CompoundTag()));
+        tag.put(TAG_TANK, MeltLayers.BATCH_CODEC.encodeStart(
+            provider.createSerializationContext(NbtOps.INSTANCE), this.tank.layers()
+        ).getOrThrow());
         return tag;
     }
 
