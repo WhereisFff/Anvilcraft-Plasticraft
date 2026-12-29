@@ -1,15 +1,22 @@
 package dev.anvilcraft.plasticraft.block;
 
+import dev.anvilcraft.plasticraft.block.entity.PlasticImprintingComponentBlockEntity;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.TypedEntityData;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
+import java.util.List;
 import java.util.Map;
 
 /** 顶装压印台自身保存颜料，下方成型舱保存草图。 */
@@ -53,6 +60,21 @@ public class PlasticImprintingComponentBlock extends PlasticMoldingComponentBloc
             box(2, 3, 7, 14, 4, 9),
             box(2, 8, 7, 14, 10, 10)
         );
+    }
+
+    @Override
+    protected List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
+        List<ItemStack> drops = super.getDrops(state, params);
+        if (params.getOptionalParameter(LootContextParams.BLOCK_ENTITY) instanceof PlasticImprintingComponentBlockEntity component
+            && component.pigmentMask() != 0) {
+            for (ItemStack drop : drops) {
+                if (drop.is(this.asItem())) {
+                    var tag = component.saveWithoutMetadata(params.getLevel().registryAccess());
+                    drop.set(DataComponents.BLOCK_ENTITY_DATA, TypedEntityData.of(component.getType(), tag));
+                }
+            }
+        }
+        return drops;
     }
 
     @Override

@@ -252,7 +252,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     private EditableMoldingModel model = EditableMoldingModel.empty();
     private ImprintPattern imprintPattern = ImprintPattern.EMPTY;
     private @Nullable ImprintCycle imprintCycle;
-    private boolean imprintWallpaper = true;
+    private boolean imprintWallpaper;
     private BakedMoldingModel bakedModel = MoldingModelBaker.bake(this.model);
     private PlasticMoldingMachineState machineState = PlasticMoldingMachineState.EDITABLE;
     private MoldingProductionMode selectedMode = MoldingProductionMode.REDSTONE;
@@ -2800,7 +2800,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         this.loadInventory(tag);
         this.lastProcessingSpeed = Math.clamp(tag.getIntOr(TAG_PROCESSING_SPEED, 1), 1, 16);
         this.imprintPattern = tag.read("ImprintPattern", ImprintPattern.CODEC).orElse(ImprintPattern.EMPTY);
-        this.imprintWallpaper = tag.getBooleanOr("ImprintWallpaper", true);
+        this.imprintWallpaper = tag.getBooleanOr("ImprintWallpaper", false);
         this.loadProduction(tag);
         this.clearLease();
     }
