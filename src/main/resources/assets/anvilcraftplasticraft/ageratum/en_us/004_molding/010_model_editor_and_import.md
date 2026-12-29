@@ -72,7 +72,11 @@ The world stores up to 512 shared `.json` models below `anvilcraftplasticraft/bl
 
 ## Importing model files
 
-Hold `Shift` and click the folder button to open the `imports/` directory for this server and world. If a blueprint is selected, a copy is exported to the adjacent `exports/` directory. Put Minecraft Java `.json` or Blockbench `.bbmodel` files up to 8 MiB each in the import directory. Refresh, review the destination, files and translations, then confirm. Refresh again to process additional batches of up to eight models. Source files stay on this device. Only model data is shared, including cubes, groups, pivots, inflation and supported rotations. Textures, animations and display transforms are omitted.
+Hold `Shift` and click the folder button to open the `imports/` directory for this server and world. If a blueprint is selected, a copy is exported to the adjacent `exports/` directory. Put Minecraft Java `.json` or Blockbench `.bbmodel` files up to 8 MiB each in the import directory. Refresh, review the destination, files and translations, then confirm. Each model can contain up to 1,024 cubes and 256 groups. Refresh again to process more batches of up to eight models totaling 512 KiB.
+
+Face UVs, box UVs and animated textures travel with the blueprint. Embed PNGs in Blockbench or place them next to the model. Java models can use active resource packs or `assets/<namespace>/textures/` inside the import directory. Keep each `.png.mcmeta` beside its PNG. Confirming shares the textures with the model. Source files stay on this device.
+
+A model can use up to 64 images with 1,048,576 pixels across all frames and 256 KiB of compressed texture data. Each frame can be up to 1,024 pixels wide and tall. Missing textures leave the geometry intact and use the plastic’s default finish.
 
 An imported model outside the forming range is not scaled down to fit; its source dimensions are retained and it can be saved, loaded and edited, but it cannot be locked. A model that fits the range but sits outside the workspace is first offered a whole-model translation and imported after you confirm it
 

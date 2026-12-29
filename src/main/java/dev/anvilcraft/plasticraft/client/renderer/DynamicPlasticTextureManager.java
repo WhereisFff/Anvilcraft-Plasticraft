@@ -118,6 +118,7 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
     }
 
     public synchronized void clear() {
+        MoldingAtlas.clear();
         for (ColorAtlas atlas : this.atlases.values()) {
             atlas.texture.close();
         }

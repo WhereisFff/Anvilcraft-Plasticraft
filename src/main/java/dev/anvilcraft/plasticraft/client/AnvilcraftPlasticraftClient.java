@@ -18,6 +18,7 @@ import dev.anvilcraft.plasticraft.client.renderer.DynamicPlasticTextureManager;
 import dev.anvilcraft.plasticraft.client.renderer.HighViscosityResinFluidExtension;
 import dev.anvilcraft.plasticraft.client.renderer.IgnitedFluidFlameRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.ImprintedSurfaceRenderer;
+import dev.anvilcraft.plasticraft.client.renderer.MoldingAtlas;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticGeometryPicture;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticPaletteItemTint;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticPaletteTintManager;
@@ -90,6 +91,7 @@ public final class AnvilcraftPlasticraftClient {
         NeoForge.EVENT_BUS.addListener(PlasticItemTooltipHandler::onItemTooltip);
         NeoForge.EVENT_BUS.addListener(AnvilcraftPlasticraftClient::clearPlasticTextureCache);
         NeoForge.EVENT_BUS.addListener(StickerAtlas.INSTANCE::clientTick);
+        NeoForge.EVENT_BUS.addListener(MoldingAtlas::clientTick);
         AnvilCraftClientApiBootstrap.register();
         // 硬化树脂和树脂均为固定颜色材料，不注册方块或物品着色处理器。
         // 后续支持调色板的材料在此按需注册。

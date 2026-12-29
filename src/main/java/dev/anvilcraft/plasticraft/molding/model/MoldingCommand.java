@@ -72,7 +72,9 @@ public sealed interface MoldingCommand permits MoldingCommand.AddElement,
                 throw new IllegalArgumentException("Molding model exceeds element or group limit");
             }
         }
-        return new EditableMoldingModel(model.formatVersion(), name, type, List.copyOf(elements.values()), List.copyOf(groups.values()));
+        return new EditableMoldingModel(
+            model.formatVersion(), name, type, List.copyOf(elements.values()), List.copyOf(groups.values()), model.textures()
+        );
     }
 
     private static void replaceElement(
@@ -172,6 +174,7 @@ public sealed interface MoldingCommand permits MoldingCommand.AddElement,
         return before.id().equals(after.id())
             && before.name().equals(after.name())
             && before.groupId().equals(after.groupId())
+            && before.faces().equals(after.faces())
             && before.from().equals(after.from())
             && before.to().equals(after.to())
             && before.transform().equals(after.transform())

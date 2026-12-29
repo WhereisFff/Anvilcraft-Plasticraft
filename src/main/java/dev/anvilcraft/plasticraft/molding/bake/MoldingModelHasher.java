@@ -42,7 +42,18 @@ public final class MoldingModelHasher {
                     .sorted(Comparator.comparing(element -> element.id().toString()))
                     .toList();
                 output.writeInt(elements.size());
-                for (MoldingElement element : elements) writeElement(output, element);
+                for (MoldingElement element : elements) {
+                    writeElement(output, element);
+                }
+                if (!model.textures().isEmpty() || elements.stream().anyMatch(element -> !element.faces().faces().isEmpty())) {
+                    model.textures().writeDigest(output);
+                    for (MoldingElement element : elements) {
+                        output.writeByte(element.faces().faces().size());
+                        for (var face : element.faces().faces()) {
+                            face.write(output);
+                        }
+                    }
+                }
             }
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(digest.digest(bytes.toByteArray()));

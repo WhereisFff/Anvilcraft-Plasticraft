@@ -79,7 +79,7 @@ class MoldingBlueprintClientFilesTest {
     }
 
     @Test
-    void largeTexturesAreExcludedFromImportedGeometry(@TempDir Path directory) throws IOException {
+    void unrecognizedTextureSourcesLeaveGeometryImportable(@TempDir Path directory) throws IOException {
         var source = directory.resolve("example.bbmodel");
         String text = """
             {"textures":[{"source":"%s"}],"animations":[{"name":"example"}],

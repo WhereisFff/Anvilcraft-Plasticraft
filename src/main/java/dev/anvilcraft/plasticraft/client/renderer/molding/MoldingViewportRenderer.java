@@ -28,6 +28,7 @@ import dev.anvilcraft.plasticraft.client.molding.scene.EditorScenePart;
 import dev.anvilcraft.plasticraft.client.molding.scene.EditorVertex;
 import dev.anvilcraft.plasticraft.client.molding.scene.PrintingViewportScene;
 import dev.anvilcraft.plasticraft.client.molding.scene.ViewportFrame;
+import dev.anvilcraft.plasticraft.client.renderer.MoldingAtlas;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticBlockModel;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.Plastic3DPrintingComponentRenderer;
@@ -36,6 +37,7 @@ import dev.anvilcraft.plasticraft.molding.machine.MoldingPrinterMotion;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.ProjectionMatrixBuffer;
 import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.client.renderer.Sheets;
@@ -70,13 +72,16 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
     private final SubmitNodeStorage nodes = new SubmitNodeStorage();
     private @Nullable ViewportTransparency transparency;
     private int maxIndexCount;
+    private @Nullable MoldingAtlas surfaceTexture;
     private final Map<EditorDrawPhase, CachedBuffer> buffers = new EnumMap<>(EditorDrawPhase.class);
+    private static final RenderPipeline TRANSLUCENT_SURFACE;
     private static final Map<EditorDrawState, RenderPipeline> PIPELINES = new EnumMap<>(EditorDrawState.class);
     private static final VertexFormat EDGE = VertexFormat.builder(1)
         .addAttribute("StartPos", GpuFormat.RGB32_FLOAT)
         .addAttribute("EndPos", GpuFormat.RGB32_FLOAT)
         .addAttribute("Color", GpuFormat.RGBA8_UNORM)
         .build();
+    private static final Map<OitStage, RenderPipeline> SURFACE_OIT = new EnumMap<>(OitStage.class);
     private static final Map<OitStage, RenderPipeline> EDGE_OIT = new EnumMap<>(OitStage.class);
     private static final RenderPipeline OUTLINES;
     private static final RenderPipeline SELECTION;
@@ -96,17 +101,34 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
                 builder.withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, solid));
             }
             if (state == EditorDrawState.OPAQUE) {
-                builder.withVertexShader(AnvilcraftPlasticraft.of("core/molding_surface"));
+                builder.withVertexShader(AnvilcraftPlasticraft.of("core/molding_surface"))
+                    .withFragmentShader(AnvilcraftPlasticraft.of("core/molding_surface"))
+                    .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
+                    .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR);
             }
             PIPELINES.put(state, builder.build());
         }
+        TRANSLUCENT_SURFACE = surfacePipeline(PIPELINES.get(EditorDrawState.TRANSLUCENT), "translucent");
         OUTLINES = edgePipeline(PIPELINES.get(EditorDrawState.TRANSLUCENT), "outline");
         SELECTION = edgePipeline(PIPELINES.get(EditorDrawState.ALWAYS_VISIBLE), "selection");
         for (OitStage stage : OitStage.values()) {
             var base = RenderPipelines.debugPrimitive(new RenderPipelines.DebugPrimitiveParameters(
                 DebugPrimitiveRenderPipelineVariant.QUADS, stage));
+            SURFACE_OIT.put(stage, surfacePipeline(base, stage.name().toLowerCase(Locale.ROOT)));
             EDGE_OIT.put(stage, edgePipeline(base, "outline_" + stage.name().toLowerCase(Locale.ROOT)));
         }
+    }
+
+    private static RenderPipeline surfacePipeline(RenderPipeline template, String name) {
+        return template.toBuilder()
+            .withLocation(AnvilcraftPlasticraft.of("pipeline/editor_surface_" + name))
+            .withVertexShader(AnvilcraftPlasticraft.of("core/molding_surface"))
+            .withFragmentShader(AnvilcraftPlasticraft.of("core/molding_surface"))
+            .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
+            .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+            .withShaderDefine("MOLDING_TRANSLUCENT")
+            .withCull(true)
+            .build();
     }
 
     private static RenderPipeline edgePipeline(RenderPipeline template, String name) {
@@ -121,8 +143,10 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
     public static void register(RegisterRenderPipelinesEvent event) {
         PIPELINES.values().forEach(pipeline -> event.registerStaticPipeline(pipeline, RenderPassLayouts.COLOR_DEPTH));
         event.registerStaticPipeline(SELECTION, RenderPassLayouts.COLOR_DEPTH);
-        event.registerDynamicPipelines((registrar, context) ->
-            registrar.registerOit(stage -> stage == null ? OUTLINES : EDGE_OIT.get(stage)));
+        event.registerDynamicPipelines((registrar, context) -> {
+            registrar.registerOit(stage -> stage == null ? OUTLINES : EDGE_OIT.get(stage));
+            registrar.registerOit(stage -> stage == null ? TRANSLUCENT_SURFACE : SURFACE_OIT.get(stage));
+        });
     }
 
     private final MoldingViewportTargetLifecycle<TextureTarget> targetLifecycle =
@@ -208,6 +232,8 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
             "Viewport target was not allocated"
         );
         this.updateMesh(frame.scene());
+        CachedBuffer surface = this.buffers.get(EditorDrawPhase.MANUFACTURING_SURFACE);
+        this.surfaceTexture = surface == null ? null : MoldingAtlas.get(surface.part.textures());
         var gameRenderer = Minecraft.getInstance().gameRenderer;
         boolean oit = gameRenderer.useImprovedTransparency();
         if (oit && this.transparency == null) {
@@ -302,11 +328,14 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
             new RenderPipelines.DebugPrimitiveParameters(DebugPrimitiveRenderPipelineVariant.QUADS, stage));
         var indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
         for (var entry : this.buffers.entrySet()) {
-            if (entry.getKey().drawState() != state) {
+            boolean translucent = state == EditorDrawState.TRANSLUCENT && entry.getKey() == EditorDrawPhase.MANUFACTURING_SURFACE
+                && this.surfaceTexture != null && this.surfaceTexture.translucent();
+            if (entry.getKey().drawState() != state && !translucent) {
                 continue;
             }
             final var batch = entry.getValue();
             var active = switch (entry.getKey()) {
+                case MANUFACTURING_SURFACE -> !translucent ? pipeline : stage == null ? TRANSLUCENT_SURFACE : SURFACE_OIT.get(stage);
                 case SOURCE_OUTLINE -> stage == null ? OUTLINES : EDGE_OIT.get(stage);
                 case SELECTION -> SELECTION;
                 default -> pipeline;
@@ -314,6 +343,10 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
             pass.setPipeline(RenderSystem.getCompiledPipeline(active, pass.activeSubpass()));
             RenderSystem.bindDefaultUniforms(pass);
             pass.setUniform("DynamicTransforms", uniforms.get(entry.getKey()));
+            if (entry.getKey() == EditorDrawPhase.MANUFACTURING_SURFACE && this.surfaceTexture != null) {
+                var texture = Minecraft.getInstance().getTextureManager().getTexture(this.surfaceTexture.id());
+                pass.setUniform("Sampler0", texture.textureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            }
             pass.setVertexBuffer(0, batch.buffer.slice());
             pass.setIndexBuffer(indices.getBuffer(), indices.type());
             int instances = entry.getKey().outline() ? batch.part.geometry().size() / 2 : 1;
@@ -498,10 +531,16 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
                 MemoryUtil.memFree(data);
             }
         }
-        try (var memory = new ByteBufferBuilder(geometry.size() * DefaultVertexFormat.POSITION_COLOR.getVertexSize())) {
-            var builder = new BufferBuilder(memory, PrimitiveTopology.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        boolean surface = part.phase() == EditorDrawPhase.MANUFACTURING_SURFACE;
+        var format = surface ? DefaultVertexFormat.POSITION_TEX_COLOR : DefaultVertexFormat.POSITION_COLOR;
+        try (var memory = new ByteBufferBuilder(geometry.size() * format.getVertexSize())) {
+            var builder = new BufferBuilder(memory, PrimitiveTopology.QUADS, format);
             for (EditorVertex vertex : geometry) {
-                builder.addVertex(vertex.x(), vertex.y(), vertex.z()).setColor(vertex.color());
+                var target = builder.addVertex(vertex.x(), vertex.y(), vertex.z());
+                if (surface) {
+                    target.setUv(vertex.u(), vertex.v());
+                }
+                target.setColor(vertex.color());
             }
             try (MeshData mesh = builder.buildOrThrow()) {
                 GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> "Molding " + part.phase(),
@@ -519,6 +558,8 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
             hash = mix(hash, Float.floatToIntBits(vertex.y()));
             hash = mix(hash, Float.floatToIntBits(vertex.z()));
             hash = mix(hash, vertex.color());
+            hash = mix(hash, Float.floatToIntBits(vertex.u()));
+            hash = mix(hash, Float.floatToIntBits(vertex.v()));
         }
         return hash;
     }

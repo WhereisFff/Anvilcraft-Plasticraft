@@ -83,11 +83,12 @@ public final class MoldingModelBaker {
             if (cached != null) {
                 return cached;
             }
-            long bytes = baked.estimatedBytes();
+            long bytes = baked.estimatedBytes() + key.sourceBytes();
             if (bytes <= MAX_BAKED_CACHE_BYTES) {
                 while (BAKED_CACHE.size() >= BAKED_CACHE_LIMIT || bakedCacheBytes + bytes > MAX_BAKED_CACHE_BYTES) {
-                    var iterator = BAKED_CACHE.values().iterator();
-                    bakedCacheBytes -= iterator.next().estimatedBytes();
+                    var iterator = BAKED_CACHE.entrySet().iterator();
+                    var entry = iterator.next();
+                    bakedCacheBytes -= entry.getValue().estimatedBytes() + entry.getKey().sourceBytes();
                     iterator.remove();
                 }
                 BAKED_CACHE.put(key, baked);
@@ -818,13 +819,17 @@ public final class MoldingModelBaker {
 
     private static long manufacturedBytes(ManufacturedKey key, ManufacturedMoldingGeometry geometry) {
         // 缓存键持有源模型，欠料裁切后即使几何很小，也要计入被保留的元素和分组。
-        EditableMoldingModel model = key.model().model();
-        return 1024L + 512L * (model.elements().size() + model.groups().size())
+        return 1024L + key.model().sourceBytes()
             + 320L * geometry.surfaceMesh().size() + 2048L * geometry.collisionHulls().size();
     }
 
     // 磁盘哈希会把坐标舍入到百万分之一，边界判定仍需比较模型原始坐标。
     private record ModelKey(EditableMoldingModel model, String hash) {
+        private long sourceBytes() {
+            return 512L * (this.model.elements().size() + this.model.groups().size()) + this.model.textures().byteSize()
+                + (this.model.textures().isEmpty() ? 0 : 320L * this.model.elements().size());
+        }
+
         @Override
         public int hashCode() {
             return this.hash.hashCode();

@@ -524,7 +524,7 @@
   "message.anvilcraftplasticraft.molding.open_folder_failed": "无法打开模型文件夹，路径已复制",
   "message.anvilcraftplasticraft.molding.import_failed": "无法导入 %s",
   "message.anvilcraftplasticraft.molding.import_confirm": "导入这些模型？",
-  "message.anvilcraftplasticraft.molding.import_destination": "目标为 %s。仅共享模型，原文件保留在本机。",
+  "message.anvilcraftplasticraft.molding.import_destination": "目标为 %s。模型和贴图将一起共享，原文件保留在本机。",
   "message.anvilcraftplasticraft.molding.import_translation_prompt": "%1$s（平移 %2$s，%3$s，%4$s）",
   "message.anvilcraftplasticraft.molding.import_more": "还有文件待导入，请再次刷新。",
   "message.anvilcraftplasticraft.molding.paste_limit": "粘贴后的元素或分组数量超出模型上限",

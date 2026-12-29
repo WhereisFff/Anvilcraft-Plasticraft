@@ -155,6 +155,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     private static final int REPAIR_INTERVAL = 20;
     private static final int CLIENT_SYNC_INTERVAL = 4;
     private static final String TAG_MODEL = "EditableModel";
+    private static final String TAG_PRODUCTION_ONLY = "ProductionOnly";
     private static final String TAG_REVISION = "ModelRevision";
     private static final String TAG_MACHINE_STATE = "MachineState";
     private static final String TAG_INVENTORY = "Inventory";
@@ -242,6 +243,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     private MoldingWaitReason waitReason = MoldingWaitReason.NONE;
     private MoldingWaitReason announcedStallReason = MoldingWaitReason.NONE;
     private long revision;
+    private long lastBroadcastRevision = -1;
     private boolean structureComplete;
     private boolean redstonePowered;
     private int repairCountdown;
@@ -2744,6 +2746,12 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     @Override
     protected void loadAdditional(ValueInput tag) {
         super.loadAdditional(tag);
+        if (tag.getBooleanOr(TAG_PRODUCTION_ONLY, false)) {
+            this.lastProcessingSpeed = Math.clamp(tag.getIntOr(TAG_PROCESSING_SPEED, 1), 1, 16);
+            this.loadProduction(tag);
+            return;
+        }
+        this.lastBroadcastRevision = -1;
         try {
             this.model = tag.keySet().contains(TAG_MODEL)
                 ? MoldingModelPersistence.load(tag.read(TAG_MODEL, CompoundTag.CODEC).orElseGet(CompoundTag::new))
@@ -3009,7 +3017,17 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
 
     @Override
     public Packet<ClientGamePacketListener> getUpdatePacket() {
-        return ClientboundBlockEntityDataPacket.create(this);
+        // 新跟踪区块的玩家通过 getUpdateTag 获得完整蓝图。泵送和打印进度只需更新机器状态。
+        if (this.lastBroadcastRevision != this.revision) {
+            this.lastBroadcastRevision = this.revision;
+            return ClientboundBlockEntityDataPacket.create(this);
+        }
+        return ClientboundBlockEntityDataPacket.create(this, (entity, provider) -> {
+            TagValueOutput tag = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, provider);
+            tag.putBoolean(TAG_PRODUCTION_ONLY, true);
+            this.saveProduction(tag);
+            return tag.buildResult();
+        });
     }
 
     public record EditOutcome(
