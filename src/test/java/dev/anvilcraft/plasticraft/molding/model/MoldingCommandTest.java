@@ -1,5 +1,13 @@
 package dev.anvilcraft.plasticraft.molding.model;
 
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
+import dev.anvilcraft.plasticraft.network.MoldingEditPacket;
+import dev.anvilcraft.plasticraft.network.MoldingSessionSnapshotPacket;
+import io.netty.buffer.Unpooled;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.neoforged.neoforge.network.connection.ConnectionType;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -8,6 +16,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class MoldingCommandTest {
@@ -26,9 +35,29 @@ class MoldingCommandTest {
             elements.add(element);
             additions.add(new MoldingCommand.AddElement(element));
         }
-        EditableMoldingModel model = new MoldingCommand.Batch(additions).apply(EditableMoldingModel.empty());
-        assertEquals(groups, model.groups());
-        assertEquals(elements, model.elements());
+        UUID session = UUID.randomUUID();
+        MoldingEditPacket edit = new MoldingEditPacket(BlockPos.ZERO, session, 1, new MoldingCommand.Batch(additions));
+        EditableMoldingModel model;
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY, ConnectionType.NEOFORGE);
+        try {
+            MoldingEditPacket.STREAM_CODEC.encode(buffer, edit);
+            MoldingEditPacket decoded = MoldingEditPacket.STREAM_CODEC.decode(buffer);
+            assertEquals(edit, decoded);
+            assertFalse(buffer.isReadable());
+            model = decoded.command().apply(EditableMoldingModel.empty());
+            assertEquals(groups, model.groups());
+            assertEquals(elements, model.elements());
+
+            buffer.clear();
+            MoldingSessionSnapshotPacket snapshot = new MoldingSessionSnapshotPacket(
+                BlockPos.ZERO, session, true, "example", 2, model, ImprintPattern.EMPTY, false, ""
+            );
+            MoldingSessionSnapshotPacket.STREAM_CODEC.encode(buffer, snapshot);
+            assertEquals(snapshot, MoldingSessionSnapshotPacket.STREAM_CODEC.decode(buffer));
+            assertFalse(buffer.isReadable());
+        } finally {
+            buffer.release();
+        }
 
         List<MoldingCommand> edits = new ArrayList<>();
         for (MoldingElement element : elements.reversed()) {
