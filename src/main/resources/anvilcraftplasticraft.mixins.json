@@ -93,6 +93,7 @@
     "FloatingScreenAccessor",
     "FloatingScreenMixin",
     "FtbSidebarMixin",
+    "GasBloomMixin",
     "InventoryCrateScreenMixin",
     "InventoryWindowSlotAccessor",
     "CrateTerminalClickMixin",
