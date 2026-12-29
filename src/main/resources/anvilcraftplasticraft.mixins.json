@@ -102,6 +102,7 @@
     "FloatingOpacityMixin",
     "FloatingScreenAccessor",
     "FloatingScreenMixin",
+    "FtbSidebarMixin",
     "FloatingTextInputMixin",
     "InventoryCrateScreenMixin",
     "CrateTerminalClickMixin",
