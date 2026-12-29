@@ -1,5 +1,7 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.plasticraft.api.texture.PlasticTextureLayout;
@@ -11,6 +13,7 @@ import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexFace;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexHull;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
+import dev.anvilcraft.plasticraft.molding.product.MoldedFinish;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTankFluidGeometry;
 import dev.dubhe.anvilcraft.util.LiquidEnchantmentClientFluidTypeExtension;
@@ -33,6 +36,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +47,10 @@ public final class MoldedPlasticMeshRenderer {
     private static final int INVALID_PREVIEW_COLOR = 0xFFFF1A1A;
     private static final int PREPARED_MESH_CACHE_LIMIT = 128;
     private static final int VERTEX_STRIDE = 8;
+    private static final Cache<BandKey, List<PreparedMesh>> BANDED_MESHES = CacheBuilder.newBuilder()
+        .maximumWeight(32L * 1024 * 1024)
+        .weigher((BandKey key, List<PreparedMesh> meshes) -> meshes.stream().mapToInt(PreparedMesh::bytes).sum())
+        .build();
     private static final double PIXEL = 1.0D / PIXELS_PER_BLOCK;
     private static final double OUTLET_WIDTH_RATIO = 0.57D;
     private static final double OUTLET_HEIGHT_RATIO = 0.60D;
@@ -92,8 +100,28 @@ public final class MoldedPlasticMeshRenderer {
         boolean magnetized,
         @Nullable UniversalPlasticEntity cullingEntity
     ) {
-        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data, magnetized);
         PreparedMesh mesh = preparedMesh(data);
+        var manager = DynamicPlasticTextureManager.INSTANCE;
+        if (!data.finish().mixed()) {
+            return renderPart(data, pose, buffers, packedLight, color, translucent, cullingEntity,
+                mesh, manager.textureRef(data, magnetized));
+        }
+        List<PreparedMesh> parts = mesh.bands(data);
+        var bands = data.finish().bands();
+        RenderType type = renderPart(data, pose, buffers, packedLight, color, translucent, cullingEntity,
+            parts.getFirst(), manager.textureRef(data, magnetized, bands.getFirst().color()));
+        for (int i = 1; i < parts.size(); i++) {
+            renderPart(data, pose, buffers, packedLight, color, translucent, cullingEntity,
+                parts.get(i), manager.textureRef(data, magnetized, bands.get(i).color()));
+        }
+        return type;
+    }
+
+    private static RenderType renderPart(
+        MoldedPlasticData data, PoseStack pose, MultiBufferSource buffers,
+        int packedLight, int color, boolean translucent, @Nullable UniversalPlasticEntity cullingEntity,
+        PreparedMesh mesh, MoldedTextureRef textureRef
+    ) {
         boolean deferredTransparent = translucent && ClearPlasticRenderTypes.isDeferredPassActive();
         RenderType renderType = deferredTransparent
             ? ClearPlasticRenderTypes.molded(textureRef.texture())
@@ -190,10 +218,29 @@ public final class MoldedPlasticMeshRenderer {
         boolean valid,
         boolean magnetized
     ) {
-        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data, magnetized);
+        PreparedMesh mesh = preparedMesh(data);
+        var manager = DynamicPlasticTextureManager.INSTANCE;
+        if (!data.finish().mixed()) {
+            return renderPreviewPart(pose, buffers, valid, mesh, manager.textureRef(data, magnetized));
+        }
+        List<PreparedMesh> parts = mesh.bands(data);
+        var bands = data.finish().bands();
+        RenderType type = renderPreviewPart(pose, buffers, valid,
+            parts.getFirst(), manager.textureRef(data, magnetized, bands.getFirst().color()));
+        for (int i = 1; i < parts.size(); i++) {
+            renderPreviewPart(pose, buffers, valid,
+                parts.get(i), manager.textureRef(data, magnetized, bands.get(i).color()));
+        }
+        return type;
+    }
+
+    private static RenderType renderPreviewPart(
+        PoseStack pose, MultiBufferSource buffers,
+        boolean valid,
+        PreparedMesh mesh, MoldedTextureRef textureRef
+    ) {
         RenderType renderType = PlasticPreviewRenderTypes.moldedPreview(textureRef.texture());
         VertexConsumer consumer = buffers.getBuffer(renderType);
-        PreparedMesh mesh = preparedMesh(data);
         renderMesh(
             mesh.volumeVertices,
             pose,
@@ -801,6 +848,9 @@ public final class MoldedPlasticMeshRenderer {
         }
     }
 
+    private record BandKey(String shape, List<MoldedFinish.Band> bands, boolean elastic) {
+    }
+
     static final class PreparedMesh {
         private final float[] volumeVertices;
         private final float[] zeroThicknessVertices;
@@ -818,6 +868,36 @@ public final class MoldedPlasticMeshRenderer {
                 createVertices(quads, layout, true, false),
                 createVertices(quads, layout, false, true)
             );
+        }
+
+        private int bytes() {
+            return 64 + Float.BYTES * (this.volumeVertices.length + this.zeroThicknessVertices.length
+                + (this.coreVertices == null ? 0 : this.coreVertices.length));
+        }
+
+        private List<PreparedMesh> bands(MoldedPlasticData data) {
+            boolean elastic = PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC;
+            BandKey key = new BandKey(data.shapeHash(), data.finish().bands(), elastic);
+            List<PreparedMesh> cached = BANDED_MESHES.getIfPresent(key);
+            if (cached != null) {
+                return cached;
+            }
+            List<PreparedMesh> meshes = new ArrayList<>(key.bands().size());
+            float bottom = Float.NEGATIVE_INFINITY;
+            for (int i = 0; i < key.bands().size(); i++) {
+                float top = i == key.bands().size() - 1 ? Float.POSITIVE_INFINITY : key.bands().get(i).top() / PIXELS_PER_BLOCK;
+                PreparedMesh part = new PreparedMesh(
+                    MeltMesh.slice(this.volumeVertices, bottom, top),
+                    MeltMesh.slice(this.zeroThicknessVertices, bottom, top)
+                );
+                if (elastic) {
+                    part.coreVertices = MeltMesh.slice(this.coreVertices(data), bottom, top);
+                }
+                meshes.add(part);
+                bottom = top;
+            }
+            BANDED_MESHES.put(key, meshes);
+            return meshes;
         }
 
         private float[] coreVertices(MoldedPlasticData data) {

@@ -50,9 +50,12 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
      * <p>只有真正被请求到的颜色才会生成并上传对应行，避免首次见到新形状时付出十六倍的生成开销。</p>
      */
     public synchronized MoldedTextureRef textureRef(MoldedPlasticData data, boolean magnetized) {
+        return this.textureRef(data, magnetized, PlasticMeltColor.get(data.materialView()));
+    }
+
+    synchronized MoldedTextureRef textureRef(MoldedPlasticData data, boolean magnetized, DyeColor color) {
         String shapeHash = data.shapeHash();
         FluidStack melt = data.materialView();
-        DyeColor color = PlasticMeltColor.get(melt);
         PlasticMaterial resolved = PlasticMaterial.fromMeltOrNull(melt);
         PlasticMaterial material = resolved == null ? PlasticMaterial.UNIVERSAL : resolved;
         ResourceInputs currentResources = this.loadResources(material);

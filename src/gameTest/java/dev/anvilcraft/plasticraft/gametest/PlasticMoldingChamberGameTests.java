@@ -85,6 +85,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -394,20 +395,20 @@ public final class PlasticMoldingChamberGameTests {
         check(chamber.stagingFluidAmount() == 0, "未提交的熔体进入了成型舱暂存槽");
         IFluidHandler fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
         FluidStack melt = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 8000);
-        check(fluids.fill(melt, IFluidHandler.FluidAction.EXECUTE) == 7876,
-            "31 个剩余粘土球应占用 124 mB 暂存空间");
+        check(fluids.fill(melt, IFluidHandler.FluidAction.EXECUTE) == 8000,
+            "剩余粘土球占用了熔体容量");
         tick(chamber, 1);
-        check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 7626,
+        check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 7750,
             "melt pump did not transfer exactly 250 mB in one tick");
         check(fluids.fill(melt.copyWithAmount(250), IFluidHandler.FluidAction.EXECUTE) == 250,
             "released staging capacity could not be refilled");
-        check(chamber.stagingFluidAmount() == 7876 && chamber.batchFluidAmount() == 250,
+        check(chamber.stagingFluidAmount() == 8000 && chamber.batchFluidAmount() == 250,
             "staging and batch tanks did not retain independent capacities");
 
         FluidStack redMelt = melt.copyWithAmount(1000);
         PlasticMeltColor.set(redMelt, DyeColor.RED);
-        check(fluids.fill(redMelt, IFluidHandler.FluidAction.EXECUTE) == 0,
-            "staging tank mixed a different batch colour");
+        check(fluids.fill(redMelt, IFluidHandler.FluidAction.EXECUTE) == 1000,
+            "暂存槽拒绝同一塑料的另一种颜色");
         MoldingProcessSnapshot snapshot = chamber.beginProcessing().orElseThrow(
             () -> new PlasticraftTestFailure("process-ready chamber refused a snapshot")
         );
@@ -498,21 +499,20 @@ public final class PlasticMoldingChamberGameTests {
             "batch return setup did not pump 250 mB");
         check(chamber.unlock().accepted(), "batch melt did not return to available staging space");
         check(chamber.batchFluidAmount() == 0 && chamber.stagingFluidAmount() == 7400
-            && chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getCount() == 150,
-            "解锁应先退回全部熔体，再将 49 个成模粘土球放入剩余空间");
+            && chamber.inventory().getItem(PlasticMoldingChamberBlockEntity.CLAY_SLOT).getCount() == 202,
+            "退回熔体时丢失了成模粘土");
         var region = PlasticMoldingChamberStructure.regionBounds(chamber.getBlockPos(), Direction.NORTH);
-        var overflow = helper.getLevel().getEntitiesOfClass(ItemEntity.class, region, item -> item.getItem().is(Items.CLAY_BALL));
-        check(overflow.stream().mapToInt(item -> item.getItem().getCount()).sum() == 52, "解锁未将多余的 52 个粘土球掉落在成型区");
-        overflow.forEach(ItemEntity::discard);
+        check(helper.getLevel().getEntitiesOfClass(ItemEntity.class, region, item -> item.getItem().is(Items.CLAY_BALL)).isEmpty(),
+            "退回熔体时不应挤出粘土");
 
         check(chamber.requestLock().accepted(), "second batch return cycle did not lock");
         tick(chamber, PlasticMoldingChamberBlockEntity.MOLD_FILL_TICKS + 1);
-        check(fluids.fill(melt.copyWithAmount(600), IFluidHandler.FluidAction.EXECUTE) == 600,
+        check(fluids.fill(melt.copyWithAmount(8850), IFluidHandler.FluidAction.EXECUTE) == 8850,
             "第二次注模释放的暂存空间未接受补料");
         PlasticMoldingChamberBlockEntity.MachineOutcome rejected = chamber.unlock();
         check(!rejected.accepted() && rejected.reason().equals("drain_batch_first"),
             "unlock accepted a batch that could not fully return to staging");
-        check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 7750,
+        check(chamber.batchFluidAmount() == 250 && chamber.stagingFluidAmount() == 16000,
             "rejected unlock partially moved or discarded batch melt");
         helper.succeed();
     }
@@ -562,7 +562,7 @@ public final class PlasticMoldingChamberGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "9x7x9", floor = true)
-    @TestHolder(description = "Maximum model stores 8 B staging plus 27.648 B batch without bypassing pump rate")
+    @TestHolder(description = "最大模型可以连续补料，暂存槽与铸造批次各自计量")
     static void maximumIndependentFluidCapacity(ExtendedGameTestHelper helper) {
         PlasticMoldingChamberBlockEntity chamber = placeChamber(helper, new BlockPos(4, 2, 2));
         check(chamber.replaceEditableModel(cubeModel(48.0D), chamber.revision()).accepted(),
@@ -586,8 +586,8 @@ public final class PlasticMoldingChamberGameTests {
             previousBatch = chamber.batchFluidAmount();
             fluids.fill(melt, IFluidHandler.FluidAction.EXECUTE);
         }
-        check(chamber.batchFluidAmount() == 27648 && chamber.stagingFluidAmount() == 8000,
-            "maximum model did not retain 35648 mB across independent tanks");
+        check(chamber.batchFluidAmount() == 27648 && chamber.stagingFluidAmount() == 16000,
+            "最大模型泵满后暂存槽未能继续接收熔体");
         helper.succeed();
     }
 
@@ -670,8 +670,8 @@ public final class PlasticMoldingChamberGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "9x7x9", floor = true)
-    @TestHolder(description = "先存粘土或先存熔体时，手动和物流投料均遵守 8000 mB 共享容量")
-    static void clayAndMeltShareStagingCapacity(ExtendedGameTestHelper helper) {
+    @TestHolder(description = "手动和物流投料时，粘土槽和多色熔体槽可以独立装满")
+    static void clayAndMeltHaveIndependentCapacity(ExtendedGameTestHelper helper) {
         var chamber = placeChamber(helper, new BlockPos(4, 2, 2));
         var clay = ItemResource.of(Items.CLAY_BALL);
         var melt = FluidResource.of(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get());
@@ -679,13 +679,13 @@ public final class PlasticMoldingChamberGameTests {
         var items = chamber.clayItemHandler();
         try (var tx = Transaction.openRoot()) {
             check(items.insert(0, clay, 251, tx) == 250, "水平物流超出粘土数量上限");
-            check(fluids.getCapacityAsLong(0, melt) == 7000 && fluids.insert(0, melt, 8000, tx) == 7000,
-                "250 个粘土球未为熔体保留恰好 7000 mB 空间");
+            check(fluids.getCapacityAsLong(0, melt) == 16000 && fluids.insert(0, melt, 16001, tx) == 16000,
+                "粘土槽装满后熔体槽未保留完整的 16 B 容量");
         }
         try (var tx = Transaction.openRoot()) {
-            check(fluids.insert(0, melt, 7600, tx) == 7600, "回滚后暂存罐未恢复完整容量");
+            check(fluids.insert(0, melt, 16000, tx) == 16000, "回滚后暂存罐未恢复完整容量");
             try (var nested = Transaction.open(tx)) {
-                check(items.insert(0, clay, 101, nested) == 100, "7600 mB 熔体未将水平物流限制为 100 个粘土球");
+                check(items.insert(0, clay, 251, nested) == 250, "装满熔体后粘土槽的物流上限发生了变化");
             }
             tx.commit();
         }
@@ -693,8 +693,62 @@ public final class PlasticMoldingChamberGameTests {
         player.setPos(chamber.getBlockPos().getCenter());
         chamber.openMenu(player);
         var slot = player.containerMenu.getSlot(PlasticMoldingChamberBlockEntity.CLAY_SLOT);
-        check(slot.getMaxStackSize() == 100 && slot.safeInsert(new ItemStack(Items.CLAY_BALL, 101)).getCount() == 1
-            && slot.getItem().getCount() == 100, "菜单投料超过熔体留下的 400 mB 空间");
+        check(slot.getMaxStackSize() == 250 && slot.safeInsert(new ItemStack(Items.CLAY_BALL, 251)).getCount() == 1
+            && slot.getItem().getCount() == 250, "菜单投料受熔体余量影响");
+        player.discard();
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x7x9", floor = true)
+    @TestHolder(description = "同材质熔体按颜色限量，抽空、保存和拆装后仍需确认才能解除限量")
+    static void meltLimitsSurviveEmptyingAndReplacement(ExtendedGameTestHelper helper) {
+        var relative = new BlockPos(4, 2, 2);
+        var chamber = placeChamber(helper, relative);
+        var level = helper.getLevel();
+        var pos = chamber.getBlockPos();
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(pos.getCenter());
+        chamber.openMenu(player);
+        var session = ((PlasticMoldingChamberMenu) player.containerMenu).sessionId();
+        var fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
+        var red = new FluidStack(PlasticMaterial.UNIVERSAL.melt(), 8000);
+        PlasticMeltColor.set(red, DyeColor.RED);
+        var blue = red.copy();
+        PlasticMeltColor.set(blue, DyeColor.BLUE);
+        var execute = IFluidHandler.FluidAction.EXECUTE;
+        var action = MoldingMachineAction.TOGGLE_MELT_LIMIT;
+        int color = DyeColor.RED.getId();
+        check(fluids.fill(red, execute) == 8000, "首层红色熔体未能注入");
+        check(fluids.fill(new FluidStack(PlasticMaterial.CLEAR.melt(), 1), execute) == 0, "暂存槽混入了另一种塑料");
+        check(chamber.applyMachineAction(player, session, chamber.revision(), action, color).accepted(), "空手锁定熔体失败");
+        check(fluids.fill(red, execute) == 0 && fluids.fill(blue, execute) == 8000 && fluids.fill(blue, execute) == 0,
+            "红色限量挤占了蓝色空间或突破了总容量");
+        check(fluids.drain(red, execute).getAmount() == 8000 && chamber.meltLimits().amount(DyeColor.RED) == 8000,
+            "抽空红色熔体后限量丢失");
+        check(fluids.drain(blue, execute).getAmount() == 8000 && fluids.fill(red.copyWithAmount(9000), execute) == 8000,
+            "抽空后补充的红色熔体超过了限量");
+        check(fluids.fill(blue.copyWithAmount(500), execute) == 500, "保存前补充第二层失败");
+        var registries = level.registryAccess();
+        var state = chamber.getBlockState();
+        var restored = new PlasticMoldingChamberBlockEntity(pos, state);
+        PlasticraftTestData.read(registries, chamber.saveWithoutMetadata(registries), restored::loadWithComponents);
+        check(restored.stagingLayers().equals(chamber.stagingLayers()) && restored.meltLimits().equals(chamber.meltLimits()),
+            "重新加载后各色熔体的数量、顺序或限量发生了变化");
+        player.closeContainer();
+        var drops = Block.getDrops(state, level, pos, chamber);
+        ItemStack drop = drops.stream().filter(stack -> stack.is(state.getBlock().asItem())).findFirst().orElseThrow();
+        check(level.destroyBlock(pos, false), "拆除成型舱失败");
+        var replaced = placeChamber(helper, relative);
+        state.getBlock().setPlacedBy(level, pos, state, player, drop);
+        replaced.openMenu(player);
+        session = ((PlasticMoldingChamberMenu) player.containerMenu).sessionId();
+        check(replaced.meltLimits().amount(DyeColor.RED) == 8000, "成型舱掉落物未携带限量");
+        var prompt = replaced.applyMachineAction(player, session, replaced.revision(), action, color);
+        check(prompt.reason().equals("confirm_melt_unlock") && replaced.meltLimits().amount(DyeColor.RED) == 8000,
+            "首次点击已锁定颜色时未要求再次确认");
+        check(replaced.applyMachineAction(player, session, replaced.revision(), action, color).accepted()
+            && replaced.meltLimits().isEmpty(), "再次点击原色未解除限量");
         player.discard();
         helper.succeed();
     }
@@ -810,6 +864,13 @@ public final class PlasticMoldingChamberGameTests {
                 && chamber.stagingFluidAmount() == 0
                 && chamber.machineState() == PlasticMoldingMachineState.PROCESS_READY,
             "printing component did not receive the complete model batch");
+        var port = PlasticraftTestData.fluids(chamber.fluidHandler());
+        var extracted = port.drain(17, IFluidHandler.FluidAction.EXECUTE);
+        check(extracted.getAmount() == 17 && port.fill(extracted, IFluidHandler.FluidAction.EXECUTE) == 17,
+            "打印就绪时未能抽取并补回熔体");
+        tick(chamber, 2);
+        check(chamber.batchFluidAmount() == chamber.batchFluidCapacity() && chamber.stagingFluidAmount() == 0,
+            "打印就绪后被抽取的熔体未自动补齐");
         tick(chamber, 1);
         check(chamber.batchFluidAmount() == chamber.batchFluidCapacity()
                 && chamber.machineState() == PlasticMoldingMachineState.PROCESSING

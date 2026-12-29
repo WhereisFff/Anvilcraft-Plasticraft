@@ -146,19 +146,12 @@ public final class PlasticMoldingChamberRenderer extends PlasticBlockEntityRende
         MultiBufferSource bufferSource,
         int packedLight
     ) {
-        FluidStack fluid = chamber.stagingFluid();
-        if (fluid.isEmpty()) return;
-        float fill = Mth.clamp(
-            (float) fluid.getAmount() / PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY,
-            0.0F,
-            1.0F
-        );
-        float fluidTop = Mth.lerp(fill, TANK_MIN_Y, TANK_MAX_Y);
+        var layers = chamber.stagingLayers();
+        if (layers.isEmpty()) {
+            return;
+        }
         Direction facing = chamber.getBlockState().getValue(PlasticMoldingChamberBlock.FACING);
         float blockRotation = (facing.toYRot() + 180.0F) % 360.0F;
-        var model = FluidRenderOpacity.model(fluid);
-        RenderType layer = FluidRenderOpacity.renderType(fluid);
-        var tint = model.fluidTintSource();
 
         poseStack.pushPose();
         poseStack.translate(0.5F, 0.0F, 0.5F);
@@ -167,22 +160,34 @@ public final class PlasticMoldingChamberRenderer extends PlasticBlockEntityRende
         poseStack.translate(TANK_ORIGIN_X, TANK_ORIGIN_Y, TANK_ORIGIN_Z);
         poseStack.mulPose(Axis.YP.rotationDegrees(45.0F));
         poseStack.translate(-TANK_ORIGIN_X, -TANK_ORIGIN_Y, -TANK_ORIGIN_Z);
-        FluidRenderHelper.INSTANCE.renderFluidBox(
-            model.stillMaterial().sprite(),
-            FluidResource.of(fluid),
-            TANK_MIN_X,
-            TANK_MIN_Y,
-            TANK_MIN_Z,
-            TANK_MAX_X,
-            fluidTop,
-            TANK_MAX_Z,
-            tint == null ? -1 : tint.colorAsStack(fluid),
-            FluidRenderOpacity.vertices(bufferSource, layer),
-            poseStack.last(),
-            packedLight,
-            true,
-            false
-        );
+        float fluidBottom = TANK_MIN_Y;
+        int amount = 0;
+        for (int i = 0; i < layers.size(); i++) {
+            FluidStack fluid = layers.get(i);
+            amount += fluid.getAmount();
+            float fill = (float) amount / PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY;
+            float fluidTop = Mth.lerp(fill, TANK_MIN_Y, TANK_MAX_Y);
+            var model = FluidRenderOpacity.model(fluid);
+            RenderType layer = FluidRenderOpacity.renderType(fluid);
+            var tint = model.fluidTintSource();
+            FluidRenderHelper.INSTANCE.renderFluidBox(
+                model.stillMaterial().sprite(),
+                FluidResource.of(fluid),
+                TANK_MIN_X,
+                fluidBottom,
+                TANK_MIN_Z,
+                TANK_MAX_X,
+                fluidTop,
+                TANK_MAX_Z,
+                tint == null ? -1 : tint.colorAsStack(fluid),
+                FluidRenderOpacity.vertices(bufferSource, layer),
+                poseStack.last(),
+                packedLight,
+                true,
+                false
+            );
+            fluidBottom = fluidTop;
+        }
         poseStack.popPose();
     }
 

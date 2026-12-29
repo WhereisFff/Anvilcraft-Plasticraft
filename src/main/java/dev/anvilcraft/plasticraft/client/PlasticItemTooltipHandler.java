@@ -141,7 +141,9 @@ public final class PlasticItemTooltipHandler {
                 .orElse(true)) {
                 dynamicTooltip.add(Component.translatable(
                     "tooltip.anvilcraftplasticraft.color",
-                    Component.translatable("color.minecraft." + PlasticMeltColor.get(stack).getName())
+                    MoldedPlasticData.get(stack).filter(data -> data.finish().mixed()).isPresent()
+                        ? Component.translatable("color.anvilcraftplasticraft.mixed")
+                        : Component.translatable("color.minecraft." + PlasticMeltColor.get(stack).getName())
                 ).withStyle(ChatFormatting.GRAY));
             }
         }

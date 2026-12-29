@@ -123,7 +123,7 @@ public final class PlasticMoldingAnvilProcessor {
             chamber.revision(),
             chamber.model(),
             chamber.bakedModel(),
-            chamber.batchFluid(),
+            chamber.batchLayers(),
             chamber.moldedClayBalls(),
             chamber.cycleMode(),
             chamber.cycleFormingMode(),
@@ -274,7 +274,7 @@ public final class PlasticMoldingAnvilProcessor {
             ? snapshot.bakedModel().analysis().minimumMeltMillibuckets()
             : PlasticMoldingChamberBlockEntity.MINIMUM_PROCESS_MELT;
         if (!snapshot.creativeOverride()
-            && snapshot.batchFluid().getAmount() < requiredMelt) {
+            && snapshot.batchLayers().amount() < requiredMelt) {
             throw new IllegalArgumentException("Molding snapshot is not processable");
         }
         AABB bounds = PlasticMoldingChamberStructure.regionBounds(match.controller, match.front);
@@ -286,7 +286,7 @@ public final class PlasticMoldingAnvilProcessor {
         ).isEmpty()) {
             throw new IllegalArgumentException("Molding output region is occupied");
         }
-        FluidStack material = snapshot.batchFluid();
+        FluidStack material = snapshot.batchLayers().get(0);
         if (material.isEmpty()) material = match.chamber.stagingFluid();
         if (material.isEmpty()) material = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 1);
         PlasticMaterial plasticMaterial = PlasticMaterial.fromMelt(material)
@@ -295,9 +295,10 @@ public final class PlasticMoldingAnvilProcessor {
             snapshot.model(),
             snapshot.bakedModel(),
             material,
-            snapshot.batchFluid().getAmount(),
+            snapshot.batchLayers().amount(),
             snapshot.typeOverride(),
-            snapshot.creativeOverride()
+            snapshot.creativeOverride(),
+            snapshot.batchLayers()
         );
         ItemStack product = plasticMaterial.productStack(PlasticMeltColor.get(material));
         MoldedPlasticData.set(product, data);
@@ -388,7 +389,7 @@ public final class PlasticMoldingAnvilProcessor {
             && first.creativeOverride() == second.creativeOverride()
             && first.printingProgress() == second.printingProgress()
             && first.printingTotal() == second.printingTotal()
-            && FluidStack.matches(first.batchFluid(), second.batchFluid());
+            && first.batchLayers().equals(second.batchLayers());
     }
 
     private static void rollback(

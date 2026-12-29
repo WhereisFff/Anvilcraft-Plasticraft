@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.block;
 
 import com.mojang.serialization.MapCodec;
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.item.PlasticMoldingComponentItem;
@@ -34,8 +35,12 @@ import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.BlockHitResult;
 import org.jspecify.annotations.Nullable;
+
+import java.util.List;
 
 /** 塑料成型舱控制器，正面方向由水平 FACING 保存。 */
 public class PlasticMoldingChamberBlock extends BaseEntityBlock {
@@ -75,7 +80,26 @@ public class PlasticMoldingChamberBlock extends BaseEntityBlock {
         ItemStack stack
     ) {
         super.setPlacedBy(level, pos, state, placer, stack);
-        if (!level.isClientSide()) PlasticMoldingChamberStructure.repair(level, pos, state.getValue(FACING));
+        if (!level.isClientSide()) {
+            PlasticMoldingChamberStructure.repair(level, pos, state.getValue(FACING));
+            if (level.getBlockEntity(pos) instanceof PlasticMoldingChamberBlockEntity chamber) {
+                chamber.restoreMeltLimits(stack);
+            }
+        }
+    }
+
+    @Override
+    protected List<ItemStack> getDrops(BlockState state, LootParams.Builder params) {
+        List<ItemStack> drops = super.getDrops(state, params);
+        if (params.getOptionalParameter(LootContextParams.BLOCK_ENTITY) instanceof PlasticMoldingChamberBlockEntity chamber
+            && !chamber.meltLimits().isEmpty()) {
+            for (ItemStack drop : drops) {
+                if (drop.is(this.asItem())) {
+                    drop.set(PlasticraftDataComponents.MELT_LIMITS.get(), chamber.meltLimits());
+                }
+            }
+        }
+        return drops;
     }
 
     @Override
