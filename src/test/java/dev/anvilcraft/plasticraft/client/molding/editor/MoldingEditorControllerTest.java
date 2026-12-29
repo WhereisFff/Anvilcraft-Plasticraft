@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.client.molding.editor;
 
+import dev.anvilcraft.plasticraft.client.gui.MoldingOutliner;
 import dev.anvilcraft.plasticraft.client.molding.scene.EditorDrawPhase;
 import dev.anvilcraft.plasticraft.client.molding.scene.EditorSceneMesh;
 import dev.anvilcraft.plasticraft.client.molding.scene.EditorVertex;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -27,6 +29,106 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MoldingEditorControllerTest {
+    @Test
+    void snappingReusesPreviewAndCommitsOnlyEditableDescendants() {
+        var parent = group(MoldingTransform.IDENTITY, Optional.empty());
+        var child = group(MoldingTransform.IDENTITY, Optional.of(parent.id()));
+        var locked = new MoldingGroup(UUID.randomUUID(), "Locked", Optional.of(parent.id()), MoldingTransform.IDENTITY, true, true);
+        var first = cube().withGroup(Optional.of(child.id()));
+        var fixed = cube().withGroup(Optional.of(locked.id()));
+        var last = cube().withGroup(Optional.of(parent.id()));
+        var model = EditableMoldingModel.empty().withGroups(List.of(locked, child, parent)).withElements(List.of(first, fixed, last));
+        List<MoldingCommand> commands = new ArrayList<>();
+        var editor = new MoldingEditorController(model, 1, true, (revision, command) -> commands.add(command));
+        editor.select(parent.id(), false);
+        double start = editor.numericValue(MoldingNumericProperty.POSITION, MoldingAxis.X).orElseThrow();
+        assertTrue(editor.beginDrag(MoldingAxis.X));
+        assertTrue(editor.isDragging());
+        assertTrue(editor.updateDrag(0.3, 1));
+        assertSame(model, editor.model());
+        assertTrue(editor.updateDrag(2.2, 1));
+        var preview = editor.model();
+        assertSame(fixed, preview.elements().get(1));
+        assertEquals(start + 2, editor.numericValue(MoldingNumericProperty.POSITION, MoldingAxis.X).orElseThrow());
+        assertTrue(editor.updateDrag(1.9, 1));
+        assertSame(preview, editor.model());
+        assertFalse(editor.updateDrag(Double.NaN, 1));
+        assertTrue(editor.invalidPreview());
+        assertTrue(editor.updateDrag(2, 1));
+        assertFalse(editor.invalidPreview());
+        assertSame(preview, editor.model());
+        assertTrue(commands.isEmpty());
+        assertTrue(editor.finishDrag());
+        assertFalse(editor.isDragging());
+        assertEquals(1, commands.size());
+        assertEquals(preview, commands.getFirst().apply(model));
+        assertEquals(new MoldingVec3(2, 0, 0), editor.model().elements().getLast().transform().translation());
+    }
+
+    @Test
+    void scaleDragUsesEachParentScaleAndRejectsOversizedPreviews() {
+        var parent = group(new MoldingTransform(MoldingVec3.ZERO, MoldingVec3.ZERO, new MoldingVec3(2, 1, 1), MoldingVec3.ZERO),
+            Optional.empty());
+        var first = cube().withGroup(Optional.of(parent.id()));
+        var second = cube();
+        var model = EditableMoldingModel.empty().withGroups(List.of(parent)).withElements(List.of(first, second));
+        List<MoldingCommand> commands = new ArrayList<>();
+        var editor = new MoldingEditorController(model, 1, true, (revision, command) -> commands.add(command));
+        editor.selectAll();
+        editor.setTool(MoldingTool.SCALE);
+        assertTrue(editor.beginDrag(MoldingAxis.X));
+        assertTrue(editor.updateDrag(1, 1));
+        assertEquals(first.to().x() + 1, editor.model().elements().getFirst().to().x());
+        assertEquals(second.to().x() + 2, editor.model().elements().getLast().to().x());
+        assertTrue(editor.numericValue(MoldingNumericProperty.SIZE, MoldingAxis.X).isEmpty());
+        assertFalse(editor.updateDrag(10000, 1));
+        assertTrue(editor.invalidPreview());
+        assertFalse(editor.finishDrag());
+        assertSame(model, editor.model());
+        assertTrue(commands.isEmpty());
+    }
+
+    @Test
+    void pickingRespectsRotatedBoundsThinFacesAndSnapshotChanges() {
+        var rotation = new MoldingTransform(MoldingVec3.ZERO, new MoldingVec3(0, 0, 45), MoldingVec3.ONE, MoldingVec3.ONE);
+        var parent = group(rotation, Optional.empty());
+        var cube = cube().withGroup(Optional.of(parent.id()));
+        var plane = MoldingElement.cube("Plane", new MoldingVec3(0, 0, -1), new MoldingVec3(2, 2, -1));
+        var model = EditableMoldingModel.empty().withGroups(List.of(parent)).withElements(List.of(cube, plane));
+        List<MoldingCommand> commands = new ArrayList<>();
+        var editor = new MoldingEditorController(model, 1, true, (revision, command) -> commands.add(command));
+        var front = new ViewportRay(new Vector3d(1, 1, -3), new Vector3d(0, 0, 1));
+        var back = new ViewportRay(new Vector3d(1, 1, 4), new Vector3d(0, 0, -1));
+        var edge = new ViewportRay(new Vector3d(0, 0, 4), new Vector3d(0, 0, -1));
+        assertEquals(plane.id(), editor.hitElement(front).orElseThrow().id());
+        assertEquals(cube.id(), editor.hitElement(back).orElseThrow().id());
+        assertEquals(plane.id(), editor.hitElement(edge).orElseThrow().id());
+        assertEquals(MoldingHitTester.hitElement(model, edge), editor.hitElement(edge));
+        var locked = new MoldingGroup(parent.id(), parent.name(), parent.parentId(), parent.transform(), true, true);
+        editor.syncAuthoritative(model.withGroups(List.of(locked)), 2, true);
+        assertEquals(plane.id(), editor.hitElement(back).orElseThrow().id());
+        editor.syncAuthoritative(model, 3, true);
+        assertEquals(cube.id(), editor.hitElement(back).orElseThrow().id());
+    }
+
+    @Test
+    void outlinerPreservesGroupOrderAndRevealsMatchingDescendants() {
+        var parent = new MoldingGroup(UUID.randomUUID(), "Parent", Optional.empty(), MoldingTransform.IDENTITY, false, true);
+        var child = group(MoldingTransform.IDENTITY, Optional.of(parent.id()));
+        var nested = cube().withGroup(Optional.of(child.id()));
+        var root = MoldingElement.cube("Root", MoldingVec3.ZERO, MoldingVec3.ONE);
+        var model = EditableMoldingModel.empty().withGroups(List.of(child, parent)).withElements(List.of(root, nested));
+        var collapsed = Set.of(parent.id());
+        var rows = MoldingOutliner.rows(model, collapsed, "");
+        assertEquals(List.of(parent.id(), root.id()), rows.stream().map(MoldingOutliner.Row::id).toList());
+        var match = MoldingOutliner.rows(model, collapsed, " cUbe ");
+        assertEquals(List.of(parent.id(), child.id(), nested.id()), match.stream().map(MoldingOutliner.Row::id).toList());
+        assertEquals(match, MoldingOutliner.rows(model, collapsed, "parent"));
+        assertEquals(2, match.getLast().depth());
+        assertTrue(match.getLast().locked());
+        assertFalse(match.getLast().visible());
+    }
+
     @Test
     void cutAndPasteInsideFullGroupHierarchy() {
         List<MoldingGroup> groups = new ArrayList<>();

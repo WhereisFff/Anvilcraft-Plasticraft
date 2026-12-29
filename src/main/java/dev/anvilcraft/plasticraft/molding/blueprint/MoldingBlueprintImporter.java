@@ -1,8 +1,15 @@
 package dev.anvilcraft.plasticraft.molding.blueprint;
 
+import com.google.common.base.Utf8;
+import com.google.common.io.ByteStreams;
+import com.google.common.io.CountingInputStream;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingCoordinateSystem;
@@ -11,7 +18,15 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingGroup;
 import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 
+import java.io.FilterReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -24,7 +39,13 @@ import java.util.UUID;
 /** 将规范 JSON、Minecraft Java 模型和 Blockbench cube 域转换为同一源模型。 */
 public final class MoldingBlueprintImporter {
     public static final int MAX_UPLOAD_NAME_LENGTH = 128;
+    static final int MAX_SOURCE_BYTES = 8 * 1024 * 1024;
     private static final double EPSILON = 1.0E-7D;
+    private static final Set<String> SOURCE_FIELDS = Set.of(
+        "name", "parent", "elements", "outliner", "locators",
+        "blueprint_format", "file_revision", "owner", "workspace", "type_suggestion",
+        "created_at", "updated_at", "bake_version", "model_hash", "model"
+    );
     private static final Set<String> NO_SHAPE_PARENTS = Set.of(
         "minecraft:block/block",
         "block/block"
@@ -45,12 +66,104 @@ public final class MoldingBlueprintImporter {
     private MoldingBlueprintImporter() {
     }
 
+    public static ImportPreview inspect(Path path) throws IOException, BlueprintException {
+        String filename = path.getFileName().toString();
+        validateUploadFilename(filename);
+        validateSourceSize(Files.size(path));
+        try (var stream = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS);
+             var input = new CountingInputStream(ByteStreams.limit(stream, MAX_SOURCE_BYTES + 1L))) {
+            JsonObject root = readSource(new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder()));
+            validateSourceSize(input.getCount());
+            return inspect(filename, root, input.getCount());
+        }
+    }
+
     public static ImportPreview inspect(String filename, String text) throws BlueprintException {
         validateUploadFilename(filename);
-        JsonObject root = MoldingBlueprintCodec.parseObject(text);
+        int bytes = Utf8.encodedLength(text);
+        validateSourceSize(bytes);
+        return inspect(filename, readSource(new StringReader(text)), bytes);
+    }
+
+    private static void validateSourceSize(long bytes) throws BlueprintException {
+        if (bytes > MAX_SOURCE_BYTES) {
+            throw new BlueprintException("file_too_large", "Model source exceeds 8 MiB");
+        }
+    }
+
+    private static JsonObject readSource(Reader source) throws BlueprintException {
+        JsonObject root = new JsonObject();
+        try (var reader = new JsonReader(new SourceReader(source))) {
+            reader.beginObject();
+            while (reader.hasNext()) {
+                String name = reader.nextName();
+                // meta 只用于识别格式。元素和分组内的完整数据仍用于生成稳定标识。
+                if (name.equals("meta")) {
+                    reader.skipValue();
+                    root.addProperty(name, true);
+                } else if (!SOURCE_FIELDS.contains(name)) {
+                    reader.skipValue();
+                } else if (name.equals("elements") && reader.peek() == JsonToken.BEGIN_ARRAY) {
+                    JsonArray elements = new JsonArray();
+                    reader.beginArray();
+                    while (reader.hasNext()) {
+                        if (elements.size() >= EditableMoldingModel.MAX_ELEMENTS) {
+                            throw new BlueprintException(
+                                "too_many_elements",
+                                "Model exceeds " + EditableMoldingModel.MAX_ELEMENTS + " elements"
+                            );
+                        }
+                        elements.add(JsonParser.parseReader(reader));
+                    }
+                    reader.endArray();
+                    root.add(name, elements);
+                } else {
+                    root.add(name, JsonParser.parseReader(reader));
+                }
+            }
+            reader.endObject();
+            if (reader.peek() != JsonToken.END_DOCUMENT) {
+                throw new BlueprintException("invalid_json", "Unexpected data after model");
+            }
+            return root;
+        } catch (IOException | JsonParseException | IllegalStateException exception) {
+            if (exception.getCause() instanceof BlueprintException failure) {
+                throw failure;
+            }
+            throw new BlueprintException("invalid_json", exception.getMessage(), exception);
+        }
+    }
+
+    // JsonReader 跳过的对象也必须服从相同的嵌套深度限制。
+    private static final class SourceReader extends FilterReader {
+        private final MoldingBlueprintCodec.JsonStructure structure = new MoldingBlueprintCodec.JsonStructure();
+
+        private SourceReader(Reader source) {
+            super(source);
+        }
+
+        @Override
+        public int read(char[] buffer, int offset, int length) throws IOException {
+            int count = super.read(buffer, offset, length);
+            try {
+                if (count < 0) {
+                    this.structure.finish();
+                }
+                for (int index = offset; index < offset + count; index++) {
+                    this.structure.accept(buffer[index]);
+                }
+                return count;
+            } catch (BlueprintException exception) {
+                throw new JsonParseException(exception);
+            }
+        }
+    }
+
+    private static ImportPreview inspect(String filename, JsonObject root, long bytes) throws BlueprintException {
         EditableMoldingModel model;
         String sourceFormat;
         if (root.has("blueprint_format")) {
+            MoldingBlueprintCodec.validateSize(bytes);
             model = MoldingBlueprintCodec.decode(root).model();
             sourceFormat = "plasticraft";
         } else if (filename.toLowerCase(Locale.ROOT).endsWith(".bbmodel") || looksLikeBlockbench(root)) {
@@ -132,9 +245,6 @@ public final class MoldingBlueprintImporter {
 
         if (hasLocalElements) {
             JsonArray values = array(root, "elements");
-            if (values.size() > EditableMoldingModel.MAX_ELEMENTS) {
-                throw new BlueprintException("too_many_elements", "Minecraft model exceeds 256 elements");
-            }
             for (int index = 0; index < values.size(); index++) {
                 JsonObject value = object(values.get(index), "Minecraft element " + index);
                 MoldingVec3 from = importedVector(value, "from");
@@ -206,9 +316,6 @@ public final class MoldingBlueprintImporter {
         throws BlueprintException {
         rejectNonEmpty(root, "locators", "Blockbench locators");
         JsonArray values = array(root, "elements");
-        if (values.size() > EditableMoldingModel.MAX_ELEMENTS) {
-            throw new BlueprintException("too_many_elements", "Blockbench model exceeds 256 elements");
-        }
 
         List<MoldingElement> elements = new ArrayList<>();
         Map<String, Integer> rawElementIds = new HashMap<>();
@@ -278,20 +385,17 @@ public final class MoldingBlueprintImporter {
                 0
             );
         }
-        List<MoldingElement> grouped = new ArrayList<>(elements.size());
-        for (Map.Entry<String, Integer> entry : rawElementIds.entrySet()) {
-            MoldingElement element = elements.get(entry.getValue());
-            UUID groupId = elementGroups.get(entry.getKey());
-            grouped.add(groupId == null ? element : element.withGroup(Optional.of(groupId)));
+        for (var entry : elementGroups.entrySet()) {
+            int index = rawElementIds.get(entry.getKey());
+            elements.set(index, elements.get(index).withGroup(Optional.of(entry.getValue())));
         }
-        grouped.sort((first, second) -> Integer.compare(indexOf(elements, first.id()), indexOf(elements, second.id())));
-        return fitFullBlockbenchSpan(new EditableMoldingModel(
+        return new EditableMoldingModel(
             EditableMoldingModel.CURRENT_FORMAT_VERSION,
             modelName(filename, root),
             EditableMoldingModel.NORMAL_TYPE,
-            grouped,
+            elements,
             groups
-        ));
+        );
     }
 
     private static void parseOutliner(
@@ -320,7 +424,7 @@ public final class MoldingBlueprintImporter {
                 throw new BlueprintException("unsupported_element", "Unsupported object embedded in Blockbench outliner");
             }
             if (groups.size() >= EditableMoldingModel.MAX_GROUPS) {
-                throw new BlueprintException("too_many_groups", "Blockbench model exceeds 128 groups");
+                throw new BlueprintException("too_many_groups", "Blockbench model exceeds " + EditableMoldingModel.MAX_GROUPS + " groups");
             }
             String rawId = optionalString(group, "uuid", "group-" + groups.size());
             UUID id = parseOrDeriveUuid(rawId, "blockbench-group", groups.size(), group);
@@ -355,24 +459,6 @@ public final class MoldingBlueprintImporter {
         return MoldingCoordinateSystem.toModel(vector(object, key));
     }
 
-    private static EditableMoldingModel fitFullBlockbenchSpan(EditableMoldingModel model) {
-        MoldingVec3 minimum = null;
-        MoldingVec3 maximum = null;
-        for (MoldingElement element : model.elements()) {
-            for (MoldingVec3 vertex : MoldingModelBaker.transformedVertices(model, element)) {
-                minimum = minimum == null ? vertex : minimum.min(vertex);
-                maximum = maximum == null ? vertex : maximum.max(vertex);
-            }
-        }
-        if (minimum == null || maximum == null) return model;
-        MoldingVec3 offset = new MoldingVec3(
-            fullSpanOffset(minimum.x(), maximum.x()),
-            fullSpanOffset(minimum.y(), maximum.y()),
-            fullSpanOffset(minimum.z(), maximum.z())
-        );
-        return offset.equals(MoldingVec3.ZERO) ? model : translate(model, offset);
-    }
-
     private static double fullSpanOffset(double minimum, double maximum) {
         if (Math.abs(maximum - minimum - 48.0D) > EPSILON) return 0.0D;
         return minimum < -EPSILON || maximum > 48.0D + EPSILON ? -minimum : 0.0D;
@@ -382,14 +468,27 @@ public final class MoldingBlueprintImporter {
         throws BlueprintException {
         MoldingVec3 minimum = null;
         MoldingVec3 maximum = null;
+        var groups = model.groupMap();
         for (MoldingElement element : model.elements()) {
-            for (MoldingVec3 vertex : MoldingModelBaker.transformedVertices(model, element)) {
+            for (MoldingVec3 vertex : MoldingModelBaker.transformedVertices(groups, element)) {
                 minimum = minimum == null ? vertex : minimum.min(vertex);
                 maximum = maximum == null ? vertex : maximum.max(vertex);
             }
         }
         if (minimum == null || maximum == null) {
             throw new BlueprintException("empty_import", "Imported model contains no geometry");
+        }
+        if (sourceFormat.equals("blockbench")) {
+            var offset = new MoldingVec3(
+                fullSpanOffset(minimum.x(), maximum.x()),
+                fullSpanOffset(minimum.y(), maximum.y()),
+                fullSpanOffset(minimum.z(), maximum.z())
+            );
+            if (!offset.equals(MoldingVec3.ZERO)) {
+                model = translate(model, offset);
+                minimum = minimum.add(offset);
+                maximum = maximum.add(offset);
+            }
         }
         MoldingVec3 span = maximum.subtract(minimum);
         boolean fitsChamber = span.x() <= 48.0D + EPSILON
@@ -462,13 +561,6 @@ public final class MoldingBlueprintImporter {
         if (!empty) throw new BlueprintException("unsupported_element", description + " are not supported");
     }
 
-    private static int indexOf(List<MoldingElement> elements, UUID id) {
-        for (int index = 0; index < elements.size(); index++) {
-            if (elements.get(index).id().equals(id)) return index;
-        }
-        return Integer.MAX_VALUE;
-    }
-
     private static UUID parseOrDeriveUuid(String raw, String namespace, int index, JsonObject value) {
         try {
             return UUID.fromString(raw);
@@ -491,9 +583,18 @@ public final class MoldingBlueprintImporter {
     private static String cleanName(String value) throws BlueprintException {
         String cleaned = value.strip();
         if (cleaned.isEmpty()) throw new BlueprintException("invalid_name", "Imported model name is empty");
-        return cleaned.length() <= MoldingElement.MAX_NAME_LENGTH
-            ? cleaned
-            : cleaned.substring(0, MoldingElement.MAX_NAME_LENGTH);
+        return truncateName(cleaned);
+    }
+
+    static String truncateName(String value) {
+        int end = MoldingElement.MAX_NAME_LENGTH;
+        if (value.length() <= end) {
+            return value;
+        }
+        if (Character.isHighSurrogate(value.charAt(end - 1))) {
+            end--;
+        }
+        return value.substring(0, end);
     }
 
     private static JsonArray array(JsonObject object, String key) throws BlueprintException {

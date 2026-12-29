@@ -25,6 +25,7 @@ public record MoldingBlueprintUploadPacket(
     List<EditableMoldingModel> models
 ) implements IServerboundPacket {
     public static final int BATCH_SIZE = 8;
+    public static final int MAX_MODELS_BYTES = 512 * 1024;
     public static final Type<MoldingBlueprintUploadPacket> TYPE = IPacket.type(
         AnvilcraftPlasticraft.of("molding_blueprint_upload")
     );
@@ -33,8 +34,10 @@ public record MoldingBlueprintUploadPacket(
             buffer.writeBlockPos(packet.chamberPos);
             buffer.writeUUID(packet.sessionId);
             buffer.writeVarInt(packet.models.size());
+            int start = buffer.writerIndex();
             for (var model : packet.models) {
                 MoldingModelStreams.writeModel(buffer, model);
+                checkSize(buffer.writerIndex() - start);
             }
         },
         buffer -> {
@@ -44,9 +47,11 @@ public record MoldingBlueprintUploadPacket(
             if (count <= 0 || count > BATCH_SIZE) {
                 throw new IllegalArgumentException("Invalid model upload count");
             }
+            int start = buffer.readerIndex();
             var models = new ArrayList<EditableMoldingModel>(count);
             for (int index = 0; index < count; index++) {
                 models.add(MoldingModelStreams.readModel(buffer));
+                checkSize(buffer.readerIndex() - start);
             }
             return new MoldingBlueprintUploadPacket(pos, session, models);
         }
@@ -56,6 +61,12 @@ public record MoldingBlueprintUploadPacket(
         models = List.copyOf(models);
         if (models.isEmpty() || models.size() > BATCH_SIZE) {
             throw new IllegalArgumentException("Invalid model upload count");
+        }
+    }
+
+    private static void checkSize(int bytes) {
+        if (bytes > MAX_MODELS_BYTES) {
+            throw new IllegalArgumentException("Molding upload exceeds the encoded model size limit");
         }
     }
 

@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.molding.blueprint;
 
+import com.google.common.base.Utf8;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -10,24 +11,35 @@ import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /** 规范蓝图 JSON 的稳定字段顺序与输入边界。 */
 public final class MoldingBlueprintCodec {
     public static final int MAX_TEXT_BYTES = 1024 * 1024;
     public static final int MAX_JSON_DEPTH = 64;
+    static final int MAX_JSON_ENTRIES = 256 * 1024;
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create();
 
     private MoldingBlueprintCodec() {
     }
 
     public static String encode(MoldingBlueprint blueprint) {
-        return format(encodeObject(blueprint));
+        try {
+            return format(encodeObject(blueprint));
+        } catch (BlueprintException exception) {
+            throw new IllegalArgumentException(exception.getMessage(), exception);
+        }
     }
 
-    static String format(JsonObject root) {
-        return GSON.toJson(root) + "\n";
+    static String format(JsonObject root) throws BlueprintException {
+        String text = GSON.toJson(root) + "\n";
+        if (Utf8.encodedLength(text) <= MAX_TEXT_BYTES) {
+            return text;
+        }
+        // 缩进也占用共享文件和导出包的字节配额，超出时保留全部模型字段并去掉缩进。
+        String compact = root + "\n";
+        validateSize(Utf8.encodedLength(compact));
+        return compact;
     }
 
     static JsonObject encodeObject(MoldingBlueprint blueprint) {
@@ -131,32 +143,65 @@ public final class MoldingBlueprintCodec {
     }
 
     public static void validateText(String text) throws BlueprintException {
-        if (text.getBytes(StandardCharsets.UTF_8).length > MAX_TEXT_BYTES) {
+        validateSize(Utf8.encodedLength(text));
+        var structure = new JsonStructure();
+        for (int index = 0; index < text.length(); index++) {
+            structure.accept(text.charAt(index));
+        }
+        structure.finish();
+    }
+
+    static void validateSize(long bytes) throws BlueprintException {
+        if (bytes > MAX_TEXT_BYTES) {
             throw new BlueprintException("file_too_large", "Blueprint text exceeds 1 MiB");
         }
-        int depth = 0;
-        boolean quoted = false;
-        boolean escaped = false;
-        for (int index = 0; index < text.length(); index++) {
-            char character = text.charAt(index);
-            if (quoted) {
-                if (escaped) escaped = false;
-                else if (character == '\\') escaped = true;
-                else if (character == '"') quoted = false;
-                continue;
-            }
-            if (character == '"') quoted = true;
-            else if (character == '{' || character == '[') {
-                if (++depth > MAX_JSON_DEPTH) {
+    }
+
+    static final class JsonStructure {
+        private int depth;
+        private int entries;
+        private boolean quoted;
+        private boolean escaped;
+
+        void accept(char character) throws BlueprintException {
+            if (this.quoted) {
+                if (this.escaped) {
+                    this.escaped = false;
+                } else if (character == '\\') {
+                    this.escaped = true;
+                } else if (character == '"') {
+                    this.quoted = false;
+                }
+            } else if (character == '"') {
+                this.quoted = true;
+            } else if (character == ',') {
+                this.countEntry();
+            } else if (character == '{' || character == '[') {
+                // 每个容器的起始符计入首项，后续条目由逗号计数，空容器也占一项。
+                this.countEntry();
+                if (++this.depth > MAX_JSON_DEPTH) {
                     throw new BlueprintException("json_too_deep", "Blueprint JSON exceeds depth 64");
                 }
             } else if (character == '}' || character == ']') {
-                if (--depth < 0) throw new BlueprintException("invalid_json", "Unbalanced JSON delimiters");
+                if (--this.depth < 0) {
+                    throw new BlueprintException("invalid_json", "Unbalanced JSON delimiters");
+                }
             } else if (character == 0) {
                 throw new BlueprintException("invalid_json", "Blueprint JSON contains a NUL character");
             }
         }
-        if (quoted || depth != 0) throw new BlueprintException("invalid_json", "Incomplete JSON text");
+
+        private void countEntry() throws BlueprintException {
+            if (++this.entries > MAX_JSON_ENTRIES) {
+                throw new BlueprintException("json_too_large", "Model JSON exceeds the entry limit");
+            }
+        }
+
+        void finish() throws BlueprintException {
+            if (this.quoted || this.depth != 0) {
+                throw new BlueprintException("invalid_json", "Incomplete JSON text");
+            }
+        }
     }
 
     private static JsonElement number(JsonObject object, String key) {

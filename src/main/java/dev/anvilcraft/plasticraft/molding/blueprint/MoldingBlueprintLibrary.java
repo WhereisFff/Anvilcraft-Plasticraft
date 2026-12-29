@@ -260,10 +260,7 @@ public final class MoldingBlueprintLibrary {
     }
 
     public static String fileIdFromDisplayName(String name) {
-        String stem = stripJsonSuffix(name == null ? "" : name.strip());
-        if (stem.length() > 64) {
-            stem = truncateWithoutSplittingCodePoint(stem, 64);
-        }
+        String stem = MoldingBlueprintImporter.truncateName(stripJsonSuffix(name == null ? "" : name.strip()));
         String candidate = stem + ".json";
         if (isSafeFileId(candidate)) return candidate;
         return safeStem(stem) + ".json";
@@ -409,12 +406,6 @@ public final class MoldingBlueprintLibrary {
         return type == Character.NON_SPACING_MARK
             || type == Character.COMBINING_SPACING_MARK
             || type == Character.ENCLOSING_MARK;
-    }
-
-    private static String truncateWithoutSplittingCodePoint(String value, int maxLength) {
-        int end = maxLength;
-        if (Character.isHighSurrogate(value.charAt(end - 1))) end--;
-        return value.substring(0, end);
     }
 
     private static StoredBlueprint readPath(Path path) throws BlueprintException {
@@ -631,7 +622,7 @@ public final class MoldingBlueprintLibrary {
             return token.getMostSignificantBits() & Long.MAX_VALUE;
         }
 
-        private String encode() {
+        private String encode() throws BlueprintException {
             JsonObject root = MoldingBlueprintCodec.encodeObject(this.blueprint);
             root.addProperty("document_id", this.documentId.toString());
             return MoldingBlueprintCodec.format(root);

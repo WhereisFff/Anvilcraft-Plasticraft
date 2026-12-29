@@ -34,6 +34,7 @@ public final class MoldingModelBaker {
     private static final int MAX_BARRIER_FACES = 1024 * 1024;
     private static final int MAX_BAKED_QUADS = 128 * 1024;
     private static final int MANUFACTURED_CACHE_LIMIT = 256;
+    private static final long MAX_MANUFACTURED_CACHE_BYTES = 64L * 1024 * 1024;
     private static final double EPSILON = 1.0E-7D;
     private static final double VOLUME_EPSILON = 1.0E-10D;
     private static final int[][] CUBE_FACES = {
@@ -45,9 +46,10 @@ public final class MoldingModelBaker {
     private static final Map<EditableMoldingModel, ModelKey> MODEL_KEYS = new IdentityHashMap<>();
     private static final Deque<EditableMoldingModel> BAKED_IDENTITY_ORDER = new ArrayDeque<>();
     private static final Map<ModelKey, BakedMoldingModel> BAKED_CACHE = new LinkedHashMap<>(BAKED_CACHE_LIMIT, 0.75f, true);
-    private static final Map<ManufacturedKey, ManufacturedMoldingGeometry> MANUFACTURED_CACHE =
-        boundedCache(MANUFACTURED_CACHE_LIMIT);
+    private static final LinkedHashMap<ManufacturedKey, ManufacturedMoldingGeometry> MANUFACTURED_CACHE =
+        new LinkedHashMap<>(MANUFACTURED_CACHE_LIMIT, 0.75f, true);
     private static long bakedCacheBytes;
+    private static long manufacturedCacheBytes;
 
     private MoldingModelBaker() {
     }
@@ -97,7 +99,7 @@ public final class MoldingModelBaker {
 
     private static BakedMoldingModel bakeUncached(EditableMoldingModel model, String modelHash) {
         Map<UUID, MoldingGroup> groups = model.groupMap();
-        BakeSpace space = spaceFor(model);
+        BakeSpace space = spaceFor(model, groups);
         MoldingVolumeMask volume = new MoldingVolumeMask(space.sizeX(), space.sizeY(), space.sizeZ());
         Set<MoldingBarrierFace> barriers = new HashSet<>();
         List<MoldingQuad> zeroThicknessQuads = new ArrayList<>();
@@ -117,6 +119,9 @@ public final class MoldingModelBaker {
         }
 
         List<MoldingQuad> surface = createSurfaceMesh(volume);
+        if (surface.size() + zeroThicknessQuads.size() > MAX_BAKED_QUADS) {
+            throw new BakeLimitException("Molding mesh budget exceeded");
+        }
         surface.addAll(zeroThicknessQuads);
         CollisionResult collision = createCollisionShape(volume);
         MoldingFunctionalAnalysis functionalAnalysis = MoldingShellAnalyzer.analyze(volume, barriers)
@@ -310,7 +315,15 @@ public final class MoldingModelBaker {
         EditableMoldingModel model,
         MoldingElement element
     ) {
-        return transformedVertices(element, hierarchy(element, model.groupMap()));
+        return transformedVertices(model.groupMap(), element);
+    }
+
+    /** 遍历同一份模型时复用分组索引，避免为每个元素复制全部分组。 */
+    public static List<MoldingVec3> transformedVertices(
+        Map<UUID, MoldingGroup> groups,
+        MoldingElement element
+    ) {
+        return transformedVertices(element, hierarchy(element, groups));
     }
 
     public static MoldingVec3 transformedPoint(
@@ -318,7 +331,16 @@ public final class MoldingModelBaker {
         MoldingElement element,
         MoldingVec3 point
     ) {
-        return applyTransforms(point, element.transform(), hierarchy(element, model.groupMap()));
+        return transformedPoint(model.groupMap(), element, point);
+    }
+
+    /** 批量编辑时复用分组索引，把局部坐标转换到建模空间。 */
+    public static MoldingVec3 transformedPoint(
+        Map<UUID, MoldingGroup> groups,
+        MoldingElement element,
+        MoldingVec3 point
+    ) {
+        return applyTransforms(point, element.transform(), hierarchy(element, groups));
     }
 
     public static MoldingVec3 inverseTransformedPoint(
@@ -326,13 +348,22 @@ public final class MoldingModelBaker {
         MoldingElement element,
         MoldingVec3 point
     ) {
-        return inverseTransforms(point, element.transform(), hierarchy(element, model.groupMap()));
+        return inverseTransformedPoint(model.groupMap(), element, point);
+    }
+
+    /** 批量编辑时复用分组索引，把建模空间坐标转换到元素局部空间。 */
+    public static MoldingVec3 inverseTransformedPoint(
+        Map<UUID, MoldingGroup> groups,
+        MoldingElement element,
+        MoldingVec3 point
+    ) {
+        return inverseTransforms(point, element.transform(), hierarchy(element, groups));
     }
 
     /** 逐个生成减材候选，避免为每个元素同时保留一份完整工作区位图。 */
     static Stream<MoldingVolumeMask> negativeVolumeMasks(EditableMoldingModel model) {
         Map<UUID, MoldingGroup> groups = model.groupMap();
-        BakeSpace space = spaceFor(model);
+        BakeSpace space = spaceFor(model, groups);
         return model.elements().stream().mapMulti((element, output) -> {
             if (!element.hasVolume() || !element.visible()) {
                 return;
@@ -358,10 +389,11 @@ public final class MoldingModelBaker {
         if (vertices.size() < 5) {
             return false;
         }
-        MoldingVec3 xEdge = vertices.get(1).subtract(vertices.get(0));
-        MoldingVec3 yEdge = vertices.get(2).subtract(vertices.get(0));
-        MoldingVec3 zEdge = vertices.get(4).subtract(vertices.get(0));
-        return xEdge.cross(yEdge).dot(zEdge) < -EPSILON;
+        return hasNegativeOrientation(vertices.get(0), vertices.get(1), vertices.get(2), vertices.get(4));
+    }
+
+    private static boolean hasNegativeOrientation(MoldingVec3 origin, MoldingVec3 x, MoldingVec3 y, MoldingVec3 z) {
+        return x.subtract(origin).cross(y.subtract(origin)).dot(z.subtract(origin)) < -EPSILON;
     }
 
     /** 保留每个可见源 Cube 的连续表面，完整成型制品不得显示制造体素的拟合轮廓。 */
@@ -392,8 +424,19 @@ public final class MoldingModelBaker {
         ManufacturedMoldingGeometry manufactured = createManufacturedGeometryUncached(model, baked, formedProportion);
         synchronized (MANUFACTURED_CACHE) {
             ManufacturedMoldingGeometry cached = MANUFACTURED_CACHE.get(key);
-            if (cached != null) return cached;
-            MANUFACTURED_CACHE.put(key, manufactured);
+            if (cached != null) {
+                return cached;
+            }
+            long bytes = manufacturedBytes(key, manufactured);
+            if (bytes <= MAX_MANUFACTURED_CACHE_BYTES) {
+                while (MANUFACTURED_CACHE.size() >= MANUFACTURED_CACHE_LIMIT
+                    || manufacturedCacheBytes + bytes > MAX_MANUFACTURED_CACHE_BYTES) {
+                    var eldest = MANUFACTURED_CACHE.pollFirstEntry();
+                    manufacturedCacheBytes -= manufacturedBytes(eldest.getKey(), eldest.getValue());
+                }
+                MANUFACTURED_CACHE.put(key, manufactured);
+                manufacturedCacheBytes += bytes;
+            }
         }
         return manufactured;
     }
@@ -727,8 +770,8 @@ public final class MoldingModelBaker {
         BakedMoldingModel baked,
         double formedProportion
     ) {
-        BakeSpace space = spaceFor(model);
         Map<UUID, MoldingGroup> groups = model.groupMap();
+        BakeSpace space = spaceFor(model, groups);
         List<ElementGeometry> elements = new ArrayList<>();
         double minimumY = Double.POSITIVE_INFINITY;
         for (MoldingElement element : model.elements()) {
@@ -773,13 +816,11 @@ public final class MoldingModelBaker {
         return new ManufacturedMoldingGeometry(surface, hulls);
     }
 
-    private static <K, V> Map<K, V> boundedCache(int maximumSize) {
-        return new LinkedHashMap<>(maximumSize, 0.75F, true) {
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
-                return this.size() > maximumSize;
-            }
-        };
+    private static long manufacturedBytes(ManufacturedKey key, ManufacturedMoldingGeometry geometry) {
+        // 缓存键持有源模型，欠料裁切后即使几何很小，也要计入被保留的元素和分组。
+        EditableMoldingModel model = key.model().model();
+        return 1024L + 512L * (model.elements().size() + model.groups().size())
+            + 320L * geometry.surfaceMesh().size() + 2048L * geometry.collisionHulls().size();
     }
 
     // 磁盘哈希会把坐标舍入到百万分之一，边界判定仍需比较模型原始坐标。
@@ -950,14 +991,18 @@ public final class MoldingModelBaker {
         MoldingElement element,
         Map<UUID, MoldingGroup> groups
     ) {
+        if (element.groupId().isEmpty()) {
+            return List.of();
+        }
         List<MoldingGroup> result = new ArrayList<>();
-        element.groupId().ifPresent(id -> {
-            MoldingGroup current = groups.get(id);
-            while (current != null) {
-                result.add(current);
-                current = current.parentId().map(groups::get).orElse(null);
+        MoldingGroup current = groups.get(element.groupId().orElseThrow());
+        while (current != null) {
+            if (result.size() >= groups.size()) {
+                throw new IllegalArgumentException("Cyclic molding group hierarchy");
             }
-        });
+            result.add(current);
+            current = current.parentId().map(groups::get).orElse(null);
+        }
         return result;
     }
 
@@ -1009,11 +1054,15 @@ public final class MoldingModelBaker {
         List<MoldingGroup> hierarchy,
         MoldingVec3 offset
     ) {
-        return transformedVertices(element, hierarchy).stream().map(vertex -> new MoldingVec3(
+        return transformedVertices(element, hierarchy).stream().map(vertex -> translatedVertex(vertex, offset)).toList();
+    }
+
+    private static MoldingVec3 translatedVertex(MoldingVec3 vertex, MoldingVec3 offset) {
+        return new MoldingVec3(
             snapPixel(vertex.x() + offset.x()),
             snapPixel(vertex.y() + offset.y()),
             snapPixel(vertex.z() + offset.z())
-        )).toList();
+        );
     }
 
     private static double snapPixel(double coordinate) {
@@ -1031,6 +1080,16 @@ public final class MoldingModelBaker {
         return Math.min(0, MoldingVolumeMask.SIZE - max);
     }
 
+    /** 拖拽预览只检查工作区尺寸和预计访问量，提交时仍由完整烘焙验证网格和阻隔面。 */
+    public static boolean fitsWorkspaceBudget(EditableMoldingModel model) {
+        try {
+            spaceFor(model, model.groupMap());
+            return true;
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+    }
+
     /** 导入或编辑时拒绝超预算模型，读档仍可保留并展示草稿。 */
     public static void validateWorkspaceBudget(EditableMoldingModel model) {
         if (bake(model).budgetExceeded()) {
@@ -1044,18 +1103,16 @@ public final class MoldingModelBaker {
         }
     }
 
-    private static BakeSpace spaceFor(EditableMoldingModel model) {
-        Map<UUID, MoldingGroup> groups = model.groupMap();
+    private static BakeSpace spaceFor(EditableMoldingModel model, Map<UUID, MoldingGroup> groups) {
         MoldingVec3 minimum = null;
         MoldingVec3 maximum = null;
         long visits = 0;
-        int negativeElements = 0;
+        List<List<MoldingVec3>> solids = new ArrayList<>(model.elements().size());
         for (MoldingElement element : model.elements()) {
             List<MoldingGroup> hierarchy = hierarchy(element, groups);
             List<MoldingVec3> vertices = transformedVertices(element, hierarchy);
-            if (element.hasVolume() && element.visible() && hierarchy.stream().allMatch(MoldingGroup::visible)
-                && hasNegativeOrientation(vertices)) {
-                negativeElements++;
+            if (element.hasVolume() && element.visible() && hierarchy.stream().allMatch(MoldingGroup::visible)) {
+                solids.add(vertices);
             }
             Bounds bounds = Bounds.of(vertices);
             MoldingVec3 extent = bounds.max().subtract(bounds.min());
@@ -1064,14 +1121,18 @@ public final class MoldingModelBaker {
             if (visits > MAX_CELL_VISITS) {
                 throw new BakeLimitException("Molding rasterization budget exceeded");
             }
-            for (MoldingVec3 vertex : vertices) {
-                minimum = minimum == null ? vertex : minimum.min(vertex);
-                maximum = maximum == null ? vertex : maximum.max(vertex);
-            }
+            minimum = minimum == null ? bounds.min() : minimum.min(bounds.min());
+            maximum = maximum == null ? bounds.max() : maximum.max(bounds.max());
         }
         if (minimum == null) {
             return new BakeSpace(MoldingVolumeMask.SIZE, MoldingVolumeMask.SIZE, MoldingVolumeMask.SIZE, MoldingVec3.ZERO);
         }
+        BakeSpace space = workspaceForBounds(minimum, maximum);
+        validateCavityBudget(solids, space);
+        return space;
+    }
+
+    private static BakeSpace workspaceForBounds(MoldingVec3 minimum, MoldingVec3 maximum) {
         MoldingVec3 size = maximum.subtract(minimum);
         if (size.x() > MoldingVolumeMask.MAX_SIZE + EPSILON || size.y() > MoldingVolumeMask.MAX_SIZE + EPSILON
             || size.z() > MoldingVolumeMask.MAX_SIZE + EPSILON) {
@@ -1101,11 +1162,26 @@ public final class MoldingModelBaker {
             || sizeZ > MoldingVolumeMask.MAX_SIZE || (long) sizeX * sizeY * sizeZ > MAX_WORKSPACE_CELLS) {
             throw new BakeLimitException("Molding model exceeds the supported dynamic workspace");
         }
-        // 每个反向候选都要重新判断整张网格是否封闭，不能只按候选本身的尺寸计费。
-        if ((long) negativeElements * sizeX * sizeY * sizeZ > MAX_CELL_VISITS) {
-            throw new BakeLimitException("Molding cavity analysis budget exceeded");
-        }
         return new BakeSpace(sizeX, sizeY, sizeZ, new MoldingVec3(-minX, -minY, -minZ));
+    }
+
+    private static void validateCavityBudget(List<List<MoldingVec3>> solids, BakeSpace space) {
+        int remaining = MAX_CELL_VISITS / (space.sizeX() * space.sizeY() * space.sizeZ());
+        if (solids.size() <= remaining) {
+            return;
+        }
+        // 工作区偏移和整格吸附可能改变极薄元素的绕序判定，复用已变换的顶点，仅处理决定绕序的四个角。
+        MoldingVec3 offset = space.offset();
+        for (List<MoldingVec3> vertices : solids) {
+            if (hasNegativeOrientation(
+                translatedVertex(vertices.get(0), offset),
+                translatedVertex(vertices.get(1), offset),
+                translatedVertex(vertices.get(2), offset),
+                translatedVertex(vertices.get(4), offset)
+            ) && --remaining < 0) {
+                throw new BakeLimitException("Molding cavity analysis budget exceeded");
+            }
+        }
     }
 
     private static MoldingVec3 applyTransforms(
@@ -1154,6 +1230,21 @@ public final class MoldingModelBaker {
         int maxX = cellMaximum(bounds.max().x(), space.sizeX());
         int maxY = cellMaximum(bounds.max().y(), space.sizeY());
         int maxZ = cellMaximum(bounds.max().z(), space.sizeZ());
+        if (minX > maxX || minY > maxY || minZ > maxZ) {
+            return;
+        }
+        // 无旋转时各轴独立且单调，两个对角格心均在内部即可整行填充，边界仍用原逆变换判定。
+        if ((minX < maxX || minY < maxY || minZ < maxZ)
+            && element.transform().rotation().equals(MoldingVec3.ZERO)
+            && hierarchy.stream().allMatch(group -> group.transform().rotation().equals(MoldingVec3.ZERO))) {
+            MoldingVec3 first = new MoldingVec3(minX + 0.5, minY + 0.5, minZ + 0.5).subtract(space.offset());
+            MoldingVec3 last = new MoldingVec3(maxX + 0.5, maxY + 0.5, maxZ + 0.5).subtract(space.offset());
+            if (contains(element, inverseTransforms(first, element.transform(), hierarchy))
+                && contains(element, inverseTransforms(last, element.transform(), hierarchy))) {
+                volume.fillBox(minX, minY, minZ, maxX + 1, maxY + 1, maxZ + 1);
+                return;
+            }
+        }
         for (int y = minY; y <= maxY; y++) {
             for (int x = minX; x <= maxX; x++) {
                 for (int z = minZ; z <= maxZ; z++) {
@@ -1344,8 +1435,8 @@ public final class MoldingModelBaker {
         int planeSize = axisSize(volume, direction.axis());
         int uSize = transverseSize(volume, direction.axis(), false);
         int vSize = transverseSize(volume, direction.axis(), true);
+        boolean[][] active = new boolean[uSize][vSize];
         for (int plane = 0; plane <= planeSize; plane++) {
-            boolean[][] active = new boolean[uSize][vSize];
             for (int u = 0; u < uSize; u++) {
                 for (int v = 0; v < vSize; v++) {
                     active[u][v] = hasExposedFace(volume, direction, plane, u, v);

@@ -83,7 +83,7 @@ public record MoldingModelBounds(MoldingVec3 minimum, MoldingVec3 maximum) {
         MoldingVec3 maximum = null;
         for (MoldingElement element : model.elements()) {
             if (visibleOnly && !isVisible(element, groups)) continue;
-            for (MoldingVec3 vertex : MoldingModelBaker.transformedVertices(model, element)) {
+            for (MoldingVec3 vertex : MoldingModelBaker.transformedVertices(groups, element)) {
                 minimum = minimum == null ? vertex : minimum.min(vertex);
                 maximum = maximum == null ? vertex : maximum.max(vertex);
             }
