@@ -41,7 +41,7 @@ class PrintedMeshTest {
             var model = model(from, to, faces);
             var geometry = MoldingModelBaker.createManufacturedGeometry(model, 1);
             var print = new MoldedPrint(PrintingPalette.FULL, TEXTURES, geometry.printFaces());
-            var mesh = PrintedMesh.create(print, geometry.surfaceMesh(), geometry.collisionHulls());
+            var mesh = PrintedMesh.create(print, geometry.surfaceMesh(), geometry.collisionHulls(), -1L);
             assertEquals(0, mesh.volume().length);
             assertEquals(0, mesh.core().length);
             assertEquals(32, mesh.sheets().length);
@@ -59,7 +59,7 @@ class PrintedMeshTest {
             var model = model(from, to, faces);
             var geometry = MoldingModelBaker.createManufacturedGeometry(model, 1);
             var print = new MoldedPrint(PrintingPalette.RED_BLUE, TEXTURES, geometry.printFaces());
-            var mesh = PrintedMesh.create(print, geometry.surfaceMesh(), geometry.collisionHulls());
+            var mesh = PrintedMesh.create(print, geometry.surfaceMesh(), geometry.collisionHulls(), -1L);
             assertEquals(6 * 32, mesh.volume().length);
             assertEquals(mesh.volume().length, mesh.core().length);
             for (int i = 0; i < mesh.volume().length; i += 8) {
@@ -70,6 +70,39 @@ class PrintedMeshTest {
                 assertEquals(mesh.volume()[i + 7], mesh.core()[i + 7]);
             }
         }
+    }
+
+    @Test
+    void opaqueSurfacesAndTranslucentDecorationsKeepSeparateMeshes() {
+        var sequence = List.of(new MoldingTextures.Frame(0, 1));
+        var image = new MoldingTextures.Image(1, 1, 1, false, sequence);
+        var textures = MoldingTextures.create(List.of(image, image), List.of(new int[]{-1}, new int[]{0x804488CC}));
+        var window = new FaceUv(1, 0, 0, 1, 1, 0);
+        var faces = new CubeFaces(List.of(IMAGE, IMAGE, IMAGE, IMAGE, FaceUv.HIDDEN, window));
+        var from = new MoldingVec3(16, 16, 16);
+        var to = new MoldingVec3(20, 20, 20);
+        var element = new MoldingElement(UUID.randomUUID(), "example", Optional.empty(), from, to,
+            MoldingTransform.IDENTITY, true, false, faces);
+        var model = new EditableMoldingModel(EditableMoldingModel.CURRENT_FORMAT_VERSION, "example", EditableMoldingModel.NORMAL_TYPE,
+            List.of(element), List.of(), textures);
+        var source = MoldingModelBaker.createManufacturedGeometry(model, 1);
+        var print = new MoldedPrint(PrintingPalette.FULL, textures, source.printFaces());
+        var solid = PrintedMesh.create(print, source.surfaceMesh(), source.collisionHulls(), 1);
+        var translucent = PrintedMesh.create(print, source.surfaceMesh(), source.collisionHulls(), 2);
+        assertEquals(4 * 32, solid.volume().length);
+        assertEquals(32, translucent.volume().length);
+        assertEquals(solid.volume().length, solid.core().length);
+        assertEquals(32, translucent.core().length);
+        var baked = MoldingModelBaker.bake(model);
+        var plan = MoldingPrintingPlan.create(model, baked);
+        var geometry = MoldingPrintedGeometry.prepare(model, plan);
+        geometry.advanceTo(plan.size());
+        var preview = new PrintingSurface(model, baked, MeltLayers.EMPTY, true);
+        var parts = preview.parts(plan.size(), geometry, 2);
+        assertEquals(2, parts.size());
+        assertEquals(4 * 2 * 32, parts.getFirst().vertices().length);
+        assertEquals(2 * 32, parts.getLast().vertices().length);
+        assertTrue(parts.getLast().translucent());
     }
 
     @Test
@@ -88,8 +121,8 @@ class PrintedMeshTest {
         var preview = new PrintingSurface(model, baked, MeltLayers.EMPTY, true);
         var layout = ModelAtlasLayout.of(TEXTURES);
         geometry.advanceTo(1);
-        var partial = preview.parts(1, geometry);
-        assertSame(partial, preview.parts(1, geometry));
+        var partial = preview.parts(1, geometry, 0);
+        assertSame(partial, preview.parts(1, geometry, 0));
         assertTrue(partial.size() > 1);
         float[] first = partial.getFirst().vertices();
         assertTrue(first.length > 0);
@@ -103,7 +136,7 @@ class PrintedMeshTest {
         }
         assertTrue(hasInterior, "已打印的局部表面必须在原图内按比例采样");
         geometry.advanceTo(plan.size());
-        var complete = preview.parts(plan.size(), geometry);
+        var complete = preview.parts(plan.size(), geometry, 0);
         assertEquals(1, complete.size());
         assertEquals(6 * 2 * 32, complete.getFirst().vertices().length);
     }

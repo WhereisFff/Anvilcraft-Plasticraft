@@ -28,7 +28,7 @@ public final class MoldingAtlas {
     private final List<Animation> animations = new ArrayList<>();
     private final List<NativeImage> frames = new ArrayList<>();
     private final int bytes;
-    private boolean translucent;
+    private long translucentImages;
     private long lastUse;
 
     private record Key(MoldingTextures textures, PrintingPalette palette, boolean magnetized) {
@@ -55,7 +55,9 @@ public final class MoldingAtlas {
                     overlay.apply(colors, image.width(), image.height());
                 }
                 var animation = new Animation(image, layout.regions().get(i), colors);
-                this.translucent |= animation.translucent();
+                if (animation.translucent()) {
+                    this.translucentImages |= 1L << i;
+                }
                 animation.draw(atlas, tick, animation.region.x(), animation.region.y());
                 if (image.sequence().size() > 1) {
                     this.animations.add(animation);
@@ -79,7 +81,11 @@ public final class MoldingAtlas {
     }
 
     public boolean translucent() {
-        return this.translucent;
+        return this.translucentImages != 0;
+    }
+
+    public long translucentImages() {
+        return this.translucentImages;
     }
 
     public static MoldingAtlas get(MoldingTextures source) {
