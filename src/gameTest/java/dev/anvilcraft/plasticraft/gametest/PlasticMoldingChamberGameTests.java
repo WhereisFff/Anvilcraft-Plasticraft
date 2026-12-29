@@ -181,9 +181,15 @@ public final class PlasticMoldingChamberGameTests {
         if (port == null) {
             throw new GameTestAssertException("成型舱东侧缺少物品接口");
         }
-        check(!MoldingResourceFilter.CREATIVE_GENERATOR.selectable() && MoldingResourceFilter.NONE.selectable(),
+        check(!MoldingResourceFilter.CREATIVE_GENERATOR.selectable(chamber.formingMode())
+            && MoldingResourceFilter.NONE.selectable(chamber.formingMode()),
             "资源槽菜单应隐藏创造发电机，并保留清除过滤选项");
         for (var filter : MoldingResourceFilter.values()) {
+            if (filter == MoldingResourceFilter.SPACE_OVERCOMPRESSOR) {
+                check(!chamber.applyMachineAction(player, menu.sessionId(), chamber.revision(), MoldingMachineAction.SET_RESOURCE_FILTER,
+                    filter.protocolId()).accepted(), "铸造模式接受了空间超压器过滤");
+                continue;
+            }
             check(chamber.applyMachineAction(player, menu.sessionId(), chamber.revision(), MoldingMachineAction.SET_RESOURCE_FILTER,
                 filter.protocolId()).accepted() && menu.resourceFilter(0) == filter, "菜单未同步资源过滤项 " + filter);
             for (var candidate : MoldingResourceFilter.values()) {
@@ -191,7 +197,8 @@ public final class PlasticMoldingChamberGameTests {
                     continue;
                 }
                 var stack = candidate.displayStack();
-                boolean accepts = filter == MoldingResourceFilter.NONE || candidate == filter;
+                boolean accepts = candidate != MoldingResourceFilter.SPACE_OVERCOMPRESSOR
+                    && (filter == MoldingResourceFilter.NONE || candidate == filter);
                 check(slot.mayPlace(stack) == accepts && chamber.inventory().canPlaceItem(index, stack) == accepts,
                     filter + " 手动投料错误处理 " + candidate);
                 check(port.insertItem(1, stack, true).isEmpty() == accepts,
@@ -199,6 +206,23 @@ public final class PlasticMoldingChamberGameTests {
                 check(!slot.hasItem(), "未提交的自动投料改变了资源槽");
             }
         }
+        var compressor = ModBlocks.SPACE_OVERCOMPRESSOR.asStack();
+        var top = chamber.getBlockPos().above();
+        helper.getLevel().setBlockAndUpdate(top, PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.getDefaultState());
+        check(chamber.setResourceFilter(0, MoldingResourceFilter.SPACE_OVERCOMPRESSOR, chamber.revision()).accepted()
+            && slot.mayPlace(compressor) && chamber.inventory().canPlaceItem(index, compressor), "打印模式不能设置过滤或放入空间超压器");
+        check(port.insertItem(1, compressor.copy(), false).isEmpty(), "打印模式物流拒收空间超压器");
+        helper.getLevel().removeBlock(top, false);
+        check(!chamber.hasSpaceOvercompressor() && menu.resourceFilter(0) == MoldingResourceFilter.NONE
+            && ItemStack.matches(slot.getItem(), compressor) && slot.mayPickup(player) && !slot.mayPlace(compressor),
+            "拆下打印组件后应清除过滤，原槽超压器只能取出");
+        helper.getLevel().setBlockAndUpdate(top, PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.getDefaultState());
+        check(chamber.formingMode() == MoldingFormingMode.IMPRINTING && !slot.mayPlace(compressor)
+            && !chamber.inventory().canPlaceItem(index, compressor)
+            && !chamber.setResourceFilter(0, MoldingResourceFilter.SPACE_OVERCOMPRESSOR, chamber.revision()).accepted(),
+            "压印模式接受了空间超压器或其过滤");
+        check(ItemStack.matches(slot.remove(1), compressor), "压印模式无法回收原槽超压器");
+        helper.getLevel().removeBlock(top, false);
         var computer = ModBlocks.SPACETIME_SUPERCOMPUTER.asStack();
         slot.safeInsert(computer.copy());
         check(chamber.setResourceFilter(0, MoldingResourceFilter.PLASTIC_MELT, chamber.revision()).accepted()

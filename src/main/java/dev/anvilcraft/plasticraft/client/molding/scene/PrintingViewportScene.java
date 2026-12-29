@@ -13,7 +13,8 @@ public record PrintingViewportScene(
     MoldingVec3 headPosition,
     float doorProgress,
     int packedLight,
-    MeltLayers componentLayers
+    MeltLayers componentLayers,
+    int componentCapacity
 ) {
     public PrintingViewportScene {
         controllerOrigin = new Vector3d(controllerOrigin);

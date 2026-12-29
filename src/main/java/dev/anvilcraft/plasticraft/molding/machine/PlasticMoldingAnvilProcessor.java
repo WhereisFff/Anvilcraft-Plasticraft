@@ -185,7 +185,7 @@ public final class PlasticMoldingAnvilProcessor {
         }
         PreparedOutput prepared;
         try {
-            prepared = prepare(level, match, OutputMode.ENTITY, snapshot);
+            prepared = prepare(level, match, chamber.printsAsItem() ? OutputMode.ITEM : OutputMode.ENTITY, snapshot);
         } catch (RuntimeException exception) {
             AnvilcraftPlasticraft.LOGGER.error("打印制品构造失败，成型舱 {}，模型 {}", match.controller,
                 snapshot.bakedModel().modelHash(), exception);
@@ -206,12 +206,8 @@ public final class PlasticMoldingAnvilProcessor {
             }
             spawned.add(entity);
         }
-        UniversalPlasticEntity product = spawned.stream()
-            .filter(UniversalPlasticEntity.class::isInstance)
-            .map(UniversalPlasticEntity.class::cast)
-            .findFirst()
-            .orElse(null);
-        if (product == null) {
+        Entity product = spawned.getFirst();
+        if (!product.isAlive()) {
             spawned.forEach(Entity::discard);
             chamber.rejectPrintingOutput(snapshot);
             return;
@@ -300,6 +296,11 @@ public final class PlasticMoldingAnvilProcessor {
         if (outputMode == OutputMode.ITEM) {
             Vec3 center = bounds.getCenter();
             ItemEntity item = new ItemEntity(level, center.x, center.y, center.z, product);
+            if (snapshot.formingMode() == MoldingFormingMode.PRINTING) {
+                // 从舱顶下落，舱门打开时正好到达出口，消除掉落物默认的随机水平速度。
+                item.setPos(center.x, bounds.maxY - 0.5, center.z);
+                item.setDeltaMovement(Vec3.ZERO);
+            }
             item.setDefaultPickUpDelay();
             entities.add(item);
         } else {
@@ -312,6 +313,9 @@ public final class PlasticMoldingAnvilProcessor {
                 product,
                 orientation
             );
+            if (snapshot.formingMode() == MoldingFormingMode.PRINTING && match.chamber.compressedPrint()) {
+                entity.setExpansionDoor(match.controller);
+            }
             entity.setStartPos(entity.blockPosition());
             entities.add(entity);
         }

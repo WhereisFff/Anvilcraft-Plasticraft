@@ -359,6 +359,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
     private Optional<MoldingTypeValidation> cachedTypeValidation = Optional.empty();
     @Nullable
     private EditableMoldingModel cachedWorkspaceBoundsModel;
+    private boolean cachedExpandedPrinting;
     private MoldingFormingMode cachedWorkspaceFormingMode = MoldingFormingMode.CASTING;
     private boolean cachedModelFitsWorkspace = true;
     @Nullable
@@ -1849,10 +1850,12 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         }
         PlasticMoldingChamberBlockEntity chamber = clientChamber();
         MeltLayers componentLayers = MeltLayers.EMPTY;
+        int componentCapacity = Plastic3DPrintingComponentBlockEntity.CAPACITY;
         if (this.minecraft.level != null
             && this.minecraft.level.getBlockEntity(this.menu.chamberPos().above())
                 instanceof Plastic3DPrintingComponentBlockEntity component) {
             componentLayers = component.layers();
+            componentCapacity = component.capacity();
         }
         return new PrintingViewportScene(
             chamberState,
@@ -1863,7 +1866,8 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 : chamber.printingMotion().position(this.minecraft.level.getGameTime() + partialTick),
             chamber == null ? 0.0F : chamber.printingDoorProgress(partialTick),
             controllerPreviewLight(),
-            componentLayers
+            componentLayers,
+            componentCapacity
         );
     }
 
@@ -3815,7 +3819,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         double gizmoWorldUnitsPerPixel = transform.worldUnitsPerPixel(gizmoOrigin);
         Vector3d gizmoCameraDirection = transform.directionToCamera(gizmoOrigin);
         boolean hasSelection = !this.editor.selection().isEmpty();
-        boolean printingWorkspace = displayedFormingMode() == MoldingFormingMode.PRINTING;
+        boolean printingWorkspace = displayedFormingMode() == MoldingFormingMode.PRINTING && !hasSpaceOvercompressor();
         boolean sceneViewChanged = Math.abs(gizmoWorldUnitsPerPixel - this.cachedGizmoWorldUnitsPerPixel) > 1.0E-9D
             || gizmoCameraDirection.distanceSquared(this.cachedGizmoCameraDirection) > 1.0E-12D;
         boolean hoverChanged = !Objects.equals(this.cachedHoveredElement, hover.elementId());
@@ -5644,21 +5648,29 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         }
         EditableMoldingModel model = this.editor.model();
         MoldingFormingMode formingMode = displayedFormingMode();
-        if (this.cachedWorkspaceBoundsModel == model && this.cachedWorkspaceFormingMode == formingMode) {
+        boolean expanded = hasSpaceOvercompressor();
+        if (this.cachedWorkspaceBoundsModel == model && this.cachedWorkspaceFormingMode == formingMode
+            && this.cachedExpandedPrinting == expanded) {
             return this.cachedModelFitsWorkspace;
         }
         this.cachedWorkspaceBoundsModel = model;
         this.cachedWorkspaceFormingMode = formingMode;
+        this.cachedExpandedPrinting = expanded;
         this.cachedModelFitsWorkspace = MoldingModelBounds.all(model)
             .map(bounds -> formingMode == MoldingFormingMode.PRINTING
-                ? bounds.fitsPrintingWorkspace()
+                ? bounds.fitsPrintingWorkspace(expanded)
                 : bounds.fitsWorkspaceSize())
             .orElse(true);
         return this.cachedModelFitsWorkspace;
     }
 
+    private boolean hasSpaceOvercompressor() {
+        return MoldingResourceFilter.SPACE_OVERCOMPRESSOR.matches(resourceStack(0))
+            || MoldingResourceFilter.SPACE_OVERCOMPRESSOR.matches(resourceStack(1));
+    }
+
     private String workspaceLimitMessageKey() {
-        return displayedFormingMode() == MoldingFormingMode.PRINTING
+        return displayedFormingMode() == MoldingFormingMode.PRINTING && !hasSpaceOvercompressor()
             ? "message.anvilcraftplasticraft.molding.printing_model_too_large"
             : "message.anvilcraftplasticraft.molding.model_too_large";
     }

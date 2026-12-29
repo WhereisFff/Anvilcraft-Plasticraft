@@ -23,6 +23,7 @@ import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingFormingMode;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingPrintedGeometry;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingPrinterMotion;
+import dev.anvilcraft.plasticraft.molding.machine.MoldingPrintingDoorState;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingModelBounds;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
@@ -214,7 +215,7 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
             directionToCamera,
             worldUnitsPerPixel(directionToCamera.length()) * 16.0D,
             cameraPosition,
-            printing
+            printing && !chamber.hasSpaceOvercompressor()
         );
         Matrix4f pose = poseStack.last().pose();
         renderHologramSurfaces(cached.mesh, chamber, front, pose, bufferSource);
@@ -252,6 +253,13 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
 
         Direction front = chamber.getBlockState().getValue(PlasticMoldingChamberBlock.FACING);
         Matrix4f pose = poseStack.last().pose();
+        if (chamber.compressedPrint()) {
+            Vec3 center = PlasticMoldingChamberStructure.worldAlignedProjectionOffset(front, 24, 0, 24);
+            float base = (float) (MoldingModelBounds.PRINTING_WORKSPACE_VERTICAL_MIN / MoldingModelBounds.PIXELS_PER_BLOCK);
+            pose = new Matrix4f(pose).translate((float) center.x, base, (float) center.z)
+                .scale((float) MoldingModelBounds.PRINT_SCALE)
+                .translate((float) -center.x, 0, (float) -center.z);
+        }
         int skyDarken = chamber.getLevel() == null ? 0 : chamber.getLevel().getSkyDarken();
         float brightness = worldBrightness(packedLight, skyDarken);
         FluidStack material = chamber.printingMaterial();
@@ -376,6 +384,30 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
         addMappedVertex(consumer, pose, front, third, color);
     }
 
+    private static void renderExpansionGlow(VertexConsumer glow, Matrix4f pose, Direction front) {
+        // 水平光幕遮住截面的尺寸差，上下渐隐的光晕让平视舱门时也能看见交界。
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            renderGlowBand(glow, pose, front, side, 0, 0, 0x604C0CA2);
+            renderGlowBand(glow, pose, front, side, 24, 0, 0x609225EA);
+            renderGlowBand(glow, pose, front, side, 18, 2, 0x009225EA);
+            renderGlowBand(glow, pose, front, side, 18, -2, 0x009225EA);
+        }
+    }
+
+    private static void renderGlowBand(
+        VertexConsumer glow, Matrix4f pose, Direction front, Direction side, int radius, int height, int color
+    ) {
+        Direction along = side.getClockWise();
+        for (int corner = 0; corner < 4; corner++) {
+            boolean rim = corner == 0 || corner == 3;
+            int distance = rim ? 16 : radius;
+            int offset = corner < 2 ? -distance : distance;
+            double x = 24 + side.getStepX() * distance + along.getStepX() * offset;
+            double z = 24 + side.getStepZ() * distance + along.getStepZ() * offset;
+            addMappedVertex(glow, pose, front, new MoldingVec3(x, (rim ? 0 : height) - 0.02, z), rim ? 0xE3E5ACFF : color);
+        }
+    }
+
     private void renderPrinter(
         PlasticMoldingChamberBlockEntity chamber,
         float partialTick,
@@ -389,6 +421,12 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
         double moveY = movement.y();
         double moveZ = movement.z();
         double doorProgress = chamber.printingDoorProgress(partialTick);
+        if (chamber.compressedPrint() && chamber.printingDoorState() == MoldingPrintingDoorState.OPEN) {
+            Direction front = chamber.getBlockState().getValue(PlasticMoldingChamberBlock.FACING);
+            VertexConsumer glow = bufferSource.getBuffer(MoldingProjectionRenderTypes.color(false));
+            renderExpansionGlow(glow, poseStack.last().pose(), front);
+            MoldingProjectionRenderTypes.endColor(bufferSource);
+        }
         renderPrinterModel(
             chamber, poseStack, bufferSource, packedLight, Sheets.cutoutBlockSheet(),
             PRINTER_FRAME_MODEL, 0.0D, 0.0D, 0.0D

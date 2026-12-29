@@ -216,10 +216,11 @@ public final class PlasticraftLanguageData {
             "screen.anvilcraftplasticraft.molding.resource_filter.creative_generator",
             "Waives material costs and model limits"
         );
-        provider.add(
-            "screen.anvilcraftplasticraft.molding.resource_filter.spacetime_supercomputer",
-            "4× speed in one slot, 16× in both slots"
-        );
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.plastic_melt.name", "Plastic Melt");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.spacetime_supercomputer", "Reduces processing time");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.space_overcompressor",
+            "Expands the print area or outputs an item");
+        provider.add("screen.anvilcraftplasticraft.molding.wait.missing_overcompressor", "Waiting for a Space Overcompressor");
         provider.add("screen.anvilcraftplasticraft.molding.search_type", "Search type");
         provider.add("screen.anvilcraftplasticraft.molding.search_json", "Search model");
         provider.add("screen.anvilcraftplasticraft.molding.rename", "Rename");
