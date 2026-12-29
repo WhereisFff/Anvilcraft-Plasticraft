@@ -18,6 +18,6 @@ Both edges of the bottom face must be under 12 pixels. For the wide cap shown ab
 
 ## Fit and press
 
-Hold the big red button and remove its cap from the `Alt` wheel. Place the base and right-click it with the printed cap. The center of the lowest face settles on the base.
+Hold the big red button and remove its cap from the `Alt` wheel. Place the base and right-click it with the printed cap. The cap turns with the direction you face when you install it. Its bottom face centers on the base.
 
 Step on a floor button or push against a wall button. The cap springs back when released. Use the wheel again to remove it.

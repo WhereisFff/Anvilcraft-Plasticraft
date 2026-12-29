@@ -10,6 +10,7 @@ import dev.anvilcraft.plasticraft.client.renderer.MoldedTrayComponentRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.StickerRenderTarget;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderTransforms;
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
+import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
@@ -59,10 +60,10 @@ final class BottleCapModel {
         this.bounds = ink == null ? solidBounds : solidBounds.minmax(ink);
     }
 
-    static void pose(PoseStack pose, Direction facing, float press, Vec3 origin) {
-        Vec3 mount = MountedBottleCap.mountPoint(facing, press);
+    static void pose(PoseStack pose, PlasticEntityOrientation orientation, float press, Vec3 origin) {
+        Vec3 mount = MountedBottleCap.mountPoint(orientation.attachmentFace(), press);
         pose.translate(mount.x, mount.y, mount.z);
-        PlasticEntityRenderTransforms.rotate(pose, MountedBottleCap.orientation(facing));
+        PlasticEntityRenderTransforms.rotate(pose, orientation);
         pose.translate(-origin.x, -origin.y, -origin.z);
     }
 

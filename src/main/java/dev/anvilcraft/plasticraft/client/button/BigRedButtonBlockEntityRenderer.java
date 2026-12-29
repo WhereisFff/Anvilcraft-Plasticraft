@@ -59,7 +59,7 @@ public final class BigRedButtonBlockEntityRenderer implements BlockEntityRendere
     private static final ModelResourceLocation GRADIENT = cap("_rgb_gradient");
     private final Map<BigRedButtonBlockEntity, Bounds> boundsCache = new WeakHashMap<>();
 
-    private record Bounds(Direction facing, @Nullable BottleCapModel bottle, Vec3 origin,
+    private record Bounds(PlasticEntityOrientation orientation, @Nullable BottleCapModel bottle, Vec3 origin,
                           MountedBlockProjection.@Nullable Fit fit, float extra, AABB box) {
     }
 
@@ -144,7 +144,7 @@ public final class BigRedButtonBlockEntityRenderer implements BlockEntityRendere
             client.getModelManager().getModel(id), 1, 1, 1, light, overlay);
     }
 
-    private record Cap(Direction facing, @Nullable MountedButtonBlock mounted, @Nullable BottleCapModel bottle,
+    private record Cap(PlasticEntityOrientation orientation, @Nullable MountedButtonBlock mounted, @Nullable BottleCapModel bottle,
                        Vec3 origin, float progress, @Nullable ModelResourceLocation model) {
         boolean squashes() {
             return this.mounted != null && !this.mounted.state().is(ModBlocks.CHROMATIC_STONE.get());
@@ -152,11 +152,11 @@ public final class BigRedButtonBlockEntityRenderer implements BlockEntityRendere
 
         void pose(PoseStack pose, float progress) {
             if (this.bottle != null) {
-                BottleCapModel.pose(pose, this.facing, progress, this.origin);
+                BottleCapModel.pose(pose, this.orientation, progress, this.origin);
                 return;
             }
             pose.translate(0.5, 0.5, 0.5);
-            pose.mulPose(rotation(this.facing));
+            pose.mulPose(rotation(this.orientation.attachmentFace()));
             pose.translate(-0.5, -0.5, -0.5);
             if (this.squashes()) {
                 float width = Mth.lerp(progress, 1, ButtonCap.PRESSED_WIDTH_SCALE);
@@ -180,14 +180,14 @@ public final class BigRedButtonBlockEntityRenderer implements BlockEntityRendere
             var bottle = BottleCapModel.get(material);
             var cap = button == null ? null : MountedBottleCap.get(button);
             Vec3 origin = cap != null && cap.installed() ? cap.modelOrigin() : bottle.origin;
-            return new Cap(face, null, bottle, origin, cap == null ? 0 : cap.progress(tick), null);
+            return new Cap(MountedBottleCap.orientation(face, data), null, bottle, origin, cap == null ? 0 : cap.progress(tick), null);
         }
         var variant = data.get(PlasticraftDataComponents.BUTTON_CAP.get());
         var model = mounted != null || ButtonCaps.isBare(data) ? null :
             CAPS.get(variant == null ? data.getOrDefault(DataComponents.BASE_COLOR, DyeColor.RED) : variant);
         float progress = button == null ? 0 : mounted != null && !mounted.state().is(ModBlocks.CHROMATIC_STONE.get())
             ? MountedButtonAnimation.get(button).squashProgress(tick) : button.getPressProgress(tick);
-        return new Cap(face, mounted, null, Vec3.ZERO, progress, model);
+        return new Cap(new PlasticEntityOrientation(face, 0), mounted, null, Vec3.ZERO, progress, model);
     }
 
     @Override
@@ -202,7 +202,7 @@ public final class BigRedButtonBlockEntityRenderer implements BlockEntityRendere
         try {
             cap.pose(pose, cap.progress);
             if (cap.bottle != null) {
-                cap.bottle.render(pose, buffers, light, overlay, MountedBottleCap.orientation(cap.facing).localDirection(Direction.UP),
+                cap.bottle.render(pose, buffers, light, overlay, cap.orientation.localDirection(Direction.UP),
                     orthographic, target);
             } else if (cap.mounted != null) {
                 var projection = MountedBlockProjection.get(cap.mounted, button);
@@ -210,7 +210,7 @@ public final class BigRedButtonBlockEntityRenderer implements BlockEntityRendere
                 cap.pose(local, cap.progress);
                 Double dance = button != null && cap.mounted.state().is(ModBlocks.SMART_BLOCK_PLACER.get())
                     ? MountedButtonAnimation.get(button).danceTime(tick) : null;
-                projection.render(tick, pose, buffers, light, overlay, cap.facing, dance, orthographic, target);
+                projection.render(tick, pose, buffers, light, overlay, cap.orientation.attachmentFace(), dance, orthographic, target);
             } else if (cap.model != null) {
                 model(cap.model, pose, buffers, light, overlay, target);
             }
@@ -271,7 +271,7 @@ public final class BigRedButtonBlockEntityRenderer implements BlockEntityRendere
         var fit = cap.mounted == null ? null : MountedBlockProjection.get(cap.mounted, button).fit();
         float extra = cap.progress < 0 || cap.progress > 1 ? cap.progress : 0;
         var previous = this.boundsCache.get(button);
-        if (previous != null && previous.facing == cap.facing && previous.bottle == cap.bottle
+        if (previous != null && previous.orientation.equals(cap.orientation) && previous.bottle == cap.bottle
             && previous.fit == fit && previous.origin.equals(cap.origin) && previous.extra == extra) {
             return previous.box;
         }
@@ -287,7 +287,7 @@ public final class BigRedButtonBlockEntityRenderer implements BlockEntityRendere
                     .move(button.getBlockPos()));
             }
         }
-        this.boundsCache.put(button, new Bounds(cap.facing, cap.bottle, cap.origin, fit, extra, bounds));
+        this.boundsCache.put(button, new Bounds(cap.orientation, cap.bottle, cap.origin, fit, extra, bounds));
         return bounds;
     }
 

@@ -1,6 +1,7 @@
 package dev.anvilcraft.plasticraft.button;
 
 import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
+import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
@@ -78,15 +79,23 @@ public final class ButtonCaps {
         stack.set(PlasticraftDataComponents.BUTTON_CAP.get(), ButtonCap.BASE);
         stack.remove(PlasticraftDataComponents.MOUNTED_BLOCK.get());
         stack.remove(PlasticraftDataComponents.PLASTIC_BUTTON_CAP.get());
+        stack.remove(PlasticraftDataComponents.PLACEMENT_ORIENTATION.get());
         return material == null ? ItemStack.EMPTY : material.create().copyWithCount(stack.getCount());
     }
 
     public static void set(BigRedButtonBlockEntity button, @Nullable ButtonCap cap, @Nullable MountedButtonBlock mounted,
                            @Nullable ButtonMaterial plastic) {
+        set(button, cap, mounted, plastic, null);
+    }
+
+    private static void set(BigRedButtonBlockEntity button, @Nullable ButtonCap cap, @Nullable MountedButtonBlock mounted,
+                            @Nullable ButtonMaterial plastic, @Nullable PlasticEntityOrientation orientation) {
+        // 安装方向属于按钮，拆下时保留瓶盖物品自身的朝向和其他组件。
         button.setComponents(DataComponentMap.builder().addAll(button.components())
             .set(PlasticraftDataComponents.BUTTON_CAP.get(), cap)
             .set(PlasticraftDataComponents.MOUNTED_BLOCK.get(), mounted)
-            .set(PlasticraftDataComponents.PLASTIC_BUTTON_CAP.get(), plastic).build());
+            .set(PlasticraftDataComponents.PLASTIC_BUTTON_CAP.get(), plastic)
+            .set(PlasticraftDataComponents.PLACEMENT_ORIENTATION.get(), orientation).build());
         button.setChanged();
         MountedBottleCap.get(button).refresh();
         Level level = button.getLevel();
@@ -117,7 +126,8 @@ public final class ButtonCaps {
             var material = new ButtonMaterial(stack);
             SoundType sound;
             if (cap) {
-                set(button, ButtonCap.BASE, null, material);
+                var face = button.getBlockState().getValue(BigRedButtonBlock.FACING);
+                set(button, ButtonCap.BASE, null, material, PlasticEntityOrientation.forPlacement(face, player));
                 sound = button.getBlockState().getSoundType();
             } else {
                 Block block = ((BlockItem) stack.getItem()).getBlock();

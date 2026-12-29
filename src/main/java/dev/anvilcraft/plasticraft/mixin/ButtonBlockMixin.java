@@ -101,6 +101,8 @@ abstract class ButtonBlockMixin extends BaseEntityBlock {
             stack.set(PlasticraftDataComponents.BUTTON_CAP.get(), button.components().get(PlasticraftDataComponents.BUTTON_CAP.get()));
             stack.set(PlasticraftDataComponents.MOUNTED_BLOCK.get(), button.components().get(PlasticraftDataComponents.MOUNTED_BLOCK.get()));
             stack.set(PlasticraftDataComponents.PLASTIC_BUTTON_CAP.get(), button.components().get(PlasticraftDataComponents.PLASTIC_BUTTON_CAP.get()));
+            stack.set(PlasticraftDataComponents.PLACEMENT_ORIENTATION.get(),
+                button.components().get(PlasticraftDataComponents.PLACEMENT_ORIENTATION.get()));
         }
         return stack;
     }

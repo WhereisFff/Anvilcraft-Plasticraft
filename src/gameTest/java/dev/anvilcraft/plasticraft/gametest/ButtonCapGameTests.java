@@ -4,6 +4,8 @@ import dev.anvilcraft.plasticraft.button.ButtonCap;
 import dev.anvilcraft.plasticraft.button.ButtonCaps;
 import dev.anvilcraft.plasticraft.button.ButtonDisplayPower;
 import dev.anvilcraft.plasticraft.button.MountedButtonBlock;
+import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
@@ -108,6 +110,8 @@ public final class ButtonCapGameTests {
         var cap = MoldedPlasticDemoItemStacks.product(
             PlasticMaterial.UNIVERSAL, MoldingProductTypes.BOTTLE_CAP_ID, DyeColor.LIME
         ).orElseThrow();
+        var orientation = PlasticraftDataComponents.PLACEMENT_ORIENTATION.get();
+        cap.set(orientation, new PlasticEntityOrientation(Direction.NORTH, 2));
         var block = PlasticMaterial.CLEAR.productStack(DyeColor.CYAN);
         var tank = MoldedPlasticDemoItemStacks.product(
             PlasticMaterial.CLEAR, MoldingProductTypes.TANK_ID, DyeColor.BLUE
@@ -134,6 +138,10 @@ public final class ButtonCapGameTests {
             for (var copy : List.of(picked, complete)) {
                 var material = ButtonCaps.material(copy);
                 check(material != null && ItemStack.matches(original, material.create()), "中键复制丢失了安装物组件：" + original);
+                if (original == cap) {
+                    check(PlasticEntityOrientation.forPlacement(Direction.UP, player).equals(copy.get(orientation)),
+                        "中键复制未保留瓶盖的安装方向");
+                }
             }
             var drops = Block.getDrops(state, level, pos, button);
             check(drops.size() == 2
@@ -144,7 +152,7 @@ public final class ButtonCapGameTests {
             player.setItemInHand(hand, picked);
             int before = inventoryCount(player, original);
             new SwitchButtonBasePacket(hand, DyeColor.BLUE, false).handleOnServer(player);
-            check(ButtonCaps.isBare(picked) && inventoryCount(player, original) == before + 1,
+            check(ButtonCaps.isBare(picked) && !picked.has(orientation) && inventoryCount(player, original) == before + 1,
                 "手持已安装的按钮拆盖时没有返还原材料");
             player.setItemInHand(hand, ItemStack.EMPTY);
             var remove = new SwitchPlacedButtonPacket(pos, pick(player, pos).getLocation(), false);

@@ -8,6 +8,7 @@ import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityCollisionBox;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityCollisionShapes;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticProjectileCollision;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticGeometry;
@@ -15,6 +16,7 @@ import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
 import dev.dubhe.anvilcraft.block.entity.BigRedButtonBlockEntity;
 import dev.dubhe.anvilcraft.block.BigRedButtonBlock;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -37,7 +39,7 @@ public final class MountedBottleCap {
     private static final double EPSILON = 1e-7;
     private final BigRedButtonBlockEntity button;
     private @Nullable MoldedPlasticData data;
-    private Direction facing = Direction.UP;
+    private PlasticEntityOrientation orientation = PlasticEntityOrientation.DEFAULT;
     private Vec3 normal = Vec3.ZERO;
     private Vec3 modelOrigin = Vec3.ZERO;
     private VoxelShape localShape = Shapes.empty();
@@ -75,6 +77,15 @@ public final class MountedBottleCap {
         return this.modelOrigin;
     }
 
+    public static PlasticEntityOrientation orientation(Direction direction, DataComponentMap components) {
+        var installed = components.get(PlasticraftDataComponents.PLACEMENT_ORIENTATION.get());
+        if (installed == null) {
+            return orientation(direction);
+        }
+        // 把复制的按钮贴到另一面时，保留瓶盖相对底座的转角。
+        return installed.attachmentFace() == direction ? installed : new PlasticEntityOrientation(direction, installed.quarterTurn());
+    }
+
     public static PlasticEntityOrientation orientation(Direction direction) {
         return direction == Direction.DOWN ? PlasticEntityOrientation.fromLongAxis(direction, Direction.NORTH)
             : new PlasticEntityOrientation(direction, 0);
@@ -110,7 +121,8 @@ public final class MountedBottleCap {
         ButtonMaterial cap = ButtonCaps.plastic(this.button.components());
         MoldedPlasticData next = cap == null ? null : MoldedPlasticData.get(cap.create()).orElse(null);
         Direction direction = this.button.getBlockState().getValue(BigRedButtonBlock.FACING);
-        if (this.data == next && direction == this.facing && (next == null || this.entry != null)) {
+        var orientation = orientation(direction, this.button.components());
+        if (this.data == next && this.orientation.equals(orientation) && (next == null || this.entry != null)) {
             return;
         }
         this.data = next;
@@ -125,11 +137,10 @@ public final class MountedBottleCap {
             }
             return;
         }
-        this.facing = direction;
+        this.orientation = orientation;
         this.checkNewMount = true;
         this.normal = Vec3.atLowerCornerOf(direction.getNormal());
         this.modelOrigin = modelOrigin(next);
-        PlasticEntityOrientation orientation = orientation(direction);
         PlasticEntityGeometry geometry = next.geometry();
         Vec3 anchor = Vec3.atLowerCornerOf(this.button.getBlockPos());
         Vec3 translation = anchor.add(mountPoint(direction, 0)).subtract(this.modelOrigin);
@@ -215,7 +226,7 @@ public final class MountedBottleCap {
         if (level == null || this.data == null) {
             return;
         }
-        if (this.facing != this.button.getBlockState().getValue(BigRedButtonBlock.FACING)) {
+        if (this.orientation.attachmentFace() != this.button.getBlockState().getValue(BigRedButtonBlock.FACING)) {
             this.refresh();
         }
         this.previousProgress = this.progress;
