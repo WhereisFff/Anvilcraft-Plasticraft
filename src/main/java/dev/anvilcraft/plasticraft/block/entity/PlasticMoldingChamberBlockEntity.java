@@ -142,7 +142,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     public static final int MOLD_FILL_LAYERS = 3;
     public static final int MOLD_FILL_LAYER_TICKS = 4;
     public static final int MOLD_FILL_TICKS = MOLD_FILL_LAYERS * MOLD_FILL_LAYER_TICKS;
-    public static final int STAGING_TANK_CAPACITY = 16 * FluidType.BUCKET_VOLUME;
+    public static final int STAGING_TANK_CAPACITY = MeltLayers.STAGING_CAPACITY;
     public static final int MOLDING_PUMP_RATE = FluidType.BUCKET_VOLUME / 4;
     public static final int PRINTING_PUMP_RATE = MOLDING_PUMP_RATE;
     public static final int PRINTING_CONSUMPTION_RATE = 1;
@@ -2849,7 +2849,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         tag.putInt(TAG_REQUIRED_CLAY, this.requiredClayBalls);
         tag.putInt(TAG_FILL_PROGRESS, this.moldFillProgress);
         tag.store(TAG_STAGING_TANK, MeltLayers.CODEC, this.stagingLayers());
-        tag.store(TAG_MELT_LIMITS, MeltLayers.CODEC, this.meltLimits());
+        tag.store(TAG_MELT_LIMITS, MeltLayers.LIMITS_CODEC, this.meltLimits());
         tag.store(TAG_BATCH_TANK, MeltLayers.BATCH_CODEC, this.batchTank.layers());
         tag.putInt(TAG_ENERGY, this.energy);
         tag.putString(TAG_SELECTED_MODE, this.selectedMode.getSerializedName());
@@ -2900,7 +2900,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         this.moldFillProgress = Math.clamp(tag.getIntOr(TAG_FILL_PROGRESS, 0), 0, MOLD_FILL_TICKS);
         this.stagingTank.load(
             tag.read(TAG_STAGING_TANK, MeltLayers.CODEC).orElse(MeltLayers.EMPTY),
-            tag.read(TAG_MELT_LIMITS, MeltLayers.CODEC).orElse(MeltLayers.EMPTY)
+            tag.read(TAG_MELT_LIMITS, MeltLayers.LIMITS_CODEC).orElse(MeltLayers.EMPTY)
         );
         this.batchTank.load(tag.read(TAG_BATCH_TANK, MeltLayers.BATCH_CODEC).orElse(MeltLayers.EMPTY), MeltLayers.EMPTY);
         this.energy = Math.clamp(tag.getIntOr(TAG_ENERGY, 0), 0, MoldingPowerBridge.capacity());

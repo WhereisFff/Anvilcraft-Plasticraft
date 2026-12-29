@@ -72,6 +72,7 @@ import dev.dubhe.anvilcraft.item.property.component.StructureDiskData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
@@ -760,6 +761,24 @@ public final class PlasticMoldingChamberGameTests {
             "首次点击已锁定颜色时未要求再次确认");
         check(replaced.applyMachineAction(player, session, replaced.revision(), action, color).accepted()
             && replaced.meltLimits().isEmpty(), "再次点击原色未解除限量");
+        var refill = PlasticraftTestData.fluids(replaced.fluidHandler());
+        int capacity = PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY;
+        for (var fluid : List.of(red.copyWithAmount(capacity), blue.copyWithAmount(capacity))) {
+            int id = PlasticMeltColor.get(fluid).getId();
+            check(refill.fill(fluid, execute) == capacity
+                && replaced.applyMachineAction(player, session, replaced.revision(), action, id).accepted()
+                && refill.drain(fluid, execute).getAmount() == capacity, "未能分别锁定两种颜色的满槽上限");
+        }
+        var limitTag = replaced.saveWithoutMetadata(registries);
+        PlasticraftTestData.read(registries, limitTag, restored::loadWithComponents);
+        check(restored.stagingLayers().isEmpty() && restored.meltLimits().equals(replaced.meltLimits()),
+            "空色标上限之和超过槽容量时，重载丢失了独立限量");
+        var blockItem = Block.getDrops(state, level, pos, replaced, null, ItemStack.EMPTY).stream()
+            .filter(stack -> stack.is(state.getBlock().asItem())).findFirst().orElseThrow();
+        var ops = registries.createSerializationContext(NbtOps.INSTANCE);
+        var savedDrop = ItemStack.CODEC.encodeStart(ops, blockItem).getOrThrow();
+        var loadedDrop = ItemStack.CODEC.parse(ops, savedDrop).getOrThrow();
+        check(ItemStack.isSameItemSameComponents(blockItem, loadedDrop), "多种满槽限量未能随成型舱物品保存");
         player.discard();
         helper.succeed();
     }
