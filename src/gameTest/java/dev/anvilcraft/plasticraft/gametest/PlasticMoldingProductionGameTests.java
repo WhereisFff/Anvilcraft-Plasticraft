@@ -1773,16 +1773,16 @@ public final class PlasticMoldingProductionGameTests {
 
     @GameTest(timeoutTicks = 30)
     @EmptyTemplate(value = "25x9x13", floor = true)
-    @TestHolder(description = "同一把靠背椅经铸造和打印均保留座位功能")
+    @TestHolder(description = "同一张板凳经铸造和打印均保留座位功能")
     static void seatProduction(ExtendedGameTestHelper helper) {
         for (boolean printing : new boolean[]{false, true}) {
-            UniversalPlasticEntity product = produceChair(helper, MoldingSeat.defaultModel(), printing);
+            UniversalPlasticEntity product = produceSeat(helper, MoldingSeat.defaultModel(), printing);
             check(product.isMoldedSeat(), (printing ? "打印" : "铸造") + "丢失座位类型");
         }
         helper.succeed();
     }
 
-    private static UniversalPlasticEntity produceChair(ExtendedGameTestHelper helper, EditableMoldingModel model, boolean printing) {
+    private static UniversalPlasticEntity produceSeat(ExtendedGameTestHelper helper, EditableMoldingModel model, boolean printing) {
         var requirements = MoldingModelBaker.bake(model).analysis();
         AABB bounds;
         if (printing) {
@@ -1800,7 +1800,7 @@ public final class PlasticMoldingProductionGameTests {
             bounds = ready.bounds();
         }
         var products = productEntities(helper.getLevel(), bounds);
-        check(products.size() == 1, (printing ? "打印" : "铸造") + "未产出一把椅子");
+        check(products.size() == 1, (printing ? "打印" : "铸造") + "未产出一张板凳");
         return products.getFirst();
     }
 

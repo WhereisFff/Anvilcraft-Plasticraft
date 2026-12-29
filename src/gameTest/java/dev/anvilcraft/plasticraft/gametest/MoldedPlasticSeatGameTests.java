@@ -40,7 +40,7 @@ public final class MoldedPlasticSeatGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "7x6x7", floor = true)
-    @TestHolder(description = "右击坐在单人椅的坐板上，潜行和满座时保留原乘客")
+    @TestHolder(description = "右击坐在单人板凳的坐板上，潜行和满座时保留原乘客")
     static void sitOnChair(ExtendedGameTestHelper helper) {
         var chair = seat(helper, MoldingSeat.defaultModel(), 3, 2);
         var player = helper.makeMockPlayer(GameType.SURVIVAL);
@@ -50,24 +50,24 @@ public final class MoldedPlasticSeatGameTests {
         helper.assertTrue(!player.isPassenger(), "潜行时意外入座");
         player.setShiftKeyDown(false);
         chair.interact(player, InteractionHand.MAIN_HAND, Vec3.ZERO);
-        helper.assertTrue(player.getVehicle() == chair, "右击后玩家没有坐上椅子");
+        helper.assertTrue(player.getVehicle() == chair, "右击后玩家没有坐上板凳");
         chair.positionRider(player);
         var point = player.position().add(player.getVehicleAttachmentPoint(chair));
-        helper.assertTrue(Math.abs(point.y - chair.getBoundingBox().minY - 9d / 16) < 1e-5, "玩家坐在靠背上或坐板下方");
+        helper.assertTrue(Math.abs(point.y - chair.getBoundingBox().minY - 9d / 16) < 1e-5, "乘客高度与凳面不符");
         Vec3 local = chair.plasticraft$getGeometry().localPointAt(chair.position(), chair.getOrientation(), point).scale(16);
-        helper.assertTrue(Math.abs(local.x - 24) < 1e-5 && Math.abs(local.z - 25) < 1e-5, "默认椅坐点偏离坐板中心 " + local);
+        helper.assertTrue(Math.abs(local.x - 24) < 1e-5 && Math.abs(local.z - 24) < 1e-5, "板凳坐点偏离凳面中心 " + local);
         var other = helper.spawnWithNoFreeWill(EntityTypes.CHICKEN, new Vec3(3.5, 2, 4.1));
         chair.tick();
-        helper.assertTrue(!other.isPassenger() && player.getVehicle() == chair, "单人椅重复载客或替换了玩家");
+        helper.assertTrue(!other.isPassenger() && player.getVehicle() == chair, "单人板凳重复载客或替换了玩家");
         player.stopRiding();
         helper.assertTrue(other.startRiding(chair), "玩家离座后座位没有释放");
-        helper.assertTrue(!helper.makeMockPlayer(GameType.SURVIVAL).startRiding(chair), "靠背被识别成第二个坐点");
+        helper.assertTrue(!helper.makeMockPlayer(GameType.SURVIVAL).startRiding(chair), "板凳出现第二个坐点");
         helper.succeed();
     }
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "13x7x7", floor = true)
-    @TestHolder(description = "从侧面接近、站上坐板或被下落的椅子碰到都会自动入座")
+    @TestHolder(description = "从侧面接近、站上坐板或被下落的板凳碰到都会自动入座")
     static void contactFromAllSides(ExtendedGameTestHelper helper) {
         var side = seat(helper, MoldingSeat.defaultModel(), 2, 2);
         var top = seat(helper, MoldingSeat.defaultModel(), 6, 2);
@@ -138,7 +138,7 @@ public final class MoldedPlasticSeatGameTests {
         var hoglin = helper.spawnWithNoFreeWill(EntityTypes.HOGLIN, new Vec3(2.5, 2, 3.5));
         hoglin.setBaby(false);
         narrow.tick();
-        helper.assertTrue(!hoglin.isPassenger(), "窄椅容纳了成年疣猪兽");
+        helper.assertTrue(!hoglin.isPassenger(), "板凳容纳了成年疣猪兽");
         hoglin.setPos(wide.getBoundingBox().getCenter());
         wide.tick();
         helper.assertTrue(hoglin.getVehicle() == wide, "宽座位未吸附成年疣猪兽");
