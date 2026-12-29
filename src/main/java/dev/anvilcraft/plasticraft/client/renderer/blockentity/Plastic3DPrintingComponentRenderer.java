@@ -5,6 +5,7 @@ import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.Plastic3DPrintingComponentBlock;
 import dev.anvilcraft.plasticraft.block.entity.Plastic3DPrintingComponentBlockEntity;
 import dev.anvilcraft.plasticraft.client.renderer.FluidRenderOpacity;
+import dev.anvilcraft.plasticraft.molding.machine.MeltLayers;
 import dev.dubhe.anvilcraft.client.support.FluidRenderHelper;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
@@ -21,7 +22,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
-import net.neoforged.neoforge.fluids.FluidStack;
 
 /** 在 cg 体积内绘制储存的塑料熔体；有电时再用全亮类型绘制拆出的屏幕和眼睛。 */
 public final class Plastic3DPrintingComponentRenderer
@@ -56,7 +56,7 @@ public final class Plastic3DPrintingComponentRenderer
     ) {
         renderDynamicParts(
             component.getBlockState(),
-            component.fluid(),
+            component.layers(),
             poseStack,
             bufferSource,
             packedLight,
@@ -66,7 +66,7 @@ public final class Plastic3DPrintingComponentRenderer
 
     public static void renderDynamicParts(
         BlockState state,
-        FluidStack fluid,
+        MeltLayers layers,
         PoseStack poseStack,
         MultiBufferSource bufferSource,
         int packedLight,
@@ -79,7 +79,7 @@ public final class Plastic3DPrintingComponentRenderer
             && state.getValue(Plastic3DPrintingComponentBlock.POWERED);
         poseStack.pushPose();
         poseStack.mulPose(MachineModelTransforms.facing(facing));
-        renderMelt(fluid, poseStack, bufferSource, packedLight);
+        renderMelt(layers, poseStack, bufferSource, packedLight);
         if (powered) {
             renderStandaloneModel(
                 poseStack, bufferSource, dispatcher, SCREEN_MODEL, Sheets.translucentCullBlockSheet()
@@ -100,32 +100,34 @@ public final class Plastic3DPrintingComponentRenderer
     }
 
     private static void renderMelt(
-        FluidStack fluid,
+        MeltLayers layers,
         PoseStack poseStack,
         MultiBufferSource bufferSource,
         int packedLight
     ) {
-        if (fluid.isEmpty()) return;
-        float fill = Mth.clamp(
-            (float) fluid.getAmount() / Plastic3DPrintingComponentBlockEntity.CAPACITY,
-            0.0F,
-            1.0F
-        );
-        float fluidTop = Mth.lerp(fill, TANK_MIN_Y, TANK_MAX_Y);
-        FluidRenderHelper.INSTANCE.renderFluidBox(
-            fluid,
-            TANK_MIN_X,
-            TANK_MIN_Y,
-            TANK_MIN_Z,
-            TANK_MAX_X,
-            fluidTop,
-            TANK_MAX_Z,
-            FluidRenderOpacity.vertices(bufferSource, fluid),
-            poseStack,
-            packedLight,
-            true,
-            false
-        );
+        float bottom = TANK_MIN_Y;
+        int amount = 0;
+        for (int i = 0; i < layers.size(); i++) {
+            var fluid = layers.get(i);
+            amount += fluid.getAmount();
+            float fill = Math.min(1, (float) amount / Plastic3DPrintingComponentBlockEntity.CAPACITY);
+            float top = Mth.lerp(fill, TANK_MIN_Y, TANK_MAX_Y);
+            FluidRenderHelper.INSTANCE.renderFluidBox(
+                fluid,
+                TANK_MIN_X,
+                bottom,
+                TANK_MIN_Z,
+                TANK_MAX_X,
+                top,
+                TANK_MAX_Z,
+                FluidRenderOpacity.vertices(bufferSource, fluid),
+                poseStack,
+                packedLight,
+                true,
+                false
+            );
+            bottom = top;
+        }
     }
 
     private static void renderStandaloneModel(

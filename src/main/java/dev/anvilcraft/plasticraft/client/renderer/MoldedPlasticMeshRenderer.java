@@ -12,9 +12,11 @@ import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexFace;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexHull;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
+import dev.anvilcraft.plasticraft.molding.model.FaceUv;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedFinish;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPrint;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTankFluidGeometry;
 import dev.dubhe.anvilcraft.util.LiquidEnchantmentClientFluidTypeExtension;
 import net.minecraft.client.Minecraft;
@@ -47,7 +49,13 @@ public final class MoldedPlasticMeshRenderer {
     private static final int INVALID_PREVIEW_COLOR = 0xFFFF1A1A;
     private static final int PREPARED_MESH_CACHE_LIMIT = 128;
     private static final int VERTEX_STRIDE = 8;
+    private static final Cache<PrintKey, PrintParts> PRINTED_MESHES = CacheBuilder.newBuilder()
+        .concurrencyLevel(1)
+        .maximumWeight(32L * 1024 * 1024)
+        .weigher((PrintKey key, PrintParts parts) -> parts.ink.bytes() + (parts.plain == null ? 0 : parts.plain.bytes()))
+        .build();
     private static final Cache<BandKey, List<PreparedMesh>> BANDED_MESHES = CacheBuilder.newBuilder()
+        .concurrencyLevel(1)
         .maximumWeight(32L * 1024 * 1024)
         .weigher((BandKey key, List<PreparedMesh> meshes) -> meshes.stream().mapToInt(PreparedMesh::bytes).sum())
         .build();
@@ -100,8 +108,19 @@ public final class MoldedPlasticMeshRenderer {
         boolean magnetized,
         @Nullable UniversalPlasticEntity cullingEntity
     ) {
-        PreparedMesh mesh = preparedMesh(data);
         var manager = DynamicPlasticTextureManager.INSTANCE;
+        if (data.finish().print().isPresent()) {
+            var print = data.finish().print().orElseThrow();
+            var parts = printedParts(data, print);
+            var atlas = MoldingAtlas.get(print.textures(), print.palette(), magnetized);
+            if (parts.plain != null) {
+                renderPart(data, pose, buffers, packedLight, color, translucent, cullingEntity, parts.plain,
+                    manager.textureRef(data, magnetized));
+            }
+            return renderPart(data, pose, buffers, packedLight, color, translucent || atlas.translucent(), cullingEntity,
+                parts.ink, new MoldedTextureRef(atlas.id(), 0, 1));
+        }
+        PreparedMesh mesh = preparedMesh(data);
         if (!data.finish().mixed()) {
             return renderPart(data, pose, buffers, packedLight, color, translucent, cullingEntity,
                 mesh, manager.textureRef(data, magnetized));
@@ -127,7 +146,8 @@ public final class MoldedPlasticMeshRenderer {
             ? ClearPlasticRenderTypes.molded(textureRef.texture())
             : translucent
                 ? RenderType.entityTranslucentCull(textureRef.texture())
-                : RenderType.entityCutoutNoCull(textureRef.texture());
+                : data.finish().print().isPresent()
+                    ? RenderType.entityCutout(textureRef.texture()) : RenderType.entityCutoutNoCull(textureRef.texture());
         if (PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC) {
             renderMesh(mesh.coreVertices(data), pose, buffers.getBuffer(renderType), packedLight,
                 FastColor.ARGB32.multiply(color, 0xFFD8D8D8), true, textureRef);
@@ -218,8 +238,17 @@ public final class MoldedPlasticMeshRenderer {
         boolean valid,
         boolean magnetized
     ) {
-        PreparedMesh mesh = preparedMesh(data);
         var manager = DynamicPlasticTextureManager.INSTANCE;
+        if (data.finish().print().isPresent()) {
+            var print = data.finish().print().orElseThrow();
+            var parts = printedParts(data, print);
+            var atlas = MoldingAtlas.get(print.textures(), print.palette(), magnetized);
+            if (parts.plain != null) {
+                renderPreviewPart(pose, buffers, valid, parts.plain, manager.textureRef(data, magnetized));
+            }
+            return renderPreviewPart(pose, buffers, valid, parts.ink, new MoldedTextureRef(atlas.id(), 0, 1));
+        }
+        PreparedMesh mesh = preparedMesh(data);
         if (!data.finish().mixed()) {
             return renderPreviewPart(pose, buffers, valid, mesh, manager.textureRef(data, magnetized));
         }
@@ -844,6 +873,39 @@ public final class MoldedPlasticMeshRenderer {
         synchronized (PREPARED_MESH_CACHE) {
             return PREPARED_MESH_CACHE.computeIfAbsent(shapeHash, ignored -> PreparedMesh.create(data));
         }
+    }
+
+    private record PrintKey(String model, String shape, boolean elastic) {
+    }
+
+    private record PrintParts(PreparedMesh ink, @Nullable PreparedMesh plain) {
+    }
+
+    private static PrintParts printedParts(MoldedPlasticData data, MoldedPrint print) {
+        boolean elastic = PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC;
+        var key = new PrintKey(data.modelHash(), data.shapeHash(), elastic);
+        var cached = PRINTED_MESHES.getIfPresent(key);
+        if (cached != null) {
+            return cached;
+        }
+        var quads = data.surfaceMesh();
+        var printed = PrintedMesh.create(print, quads, elastic ? data.collisionHulls() : List.of());
+        var ink = new PreparedMesh(printed.volume(), printed.sheets());
+        ink.coreVertices = printed.core();
+        PreparedMesh plain = null;
+        if (print.faces().contains(FaceUv.PLAIN)) {
+            var base = preparedMesh(data);
+            plain = new PreparedMesh(
+                PrintedMesh.plainVertices(base.volumeVertices, quads, print.faces(), false),
+                PrintedMesh.plainVertices(base.zeroThicknessVertices, quads, print.faces(), true)
+            );
+            if (elastic) {
+                plain.coreVertices = PrintedMesh.plainVertices(base.coreVertices(data), quads, print.faces(), false);
+            }
+        }
+        var parts = new PrintParts(ink, plain);
+        PRINTED_MESHES.put(key, parts);
+        return parts;
     }
 
     private record BandKey(String shape, List<MoldedFinish.Band> bands, boolean elastic) {

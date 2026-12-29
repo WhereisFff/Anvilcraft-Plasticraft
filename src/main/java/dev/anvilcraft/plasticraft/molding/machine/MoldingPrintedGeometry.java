@@ -8,6 +8,7 @@ import dev.anvilcraft.plasticraft.molding.bake.MoldingPreparedHull;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingVolumeMask;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
+import dev.anvilcraft.plasticraft.molding.model.FaceUv;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 
 import java.util.ArrayList;
@@ -15,6 +16,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * 打印施工显示：源凸体的连续外表面贴在已完成像素上；
@@ -60,18 +62,25 @@ public final class MoldingPrintedGeometry {
     public static MoldingPrintedGeometry prepare(EditableMoldingModel model, MoldingPrintingPlan plan) {
         ManufacturedMoldingGeometry geometry = MoldingModelBaker.createManufacturedGeometry(model, 1.0D);
         List<HullSource> hulls = new ArrayList<>(geometry.collisionHulls().size());
-        for (MoldingConvexHull hull : geometry.collisionHulls()) {
-            hulls.add(HullSource.of(hull));
-        }
         List<FaceAssembler> sheets = new ArrayList<>();
+        var faces = geometry.printFaces();
+        int side = 0;
+        int volumeFaces = 0;
         for (MoldingQuad quad : geometry.surfaceMesh()) {
-            if (!quad.doubleSided()) continue;
-            sheets.add(FaceAssembler.sheet(List.of(
-                quad.first(),
-                quad.second(),
-                quad.third(),
-                quad.fourth()
-            ), quad.normal()));
+            if (quad.doubleSided()) {
+                var points = List.of(quad.first(), quad.second(), quad.third(), quad.fourth());
+                var mapping = faces.isEmpty() ? null : Projection.of(points, faces.get(side), faces.get(side + 1).reversed());
+                sheets.add(new FaceAssembler(points, quad.normal(), true, mapping));
+                side += 2;
+            } else {
+                if (volumeFaces == 0) {
+                    var hull = geometry.collisionHulls().get(hulls.size());
+                    hulls.add(HullSource.of(hull, faces, side));
+                    volumeFaces = hull.faces().size();
+                }
+                volumeFaces--;
+                side++;
+            }
         }
         return new MoldingPrintedGeometry(plan, hulls, sheets);
     }
@@ -206,7 +215,7 @@ public final class MoldingPrintedGeometry {
         );
         if (clipped.size() < 3 || source.onOriginalFace(clipped, axisNormal(axis, maxSide))) return;
         List<PrintedTriangle> triangles = new ArrayList<>();
-        triangulate(clipped, axisNormal(axis, maxSide), false, triangles);
+        triangulate(clipped, axisNormal(axis, maxSide), false, null, triangles);
         if (!triangles.isEmpty()) this.caps.put(key, List.copyOf(triangles));
     }
 
@@ -265,7 +274,8 @@ public final class MoldingPrintedGeometry {
         MoldingVec3 second,
         MoldingVec3 third,
         MoldingVec3 normal,
-        boolean doubleSided
+        boolean doubleSided,
+        @Nullable Projection projection
     ) {
         MoldingVec3 cross = second.subtract(first).cross(third.subtract(first));
         if (cross.lengthSquared() <= EPSILON * EPSILON) return;
@@ -274,7 +284,7 @@ public final class MoldingPrintedGeometry {
             second = third;
             third = swap;
         }
-        output.add(new PrintedTriangle(first, second, third, normal, doubleSided));
+        output.add(new PrintedTriangle(first, second, third, normal, doubleSided, projection));
     }
 
     public static double triangleListArea(List<PrintedTriangle> triangles) {
@@ -287,12 +297,40 @@ public final class MoldingPrintedGeometry {
         return area;
     }
 
+    /** 斜面裁切后仍在原图中连续采样。用两条对偶基向量处理非均匀缩放后的斜交边。 */
+    public record Projection(MoldingVec3 origin, MoldingVec3 xAxis, MoldingVec3 yAxis, FaceUv front, FaceUv back) {
+        private static Projection of(List<MoldingVec3> vertices, FaceUv front, FaceUv back) {
+            var origin = vertices.getFirst();
+            var x = vertices.get(1).subtract(origin);
+            var y = vertices.getLast().subtract(origin);
+            var normal = x.cross(y);
+            double inverse = 1 / normal.lengthSquared();
+            return new Projection(origin, y.cross(normal).scale(inverse), normal.cross(x).scale(inverse), front, back);
+        }
+
+        public float x(MoldingVec3 point) {
+            return coordinate(point, this.xAxis);
+        }
+
+        public float y(MoldingVec3 point) {
+            return coordinate(point, this.yAxis);
+        }
+
+        private float coordinate(MoldingVec3 point, MoldingVec3 axis) {
+            double value = (point.x() - this.origin.x()) * axis.x() + (point.y() - this.origin.y()) * axis.y()
+                + (point.z() - this.origin.z()) * axis.z();
+            return (float) Math.clamp(value, 0, 1);
+        }
+    }
+
+    /** 每个施工三角形复用原面的 UV 投影，内部临时封口使用熔体颜色。 */
     public record PrintedTriangle(
         MoldingVec3 first,
         MoldingVec3 second,
         MoldingVec3 third,
         MoldingVec3 normal,
-        boolean doubleSided
+        boolean doubleSided,
+        @Nullable Projection projection
     ) {
     }
 
@@ -308,13 +346,14 @@ public final class MoldingPrintedGeometry {
             this.faces = faces;
         }
 
-        private static HullSource of(MoldingConvexHull hull) {
+        private static HullSource of(MoldingConvexHull hull, List<FaceUv> mappings, int start) {
             List<MoldingVec3> vertices = hull.vertices();
             List<FaceAssembler> faces = new ArrayList<>(hull.faces().size());
             for (MoldingConvexFace face : hull.faces()) {
                 List<MoldingVec3> polygon = new ArrayList<>(face.vertices().size());
                 for (int index : face.vertices()) polygon.add(vertices.get(index));
-                faces.add(FaceAssembler.source(polygon, face.normal()));
+                var uv = mappings.isEmpty() ? null : mappings.get(start + faces.size());
+                faces.add(new FaceAssembler(polygon, face.normal(), false, uv == null ? null : Projection.of(polygon, uv, uv)));
             }
             return new HullSource(MoldingPreparedHull.prepare(hull), faces);
         }
@@ -348,6 +387,7 @@ public final class MoldingPrintedGeometry {
         private final List<MoldingVec3> source;
         private final MoldingVec3 normal;
         private final boolean doubleSided;
+        private final @Nullable Projection projection;
         private final double minX;
         private final double minY;
         private final double minZ;
@@ -356,7 +396,8 @@ public final class MoldingPrintedGeometry {
         private final double maxZ;
         private final List<List<MoldingVec3>> fragments = new ArrayList<>();
 
-        private FaceAssembler(List<MoldingVec3> source, MoldingVec3 normal, boolean doubleSided) {
+        private FaceAssembler(List<MoldingVec3> source, MoldingVec3 normal, boolean doubleSided, @Nullable Projection projection) {
+            this.projection = projection;
             this.source = List.copyOf(source);
             this.normal = normal;
             this.doubleSided = doubleSided;
@@ -380,14 +421,6 @@ public final class MoldingPrintedGeometry {
             this.maxX = maxX;
             this.maxY = maxY;
             this.maxZ = maxZ;
-        }
-
-        private static FaceAssembler source(List<MoldingVec3> polygon, MoldingVec3 normal) {
-            return new FaceAssembler(polygon, normal, false);
-        }
-
-        private static FaceAssembler sheet(List<MoldingVec3> polygon, MoldingVec3 normal) {
-            return new FaceAssembler(polygon, normal, true);
         }
 
         private boolean overlapsCell(int x, int y, int z) {
@@ -433,12 +466,12 @@ public final class MoldingPrintedGeometry {
 
         private void appendTo(List<PrintedTriangle> output, boolean finished) {
             if (finished || this.isComplete()) {
-                triangulate(this.source, this.normal, this.doubleSided, output);
+                triangulate(this.source, this.normal, this.doubleSided, this.projection, output);
                 return;
             }
             // 只铺已打印格子与源面的相交。
             for (List<MoldingVec3> fragment : this.fragments) {
-                triangulate(this.overlapNeighbors(fragment), this.normal, true, output);
+                triangulate(this.overlapNeighbors(fragment), this.normal, true, this.projection, output);
             }
         }
 
@@ -486,6 +519,7 @@ public final class MoldingPrintedGeometry {
         List<MoldingVec3> loop,
         MoldingVec3 normal,
         boolean doubleSided,
+        @Nullable Projection projection,
         List<PrintedTriangle> output
     ) {
         List<MoldingVec3> vertices = new ArrayList<>(loop);
@@ -499,7 +533,8 @@ public final class MoldingPrintedGeometry {
                 vertices.get(index),
                 vertices.get(index + 1),
                 normal,
-                doubleSided
+                doubleSided,
+                projection
             );
         }
     }

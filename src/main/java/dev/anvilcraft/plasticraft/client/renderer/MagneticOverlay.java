@@ -65,6 +65,20 @@ final class MagneticOverlay {
         }
     }
 
+    void apply(int[] pixels, int width, int height) {
+        int span = Math.min(SIZE, Math.min(width, height));
+        float opacity = Math.min(1, span / 12f);
+        for (int frame = 0; frame < pixels.length; frame += width * height) {
+            for (var mark : this.marks) {
+                int index = frame + coordinate(mark.x, width, span) + width * coordinate(mark.y, height, span);
+                int pixel = pixels[index];
+                float weight = opacity * FastColor.ARGB32.alpha(mark.color) / 255f * (2 - FastColor.ARGB32.alpha(pixel) / 255f);
+                int mixed = FastColor.ARGB32.lerp(Math.min(1, weight), pixel, mark.color);
+                pixels[index] = FastColor.ARGB32.color(FastColor.ARGB32.alpha(pixel), mixed);
+            }
+        }
+    }
+
     // 两端从各自的角落取整。细长面保留中间的留白，过小的面把两极各缩成一个点。
     private static int coordinate(int pixel, int length, int span) {
         int distance = Math.min(pixel, SIZE - 1 - pixel);
