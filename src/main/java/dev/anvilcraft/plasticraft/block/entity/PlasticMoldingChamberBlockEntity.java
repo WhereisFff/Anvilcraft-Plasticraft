@@ -128,7 +128,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     public static final int MOLD_FILL_LAYERS = 3;
     public static final int MOLD_FILL_LAYER_TICKS = 4;
     public static final int MOLD_FILL_TICKS = MOLD_FILL_LAYERS * MOLD_FILL_LAYER_TICKS;
-    public static final int STAGING_TANK_CAPACITY = 16 * FluidType.BUCKET_VOLUME;
+    public static final int STAGING_TANK_CAPACITY = MeltLayers.STAGING_CAPACITY;
     public static final int MOLDING_PUMP_RATE = FluidType.BUCKET_VOLUME / 4;
     public static final int PRINTING_PUMP_RATE = MOLDING_PUMP_RATE;
     public static final int PRINTING_CONSUMPTION_RATE = 1;
@@ -2813,7 +2813,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         tag.putInt(TAG_FILL_PROGRESS, this.moldFillProgress);
         var ops = provider.createSerializationContext(NbtOps.INSTANCE);
         tag.put(TAG_STAGING_TANK, MeltLayers.CODEC.encodeStart(ops, this.stagingLayers()).getOrThrow());
-        tag.put(TAG_MELT_LIMITS, MeltLayers.CODEC.encodeStart(ops, this.meltLimits()).getOrThrow());
+        tag.put(TAG_MELT_LIMITS, MeltLayers.LIMITS_CODEC.encodeStart(ops, this.meltLimits()).getOrThrow());
         tag.put(TAG_BATCH_TANK, MeltLayers.BATCH_CODEC.encodeStart(ops, this.batchTank.layers()).getOrThrow());
         tag.putInt(TAG_ENERGY, this.energy);
         tag.putString(TAG_SELECTED_MODE, this.selectedMode.getSerializedName());
@@ -2866,7 +2866,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
         var ops = provider.createSerializationContext(NbtOps.INSTANCE);
         this.stagingTank.load(
             MeltLayers.CODEC.parse(ops, tag.get(TAG_STAGING_TANK)).result().orElse(MeltLayers.EMPTY),
-            MeltLayers.CODEC.parse(ops, tag.get(TAG_MELT_LIMITS)).result().orElse(MeltLayers.EMPTY)
+            MeltLayers.LIMITS_CODEC.parse(ops, tag.get(TAG_MELT_LIMITS)).result().orElse(MeltLayers.EMPTY)
         );
         this.batchTank.load(MeltLayers.BATCH_CODEC.parse(ops, tag.get(TAG_BATCH_TANK)).result().orElse(MeltLayers.EMPTY), MeltLayers.EMPTY);
         this.energy = Math.clamp(tag.getInt(TAG_ENERGY), 0, MoldingPowerBridge.capacity());
