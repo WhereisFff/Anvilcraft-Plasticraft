@@ -77,7 +77,7 @@ public final class PlasticraftBlocks {
             .sound(BlockSoundSets.METAL)
             .pushReaction(PushReaction.IMMOVEABLE))
         .lang("Plastic Molding Chamber")
-        .tag(BlockTags.MINEABLE_WITH_PICKAXE)
+        .tag(BlockTags.MINEABLE_WITH_PICKAXE, ModBlockTags.HAMMER_REMOVABLE)
         .loot(RegistrumBlockLootTables::dropSelf)
         .blockstate(() -> PlasticraftModelData.poweredMachine("plastic_molding_chamber", "plastic_molding_chamber_off"))
         .item(PlasticMoldingChamberItem::new)
@@ -95,7 +95,7 @@ public final class PlasticraftBlocks {
                 .sound(BlockSoundSets.METAL)
                 .pushReaction(PushReaction.IMMOVEABLE))
             .lang("Plastic 3D Printing Component")
-            .tag(BlockTags.MINEABLE_WITH_PICKAXE)
+            .tag(BlockTags.MINEABLE_WITH_PICKAXE, ModBlockTags.HAMMER_REMOVABLE)
             .loot(RegistrumBlockLootTables::dropSelf)
             .blockstate(() -> PlasticraftModelData.poweredMachine("print_component_body", "print_component_off"))
             .item(Plastic3DPrintingComponentItem::new)
@@ -108,7 +108,7 @@ public final class PlasticraftBlocks {
         .initialProperties(() -> Blocks.IRON_BLOCK)
         .properties(properties -> properties.noOcclusion().strength(5, 1200).pushReaction(PushReaction.IMMOVEABLE))
         .lang("Plastic Imprinting Component")
-        .tag(BlockTags.MINEABLE_WITH_PICKAXE)
+        .tag(BlockTags.MINEABLE_WITH_PICKAXE, ModBlockTags.HAMMER_REMOVABLE)
         .loot(RegistrumBlockLootTables::dropSelf)
         .blockstate(() -> PlasticraftModelData.poweredMachine("imprint_component_body", "imprint_component_off"))
         .item(PlasticMoldingComponentItem::new)
@@ -126,6 +126,7 @@ public final class PlasticraftBlocks {
             .pushReaction(PushReaction.IMMOVEABLE)
             .noLootTable())
         .lang("Plastic Molding Region")
+        .tag(ModBlockTags.HAMMER_REMOVABLE)
         .blockstate(() -> PlasticraftModelData.existingBlock(Identifier.withDefaultNamespace("block/barrier")))
         .register();
 
@@ -143,7 +144,7 @@ public final class PlasticraftBlocks {
         .properties(properties -> properties.stacksTo(16))
         .model(() -> PlasticraftModelData.existingItem())
         .build()
-        .tag(BlockTags.MINEABLE_WITH_PICKAXE)
+        .tag(BlockTags.MINEABLE_WITH_PICKAXE, ModBlockTags.HAMMER_REMOVABLE)
         .register();
 
     public static final BlockEntry<HighViscosityResinBlock> HIGH_VISCOSITY_RESIN_BLOCK = AnvilcraftPlasticraft.REGISTRUM
@@ -159,7 +160,7 @@ public final class PlasticraftBlocks {
         .properties(ResinDispenseBehavior.BLOCK::apply)
         .model(() -> PlasticraftModelData.hasMobBlockItem("block/high_viscosity_resin"))
         .build()
-        .tag(PlasticraftBlockTags.RESIN_SHOCK_COMPATIBLE)
+        .tag(PlasticraftBlockTags.RESIN_SHOCK_COMPATIBLE, ModBlockTags.HAMMER_REMOVABLE)
         .register();
 
     public static final BlockEntry<HighViscosityResinCauldronBlock> LIQUID_HIGH_VISCOSITY_RESIN_CAULDRON = AnvilcraftPlasticraft.REGISTRUM

@@ -109,6 +109,24 @@ public final class CondenserTowerGameTests {
     }
 
     @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("7x9x7")
+    @TestHolder(description = "铁砧锤潜行右击冷凝塔外壁只收回命中的一层")
+    static void hammerRemovesOneTowerLayer(ExtendedGameTestHelper helper) {
+        var base = helper.absolutePos(new BlockPos(3, 2, 3));
+        var lower = placeTower(helper, base);
+        var upper = placeTower(helper, base.above(3));
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        PlasticraftTestData.dismantle(player, upper.getBlockPos().north());
+        for (BlockPos pos : BlockPos.betweenClosed(base.offset(-1, 0, -1), base.offset(1, 2, 1))) {
+            helper.assertTrue(helper.getLevel().getBlockState(pos.above(3)).isAir(), "拆除冷凝塔后上层残留部件 " + pos.above(3));
+            helper.assertTrue(helper.getLevel().getBlockState(pos).is(PlasticraftBlocks.CONDENSER_TOWER.get()), "误拆下层部件 " + pos);
+        }
+        helper.assertTrue(!lower.isRemoved() && player.getInventory().countItem(PlasticraftBlocks.CONDENSER_TOWER.asItem()) == 1,
+            "铁砧锤未完整回收一层冷凝塔");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
     @EmptyTemplate("11x12x11")
     @TestHolder(description = "An open full condenser vents overflow without stopping vaporization")
     static void fullOpenCondenserDoesNotApplyBackpressure(ExtendedGameTestHelper helper) {
