@@ -109,6 +109,7 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
     }
 
     public synchronized void clear() {
+        MoldingAtlas.clear();
         Minecraft minecraft = Minecraft.getInstance();
         for (ColorAtlas atlas : this.atlases.values()) {
             minecraft.getTextureManager().release(atlas.id);

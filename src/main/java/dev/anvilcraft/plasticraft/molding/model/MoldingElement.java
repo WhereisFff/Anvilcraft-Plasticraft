@@ -15,7 +15,8 @@ public record MoldingElement(
     MoldingVec3 to,
     MoldingTransform transform,
     boolean visible,
-    boolean locked
+    boolean locked,
+    CubeFaces faces
 ) {
     public static final int MAX_NAME_LENGTH = 64;
     private static final Codec<UUID> UUID_CODEC = Codec.STRING.xmap(UUID::fromString, UUID::toString);
@@ -28,8 +29,14 @@ public record MoldingElement(
         MoldingTransform.CODEC.optionalFieldOf("transform", MoldingTransform.IDENTITY)
             .forGetter(MoldingElement::transform),
         Codec.BOOL.optionalFieldOf("visible", true).forGetter(MoldingElement::visible),
-        Codec.BOOL.optionalFieldOf("locked", false).forGetter(MoldingElement::locked)
+        Codec.BOOL.optionalFieldOf("locked", false).forGetter(MoldingElement::locked),
+        CubeFaces.CODEC.optionalFieldOf("faces", CubeFaces.EMPTY).forGetter(MoldingElement::faces)
     ).apply(instance, MoldingElement::new));
+
+    public MoldingElement(UUID id, String name, Optional<UUID> groupId, MoldingVec3 from, MoldingVec3 to,
+                          MoldingTransform transform, boolean visible, boolean locked) {
+        this(id, name, groupId, from, to, transform, visible, locked, CubeFaces.EMPTY);
+    }
 
     public MoldingElement {
         if (name.isBlank() || name.length() > MAX_NAME_LENGTH) {
@@ -73,7 +80,8 @@ public record MoldingElement(
             this.to,
             this.transform,
             this.visible,
-            this.locked
+            this.locked,
+            this.faces
         );
     }
 

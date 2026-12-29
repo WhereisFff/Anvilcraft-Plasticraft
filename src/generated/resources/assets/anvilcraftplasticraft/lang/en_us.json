@@ -197,7 +197,7 @@
   "message.anvilcraftplasticraft.molding.file_too_large": "File size limit exceeded (8 MiB for models, 1 MiB for blueprints)",
   "message.anvilcraftplasticraft.molding.fluid_interaction_failed": "Fluid container interaction failed",
   "message.anvilcraftplasticraft.molding.import_confirm": "Import these models?",
-  "message.anvilcraftplasticraft.molding.import_destination": "Share models with %s? Source files stay on this device.",
+  "message.anvilcraftplasticraft.molding.import_destination": "Share models and their textures with %s? Source files stay on this device.",
   "message.anvilcraftplasticraft.molding.import_failed": "Unable to import %s",
   "message.anvilcraftplasticraft.molding.import_more": "Refresh again to import more files.",
   "message.anvilcraftplasticraft.molding.import_too_large": "Imported bounds exceed 48 units on an axis",

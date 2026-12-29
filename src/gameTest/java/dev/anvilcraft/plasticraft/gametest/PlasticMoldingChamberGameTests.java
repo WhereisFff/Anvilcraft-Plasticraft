@@ -72,6 +72,7 @@ import dev.dubhe.anvilcraft.item.property.component.StructureDiskData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -645,6 +646,16 @@ public final class PlasticMoldingChamberGameTests {
 
         check(chamber.replaceEditableModel(cubeModel(8.0D), chamber.revision()).accepted(),
             "redstone test model was rejected");
+        var registries = helper.getLevel().registryAccess();
+        var full = (ClientboundBlockEntityDataPacket) chamber.getUpdatePacket();
+        PlasticraftTestData.read(registries, full.getTag(), restored::handleUpdateTag);
+        check(restored.model().equals(chamber.model()), "模型更改后未同步新的蓝图");
+        var syncedModel = restored.model();
+        fillStagingMelt(chamber, 333);
+        var delta = (ClientboundBlockEntityDataPacket) chamber.getUpdatePacket();
+        PlasticraftTestData.read(registries, delta.getTag(), restored::handleUpdateTag);
+        check(restored.model() == syncedModel && restored.stagingLayers().equals(chamber.stagingLayers()),
+            "机器更新重新加载了蓝图或遗漏了熔体变化");
         BlockPos signal = chamber.getBlockPos().east();
         helper.getLevel().setBlockAndUpdate(signal, Blocks.REDSTONE_BLOCK.defaultBlockState());
         tick(chamber, 1);

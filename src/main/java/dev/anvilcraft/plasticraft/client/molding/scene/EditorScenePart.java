@@ -1,6 +1,7 @@
 package dev.anvilcraft.plasticraft.client.molding.scene;
 
 import dev.anvilcraft.plasticraft.client.molding.editor.ViewportTransform;
+import dev.anvilcraft.plasticraft.molding.model.MoldingTextures;
 import net.minecraft.util.ARGB;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
@@ -15,8 +16,13 @@ public record EditorScenePart(
     EditorDrawPhase phase,
     List<EditorVertex> geometry,
     Map<UUID, Range> ranges,
-    @Nullable Range hovered
+    @Nullable Range hovered,
+    MoldingTextures textures
 ) {
+    public EditorScenePart(EditorDrawPhase phase, List<EditorVertex> geometry, Map<UUID, Range> ranges, @Nullable Range hovered) {
+        this(phase, geometry, ranges, hovered, MoldingTextures.EMPTY);
+    }
+
     public EditorScenePart {
         geometry = List.copyOf(geometry);
         ranges = Map.copyOf(ranges);
@@ -46,7 +52,7 @@ public record EditorScenePart(
         List<EditorVertex> result = new ArrayList<>(this.geometry);
         for (int i = this.hovered.start; i < this.hovered.end; i++) {
             EditorVertex vertex = this.geometry.get(i);
-            result.set(i, new EditorVertex(vertex.x(), vertex.y(), vertex.z(), highlight(vertex.color())));
+            result.set(i, new EditorVertex(vertex.x(), vertex.y(), vertex.z(), highlight(vertex.color()), vertex.u(), vertex.v()));
         }
         return List.copyOf(result);
     }
@@ -57,7 +63,7 @@ public record EditorScenePart(
 
     EditorScenePart withHover(@Nullable UUID id) {
         Range next = id == null ? null : this.ranges.get(id);
-        return this.hovered == next ? this : new EditorScenePart(this.phase, this.geometry, this.ranges, next);
+        return this.hovered == next ? this : new EditorScenePart(this.phase, this.geometry, this.ranges, next, this.textures);
     }
 
     /** 单个元素在连续顶点缓冲中的左闭右开区间。 */

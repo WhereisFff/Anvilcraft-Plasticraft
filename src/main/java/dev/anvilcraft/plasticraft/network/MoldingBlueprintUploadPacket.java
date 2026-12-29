@@ -18,7 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** 只传玩家确认的可编辑模型，源文件、贴图和路径保留在客户端。 */
+/** 只传玩家确认的模型和贴图，源文件及本机路径保留在客户端。 */
 public record MoldingBlueprintUploadPacket(
     BlockPos chamberPos,
     UUID sessionId,

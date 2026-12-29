@@ -21,6 +21,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
@@ -41,6 +42,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import org.jspecify.annotations.Nullable;
 
 /** 每个连接目标和世界独立存放导入原件和导出副本，只有玩家确认的模型才会上传。 */
 public final class MoldingBlueprintClientFiles {
@@ -98,7 +100,8 @@ public final class MoldingBlueprintClientFiles {
                     known.add(row.contentHash());
                 }
             }
-            CompletableFuture.supplyAsync(() -> scan(imports, known, remaining)).whenCompleteAsync((batch, error) -> {
+            ResourceManager resources = minecraft.getResourceManager();
+            CompletableFuture.supplyAsync(() -> scan(imports, known, remaining, resources)).whenCompleteAsync((batch, error) -> {
                 if (request != scanId || minecraft.screen != screen || player.containerMenu != menu
                     || !menu.sessionId().equals(sessionId)) {
                     return;
@@ -121,6 +124,10 @@ public final class MoldingBlueprintClientFiles {
     }
 
     static Batch scan(Path root, Set<String> known, int remaining) {
+        return scan(root, known, remaining, null);
+    }
+
+    private static Batch scan(Path root, Set<String> known, int remaining, @Nullable ResourceManager resources) {
         // 名称和分组会改变编码长度，使用与上传包相同的编码器测量。
         var encoded = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY, ConnectionType.NEOFORGE);
         int limit = Math.min(remaining, MoldingBlueprintUploadPacket.BATCH_SIZE);
@@ -136,7 +143,7 @@ public final class MoldingBlueprintClientFiles {
                     continue;
                 }
                 try {
-                    var preview = MoldingBlueprintImporter.inspect(path);
+                    var preview = MoldingBlueprintImporter.inspect(path, resources);
                     var translation = preview.suggestedTranslation();
                     var model = MoldingBlueprintImporter.translated(preview, translation);
                     String hash = MoldingBlueprint.contentHash(model);

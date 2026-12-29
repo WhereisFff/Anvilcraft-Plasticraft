@@ -20,7 +20,8 @@ public record EditableMoldingModel(
     String name,
     Identifier requestedType,
     List<MoldingElement> elements,
-    List<MoldingGroup> groups
+    List<MoldingGroup> groups,
+    MoldingTextures textures
 ) {
     public static final int CURRENT_FORMAT_VERSION = 3;
     public static final int MAX_ELEMENTS = 1024;
@@ -41,14 +42,27 @@ public record EditableMoldingModel(
         Identifier.CODEC.optionalFieldOf("requested_type", NORMAL_TYPE)
             .forGetter(model -> model.requestedType),
         ELEMENTS_CODEC.optionalFieldOf("elements", List.of()).forGetter(model -> model.elements),
-        GROUPS_CODEC.optionalFieldOf("groups", List.of()).forGetter(model -> model.groups)
+        GROUPS_CODEC.optionalFieldOf("groups", List.of()).forGetter(model -> model.groups),
+        MoldingTextures.CODEC.optionalFieldOf("textures", MoldingTextures.EMPTY).forGetter(EditableMoldingModel::textures)
     ).apply(instance, EditableMoldingModel::new)).validate(EditableMoldingModel::validateCodec);
+
+    public EditableMoldingModel(int formatVersion, String name, Identifier requestedType,
+                                List<MoldingElement> elements, List<MoldingGroup> groups) {
+        this(formatVersion, name, requestedType, elements, groups, MoldingTextures.EMPTY);
+    }
 
     public EditableMoldingModel {
         validateRequestedType(requestedType);
         elements = List.copyOf(elements);
         groups = List.copyOf(groups);
         validate(formatVersion, name, elements, groups);
+        for (MoldingElement element : elements) {
+            for (FaceUv face : element.faces().faces()) {
+                if (face.texture() >= textures.images().size()) {
+                    throw new IllegalArgumentException("Unknown molding face texture");
+                }
+            }
+        }
     }
 
     public static EditableMoldingModel empty() {
@@ -61,7 +75,8 @@ public record EditableMoldingModel(
             this.name,
             this.requestedType,
             replacements,
-            this.groups
+            this.groups,
+            this.textures
         );
     }
 
@@ -71,7 +86,8 @@ public record EditableMoldingModel(
             this.name,
             this.requestedType,
             this.elements,
-            replacements
+            replacements,
+            this.textures
         );
     }
 
@@ -81,7 +97,8 @@ public record EditableMoldingModel(
             replacement,
             this.requestedType,
             this.elements,
-            this.groups
+            this.groups,
+            this.textures
         );
     }
 
@@ -91,7 +108,8 @@ public record EditableMoldingModel(
             this.name,
             replacement,
             this.elements,
-            this.groups
+            this.groups,
+            this.textures
         );
     }
 

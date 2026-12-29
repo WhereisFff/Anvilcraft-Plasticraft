@@ -561,7 +561,7 @@ public final class PlasticraftLanguageData {
         provider.add("message.anvilcraftplasticraft.molding.import_confirm", "Import these models?");
         provider.add(
             "message.anvilcraftplasticraft.molding.import_destination",
-            "Share models with %s? Source files stay on this device."
+            "Share models and their textures with %s? Source files stay on this device."
         );
         provider.add("message.anvilcraftplasticraft.molding.import_translation_prompt", "%1$s (move %2$s, %3$s, %4$s)");
         provider.add("message.anvilcraftplasticraft.molding.import_more", "Refresh again to import more files.");

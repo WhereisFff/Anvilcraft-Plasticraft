@@ -76,7 +76,7 @@ final class MoldingElementTransforms {
                 MoldingDragTransaction.component(element.to(), axis)),
             MoldingDragTransaction.withComponent(mirrored.to(), axis,
                 MoldingDragTransaction.component(element.from(), axis)),
-            mirrored.transform(), mirrored.visible(), mirrored.locked()
+            mirrored.transform(), mirrored.visible(), mirrored.locked(), mirrored.faces()
         );
     }
 

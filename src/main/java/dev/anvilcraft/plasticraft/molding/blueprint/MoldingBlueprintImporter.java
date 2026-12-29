@@ -35,6 +35,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.server.packs.resources.ResourceManager;
+import org.jspecify.annotations.Nullable;
 
 /** 将规范 JSON、Minecraft Java 模型和 Blockbench cube 域转换为同一源模型。 */
 public final class MoldingBlueprintImporter {
@@ -42,7 +44,7 @@ public final class MoldingBlueprintImporter {
     static final int MAX_SOURCE_BYTES = 8 * 1024 * 1024;
     private static final double EPSILON = 1.0E-7D;
     private static final Set<String> SOURCE_FIELDS = Set.of(
-        "name", "parent", "elements", "outliner", "locators",
+        "name", "parent", "elements", "outliner", "locators", "textures", "resolution", "box_uv",
         "blueprint_format", "file_revision", "owner", "workspace", "type_suggestion",
         "created_at", "updated_at", "bake_version", "model_hash", "model"
     );
@@ -67,6 +69,10 @@ public final class MoldingBlueprintImporter {
     }
 
     public static ImportPreview inspect(Path path) throws IOException, BlueprintException {
+        return inspect(path, null);
+    }
+
+    public static ImportPreview inspect(Path path, @Nullable ResourceManager resources) throws IOException, BlueprintException {
         String filename = path.getFileName().toString();
         validateUploadFilename(filename);
         validateSourceSize(Files.size(path));
@@ -74,7 +80,7 @@ public final class MoldingBlueprintImporter {
              var input = new CountingInputStream(ByteStreams.limit(stream, MAX_SOURCE_BYTES + 1L))) {
             JsonObject root = readSource(new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder()));
             validateSourceSize(input.getCount());
-            return inspect(filename, root, input.getCount());
+            return inspect(filename, root, input.getCount(), path.toAbsolutePath().getParent().toRealPath(), resources);
         }
     }
 
@@ -82,7 +88,7 @@ public final class MoldingBlueprintImporter {
         validateUploadFilename(filename);
         int bytes = Utf8.encodedLength(text);
         validateSourceSize(bytes);
-        return inspect(filename, readSource(new StringReader(text)), bytes);
+        return inspect(filename, readSource(new StringReader(text)), bytes, null, null);
     }
 
     private static void validateSourceSize(long bytes) throws BlueprintException {
@@ -97,11 +103,7 @@ public final class MoldingBlueprintImporter {
             reader.beginObject();
             while (reader.hasNext()) {
                 String name = reader.nextName();
-                // meta 只用于识别格式。元素和分组内的完整数据仍用于生成稳定标识。
-                if (name.equals("meta")) {
-                    reader.skipValue();
-                    root.addProperty(name, true);
-                } else if (!SOURCE_FIELDS.contains(name)) {
+                if (!name.equals("meta") && !SOURCE_FIELDS.contains(name)) {
                     reader.skipValue();
                 } else if (name.equals("elements") && reader.peek() == JsonToken.BEGIN_ARRAY) {
                     JsonArray elements = new JsonArray();
@@ -159,19 +161,24 @@ public final class MoldingBlueprintImporter {
         }
     }
 
-    private static ImportPreview inspect(String filename, JsonObject root, long bytes) throws BlueprintException {
+    private static ImportPreview inspect(
+        String filename, JsonObject root, long bytes, @Nullable Path folder, @Nullable ResourceManager resources
+    ) throws BlueprintException {
         EditableMoldingModel model;
         String sourceFormat;
         if (root.has("blueprint_format")) {
             MoldingBlueprintCodec.validateSize(bytes);
             model = MoldingBlueprintCodec.decode(root).model();
             sourceFormat = "plasticraft";
-        } else if (filename.toLowerCase(Locale.ROOT).endsWith(".bbmodel") || looksLikeBlockbench(root)) {
-            model = importBlockbench(filename, root);
-            sourceFormat = "blockbench";
         } else {
-            model = importMinecraft(filename, root);
-            sourceFormat = "minecraft_java";
+            boolean blockbench = filename.toLowerCase(Locale.ROOT).endsWith(".bbmodel") || looksLikeBlockbench(root);
+            try {
+                var textures = new ModelTexturesReader(root, folder, resources);
+                model = blockbench ? importBlockbench(filename, root, textures) : importMinecraft(filename, root, textures);
+            } catch (IllegalArgumentException | IllegalStateException | ClassCastException exception) {
+                throw new BlueprintException("invalid_model", "Invalid model: " + exception.getMessage(), exception);
+            }
+            sourceFormat = blockbench ? "blockbench" : "minecraft_java";
         }
         return inspectBounds(model, sourceFormat);
     }
@@ -231,7 +238,7 @@ public final class MoldingBlueprintImporter {
         }
     }
 
-    private static EditableMoldingModel importMinecraft(String filename, JsonObject root)
+    private static EditableMoldingModel importMinecraft(String filename, JsonObject root, ModelTexturesReader textures)
         throws BlueprintException {
         List<MoldingElement> elements = new ArrayList<>();
         String parent = optionalString(root, "parent", "");
@@ -280,7 +287,8 @@ public final class MoldingBlueprintImporter {
                     to,
                     transform,
                     true,
-                    false
+                    false,
+                    textures.faces(value, false)
                 ));
             }
         } else if (FULL_CUBE_PARENTS.contains(parent)) {
@@ -297,7 +305,8 @@ public final class MoldingBlueprintImporter {
                     MoldingCoordinateSystem.toModel(new MoldingVec3(8.0D, 8.0D, 8.0D))
                 ),
                 true,
-                false
+                false,
+                textures.faces(root, false)
             ));
         }
         if (elements.isEmpty()) {
@@ -308,11 +317,12 @@ public final class MoldingBlueprintImporter {
             modelName(filename, root),
             EditableMoldingModel.NORMAL_TYPE,
             elements,
-            List.of()
+            List.of(),
+            textures.textures()
         );
     }
 
-    private static EditableMoldingModel importBlockbench(String filename, JsonObject root)
+    private static EditableMoldingModel importBlockbench(String filename, JsonObject root, ModelTexturesReader textures)
         throws BlueprintException {
         rejectNonEmpty(root, "locators", "Blockbench locators");
         JsonArray values = array(root, "elements");
@@ -363,7 +373,8 @@ public final class MoldingBlueprintImporter {
                 to,
                 new MoldingTransform(MoldingVec3.ZERO, rotation, MoldingVec3.ONE, origin),
                 optionalBoolean(value, "visibility", true),
-                optionalBoolean(value, "locked", false)
+                optionalBoolean(value, "locked", false),
+                textures.faces(value, true)
             ));
         }
         if (!unsupported.isEmpty()) {
@@ -394,7 +405,8 @@ public final class MoldingBlueprintImporter {
             modelName(filename, root),
             EditableMoldingModel.NORMAL_TYPE,
             elements,
-            groups
+            groups,
+            textures.textures()
         );
     }
 
@@ -533,7 +545,7 @@ public final class MoldingBlueprintImporter {
                 element.to(),
                 withTranslation(transform, transform.translation().add(offset)),
                 element.visible(),
-                element.locked()
+                element.locked(), element.faces()
             ));
         }
         return new EditableMoldingModel(
@@ -541,7 +553,8 @@ public final class MoldingBlueprintImporter {
             model.name(),
             model.requestedType(),
             elements,
-            groups
+            groups,
+            model.textures()
         );
     }
 
