@@ -313,10 +313,11 @@ public final class PlasticraftLanguageData {
             "Mixed");
         provider.add("screen.anvilcraftplasticraft.molding.melt_layer",
             "%1$s %2$s Melt: %3$s mB");
+        provider.add("screen.anvilcraftplasticraft.molding.melt_limit", "Limit: %s mB");
         provider.add("screen.anvilcraftplasticraft.molding.melt_locked",
-            "Limit: %s mB. Click twice with an empty cursor to unlock");
+            "Limit: %s mB. Click twice to unlock");
         provider.add("screen.anvilcraftplasticraft.molding.melt_lock",
-            "Left- or right-click with an empty cursor to set the current amount as the limit");
+            "Click to lock this melt");
         provider.add("message.anvilcraftplasticraft.molding.confirm_melt_unlock",
             "Click again to unlock");
         provider.add("screen.anvilcraftplasticraft.molding.clay_balls", "Clay balls: %1$s / %2$s");
