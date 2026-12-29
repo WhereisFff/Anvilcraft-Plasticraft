@@ -6,6 +6,7 @@ import dev.anvilcraft.plasticraft.block.PlasticMoldingChamberBlock;
 import dev.anvilcraft.plasticraft.block.PlasticMoldingChamberStructure;
 import dev.anvilcraft.plasticraft.block.PlasticMoldingMachineState;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
+import dev.anvilcraft.plasticraft.block.entity.Plastic3DPrintingComponentBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.block.piston.PlasticPistonOccupancy;
 import dev.anvilcraft.plasticraft.entity.EngineeringPlasticEntity;
@@ -35,18 +36,25 @@ import dev.anvilcraft.plasticraft.molding.machine.MoldingProcessSnapshot;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingProductionMode;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingWaitReason;
 import dev.anvilcraft.plasticraft.molding.machine.PlasticMoldingAnvilProcessor;
+import dev.anvilcraft.plasticraft.molding.machine.PrintingPalette;
+import dev.anvilcraft.plasticraft.molding.model.CubeFaces;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
+import dev.anvilcraft.plasticraft.molding.model.FaceUv;
 import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
+import dev.anvilcraft.plasticraft.molding.model.MoldingTextures;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingSeat;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
 import dev.dubhe.anvilcraft.event.giantanvil.GiantAnvilLandingEventListener;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -80,11 +88,13 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.network.connection.ConnectionType;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
 import net.neoforged.testframework.gametest.GameTest;
 
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -1176,6 +1186,133 @@ public final class PlasticMoldingProductionGameTests {
         check(restored.cycleMode() == MoldingProductionMode.SINGLE, "interrupted transaction changed its cycle mode");
         check(restored.energyStored() == energyBefore, "interrupted transaction did not refund reserved processing energy");
         helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "31x8x25", floor = true)
+    @TestHolder(description = "打印按整件所需原色均分扣料，缺色、重载及成品回收后保留实际外观")
+    static void colorPrinting(ExtendedGameTestHelper helper) {
+        record Supply(int red, int yellow, int blue, boolean textured, PrintingPalette expected) {
+        }
+        var supplies = List.of(
+            new Supply(83, 83, 84, true, PrintingPalette.FULL),
+            new Supply(125, 125, 82, true, PrintingPalette.RED_YELLOW),
+            new Supply(125, 1, 125, true, PrintingPalette.RED_BLUE),
+            new Supply(0, 125, 125, true, PrintingPalette.YELLOW_BLUE),
+            new Supply(250, 1, 0, true, PrintingPalette.MELT),
+            new Supply(125, 125, 125, false, PrintingPalette.MELT)
+        );
+        var level = helper.getLevel();
+        var registries = level.registryAccess();
+        for (int index = 0; index < supplies.size(); index++) {
+            var supply = supplies.get(index);
+            var pos = new BlockPos(5 + 10 * (index % 3), 2, 3 + 12 * (index / 3));
+            var chamber = prepareAutomaticPrinter(helper, pos, MoldingProductionMode.SINGLE, 7);
+            if (supply.textured()) {
+                check(chamber.replaceEditableModel(texturedCube(1), chamber.revision()).accepted(), "未接受带贴图模型");
+            }
+            var fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
+            var execute = IFluidHandler.FluidAction.EXECUTE;
+            if (supply.red() > 0) {
+                check(fluids.fill(melt(supply.red(), DyeColor.RED), execute) == supply.red(), "打印前红色熔体注入失败");
+            }
+            boolean delayed = supply.expected() == PrintingPalette.FULL;
+            if (delayed) {
+                check(chamber.requestLock().accepted(), "分批供料前未能锁定");
+                tick(chamber, 1);
+                check(chamber.batchFluidAmount() == 0, "整件用量未凑齐时已先取走槽底的非原色熔体");
+            }
+            check(fluids.fill(melt(supply.yellow(), DyeColor.YELLOW), execute) == supply.yellow(), "打印前黄色熔体注入失败");
+            if (supply.blue() > 0) {
+                check(fluids.fill(melt(supply.blue(), DyeColor.BLUE), execute) == supply.blue(), "打印前蓝色熔体注入失败");
+            }
+            int total = chamber.stagingFluidAmount();
+            if (!delayed) {
+                check(chamber.requestLock().accepted(), "带贴图模型未能锁定");
+            }
+            tick(chamber, 1);
+            var batch = chamber.batchLayers();
+            check(batch.amount() == 250 && chamber.stagingFluidAmount() == total - batch.amount(), "打印改变了原有的整件耗量");
+            check(PrintingPalette.fromBatch(batch) == supply.expected(), "泵入的各色份额与可供足的组合不符 " + supply);
+            if (supply.expected() == PrintingPalette.MELT) {
+                check(batch.amountAt(0) == 7 && batch.color(0) == DyeColor.WHITE, "缺料或无图时未从槽底取料");
+            } else {
+                check(chamber.stagingLayers().amount(DyeColor.WHITE) == 7, "打印消耗了原色之外的熔体");
+            }
+            if (supply.expected() == PrintingPalette.FULL) {
+                tick(chamber, 101);
+                check(chamber.batchFluidAmount() > 0 && chamber.batchFluidAmount() < batch.amount(), "重载前未实际消耗原色");
+                var component = (Plastic3DPrintingComponentBlockEntity) level.getBlockEntity(chamber.getBlockPos().above());
+                if (component == null) {
+                    throw new PlasticraftTestFailure("打印组件丢失");
+                }
+                var remaining = component.saveWithoutMetadata(registries);
+                var saved = chamber.saveWithoutMetadata(registries);
+                PlasticraftTestData.read(registries, remaining, component::loadWithComponents);
+                PlasticraftTestData.read(registries, saved, chamber::loadWithComponents);
+            }
+            waitForPrintingDischarge(chamber);
+            var bounds = PlasticMoldingChamberStructure.regionBounds(chamber.getBlockPos(), Direction.NORTH);
+            var product = onlyPlasticEntity(helper, bounds);
+            var data = product.getMoldedData().orElseThrow();
+            check(chamber.batchFluidAmount() == 0 && chamber.stagingFluidAmount() == total - batch.amount(),
+                "出件后组件仍有熔体或重复扣除了暂存槽熔体");
+            if (supply.expected() == PrintingPalette.MELT) {
+                check(data.finish().print().isEmpty() && data.finish().bands().size() == batch.size(),
+                    "缺料或无图打印没有保留实际颜色层");
+            } else {
+                var finish = data.finish().print().orElseThrow();
+                check(finish.palette() == supply.expected() && finish.textures().equals(chamber.model().textures())
+                    && finish.faces().size() == data.surfaceMesh().size(), "成品没有保留实际配色和贴图映射");
+            }
+            var ops = registries.createSerializationContext(NbtOps.INSTANCE);
+            var tag = ItemStack.CODEC.encodeStart(ops, product.getDropStack()).getOrThrow();
+            var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), registries, ConnectionType.NEOFORGE);
+            try {
+                ItemStack.STREAM_CODEC.encode(buffer, ItemStack.CODEC.parse(ops, tag).getOrThrow());
+                var loaded = MoldedPlasticData.get(ItemStack.STREAM_CODEC.decode(buffer)).orElseThrow();
+                check(loaded.equals(data) && !buffer.isReadable(), "打印品回收、保存或同步后丢失实际外观");
+            } finally {
+                buffer.release();
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x8x11", floor = true)
+    @TestHolder(description = "彩色批次分多刻泵送时保留整件配额，退料后每色数量守恒")
+    static void printingQuotasAcrossTicks(ExtendedGameTestHelper helper) {
+        var chamber = prepareAutomaticPrinter(helper, new BlockPos(5, 2, 3), MoldingProductionMode.SINGLE, 8);
+        check(chamber.replaceEditableModel(texturedCube(16), chamber.revision()).accepted(), "无法载入整块彩色模型");
+        var fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
+        for (DyeColor color : List.of(DyeColor.RED, DyeColor.YELLOW, DyeColor.BLUE)) {
+            check(fluids.fill(melt(500, color), IFluidHandler.FluidAction.EXECUTE) == 500, "多刻打印前补料失败");
+        }
+        check(chamber.requestLock().accepted(), "多刻彩色打印未能锁定");
+        tick(chamber, 1);
+        check(chamber.batchFluidAmount() == 250, "彩色泵送未遵守单刻速率");
+        tick(chamber, 4);
+        var batch = chamber.batchLayers();
+        check(batch.amount(DyeColor.RED) == 342 && batch.amount(DyeColor.YELLOW) == 341 && batch.amount(DyeColor.BLUE) == 341,
+            "分多刻泵送重复分配了余数");
+        check(chamber.unlock().accepted() && chamber.batchFluidAmount() == 0, "多色批次未能退料");
+        for (DyeColor color : List.of(DyeColor.RED, DyeColor.YELLOW, DyeColor.BLUE)) {
+            check(chamber.stagingLayers().amount(color) == 500, "退料后原色数量变化");
+        }
+        helper.succeed();
+    }
+
+    private static EditableMoldingModel texturedCube(int size) {
+        var source = cube("方块", 16, 16, 16, 16 + size, 16 + size, 16 + size);
+        var faces = new CubeFaces(Collections.nCopies(6, new FaceUv(0, 0, 0, 1, 1, 0)));
+        var element = new MoldingElement(source.id(), source.name(), source.groupId(), source.from(), source.to(),
+            source.transform(), true, false, faces);
+        var frames = List.of(new MoldingTextures.Frame(0, 2), new MoldingTextures.Frame(1, 4));
+        var textures = MoldingTextures.create(List.of(new MoldingTextures.Image(1, 1, 2, true, frames)),
+            List.of(new int[]{0xFF1288DC, 0x80D22350}));
+        return new EditableMoldingModel(EditableMoldingModel.CURRENT_FORMAT_VERSION, "彩色模型", EditableMoldingModel.NORMAL_TYPE,
+            List.of(element), List.of(), textures);
     }
 
     @GameTest(timeoutTicks = 20)

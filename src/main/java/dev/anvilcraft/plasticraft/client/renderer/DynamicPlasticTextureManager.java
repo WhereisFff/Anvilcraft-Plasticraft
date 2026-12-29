@@ -41,6 +41,10 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
     private final Map<PlasticMaterial, ResourceInputs> resources = new HashMap<>();
     private @Nullable MagneticOverlay magneticOverlay;
 
+    @Nullable MagneticOverlay magneticOverlay() {
+        return this.magneticOverlay;
+    }
+
     private DynamicPlasticTextureManager() {
     }
 

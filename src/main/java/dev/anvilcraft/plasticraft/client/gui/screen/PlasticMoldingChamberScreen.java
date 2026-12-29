@@ -1882,11 +1882,11 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
             componentState = PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.get().defaultBlockState();
         }
         PlasticMoldingChamberBlockEntity chamber = clientChamber();
-        FluidStack componentFluid = FluidStack.EMPTY;
+        MeltLayers componentLayers = MeltLayers.EMPTY;
         if (this.minecraft.level != null
             && this.minecraft.level.getBlockEntity(this.menu.chamberPos().above())
                 instanceof Plastic3DPrintingComponentBlockEntity component) {
-            componentFluid = component.fluid();
+            componentLayers = component.layers();
         }
         return new PrintingViewportScene(
             chamberState,
@@ -1897,7 +1897,7 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
                 : chamber.printingMotion().position(this.minecraft.level.getGameTime() + partialTick),
             chamber == null ? 0.0F : chamber.printingDoorProgress(partialTick),
             controllerPreviewLight(),
-            componentFluid
+            componentLayers
         );
     }
 

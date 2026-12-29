@@ -263,7 +263,7 @@
   "message.anvilcraftplasticraft.molding.imprint_output_failed": "成型舱无法输出压印制品",
   "block.anvilcraftplasticraft.plastic_molding_region": "塑料成型区域",
   "tooltip.anvilcraftplasticraft.plastic_molding_chamber": "可建模并制作各种各样的塑料制品",
-  "tooltip.anvilcraftplasticraft.item.plastic_3d_printing_component": "安装在塑料成型舱上方，可制作精密塑料制品",
+  "tooltip.anvilcraftplasticraft.item.plastic_3d_printing_component": "装在塑料成型舱上方，备齐红、黄、蓝三色熔体即可全彩打印",
   "container.anvilcraftplasticraft.plastic_molding_chamber": "塑料成型舱",
   "screen.anvilcraftplasticraft.molding.search_type": "搜索类型",
   "screen.anvilcraftplasticraft.molding.search_json": "搜索模型",

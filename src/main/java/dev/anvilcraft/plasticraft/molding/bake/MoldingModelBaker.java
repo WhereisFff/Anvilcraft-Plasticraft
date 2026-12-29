@@ -1,6 +1,7 @@
 package dev.anvilcraft.plasticraft.molding.bake;
 
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
+import dev.anvilcraft.plasticraft.molding.model.FaceUv;
 import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
 import dev.anvilcraft.plasticraft.molding.model.MoldingGroup;
 import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
@@ -393,6 +394,22 @@ public final class MoldingModelBaker {
         return hasNegativeOrientation(vertices.get(0), vertices.get(1), vertices.get(2), vertices.get(4));
     }
 
+    /** 负尺寸和任一级镜像都会翻转薄片的绕序，正反面的贴图仍以源模型的朝向为准。 */
+    public static boolean mirroredSheet(MoldingElement element, Map<UUID, MoldingGroup> groups) {
+        boolean mirrored = mirrored(element.to().subtract(element.from())) ^ mirrored(element.transform().scale());
+        var parent = element.groupId();
+        while (parent.isPresent()) {
+            var group = groups.get(parent.orElseThrow());
+            mirrored ^= mirrored(group.transform().scale());
+            parent = group.parentId();
+        }
+        return mirrored;
+    }
+
+    private static boolean mirrored(MoldingVec3 size) {
+        return (size.x() < 0) ^ (size.y() < 0) ^ (size.z() < 0);
+    }
+
     private static boolean hasNegativeOrientation(MoldingVec3 origin, MoldingVec3 x, MoldingVec3 y, MoldingVec3 z) {
         return x.subtract(origin).cross(y.subtract(origin)).dot(z.subtract(origin)) < -EPSILON;
     }
@@ -780,7 +797,7 @@ public final class MoldingModelBaker {
             if (!element.visible() || hierarchy.stream().anyMatch(group -> !group.visible())) continue;
             List<MoldingVec3> vertices = translatedVertices(element, hierarchy, space.offset());
             validateWorkspace(vertices, space);
-            elements.add(new ElementGeometry(element.hasVolume(), vertices));
+            elements.add(new ElementGeometry(element, vertices));
             if (element.hasVolume()) {
                 for (MoldingVec3 vertex : vertices) {
                     minimumY = Math.min(minimumY, vertex.y());
@@ -796,11 +813,25 @@ public final class MoldingModelBaker {
             : baked.cutHeight(baked.analysis().volume() * formedProportion, minimumY);
         List<MoldingQuad> surface = new ArrayList<>();
         List<MoldingConvexHull> hulls = new ArrayList<>();
+        boolean mapFaces = formedProportion == 1 && !model.textures().isEmpty();
+        List<FaceUv> printFaces = new ArrayList<>();
         for (ElementGeometry element : elements) {
-            if (element.hasVolume()) {
+            var source = element.source();
+            if (source.hasVolume()) {
                 List<FacePolygon> faces = clipCube(element.vertices(), cutY);
-                if (faces.isEmpty()) continue;
-                for (FacePolygon face : faces) addPolygonSurfaces(surface, face, false);
+                if (faces.isEmpty()) {
+                    continue;
+                }
+                for (int i = 0; i < faces.size(); i++) {
+                    FacePolygon face = faces.get(i);
+                    addPolygonSurfaces(surface, face, false);
+                    if (mapFaces) {
+                        // 负尺寸或镜像后的凸体可能反转顶点绕序，UV 必须跟着同一个角点。
+                        FaceUv uv = source.faces().get(i);
+                        var first = element.vertices().get(CUBE_FACES[i][0]);
+                        printFaces.add(face.vertices().getFirst().equals(first) ? uv : uv.reversed());
+                    }
+                }
                 hulls.add(createConvexHull(faces));
             } else {
                 MoldingVec3 normal = unitNormal(
@@ -811,10 +842,18 @@ public final class MoldingModelBaker {
                 List<MoldingVec3> clipped = clipBelow(element.vertices(), cutY);
                 if (clipped.size() >= 3) {
                     addPolygonSurfaces(surface, new FacePolygon(clipped, normal), true);
+                    if (mapFaces) {
+                        boolean mirrored = mirroredSheet(source, groups);
+                        printFaces.add(source.faces().sheet(source, false, mirrored));
+                        printFaces.add(source.faces().sheet(source, true, mirrored));
+                    }
                 }
             }
         }
-        return new ManufacturedMoldingGeometry(surface, hulls);
+        if (printFaces.stream().noneMatch(face -> face.texture() >= 0)) {
+            printFaces = List.of();
+        }
+        return new ManufacturedMoldingGeometry(surface, hulls, printFaces);
     }
 
     private static long manufacturedBytes(ManufacturedKey key, ManufacturedMoldingGeometry geometry) {
@@ -1678,7 +1717,7 @@ public final class MoldingModelBaker {
         }
     }
 
-    private record ElementGeometry(boolean hasVolume, List<MoldingVec3> vertices) {
+    private record ElementGeometry(MoldingElement source, List<MoldingVec3> vertices) {
         private ElementGeometry {
             vertices = List.copyOf(vertices);
         }

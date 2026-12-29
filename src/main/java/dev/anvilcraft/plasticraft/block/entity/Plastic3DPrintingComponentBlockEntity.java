@@ -37,6 +37,10 @@ public final class Plastic3DPrintingComponentBlockEntity extends BlockEntity {
         return this.tank;
     }
 
+    public MeltLayers layers() {
+        return this.tank.layers();
+    }
+
     public FluidStack fluid() {
         return this.tank.getFluid();
     }

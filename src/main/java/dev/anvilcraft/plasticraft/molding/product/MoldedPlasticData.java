@@ -23,6 +23,9 @@ import dev.anvilcraft.plasticraft.molding.bake.MoldingTrayShapeAnalysis;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingTrayShapeAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingVolumeMask;
 import dev.anvilcraft.plasticraft.molding.machine.MeltLayers;
+import dev.anvilcraft.plasticraft.molding.machine.MoldingFormingMode;
+import dev.anvilcraft.plasticraft.molding.machine.MoldingProcessSnapshot;
+import dev.anvilcraft.plasticraft.molding.machine.PrintingPalette;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductPreview;
@@ -70,7 +73,7 @@ public record MoldedPlasticData(
     MoldedPlasticContentSummary summary,
     MoldedFinish finish
 ) {
-    public static final int CURRENT_FORMAT_VERSION = 7;
+    public static final int CURRENT_FORMAT_VERSION = 8;
     private static final int SINGLE_TRAY_COMPONENT_FORMAT_VERSION = 4;
     public static final int MAX_SURFACE_QUADS = MoldedPlasticSurfaceAdapter.MAX_SURFACES;
     public static final int MAX_COLLISION_HULLS = EditableMoldingModel.MAX_ELEMENTS;
@@ -192,7 +195,11 @@ public record MoldedPlasticData(
         if (surfaceMesh.isEmpty() || surfaceMesh.size() > MAX_SURFACE_QUADS) {
             throw new IllegalArgumentException("Invalid molded plastic surface count");
         }
+        int sides = surfaceMesh.size();
         for (MoldingQuad quad : surfaceMesh) {
+            if (quad.doubleSided()) {
+                sides++;
+            }
             requireWorkspacePoint(quad.first(), "surface vertex");
             requireWorkspacePoint(quad.second(), "surface vertex");
             requireWorkspacePoint(quad.third(), "surface vertex");
@@ -205,6 +212,10 @@ public record MoldedPlasticData(
         storageId = Objects.requireNonNull(storageId, "storageId");
         summary = Objects.requireNonNull(summary, "summary");
         Objects.requireNonNull(finish, "finish");
+        if (finish.print().isPresent() && (finish.print().orElseThrow().faces().size() != sides
+            || 2 * surfaceMesh.size() - sides != 6 * collisionHulls.size())) {
+            throw new IllegalArgumentException("Mismatched printed face count");
+        }
         MoldingProductType productType = MoldingProductTypes.get(finalType)
             .orElseThrow(() -> new IllegalArgumentException("Unknown molded plastic product type " + finalType));
         if (capacity < 0) throw new IllegalArgumentException("Molded plastic capacity must not be negative");
@@ -353,17 +364,29 @@ public record MoldedPlasticData(
         boolean typeOverride,
         boolean creativeOverride
     ) {
-        return manufacture(model, baked, material, meltMillibuckets, typeOverride, creativeOverride, MeltLayers.EMPTY);
+        return manufacture(model, baked, material, meltMillibuckets, typeOverride, creativeOverride,
+            MeltLayers.EMPTY, PrintingPalette.MELT);
     }
 
-    public static MoldedPlasticData manufacture(
+    public static MoldedPlasticData manufacture(MoldingProcessSnapshot snapshot, FluidStack material) {
+        var layers = snapshot.batchLayers();
+        PrintingPalette palette = PrintingPalette.MELT;
+        if (snapshot.formingMode() == MoldingFormingMode.PRINTING && !snapshot.model().textures().isEmpty()) {
+            palette = snapshot.creativeOverride() ? PrintingPalette.FULL : PrintingPalette.fromBatch(layers);
+        }
+        return manufacture(snapshot.model(), snapshot.bakedModel(), material, layers.amount(),
+            snapshot.typeOverride(), snapshot.creativeOverride(), layers, palette);
+    }
+
+    private static MoldedPlasticData manufacture(
         EditableMoldingModel model,
         BakedMoldingModel baked,
         FluidStack material,
         int meltMillibuckets,
         boolean typeOverride,
         boolean creativeOverride,
-        MeltLayers layers
+        MeltLayers layers,
+        PrintingPalette palette
     ) {
         MoldingProductPreview preview = MoldingProductPreview.evaluate(
             model,
@@ -402,7 +425,9 @@ public record MoldedPlasticData(
             typeOverride || creativeOverride,
             Optional.empty(),
             MoldedPlasticContentSummary.EMPTY,
-            MoldedFinish.layered(layers, baked, geometry, paidVolume.volume())
+            palette != PrintingPalette.MELT && !geometry.printFaces().isEmpty()
+                ? MoldedFinish.printed(new MoldedPrint(palette, model.textures(), geometry.printFaces()))
+                : MoldedFinish.layered(layers, baked, geometry, paidVolume.volume())
         );
     }
 
