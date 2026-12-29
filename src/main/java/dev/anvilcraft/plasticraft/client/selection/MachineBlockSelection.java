@@ -53,6 +53,8 @@ public final class MachineBlockSelection {
         CubeSelection.registerDynamic(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get(), MACHINE_BOUNDS, false, (level, pos, state, tick) ->
             staticParts(level, pos, state, state.getValue(PlasticImprintingComponentBlock.POWERED) ? Variant.IMPRINT_ON : Variant.IMPRINT_OFF,
                 state.getValue(PlasticImprintingComponentBlock.FACING)));
+        CubeSelection.registerOutlineExclusion(AnvilcraftPlasticraft.of("condenser_tower"), state ->
+            state.is(PlasticraftBlocks.CONDENSER_TOWER.get()) && condenserOutline() != null);
         CubeSelection.registerDynamic(PlasticraftBlocks.CONDENSER_TOWER.get(), new AABB(0, 0, 0, 1, 1, 1), false,
             (level, pos, state, tick) -> {
                 List<SelectionPart> parts = models.tower().get(state.getValue(CondenserTowerBlock.HALF));
