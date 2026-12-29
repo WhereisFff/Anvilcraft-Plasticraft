@@ -1,13 +1,15 @@
 package dev.anvilcraft.plasticraft.client.molding.editor;
 
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
-import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
+import dev.anvilcraft.plasticraft.molding.model.MoldingGroup;
 import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Map;
+import java.util.UUID;
 import java.util.function.UnaryOperator;
 
 /** 在父组坐标与制造空间之间转换编辑操作，无法由旋转和缩放表达的剪切必须拒绝。 */
@@ -17,36 +19,36 @@ final class MoldingElementTransforms {
     private MoldingElementTransforms() {
     }
 
-    static MoldingVec3 worldPivot(EditableMoldingModel model, MoldingElement element) {
-        return MoldingModelBaker.transformedPoint(model, element, element.transform().pivot());
+    static MoldingVec3 worldPivot(Map<UUID, MoldingGroup> groups, MoldingElement element) {
+        return MoldingModelBaker.transformedPoint(groups, element, element.transform().pivot());
     }
 
-    static MoldingElement move(EditableMoldingModel model, MoldingElement element, MoldingVec3 delta) {
+    static MoldingElement move(Map<UUID, MoldingGroup> groups, MoldingElement element, MoldingVec3 delta) {
         MoldingTransform old = element.transform();
-        MoldingVec3 current = worldPivot(model, element);
-        MoldingVec3 parentDelta = parentPoint(model, element, current.add(delta))
-            .subtract(parentPoint(model, element, current));
+        MoldingVec3 current = worldPivot(groups, element);
+        MoldingVec3 parentDelta = parentPoint(groups, element, current.add(delta))
+            .subtract(parentPoint(groups, element, current));
         return MoldingDragTransaction.replaceTransform(element, new MoldingTransform(
             old.translation().add(parentDelta), old.rotation(), old.scale(), old.pivot()
         ));
     }
 
-    static MoldingElement pivot(EditableMoldingModel model, MoldingElement element, MoldingVec3 target) {
+    static MoldingElement pivot(Map<UUID, MoldingGroup> groups, MoldingElement element, MoldingVec3 target) {
         MoldingTransform old = element.transform();
-        MoldingVec3 pivot = MoldingModelBaker.inverseTransformedPoint(model, element, target);
-        MoldingVec3 translation = parentPoint(model, element, target).subtract(pivot);
+        MoldingVec3 pivot = MoldingModelBaker.inverseTransformedPoint(groups, element, target);
+        MoldingVec3 translation = parentPoint(groups, element, target).subtract(pivot);
         return MoldingDragTransaction.replaceTransform(element, new MoldingTransform(
             translation, old.rotation(), old.scale(), pivot
         ));
     }
 
     static MoldingElement rotate(
-        EditableMoldingModel model, MoldingElement element, MoldingVec3 center, MoldingAxis axis, double degrees
+        Map<UUID, MoldingGroup> groups, MoldingElement element, MoldingVec3 center, MoldingAxis axis, double degrees
     ) {
         double angle = Math.toRadians(degrees);
         double sin = Math.sin(angle);
         double cos = Math.cos(angle);
-        return worldTransform(model, element, point -> {
+        return worldTransform(groups, element, point -> {
             MoldingVec3 offset = point.subtract(center);
             MoldingVec3 rotated = switch (axis) {
                 case X -> new MoldingVec3(offset.x(), offset.y() * cos - offset.z() * sin,
@@ -61,9 +63,9 @@ final class MoldingElementTransforms {
     }
 
     static MoldingElement mirror(
-        EditableMoldingModel model, MoldingElement element, MoldingVec3 center, MoldingAxis axis
+        Map<UUID, MoldingGroup> groups, MoldingElement element, MoldingVec3 center, MoldingAxis axis
     ) {
-        MoldingElement mirrored = worldTransform(model, element, point -> MoldingDragTransaction.withComponent(
+        MoldingElement mirrored = worldTransform(groups, element, point -> MoldingDragTransaction.withComponent(
             point, axis, 2.0D * MoldingDragTransaction.component(center, axis)
                 - MoldingDragTransaction.component(point, axis)
         ), axis);
@@ -79,16 +81,16 @@ final class MoldingElementTransforms {
     }
 
     private static MoldingElement worldTransform(
-        EditableMoldingModel model,
+        Map<UUID, MoldingGroup> groups,
         MoldingElement element,
         UnaryOperator<MoldingVec3> operation,
         @Nullable MoldingAxis reflectedAxis
     ) {
         MoldingTransform old = element.transform();
-        MoldingVec3 origin = transformedParentPoint(model, element, MoldingVec3.ZERO, operation);
-        Vector3d x = vector(transformedParentPoint(model, element, new MoldingVec3(1, 0, 0), operation).subtract(origin));
-        Vector3d y = vector(transformedParentPoint(model, element, new MoldingVec3(0, 1, 0), operation).subtract(origin));
-        Vector3d z = vector(transformedParentPoint(model, element, new MoldingVec3(0, 0, 1), operation).subtract(origin));
+        MoldingVec3 origin = transformedParentPoint(groups, element, MoldingVec3.ZERO, operation);
+        Vector3d x = vector(transformedParentPoint(groups, element, new MoldingVec3(1, 0, 0), operation).subtract(origin));
+        Vector3d y = vector(transformedParentPoint(groups, element, new MoldingVec3(0, 1, 0), operation).subtract(origin));
+        Vector3d z = vector(transformedParentPoint(groups, element, new MoldingVec3(0, 0, 1), operation).subtract(origin));
         double sx = Math.copySign(x.length(), old.scale().x()) * (reflectedAxis == MoldingAxis.X ? -1 : 1);
         double sy = Math.copySign(y.length(), old.scale().y()) * (reflectedAxis == MoldingAxis.Y ? -1 : 1);
         double sz = Math.copySign(z.length(), old.scale().z()) * (reflectedAxis == MoldingAxis.Z ? -1 : 1);
@@ -111,7 +113,7 @@ final class MoldingElementTransforms {
             rotationZ = Math.atan2(-y.x, y.y);
         }
         MoldingVec3 pivot = old.pivot();
-        MoldingVec3 translation = transformedParentPoint(model, element, pivot, operation).subtract(pivot);
+        MoldingVec3 translation = transformedParentPoint(groups, element, pivot, operation).subtract(pivot);
         return MoldingDragTransaction.replaceTransform(element, new MoldingTransform(
             translation,
             new MoldingVec3(degrees(rotationX), degrees(rotationY), degrees(rotationZ)),
@@ -120,13 +122,13 @@ final class MoldingElementTransforms {
     }
 
     private static MoldingVec3 transformedParentPoint(
-        EditableMoldingModel model, MoldingElement element, MoldingVec3 point, UnaryOperator<MoldingVec3> operation
+        Map<UUID, MoldingGroup> groups, MoldingElement element, MoldingVec3 point, UnaryOperator<MoldingVec3> operation
     ) {
-        return parentPoint(model, element, operation.apply(MoldingModelBaker.transformedPoint(model, element, point)));
+        return parentPoint(groups, element, operation.apply(MoldingModelBaker.transformedPoint(groups, element, point)));
     }
 
-    private static MoldingVec3 parentPoint(EditableMoldingModel model, MoldingElement element, MoldingVec3 world) {
-        return element.transform().apply(MoldingModelBaker.inverseTransformedPoint(model, element, world));
+    private static MoldingVec3 parentPoint(Map<UUID, MoldingGroup> groups, MoldingElement element, MoldingVec3 world) {
+        return element.transform().apply(MoldingModelBaker.inverseTransformedPoint(groups, element, world));
     }
 
     private static Vector3d vector(MoldingVec3 value) {

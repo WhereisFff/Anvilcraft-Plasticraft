@@ -4,21 +4,27 @@ import com.mojang.blaze3d.Blaze3D;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.gui.screen.PlasticMoldingChamberScreen;
 import dev.anvilcraft.plasticraft.inventory.PlasticMoldingChamberMenu;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.blueprint.BlueprintException;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprint;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintCodec;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintImporter;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintLibrary;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
+import dev.anvilcraft.plasticraft.molding.model.MoldingModelStreams;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.network.MoldingBlueprintUploadPacket;
 import dev.anvilcraft.plasticraft.network.MoldingHeartbeatPacket;
+import io.netty.buffer.Unpooled;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+import net.neoforged.neoforge.network.connection.ConnectionType;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -115,7 +121,10 @@ public final class MoldingBlueprintClientFiles {
     }
 
     static Batch scan(Path root, Set<String> known, int remaining) {
+        // 名称和分组会改变编码长度，使用与上传包相同的编码器测量。
+        var encoded = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY, ConnectionType.NEOFORGE);
         int limit = Math.min(remaining, MoldingBlueprintUploadPacket.BATCH_SIZE);
+        int bytes = 0;
         List<Candidate> models = new ArrayList<>();
         String failure = "";
         try (var files = Files.newDirectoryStream(root)) {
@@ -127,20 +136,27 @@ public final class MoldingBlueprintClientFiles {
                     continue;
                 }
                 try {
-                    if (Files.size(path) > MoldingBlueprintCodec.MAX_TEXT_BYTES) {
-                        throw new IOException("File exceeds 1 MiB");
-                    }
-                    var preview = MoldingBlueprintImporter.inspect(filename, Files.readString(path, StandardCharsets.UTF_8));
+                    var preview = MoldingBlueprintImporter.inspect(path);
                     var translation = preview.suggestedTranslation();
                     var model = MoldingBlueprintImporter.translated(preview, translation);
                     String hash = MoldingBlueprint.contentHash(model);
                     if (known.contains(hash)) {
                         continue;
                     }
-                    MoldingBlueprintImporter.validateImportedModel(model);
-                    if (models.size() >= limit) {
+                    encoded.clear();
+                    MoldingModelStreams.writeModel(encoded, model);
+                    if (encoded.readableBytes() > MoldingBlueprintUploadPacket.MAX_MODELS_BYTES) {
+                        throw new IOException("Model exceeds the upload size limit");
+                    }
+                    if (models.size() >= limit || bytes + encoded.readableBytes() > MoldingBlueprintUploadPacket.MAX_MODELS_BYTES) {
+                        // 下一批实际上传前再做完整烘焙，超出工作区预算的文件不计入剩余候选。
+                        if (!MoldingModelBaker.fitsWorkspaceBudget(model)) {
+                            throw new BlueprintException("invalid_model", "Model exceeds the supported workspace budget");
+                        }
                         return new Batch(List.copyOf(models), failure, true);
                     }
+                    MoldingBlueprintImporter.validateImportedModel(model);
+                    bytes += encoded.readableBytes();
                     known.add(hash);
                     models.add(new Candidate(filename, model, translation));
                 } catch (IOException | BlueprintException | RuntimeException exception) {
@@ -149,6 +165,8 @@ public final class MoldingBlueprintClientFiles {
             }
         } catch (IOException exception) {
             failure = root.getFileName() + " (" + exception.getMessage() + ")";
+        } finally {
+            encoded.release();
         }
         return new Batch(List.copyOf(models), failure, false);
     }

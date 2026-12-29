@@ -201,7 +201,7 @@ public final class MoldingAnvilShapeAnalyzer {
         double minimumY = Double.POSITIVE_INFINITY;
         for (MoldingElement element : model.elements()) {
             if (!element.hasVolume() || !isVisible(element, groups)) continue;
-            List<MoldingVec3> vertices = MoldingModelBaker.transformedVertices(model, element);
+            List<MoldingVec3> vertices = MoldingModelBaker.transformedVertices(groups, element);
             elements.add(new SourceElement(vertices));
             for (MoldingVec3 vertex : vertices) minimumY = Math.min(minimumY, vertex.y());
         }

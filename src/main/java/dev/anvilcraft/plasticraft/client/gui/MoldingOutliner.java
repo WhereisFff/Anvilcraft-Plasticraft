@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 public final class MoldingOutliner {
     private MoldingOutliner() {
@@ -37,7 +38,11 @@ public final class MoldingOutliner {
             }
         }
         List<Row> rows = new ArrayList<>();
-        append(rows, model, Optional.empty(), 0, true, false, collapsed, matching, matchingGroups, query.isEmpty(), false);
+        Map<Optional<UUID>, List<MoldingGroup>> children = model.groups().stream()
+            .collect(Collectors.groupingBy(MoldingGroup::parentId));
+        Map<Optional<UUID>, List<MoldingElement>> elements = model.elements().stream()
+            .collect(Collectors.groupingBy(MoldingElement::groupId));
+        append(rows, children, elements, Optional.empty(), 0, true, false, collapsed, matching, matchingGroups, query.isEmpty(), false);
         return List.copyOf(rows);
     }
 
@@ -49,24 +54,27 @@ public final class MoldingOutliner {
     }
 
     private static void append(
-        List<Row> result, EditableMoldingModel model, Optional<UUID> parent, int depth,
+        List<Row> result, Map<Optional<UUID>, List<MoldingGroup>> children, Map<Optional<UUID>, List<MoldingElement>> elements,
+        Optional<UUID> parent, int depth,
         boolean parentVisible, boolean parentLocked, Set<UUID> collapsed, Set<UUID> matching, Set<UUID> matchingGroups,
         boolean unfiltered, boolean matchedParent
     ) {
-        for (MoldingGroup group : model.groups()) {
-            if (!group.parentId().equals(parent)) continue;
-            if (!unfiltered && !matchedParent && !matching.contains(group.id())) continue;
+        for (MoldingGroup group : children.getOrDefault(parent, List.of())) {
+            if (!unfiltered && !matchedParent && !matching.contains(group.id())) {
+                continue;
+            }
             boolean visible = parentVisible && group.visible();
             boolean locked = parentLocked || group.locked();
             result.add(new Row(group.id(), group.name(), true, depth, visible, locked));
             if (!unfiltered || !collapsed.contains(group.id())) {
-                append(result, model, Optional.of(group.id()), depth + 1, visible, locked,
+                append(result, children, elements, Optional.of(group.id()), depth + 1, visible, locked,
                     collapsed, matching, matchingGroups, unfiltered, matchedParent || matchingGroups.contains(group.id()));
             }
         }
-        for (MoldingElement element : model.elements()) {
-            if (!element.groupId().equals(parent)) continue;
-            if (!unfiltered && !matchedParent && !matching.contains(element.id())) continue;
+        for (MoldingElement element : elements.getOrDefault(parent, List.of())) {
+            if (!unfiltered && !matchedParent && !matching.contains(element.id())) {
+                continue;
+            }
             result.add(new Row(element.id(), element.name(), false, depth,
                 parentVisible && element.visible(), parentLocked || element.locked()));
         }

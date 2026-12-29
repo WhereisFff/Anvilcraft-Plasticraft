@@ -59,20 +59,26 @@ public final class MoldingVolumeMask {
         int maxY,
         int maxZ
     ) {
-        validateDimensions(sizeX, sizeY, sizeZ);
+        MoldingVolumeMask mask = new MoldingVolumeMask(sizeX, sizeY, sizeZ);
+        mask.fillBox(minX, minY, minZ, maxX, maxY, maxZ);
+        return mask;
+    }
+
+    void fillBox(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         if (minX < 0 || minY < 0 || minZ < 0
             || maxX < minX || maxY < minY || maxZ < minZ
-            || maxX > sizeX || maxY > sizeY || maxZ > sizeZ) {
+            || maxX > this.sizeX || maxY > this.sizeY || maxZ > this.sizeZ) {
             throw new IllegalArgumentException("Molding filled box is outside its dimensions");
         }
-        BitSet cells = new BitSet(cellCount(sizeX, sizeY, sizeZ));
         for (int y = minY; y < maxY; y++) {
             for (int x = minX; x < maxX; x++) {
-                int first = (y * sizeX + x) * sizeZ + minZ;
-                cells.set(first, first + maxZ - minZ);
+                int first = this.indexOf(x, y, minZ);
+                this.cells.set(first, first + maxZ - minZ);
             }
         }
-        return new MoldingVolumeMask(sizeX, sizeY, sizeZ, cells);
+        // 元素可重叠，全部按行写完后再统计并集，避免为每个元素遍历整张位图。
+        this.volume = -1;
+        this.cachedBounds = null;
     }
 
     private MoldingVolumeMask(int sizeX, int sizeY, int sizeZ, BitSet cells) {
@@ -114,7 +120,9 @@ public final class MoldingVolumeMask {
         int index = this.indexOf(x, y, z);
         if (!this.cells.get(index)) {
             this.cells.set(index);
-            this.volume++;
+            if (this.volume >= 0) {
+                this.volume++;
+            }
             this.cachedBounds = null;
         }
     }
@@ -124,6 +132,9 @@ public final class MoldingVolumeMask {
     }
 
     public int volume() {
+        if (this.volume < 0) {
+            this.volume = this.cells.cardinality();
+        }
         return this.volume;
     }
 
@@ -164,7 +175,7 @@ public final class MoldingVolumeMask {
             throw new IllegalArgumentException("Manufactured cell count must not be negative");
         }
         BitSet result = copyBits();
-        if (count < this.volume) {
+        if (count < this.volume()) {
             int index = result.nextSetBit(0);
             for (int i = 0; i < count; i++) {
                 index = result.nextSetBit(index + 1);
