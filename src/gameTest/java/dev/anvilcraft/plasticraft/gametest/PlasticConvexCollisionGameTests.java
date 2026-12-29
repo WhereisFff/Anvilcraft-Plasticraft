@@ -48,6 +48,7 @@ import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -188,6 +189,40 @@ public final class PlasticConvexCollisionGameTests {
         ItemStack item = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
         MoldedPlasticData.set(item, MoldedPlasticData.manufacture(model, baked, melt, amount));
         return ItemStackTemplate.fromNonEmptyStack(item);
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("5x5x5")
+    @TestHolder(description = "从四个方向安装偏心瓶盖时，底座正反面的伸出部分都跟随玩家转向")
+    static void mountedBottleCapFollowsPlayer(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        var center = Vec3.atCenterOf(pos);
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var model = MoldingBottleCap.defaultModel();
+        var arm = MoldingElement.cube("悬臂", new MoldingVec3(23, 20, 24), new MoldingVec3(25, 22, 36));
+        var material = bottleCap(model.withElements(List.of(model.elements().getFirst(), arm)));
+        for (var face : List.of(Direction.UP, Direction.DOWN)) {
+            var state = ModBlocks.BIG_RED_BUTTON.getDefaultState().setValue(BigRedButtonBlock.FACING, face);
+            level.setBlockAndUpdate(pos, state);
+            var button = (BigRedButtonBlockEntity) level.getBlockEntity(pos);
+            var hit = new BlockHitResult(center.relative(face, -0.25), face, pos, false);
+            for (var heading : Direction.Plane.HORIZONTAL) {
+                ButtonCaps.set(button, ButtonCap.BASE, null, null);
+                player.setYRot(heading.toYRot());
+                player.setPos(center.relative(heading, -1).relative(face, 1));
+                var item = material.create();
+                player.setItemInHand(InteractionHand.MAIN_HAND, item);
+                check(player.gameMode.useItemOn(player, level, item, InteractionHand.MAIN_HAND, hit).consumesAction() && item.isEmpty(),
+                    face + " 底座无法从 " + heading + " 方向安装瓶盖");
+                var tip = center.relative(heading.getClockWise(), 0.625);
+                var capHit = ButtonCaps.clipCap(state, level, pos, tip.relative(face, 0.5), tip.relative(face, -0.25));
+                check(capHit != null && capHit.getLocation().distanceTo(tip.relative(face, 0.125)) < EPSILON,
+                    face + " 底座上的悬臂没有跟随玩家朝向 " + heading + " 旋转");
+            }
+        }
+        player.discard();
+        helper.succeed();
     }
 
     @GameTest(timeoutTicks = 20)

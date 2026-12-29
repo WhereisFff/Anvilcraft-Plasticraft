@@ -100,9 +100,9 @@ final class BottleCapModel {
         };
     }
 
-    static void applyBottlePose(PoseStack pose, Direction facing, float progress, Vec3 origin) {
-        pose.translate(MountedBottleCap.mountPoint(facing, progress));
-        PlasticEntityRenderTransforms.rotate(pose, MountedBottleCap.orientation(facing));
+    static void applyBottlePose(PoseStack pose, PlasticEntityOrientation orientation, float progress, Vec3 origin) {
+        pose.translate(MountedBottleCap.mountPoint(orientation.attachmentFace(), progress));
+        PlasticEntityRenderTransforms.rotate(pose, orientation);
         pose.translate(-origin.x, -origin.y, -origin.z);
     }
 

@@ -55,7 +55,7 @@ class BottleCapModelTest {
                     var pose = new PoseStack();
                     pose.translate(0, -3, -2);
                     if (bottle) {
-                        BottleCapModel.applyBottlePose(pose, Direction.UP, 0, new Vec3(0.5, 0, 0.5));
+                        BottleCapModel.applyBottlePose(pose, PlasticEntityOrientation.DEFAULT, 0, new Vec3(0.5, 0, 0.5));
                     }
                     var orientation = PlasticEntityOrientation.fromLongAxis(Direction.UP, Direction.WEST);
                     var frame = BottleCapModel.frame(bottle ? null : fit, orientation, surface, world,
@@ -75,16 +75,20 @@ class BottleCapModelTest {
     @Test
     void bottleStickerFollowsSurfaceAndTravelOnEveryMountFace() {
         var origin = new Vec3(2, 0.25, -1);
-        var surface = origin.add(0, 0.375, 0);
+        var surface = origin.add(0, 0.375, 0.25);
         var plane = new EntitySticker.Plane(Direction.UP.getUnitVec3(), surface.y);
         var point = plane.project(surface);
         var vertex = plane.point(point.u(), point.v());
         for (Direction facing : Direction.values()) {
-            for (float progress : new float[]{0, 0.5f, 1}) {
-                var pose = new PoseStack();
-                BottleCapModel.applyBottlePose(pose, facing, progress, origin);
-                Vec3 expected = MountedBottleCap.mountPoint(facing, progress).relative(facing, 0.375);
-                assertPosition(expected, transform(pose, vertex));
+            for (Direction heading : Direction.Plane.HORIZONTAL) {
+                var orientation = PlasticEntityOrientation.forPlacement(facing, heading);
+                for (float progress : new float[]{0, 0.5f, 1}) {
+                    var pose = new PoseStack();
+                    BottleCapModel.applyBottlePose(pose, orientation, progress, origin);
+                    Vec3 expected = MountedBottleCap.mountPoint(facing, progress).relative(facing, 0.375)
+                        .relative(orientation.longAxis(), 0.25);
+                    assertPosition(expected, transform(pose, vertex));
+                }
             }
         }
     }
