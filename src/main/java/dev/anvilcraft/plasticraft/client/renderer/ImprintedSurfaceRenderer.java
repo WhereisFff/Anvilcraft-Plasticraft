@@ -1,11 +1,11 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.lib.v2.cube.client.CubeSelection;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.UniversalPlasticShape;
-import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.ImprintedSheetItem;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPlacement;
@@ -287,7 +287,7 @@ public final class ImprintedSurfaceRenderer {
         InteractionHand hand = player.getMainHandItem().getItem() instanceof ImprintedSheetItem
             ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
         var stack = player.getItemInHand(hand);
-        var pattern = stack.get(PlasticraftDataComponents.IMPRINT_PATTERN.get());
+        var pattern = ImprintPlacement.pattern(player, stack);
         if (!(stack.getItem() instanceof ImprintedSheetItem) || pattern == null) {
             clearEntityAim();
             return null;
@@ -411,7 +411,7 @@ public final class ImprintedSurfaceRenderer {
             return;
         }
         var stack = context.getItemInHand();
-        var pattern = stack.get(PlasticraftDataComponents.IMPRINT_PATTERN.get());
+        var pattern = ImprintPlacement.pattern(minecraft.player, stack);
         if (pattern == null || !(stack.getItem() instanceof ImprintedSheetItem item)) {
             return;
         }
@@ -421,32 +421,14 @@ public final class ImprintedSurfaceRenderer {
         if (cached == null || cached.level != level || cached.tick != tick || cached.pattern != pattern || cached.item != item
             || !cached.frame.equals(frame)) {
             cached = new Preview(level, tick, frame, pattern, item,
-                canReachTarget(minecraft.player, context) && ImprintPlacement.canPlace(context));
+                canReachTarget(minecraft.player, context) ? ImprintPlacement.plan(context) : List.of());
         }
-        int color = cached.valid ? 0xFF85EBAB : 0xFFEC5951;
         var geometry = new PlasticRenderGeometry();
-        VertexConsumer lines = geometry.getBuffer(RenderTypes.lines());
         Vec3 offset = Vec3.atLowerCornerOf(frame.pos()).subtract(event.getCamera().position());
-        double endX = frame.x() + pattern.width();
-        double endY = frame.y() + pattern.height();
-        double depth = frame.depth() + SURFACE_BIAS;
-        Vec3 a = ImprintTile.point(frame.face(), frame.x(), frame.y(), depth).add(offset);
-        Vec3 b = ImprintTile.point(frame.face(), frame.x(), endY, depth).add(offset);
-        Vec3 c = ImprintTile.point(frame.face(), endX, endY, depth).add(offset);
-        Vec3 d = ImprintTile.point(frame.face(), endX, frame.y(), depth).add(offset);
-        line(lines, a, b, color);
-        line(lines, b, c, color);
-        line(lines, c, d, color);
-        line(lines, d, a, color);
+        var pose = new PoseStack();
+        pose.translate(offset.x, offset.y, offset.z);
+        ImprintGhost.blocks(pose.last(), geometry.getBuffer(RenderTypes.debugQuads()), frame, pattern, cached.tiles);
         event.getRenderState().setRenderData(PREVIEW, geometry);
-    }
-
-    private static void line(VertexConsumer lines, Vec3 a, Vec3 b, int color) {
-        Vec3 normal = b.subtract(a).normalize();
-        lines.addVertex((float) a.x, (float) a.y, (float) a.z).setColor(color)
-            .setNormal((float) normal.x, (float) normal.y, (float) normal.z).setLineWidth(2);
-        lines.addVertex((float) b.x, (float) b.y, (float) b.z).setColor(color)
-            .setNormal((float) normal.x, (float) normal.y, (float) normal.z).setLineWidth(2);
     }
 
     @SubscribeEvent
@@ -459,6 +441,6 @@ public final class ImprintedSurfaceRenderer {
     }
 
     private record Preview(ClientLevel level, long tick, ImprintPlacement.Frame frame, ImprintPattern pattern,
-                           ImprintedSheetItem item, boolean valid) {
+                           ImprintedSheetItem item, List<ImprintTile> tiles) {
     }
 }

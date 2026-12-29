@@ -7,6 +7,7 @@ import dev.anvilcraft.plasticraft.client.button.BigRedButtonBlockEntityRenderer;
 import dev.anvilcraft.plasticraft.client.event.PlasticraftPlacementPreviewRenderer;
 import dev.anvilcraft.plasticraft.client.hud.AdhesiveBondHud;
 import dev.anvilcraft.plasticraft.client.hud.BondedBlockTooltipProvider;
+import dev.anvilcraft.plasticraft.client.hud.ImprintHud;
 import dev.anvilcraft.plasticraft.client.particle.EnhancedPlasmaJetsParticle;
 import dev.anvilcraft.plasticraft.client.particle.ExperienceVaporParticle;
 import dev.anvilcraft.plasticraft.client.particle.FluidVaporParticle;
@@ -191,6 +192,7 @@ public final class AnvilcraftPlasticraftClient {
 
     private static void registerGuiLayers(RegisterGuiLayersEvent event) {
         event.registerAboveAll(AnvilcraftPlasticraft.of("adhesive_bond_hud"), AdhesiveBondHud::render);
+        event.registerAboveAll(AnvilcraftPlasticraft.of("imprint_hud"), ImprintHud::render);
     }
 
     private static void registerReloadListeners(AddClientReloadListenersEvent event) {

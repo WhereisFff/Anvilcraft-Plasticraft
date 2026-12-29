@@ -80,6 +80,16 @@ public record ImprintPattern(int width, int height, int[] pixels) {
         return this.pixels[y * this.width + x];
     }
 
+    ImprintPattern clockwise() {
+        int[] rotated = new int[pixels.length];
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                rotated[x * height + height - 1 - y] = argb(x, y);
+            }
+        }
+        return new ImprintPattern(height, width, rotated);
+    }
+
     public int meltCost() {
         int count = 0;
         for (int pixel : this.pixels) {

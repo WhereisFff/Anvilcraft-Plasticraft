@@ -29,6 +29,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ImprintCoverageTest {
     @Test
+    void rotationKeepsTransparencyAndPixelOrderAcrossQuarterTurns() {
+        var pattern = new ImprintPattern(3, 2, new int[]{-1, 0, -2, -3, 0x804488CC, -4});
+        var turned = pattern.clockwise();
+        assertEquals(new ImprintPattern(2, 3, new int[]{-3, -1, 0x804488CC, 0, -4, -2}), turned);
+        assertEquals(pattern, turned.clockwise().clockwise().clockwise());
+    }
+
+    @Test
     void denseChunkSyncPreservesUnchangedTilesAndRemovesOldOnes() {
         int[] pixels = new int[16 * 16];
         for (int i = 0; i < pixels.length; i++) {

@@ -34,7 +34,7 @@ Hold a <ref item="anvilcraftplasticraft:plastic_imprinting_component"/> and righ
 
 Each colored pixel uses 1 mB of melt, and transparent pixels use none. The roller reveals the pattern row by row. After the roller lifts and retracts, purple light rises from the platform, the pattern fades to white, and the finished item ejects from the front of the printing component. A cycle takes about three seconds. The pattern and dyes stay locked during printing. Removing the component or obstructing the production area interrupts the cycle and retains the draft. The melt used for that cycle is spent.
 
-Stickers and wallpaper snap to a 16×16 pixel grid on block faces. Hold `Ctrl` for free placement. Hold `Alt` to pin the preview while moving the crosshair. Releasing `Alt` keeps the offset from the crosshair.
+Stickers and wallpaper snap to a 16×16 pixel grid on block faces. Hold `Ctrl` for free placement. Hold `Alt` to pin the preview while moving the crosshair. Releasing `Alt` keeps the offset from the crosshair. Hold `Alt` and scroll to rotate 90° per notch. The translucent preview shows what will stick. Red means you cannot place it here.
 
 Right-click the surface of a free-moving or bonded plastic entity with a patterned sticker. Sloped and zero-thickness faces also accept stickers. Each sticker clips to the valid surface in the selected plane and stays on a single entity. Grid snapping, `Ctrl` for free placement, and `Alt` to pin the preview also work on entities. The offset follows the selected surface.
 
