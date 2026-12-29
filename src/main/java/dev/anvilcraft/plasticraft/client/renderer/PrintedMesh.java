@@ -14,7 +14,7 @@ import java.util.List;
 record PrintedMesh(float[] volume, float[] sheets, float[] core) {
     private static final int QUAD_SIZE = 4 * 8;
 
-    static PrintedMesh create(MoldedPrint print, List<MoldingQuad> quads, List<MoldingConvexHull> elasticHulls) {
+    static PrintedMesh create(MoldedPrint print, List<MoldingQuad> quads, List<MoldingConvexHull> elasticHulls, long images) {
         var atlas = ModelAtlasLayout.of(print.textures());
         var volume = new FloatArrayList();
         var sheets = new FloatArrayList();
@@ -25,12 +25,12 @@ record PrintedMesh(float[] volume, float[] sheets, float[] core) {
         for (var quad : quads) {
             var face = print.faces().get(side++);
             if (quad.doubleSided()) {
-                write(sheets, quad, face, atlas, false);
-                write(sheets, quad, print.faces().get(side++), atlas, true);
+                write(sheets, quad, face, atlas, false, images);
+                write(sheets, quad, print.faces().get(side++), atlas, true, images);
                 continue;
             }
             int first = volume.size();
-            write(volume, quad, face, atlas, false);
+            write(volume, quad, face, atlas, false, images);
             // 完整打印的实体立方体均有六个物理面，即使某个面不参与绘制也占一个位置。
             if (!elasticHulls.isEmpty()) {
                 if (volumeFace % 6 == 0) {
@@ -72,8 +72,8 @@ record PrintedMesh(float[] volume, float[] sheets, float[] core) {
         return result.toFloatArray();
     }
 
-    private static void write(FloatArrayList target, MoldingQuad quad, FaceUv face, ModelAtlasLayout atlas, boolean back) {
-        if (face.texture() < 0) {
+    private static void write(FloatArrayList target, MoldingQuad quad, FaceUv face, ModelAtlasLayout atlas, boolean back, long images) {
+        if (face.texture() < 0 || (images & 1L << face.texture()) == 0) {
             return;
         }
         int sign = back ? -1 : 1;

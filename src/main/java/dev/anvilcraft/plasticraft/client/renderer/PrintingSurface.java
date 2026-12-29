@@ -46,29 +46,30 @@ public final class PrintingSurface {
         return MoldingAtlas.get(this.textures, this.palette, false);
     }
 
-    public List<Part> parts(int completed, MoldingPrintedGeometry geometry) {
+    public List<Part> parts(int completed, MoldingPrintedGeometry geometry, long translucentImages) {
         if (this.progress == completed) {
             return this.parts;
         }
-        var surface = new FloatArrayList();
+        var opaque = new FloatArrayList();
+        var translucent = new FloatArrayList();
         var plain = new FloatArrayList();
         for (var triangle : geometry.surfaceTriangles()) {
-            this.addTriangle(surface, plain, triangle, false);
+            this.addTriangle(opaque, translucent, plain, translucentImages, triangle, false);
             if (triangle.doubleSided()) {
-                this.addTriangle(surface, plain, triangle, true);
+                this.addTriangle(opaque, translucent, plain, translucentImages, triangle, true);
             }
         }
         for (var triangle : geometry.capTriangles()) {
-            this.addTriangle(surface, plain, triangle, false);
+            this.addTriangle(opaque, translucent, plain, translucentImages, triangle, false);
         }
         List<Part> next = new ArrayList<>();
-        if (!surface.isEmpty()) {
-            next.add(new Part(surface.toFloatArray(), 0xFFFFFF));
+        if (!opaque.isEmpty()) {
+            next.add(new Part(opaque.toFloatArray(), 0xFFFFFF, false));
         }
         if (!plain.isEmpty()) {
             if (this.bands.isEmpty()) {
                 var dye = this.layers.isEmpty() ? DyeColor.WHITE : this.layers.color(0);
-                next.add(new Part(plain.toFloatArray(), DyeableMaterial.tint(dye)));
+                next.add(new Part(plain.toFloatArray(), DyeableMaterial.tint(dye), false));
             } else {
                 float[] vertices = plain.toFloatArray();
                 float bottom = Float.NEGATIVE_INFINITY;
@@ -76,24 +77,30 @@ public final class PrintingSurface {
                     float top = band == this.bands.getLast() ? Float.POSITIVE_INFINITY : band.top();
                     float[] cut = MeltMesh.slice(vertices, bottom, top);
                     if (cut.length > 0) {
-                        next.add(new Part(cut, DyeableMaterial.tint(band.color())));
+                        next.add(new Part(cut, DyeableMaterial.tint(band.color()), false));
                     }
                     bottom = top;
                 }
             }
+        }
+        if (!translucent.isEmpty()) {
+            next.add(new Part(translucent.toFloatArray(), 0xFFFFFF, true));
         }
         this.parts = List.copyOf(next);
         this.progress = completed;
         return this.parts;
     }
 
-    private void addTriangle(FloatArrayList surface, FloatArrayList plain, MoldingPrintedGeometry.PrintedTriangle triangle, boolean back) {
+    private void addTriangle(
+        FloatArrayList opaque, FloatArrayList translucent, FloatArrayList plain, long translucentImages,
+        MoldingPrintedGeometry.PrintedTriangle triangle, boolean back
+    ) {
         var projection = triangle.projection();
         FaceUv face = projection == null || this.textures.isEmpty() ? FaceUv.PLAIN : back ? projection.back() : projection.front();
         if (face.equals(FaceUv.HIDDEN)) {
             return;
         }
-        var output = face.texture() < 0 ? plain : surface;
+        var output = face.texture() < 0 ? plain : (translucentImages & 1L << face.texture()) == 0 ? opaque : translucent;
         int sign = back ? -1 : 1;
         for (int corner = 0; corner < 4; corner++) {
             var vertex = switch (corner) {
@@ -115,6 +122,6 @@ public final class PrintingSurface {
     }
 
     /** 每四个顶点组成一个待绘制面，顶点包含坐标、法线和图集 UV。 */
-    public record Part(float[] vertices, int tint) {
+    public record Part(float[] vertices, int tint, boolean translucent) {
     }
 }
