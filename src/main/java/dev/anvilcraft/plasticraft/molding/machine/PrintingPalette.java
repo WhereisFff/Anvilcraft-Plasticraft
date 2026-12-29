@@ -21,6 +21,18 @@ public enum PrintingPalette {
     }
 
     public static MeltLayers pump(int cost, MeltLayers staging, MeltLayers batch, int transfer) {
+        if (staging.amount() + batch.amount() < cost) {
+            // 暂存槽装不下一整件时，先取三原色均分必需的部分，给随后送入的颜色保留份额。
+            int share = cost / FULL.colors.length;
+            for (DyeColor color : FULL.colors) {
+                int index = staging.indexOf(color);
+                if (index >= 0 && batch.amount(color) < share) {
+                    int amount = Math.min(transfer, Math.min(staging.amountAt(index), share - batch.amount(color)));
+                    return MeltLayers.EMPTY.add(staging.get(index), amount);
+                }
+            }
+            return staging.first(transfer);
+        }
         for (var recipe : RECIPES) {
             int[] needed = recipe.requirements(cost, staging, batch);
             if (needed == null) {

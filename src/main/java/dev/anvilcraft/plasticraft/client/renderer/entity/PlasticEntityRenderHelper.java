@@ -94,7 +94,8 @@ public final class PlasticEntityRenderHelper {
             boolean transparent = isTransparent(universal);
             var output = transparent && ClearPlasticRenderTypes.isDeferredPassActive() && buffers instanceof PlasticRenderGeometry geometry
                 ? geometry : null;
-            final int first = output != null && data.contents().isEmpty() ? output.beginCube() : -1;
+            final int first = output != null && data.contents().isEmpty() && universal.expansionDoor() == null
+                ? output.beginCube() : -1;
             renderStickers(entity, transparent, pose, buffers, packedLight);
             MoldedPlasticMeshRenderer.render(
                 data,

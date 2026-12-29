@@ -99,6 +99,9 @@ import java.util.function.Supplier;
 
 /** 保留通用塑料颜色并复用全部公共塑料物理的轻量制品实体。 */
 public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implements IShockEntity, IGenericAnvilEntity {
+    private static final EntityDataAccessor<Optional<BlockPos>> EXPANSION_DOOR = SynchedEntityData.defineId(
+        UniversalPlasticEntity.class, EntityDataSerializers.OPTIONAL_BLOCK_POS
+    );
     private static final EntityDataAccessor<ItemStack> MOLDED_STACK = SynchedEntityData.defineId(
         UniversalPlasticEntity.class,
         EntityDataSerializers.ITEM_STACK
@@ -181,6 +184,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
+        builder.define(EXPANSION_DOOR, Optional.empty());
         builder.define(MOLDED_STACK, ItemStack.EMPTY);
         builder.define(MOLDED_SUMMARY, new CompoundTag());
         builder.define(DISPLAY_ITEMS, new CompoundTag());
@@ -759,6 +763,10 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         if (this.isVehicle() && this.isMoldedSeat()) {
             tag.store("SeatPositions", CompoundTag.CODEC, this.entityData.get(SEAT_POSITIONS).copy());
         }
+        BlockPos door = this.expansionDoor();
+        if (door != null) {
+            tag.putLong("ExpansionDoor", door.asLong());
+        }
         if (this.printingReleaseTime > 0) {
             tag.putLong("PrintingReleaseTime", this.printingReleaseTime);
         }
@@ -773,6 +781,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     @Override
     protected void readAdditionalSaveData(ValueInput tag) {
         super.readAdditionalSaveData(tag);
+        this.setExpansionDoor(tag.keySet().contains("ExpansionDoor") ? BlockPos.of(tag.getLongOr("ExpansionDoor", 0L)) : null);
         this.printingReleaseTime = tag.getLongOr("PrintingReleaseTime", 0L);
         if (this.isMoldedSeat()) {
             this.entityData.set(SEAT_POSITIONS, tag.read("SeatPositions", CompoundTag.CODEC).orElseGet(CompoundTag::new));
@@ -795,6 +804,15 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         this.setNoGravity(true);
     }
 
+    /** 记录提供开门进度的控制器，供客户端将制品沿出口平面裁切。 */
+    public void setExpansionDoor(@Nullable BlockPos controller) {
+        this.entityData.set(EXPANSION_DOOR, Optional.ofNullable(controller));
+    }
+
+    public @Nullable BlockPos expansionDoor() {
+        return this.entityData.get(EXPANSION_DOOR).orElse(null);
+    }
+
     public void releaseFromPrinter() {
         if (this.printingReleaseTime > 0) {
             this.printingReleaseTime = 0;
@@ -813,6 +831,11 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         super.tick();
         if (this.isRemoved()) return;
         if (this.level() instanceof ServerLevel level) {
+            BlockPos door = this.expansionDoor();
+            if (door != null && (this.getBoundingBox().maxY <= door.getY()
+                || level.isLoaded(door) && !level.getBlockState(door).is(PlasticraftBlocks.PLASTIC_MOLDING_CHAMBER.get()))) {
+                this.setExpansionDoor(null);
+            }
             this.moldedItemHandler.refreshCrate();
             if (this.printingReleaseTime == 0 && this.isMoldedSeat()) {
                 this.seat().tick(level, null, Math.max(0, startY - this.getY()));

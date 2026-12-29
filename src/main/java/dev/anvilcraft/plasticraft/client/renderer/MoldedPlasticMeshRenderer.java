@@ -6,6 +6,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.plasticraft.api.texture.PlasticSurface;
 import dev.anvilcraft.plasticraft.api.texture.PlasticTextureLayout;
+import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.client.renderer.DynamicPlasticTextureManager.MoldedTextureRef;
 import dev.anvilcraft.plasticraft.client.renderer.entity.TransparentPlasticFaceCullingVertexConsumer;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
@@ -22,12 +23,14 @@ import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticSurfaceAdapter.Ad
 import dev.anvilcraft.plasticraft.molding.product.MoldedPrint;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTankFluidGeometry;
 import dev.dubhe.anvilcraft.util.LiquidEnchantmentClientFluidTypeExtension;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.FaceInfo;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.LightCoordsUtil;
@@ -148,6 +151,18 @@ public final class MoldedPlasticMeshRenderer {
         int packedLight, int color, boolean translucent, @Nullable UniversalPlasticEntity cullingEntity,
         PreparedMesh mesh, MoldedTextureRef textureRef
     ) {
+        BlockPos controller = cullingEntity == null ? null : cullingEntity.expansionDoor();
+        if (cullingEntity != null && controller != null) {
+            float partialTick = ClearPlasticRenderTypes.isDeferredPassActive() ? ClearPlasticRenderTypes.deferredPartialTick()
+                : Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+            double originY = cullingEntity.getPosition(partialTick).y - cullingEntity.plasticraft$getGeometry().entityOrigin().y;
+            float door = (float) (controller.getY() - originY);
+            float opening = cullingEntity.level().getBlockEntity(controller) instanceof PlasticMoldingChamberBlockEntity chamber
+                ? chamber.printingDoorProgress(partialTick) : 1;
+            mesh = mesh.atDoor(data, door, opening);
+            // 邻面剔除按完整碰撞体计算，会误删缩小部分的外表面。
+            cullingEntity = null;
+        }
         RenderType renderType = data.finish().print().isPresent() && !translucent
             ? RenderTypes.entityCutoutCull(textureRef.texture()) : renderType(textureRef, translucent, buffers);
         if (PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC) {
@@ -775,6 +790,17 @@ public final class MoldedPlasticMeshRenderer {
         private PreparedMesh(PrintedMesh print) {
             this(print.volume(), print.sheets());
             this.coreVertices = print.core();
+        }
+
+        private PreparedMesh atDoor(MoldedPlasticData data, float door, float opening) {
+            var clipped = new PreparedMesh(
+                MeltMesh.atDoor(this.volumeVertices, door, opening),
+                MeltMesh.atDoor(this.zeroThicknessVertices, door, opening)
+            );
+            if (PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC) {
+                clipped.coreVertices = MeltMesh.atDoor(this.coreVertices(data), door, opening);
+            }
+            return clipped;
         }
 
         private PreparedMesh(float[] volumeVertices, float[] zeroThicknessVertices) {

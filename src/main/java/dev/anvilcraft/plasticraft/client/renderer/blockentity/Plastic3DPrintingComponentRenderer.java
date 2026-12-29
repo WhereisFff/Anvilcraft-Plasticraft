@@ -56,6 +56,7 @@ public final class Plastic3DPrintingComponentRenderer
         renderDynamicParts(
             component.getBlockState(),
             component.layers(),
+            component.capacity(),
             poseStack,
             bufferSource,
             packedLight
@@ -65,6 +66,7 @@ public final class Plastic3DPrintingComponentRenderer
     public static void renderDynamicParts(
         BlockState state,
         MeltLayers layers,
+        int capacity,
         PoseStack poseStack,
         PlasticVertexSource bufferSource,
         int packedLight
@@ -76,7 +78,7 @@ public final class Plastic3DPrintingComponentRenderer
             && state.getValue(Plastic3DPrintingComponentBlock.POWERED);
         poseStack.pushPose();
         poseStack.mulPose(MachineModelTransforms.facing(facing));
-        renderMelt(layers, poseStack, bufferSource, packedLight);
+        renderMelt(layers, capacity, poseStack, bufferSource, packedLight);
         if (powered) {
             renderStandaloneModel(
                 poseStack, bufferSource, SCREEN_MODEL, RenderTypes.entityTranslucentCull(TextureAtlas.LOCATION_BLOCKS)
@@ -98,6 +100,7 @@ public final class Plastic3DPrintingComponentRenderer
 
     private static void renderMelt(
         MeltLayers layers,
+        int capacity,
         PoseStack poseStack,
         PlasticVertexSource bufferSource,
         int packedLight
@@ -107,7 +110,7 @@ public final class Plastic3DPrintingComponentRenderer
         for (int i = 0; i < layers.size(); i++) {
             var fluid = layers.get(i);
             amount += fluid.getAmount();
-            float fill = Math.min(1, (float) amount / Plastic3DPrintingComponentBlockEntity.CAPACITY);
+            float fill = Math.min(1, (float) amount / capacity);
             float top = Mth.lerp(fill, TANK_MIN_Y, TANK_MAX_Y);
             FluidRenderHelper.INSTANCE.renderFluidBox(
                 FluidRenderOpacity.model(fluid).stillMaterial().sprite(), FluidResource.of(fluid),

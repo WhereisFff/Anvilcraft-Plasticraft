@@ -433,6 +433,7 @@ public final class MoldingViewportRenderer implements MoldingViewportBackend {
         Plastic3DPrintingComponentRenderer.renderDynamicParts(
             scene.componentState(),
             scene.componentLayers(),
+            scene.componentCapacity(),
             componentPose,
             models,
             scene.packedLight()
