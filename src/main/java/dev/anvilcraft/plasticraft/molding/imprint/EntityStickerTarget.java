@@ -7,7 +7,6 @@ import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticModelPose;
 import dev.anvilcraft.plasticraft.entity.collision.BondedPlasticShapeIndex;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
-import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.ImprintedSheetItem;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
@@ -233,13 +232,13 @@ public record EntityStickerTarget(AbstractPlasticEntity entity, @Nullable Bonded
     }
 
     public boolean canPlace(Player player, Contact contact, ItemStack held, Point center) {
-        var pattern = held.get(PlasticraftDataComponents.IMPRINT_PATTERN.get());
+        var pattern = ImprintPlacement.pattern(player, held);
         return pattern != null && validCenter(player, contact, held, center)
             && StickerSurface.of(entity.plasticraft$getGeometry()).touches(contact.plane(), center, pattern);
     }
 
     public List<EntitySticker.Patch> plan(Player player, Contact contact, ItemStack held, Point center) {
-        var pattern = held.get(PlasticraftDataComponents.IMPRINT_PATTERN.get());
+        var pattern = ImprintPlacement.pattern(player, held);
         if (pattern == null || !validCenter(player, contact, held, center)) {
             return List.of();
         }
@@ -293,7 +292,7 @@ public record EntityStickerTarget(AbstractPlasticEntity entity, @Nullable Bonded
             level.playSound(null, pos, SoundEvents.AXE_SCRAPE, SoundSource.BLOCKS, 1, 1);
             level.gameEvent(player, GameEvent.BLOCK_CHANGE, pos);
         } else {
-            var pattern = held.get(PlasticraftDataComponents.IMPRINT_PATTERN.get());
+            var pattern = ImprintPlacement.pattern(player, held);
             if (!isSticker(held) || pattern == null) {
                 return false;
             }

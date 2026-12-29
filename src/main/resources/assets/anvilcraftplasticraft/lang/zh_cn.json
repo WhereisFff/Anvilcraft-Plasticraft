@@ -227,6 +227,8 @@
   "item.anvilcraftplasticraft.plastic_imprinting_component": "塑料压印组件",
   "item.anvilcraftplasticraft.plastic_wallpaper": "塑料墙纸",
   "item.anvilcraftplasticraft.plastic_sticker": "塑料贴纸",
+  "hud.anvilcraftplasticraft.imprint.wheel": "滚轮",
+  "hud.anvilcraftplasticraft.imprint.controls": "%s 贴放   %s 自由移动   %s 固定预览\n%s + %s 旋转（%s°）",
   "tooltip.anvilcraftplasticraft.plastic_sticker": "可贴在方块和塑料实体表面，用斧头揭下",
   "tooltip.anvilcraftplasticraft.plastic_wallpaper": "硬硬的，可以贴在能贴下的地方，可以用斧除墙纸",
   "screen.anvilcraftplasticraft.molding.forming.imprinting": "压印",

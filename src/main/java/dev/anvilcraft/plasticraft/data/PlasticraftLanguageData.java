@@ -104,6 +104,8 @@ public final class PlasticraftLanguageData {
             "tooltip.anvilcraftplasticraft.plastic_molding_chamber",
             "Models and produces all kinds of plastic products"
         );
+        provider.add("hud.anvilcraftplasticraft.imprint.wheel", "Scroll");
+        provider.add("hud.anvilcraftplasticraft.imprint.controls", "%s Place   %s Free placement   %s Pin preview\n%s + %s Rotate (%s°)");
         provider.add("tooltip.anvilcraftplasticraft.plastic_sticker", "Sticks to blocks and plastic entities. Remove with an axe.");
         provider.add("tooltip.anvilcraftplasticraft.plastic_wallpaper", "Rigid sheet, attaches wherever it fits; remove with an axe");
         provider.add(
