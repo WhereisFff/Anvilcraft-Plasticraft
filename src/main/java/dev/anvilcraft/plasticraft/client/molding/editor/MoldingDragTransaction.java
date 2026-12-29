@@ -160,7 +160,7 @@ public final class MoldingDragTransaction {
             element.id(), element.name(), element.groupId(),
             moveFrom ? add(element.from(), axis, direction * value) : element.from(),
             moveFrom ? element.to() : add(element.to(), axis, direction * value),
-            element.transform(), element.visible(), element.locked()
+            element.transform(), element.visible(), element.locked(), element.faces()
         );
     }
 
@@ -188,7 +188,7 @@ public final class MoldingDragTransaction {
             element.to(),
             transform,
             element.visible(),
-            element.locked()
+            element.locked(), element.faces()
         );
     }
 

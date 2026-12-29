@@ -23,7 +23,10 @@ public final class MoldingModelStreams {
         buffer.writeVarInt(model.elements().size());
         for (MoldingElement element : model.elements()) writeElement(buffer, element);
         buffer.writeVarInt(model.groups().size());
-        for (MoldingGroup group : model.groups()) writeGroup(buffer, group);
+        for (MoldingGroup group : model.groups()) {
+            writeGroup(buffer, group);
+        }
+        model.textures().write(buffer);
     }
 
     public static EditableMoldingModel readModel(RegistryFriendlyByteBuf buffer) {
@@ -36,7 +39,7 @@ public final class MoldingModelStreams {
         int groupCount = readCount(buffer, EditableMoldingModel.MAX_GROUPS, "molding groups");
         List<MoldingGroup> groups = new ArrayList<>(groupCount);
         for (int index = 0; index < groupCount; index++) groups.add(readGroup(buffer));
-        return new EditableMoldingModel(formatVersion, name, requestedType, elements, groups);
+        return new EditableMoldingModel(formatVersion, name, requestedType, elements, groups, MoldingTextures.read(buffer));
     }
 
     public static void writeCommand(RegistryFriendlyByteBuf buffer, MoldingCommand command) {
@@ -58,6 +61,7 @@ public final class MoldingModelStreams {
         writeTransform(buffer, element.transform());
         buffer.writeBoolean(element.visible());
         buffer.writeBoolean(element.locked());
+        element.faces().write(buffer);
     }
 
     public static MoldingElement readElement(RegistryFriendlyByteBuf buffer) {
@@ -72,7 +76,7 @@ public final class MoldingModelStreams {
         MoldingTransform transform = readTransform(buffer);
         boolean visible = buffer.readBoolean();
         boolean locked = buffer.readBoolean();
-        return new MoldingElement(id, name, group, from, to, transform, visible, locked);
+        return new MoldingElement(id, name, group, from, to, transform, visible, locked, CubeFaces.read(buffer));
     }
 
     public static void writeGroup(RegistryFriendlyByteBuf buffer, MoldingGroup group) {

@@ -19,6 +19,7 @@ import dev.anvilcraft.plasticraft.client.molding.scene.EditorScenePart;
 import dev.anvilcraft.plasticraft.client.molding.scene.EditorVertex;
 import dev.anvilcraft.plasticraft.client.molding.scene.PrintingViewportScene;
 import dev.anvilcraft.plasticraft.client.molding.scene.ViewportFrame;
+import dev.anvilcraft.plasticraft.client.renderer.MoldingAtlas;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.Plastic3DPrintingComponentRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.PlasticMoldingChamberRenderer;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingPrinterMotion;
@@ -51,6 +52,7 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
     private static ShaderInstance surfaceShader;
     @Nullable
     private static ShaderInstance outlineShader;
+    private @Nullable MoldingAtlas surfaceTexture;
     private final Map<EditorDrawPhase, CachedBuffer> buffers = new EnumMap<>(EditorDrawPhase.class);
     private final MoldingViewportCompositor1211 compositor = new MoldingViewportCompositor1211();
     private final ByteBufferBuilder blockBuffer = new ByteBufferBuilder(BLOCK_BUFFER_CAPACITY);
@@ -93,7 +95,7 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
         try {
             var resources = event.getResourceProvider();
             event.registerShader(
-                new ShaderInstance(resources, AnvilcraftPlasticraft.of("molding_surface"), DefaultVertexFormat.POSITION_COLOR),
+                new ShaderInstance(resources, AnvilcraftPlasticraft.of("molding_surface"), DefaultVertexFormat.POSITION_TEX_COLOR),
                 loaded -> surfaceShader = loaded
             );
             event.registerShader(
@@ -156,6 +158,8 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
             "Viewport target was not allocated"
         );
         this.updateMesh(frame.scene());
+        CachedBuffer surface = this.buffers.get(EditorDrawPhase.MANUFACTURING_SURFACE);
+        this.surfaceTexture = surface == null ? null : MoldingAtlas.get(surface.part.textures());
         setClearColor(frame.clearColor());
         target.clear(Minecraft.ON_OSX);
         target.bindWrite(true);
@@ -181,21 +185,32 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
 
     private void drawScene(ViewportFrame frame, ShaderInstance shader, boolean solid) {
         for (EditorDrawPhase phase : EditorDrawPhase.values()) {
-            boolean opaque = phase.drawState() == EditorDrawState.OPAQUE || phase.drawState() == EditorDrawState.DOUBLE_SIDED;
-            if (opaque != solid) {
-                continue;
-            }
             CachedBuffer cached = this.buffers.get(phase);
             if (cached == null) {
+                continue;
+            }
+            boolean translucent = !solid && phase == EditorDrawPhase.MANUFACTURING_SURFACE
+                && this.surfaceTexture != null && this.surfaceTexture.translucent();
+            boolean opaque = phase.drawState() == EditorDrawState.OPAQUE || phase.drawState() == EditorDrawState.DOUBLE_SIDED;
+            if (opaque != solid && !translucent) {
                 continue;
             }
             ShaderInstance program = shader;
             if (phase == EditorDrawPhase.MANUFACTURING_SURFACE || phase.outline()) {
                 program = Objects.requireNonNull(phase.outline() ? outlineShader : surfaceShader, "Molding viewport shader is unavailable");
-                Objects.requireNonNull(program.getUniform("EditorData"), "Missing EditorData uniform")
-                    .set(cached.part.shaderParameters(frame.transform()));
+                var parameters = cached.part.shaderParameters(frame.transform());
+                if (translucent) {
+                    parameters.z = -1;
+                }
+                Objects.requireNonNull(program.getUniform("EditorData"), "Missing EditorData uniform").set(parameters);
             }
-            configure(phase.drawState());
+            if (phase == EditorDrawPhase.MANUFACTURING_SURFACE && this.surfaceTexture != null) {
+                RenderSystem.setShaderTexture(0, this.surfaceTexture.id());
+            }
+            configure(translucent ? EditorDrawState.TRANSLUCENT : phase.drawState());
+            if (translucent) {
+                RenderSystem.enableCull();
+            }
             cached.buffer.bind();
             cached.buffer.drawWithShader(
                 frame.transform().viewMatrix(),
@@ -385,8 +400,9 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
 
     private static CachedBuffer upload(EditorScenePart part, long fingerprint) {
         boolean outline = part.phase().outline();
+        boolean surface = part.phase() == EditorDrawPhase.MANUFACTURING_SURFACE;
         BufferBuilder builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS,
-            outline ? DefaultVertexFormat.POSITION_TEX_COLOR : DefaultVertexFormat.POSITION_COLOR);
+            outline || surface ? DefaultVertexFormat.POSITION_TEX_COLOR : DefaultVertexFormat.POSITION_COLOR);
         var vertices = part.geometry();
         if (outline) {
             for (int i = 0; i < vertices.size(); i += 2) {
@@ -394,7 +410,11 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
             }
         } else {
             for (EditorVertex vertex : vertices) {
-                builder.addVertex(vertex.x(), vertex.y(), vertex.z()).setColor(vertex.color());
+                var target = builder.addVertex(vertex.x(), vertex.y(), vertex.z());
+                if (surface) {
+                    target.setUv(vertex.u(), vertex.v());
+                }
+                target.setColor(vertex.color());
             }
         }
         VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
@@ -466,6 +486,8 @@ public final class MoldingViewportBackend1211 implements MoldingViewportBackend 
             hash = mix(hash, Float.floatToIntBits(vertex.y()));
             hash = mix(hash, Float.floatToIntBits(vertex.z()));
             hash = mix(hash, vertex.color());
+            hash = mix(hash, Float.floatToIntBits(vertex.u()));
+            hash = mix(hash, Float.floatToIntBits(vertex.v()));
         }
         return hash;
     }

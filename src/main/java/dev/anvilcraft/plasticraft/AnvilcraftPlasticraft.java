@@ -208,6 +208,6 @@ public final class AnvilcraftPlasticraft {
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        NetworkRegistrar.register(event.registrar("16"), MOD_ID);
+        NetworkRegistrar.register(event.registrar("17"), MOD_ID);
     }
 }

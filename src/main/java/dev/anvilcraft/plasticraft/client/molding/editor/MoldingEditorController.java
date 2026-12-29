@@ -433,7 +433,7 @@ public final class MoldingEditorController {
                 element.to(),
                 element.transform(),
                 element.visible(),
-                false
+                false, element.faces()
             )));
         }
         if (commands.size() > MoldingCommand.MAX_BATCH_SIZE) return false;
@@ -501,7 +501,7 @@ public final class MoldingEditorController {
             selected,
             element -> new MoldingElement(
                 element.id(), element.name(), element.groupId(), element.from(), element.to(),
-                element.transform(), !visible, element.locked()
+                element.transform(), !visible, element.locked(), element.faces()
             ),
             group -> new MoldingGroup(
                 group.id(), group.name(), group.parentId(), group.transform(), !visible, group.locked()
@@ -521,7 +521,7 @@ public final class MoldingEditorController {
             selected,
             element -> new MoldingElement(
                 element.id(), element.name(), element.groupId(), element.from(), element.to(),
-                element.transform(), element.visible(), !locked
+                element.transform(), element.visible(), !locked, element.faces()
             ),
             group -> new MoldingGroup(
                 group.id(), group.name(), group.parentId(), group.transform(), group.visible(), !locked
@@ -561,7 +561,7 @@ public final class MoldingEditorController {
             if (isEffectivelyLocked(element, this.model.groupMap())) return false;
             return this.submit(new MoldingCommand.ReplaceElement(new MoldingElement(
                 element.id(), name, element.groupId(), element.from(), element.to(),
-                element.transform(), element.visible(), element.locked()
+                element.transform(), element.visible(), element.locked(), element.faces()
             )));
         }
         Optional<MoldingGroup> primaryGroup = this.model.groups().stream()
@@ -908,7 +908,7 @@ public final class MoldingEditorController {
                 old.translation(), MoldingDragTransaction.withComponent(old.rotation(), axis, value), old.scale(), old.pivot()));
             case SIZE -> new MoldingElement(element.id(), element.name(), element.groupId(), element.from(),
                 MoldingDragTransaction.withComponent(element.to(), axis, MoldingDragTransaction.component(element.from(), axis) + value),
-                old, element.visible(), element.locked());
+                old, element.visible(), element.locked(), element.faces());
         };
     }
 

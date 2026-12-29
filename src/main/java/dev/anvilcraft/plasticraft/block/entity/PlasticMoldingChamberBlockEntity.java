@@ -139,6 +139,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     private static final int REPAIR_INTERVAL = 20;
     private static final int CLIENT_SYNC_INTERVAL = 4;
     private static final String TAG_MODEL = "EditableModel";
+    private static final String TAG_PRODUCTION_ONLY = "ProductionOnly";
     private static final String TAG_REVISION = "ModelRevision";
     private static final String TAG_MACHINE_STATE = "MachineState";
     private static final String TAG_INVENTORY = "Inventory";
@@ -219,6 +220,7 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     private MoldingWaitReason waitReason = MoldingWaitReason.NONE;
     private MoldingWaitReason announcedStallReason = MoldingWaitReason.NONE;
     private long revision;
+    private long lastBroadcastRevision = -1;
     private boolean structureComplete;
     private boolean redstonePowered;
     private int repairCountdown;
@@ -2703,6 +2705,11 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider provider) {
         super.loadAdditional(tag, provider);
+        if (tag.getBoolean(TAG_PRODUCTION_ONLY)) {
+            this.loadProduction(tag, provider);
+            return;
+        }
+        this.lastBroadcastRevision = -1;
         try {
             this.model = tag.contains(TAG_MODEL, CompoundTag.TAG_COMPOUND)
                 ? MoldingModelPersistence.load(tag.getCompound(TAG_MODEL))
@@ -2976,7 +2983,17 @@ public class PlasticMoldingChamberBlockEntity extends BlockEntity
 
     @Override
     public Packet<ClientGamePacketListener> getUpdatePacket() {
-        return ClientboundBlockEntityDataPacket.create(this);
+        // 新跟踪区块的玩家通过 getUpdateTag 获得完整蓝图。泵送和打印进度只需更新机器状态。
+        if (this.lastBroadcastRevision != this.revision) {
+            this.lastBroadcastRevision = this.revision;
+            return ClientboundBlockEntityDataPacket.create(this);
+        }
+        return ClientboundBlockEntityDataPacket.create(this, (entity, provider) -> {
+            CompoundTag tag = new CompoundTag();
+            tag.putBoolean(TAG_PRODUCTION_ONLY, true);
+            this.saveProduction(tag, provider);
+            return tag;
+        });
     }
 
     public record EditOutcome(

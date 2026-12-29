@@ -9,10 +9,12 @@ import dev.anvilcraft.plasticraft.client.molding.editor.ViewportTransform;
 import dev.anvilcraft.plasticraft.molding.bake.BakedMoldingModel;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
+import dev.anvilcraft.plasticraft.molding.model.FaceUv;
 import dev.anvilcraft.plasticraft.molding.model.MoldingCoordinateSystem;
 import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
 import dev.anvilcraft.plasticraft.molding.model.MoldingGroup;
 import dev.anvilcraft.plasticraft.molding.model.MoldingModelBounds;
+import dev.anvilcraft.plasticraft.molding.model.MoldingTextures;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
@@ -704,10 +706,15 @@ public final class MoldingSceneBuilder {
             visible.add(new ElementFaces(element, vertices, element.hasVolume() && MoldingModelBaker.hasNegativeOrientation(transformed)));
             if (occlusion) {
                 if (element.hasVolume()) {
-                    for (int[] face : CUBE_FACES) {
+                    for (int i = 0; i < CUBE_FACES.length; i++) {
+                        if (element.faces().get(i).equals(FaceUv.HIDDEN)) {
+                            continue;
+                        }
+                        int[] face = CUBE_FACES[i];
                         faces.add(List.of(vertices.get(face[0]), vertices.get(face[1]), vertices.get(face[2]), vertices.get(face[3])));
                     }
-                } else {
+                } else if (!element.faces().sheet(element, false).equals(FaceUv.HIDDEN)
+                    || !element.faces().sheet(element, true).equals(FaceUv.HIDDEN)) {
                     faces.add(vertices);
                 }
             }
@@ -716,6 +723,7 @@ public final class MoldingSceneBuilder {
             throw new CancellationException();
         }
         MoldingAmbientOcclusion lighting = occlusion ? new MoldingAmbientOcclusion(faces) : null;
+        var atlas = ModelAtlasLayout.of(model.textures());
         for (var shape : visible) {
             if (cancelled.getAsBoolean()) {
                 throw new CancellationException();
@@ -724,6 +732,8 @@ public final class MoldingSceneBuilder {
             MeshAccumulator target = scene.accumulator(editor || element.hasVolume()
                 ? EditorDrawPhase.MANUFACTURING_SURFACE
                 : EditorDrawPhase.ZERO_THICKNESS_SURFACE);
+            target.textures = model.textures();
+            target.atlas = atlas;
             int start = target.vertices.size();
             addElementSurface(target, shape, SURFACE_COLOR, lighting, editor);
             if (!editor) {
@@ -757,19 +767,22 @@ public final class MoldingSceneBuilder {
             Vector3d center = new Vector3d();
             vertices.forEach(center::add);
             center.div(vertices.size());
-            for (int[] face : CUBE_FACES) {
+            for (int i = 0; i < CUBE_FACES.length; i++) {
+                int[] face = CUBE_FACES[i];
                 Vector3d first = vertices.get(face[0]);
                 Vector3d second = vertices.get(face[1]);
                 Vector3d third = vertices.get(face[2]);
                 Vector3d fourth = vertices.get(face[3]);
-                addDirectedSurface(mesh, center, first, second, third, fourth, color, inward, lighting);
+                addDirectedSurface(mesh, center, first, second, third, fourth, color, inward, lighting, shape.element.faces().get(i));
             }
             return;
         }
-        addLitSurface(mesh, vertices.get(0), vertices.get(1), vertices.get(2), vertices.get(3), color, lighting);
+        addLitSurface(mesh, vertices.get(0), vertices.get(1), vertices.get(2), vertices.get(3), color, lighting,
+            shape.element.faces().sheet(shape.element, false));
         if (editor) {
             // 零厚度面两侧独立采样并通过背面剔除选择可见侧，遮挡侧不能借用开放侧的亮度。
-            addLitSurface(mesh, vertices.get(3), vertices.get(2), vertices.get(1), vertices.get(0), color, lighting);
+            addLitSurface(mesh, vertices.get(3), vertices.get(2), vertices.get(1), vertices.get(0), color, lighting,
+                shape.element.faces().sheet(shape.element, true));
         }
     }
 
@@ -782,17 +795,18 @@ public final class MoldingSceneBuilder {
         Vector3d fourth,
         int color,
         boolean inward,
-        @Nullable MoldingAmbientOcclusion lighting
+        @Nullable MoldingAmbientOcclusion lighting,
+        FaceUv face
     ) {
         Vector3d normal = new Vector3d(second).sub(first).cross(new Vector3d(third).sub(first));
         Vector3d faceCenter = new Vector3d(first).add(second).add(third).add(fourth).mul(0.25D);
         boolean pointsInward = normal.dot(new Vector3d(faceCenter).sub(center)) < 0.0D;
         // cube 的端点顺序同时决定可见正面和逐面光照，两者必须使用同一绕序。
         if (pointsInward != inward) {
-            addLitSurface(mesh, fourth, third, second, first, color, lighting);
+            addLitSurface(mesh, fourth, third, second, first, color, lighting, face.reversed());
             return;
         }
-        addLitSurface(mesh, first, second, third, fourth, color, lighting);
+        addLitSurface(mesh, first, second, third, fourth, color, lighting, face);
     }
 
     private static void addLitSurface(
@@ -802,10 +816,18 @@ public final class MoldingSceneBuilder {
         Vector3d third,
         Vector3d fourth,
         int color,
-        @Nullable MoldingAmbientOcclusion lighting
+        @Nullable MoldingAmbientOcclusion lighting,
+        FaceUv face
     ) {
+        if (face.texture() == FaceUv.HIDDEN.texture()) {
+            return;
+        }
         if (lighting == null) {
-            mesh.quad(first, second, third, fourth, shadeSurface(color, first, second, third));
+            int shaded = shadeSurface(color, first, second, third);
+            mesh.surfaceVertex(first, shaded, face, 0, 0);
+            mesh.surfaceVertex(second, shaded, face, 1, 0);
+            mesh.surfaceVertex(third, shaded, face, 1, 1);
+            mesh.surfaceVertex(fourth, shaded, face, 0, 1);
             return;
         }
         Vector3d u = new Vector3d(second).sub(first);
@@ -833,12 +855,14 @@ public final class MoldingSceneBuilder {
         }
         for (int row = 0; row < rows; row++) {
             for (int column = 0; column < columns; column++) {
-                mesh.quad(
-                    points[row][column], colors[row][column],
-                    points[row][column + 1], colors[row][column + 1],
-                    points[row + 1][column + 1], colors[row + 1][column + 1],
-                    points[row + 1][column], colors[row + 1][column]
-                );
+                float left = (float) column / columns;
+                float right = (float) (column + 1) / columns;
+                float top = (float) row / rows;
+                float bottom = (float) (row + 1) / rows;
+                mesh.surfaceVertex(points[row][column], colors[row][column], face, left, top);
+                mesh.surfaceVertex(points[row][column + 1], colors[row][column + 1], face, right, top);
+                mesh.surfaceVertex(points[row + 1][column + 1], colors[row + 1][column + 1], face, right, bottom);
+                mesh.surfaceVertex(points[row + 1][column], colors[row + 1][column], face, left, bottom);
             }
         }
     }
@@ -1095,6 +1119,8 @@ public final class MoldingSceneBuilder {
 
     private static final class MeshAccumulator {
         private final List<EditorVertex> vertices = new ArrayList<>();
+        private MoldingTextures textures = MoldingTextures.EMPTY;
+        private ModelAtlasLayout atlas = ModelAtlasLayout.EMPTY;
         private final Map<UUID, EditorScenePart.Range> ranges = new HashMap<>();
         private final Vector3d fallbackDirectionToCamera;
         private final double fallbackWorldUnitsPerPixel;
@@ -1129,6 +1155,13 @@ public final class MoldingSceneBuilder {
             this.vertices.add(vertex(second, secondColor));
             this.vertices.add(vertex(third, thirdColor));
             this.vertices.add(vertex(fourth, fourthColor));
+        }
+
+        private void surfaceVertex(Vector3d point, int color, FaceUv face, float x, float y) {
+            float u = face.u(0) + (face.u(1) - face.u(0)) * x + (face.u(3) - face.u(0)) * y;
+            float v = face.v(0) + (face.v(1) - face.v(0)) * x + (face.v(3) - face.v(0)) * y;
+            this.vertices.add(new EditorVertex((float) point.x, (float) point.y, (float) point.z, color,
+                this.atlas.u(face.texture(), u), this.atlas.v(face.texture(), v)));
         }
 
         private void edge(Vector3d from, Vector3d to) {
@@ -1257,7 +1290,7 @@ public final class MoldingSceneBuilder {
         }
 
         private EditorScenePart build(EditorDrawPhase phase) {
-            return new EditorScenePart(phase, this.vertices, this.ranges, null);
+            return new EditorScenePart(phase, this.vertices, this.ranges, null, this.textures);
         }
 
         private static EditorVertex vertex(Vector3d value, int color) {
