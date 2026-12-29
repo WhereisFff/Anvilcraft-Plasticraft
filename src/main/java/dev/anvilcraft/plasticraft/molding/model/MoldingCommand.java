@@ -2,11 +2,10 @@ package dev.anvilcraft.plasticraft.molding.model;
 
 import net.minecraft.resources.ResourceLocation;
 
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 /** 客户端只能提交这些可验证的语义编辑，不能直接覆盖方块实体数据。 */
@@ -24,37 +23,148 @@ public sealed interface MoldingCommand permits MoldingCommand.AddElement,
     int SCHEMA_VERSION = 1;
     int MAX_BATCH_SIZE = EditableMoldingModel.MAX_ELEMENTS + EditableMoldingModel.MAX_GROUPS;
 
-    EditableMoldingModel apply(EditableMoldingModel model);
-
-    record AddElement(MoldingElement element) implements MoldingCommand {
-        @Override
-        public EditableMoldingModel apply(EditableMoldingModel model) {
-            if (hasLockedGroup(model, this.element.groupId())) {
-                throw new IllegalArgumentException("Element parent group is locked");
+    default EditableMoldingModel apply(EditableMoldingModel model) {
+        // 有序索引保留替换位置，批内每一步都按此前命令的结果校验，最后只构造一份模型。
+        Map<UUID, MoldingElement> elements = LinkedHashMap.newLinkedHashMap(model.elements().size());
+        for (MoldingElement element : model.elements()) {
+            elements.put(element.id(), element);
+        }
+        Map<UUID, MoldingGroup> groups = LinkedHashMap.newLinkedHashMap(model.groups().size());
+        for (MoldingGroup group : model.groups()) {
+            groups.put(group.id(), group);
+        }
+        String name = model.name();
+        var type = model.requestedType();
+        List<MoldingCommand> commands = this instanceof Batch batch ? batch.commands() : List.of(this);
+        for (MoldingCommand command : commands) {
+            switch (command) {
+                case AddElement add -> {
+                    MoldingElement element = add.element();
+                    checkParent(groups, element.groupId(), element.id(), "Element parent group is locked");
+                    if (groups.containsKey(element.id()) || elements.putIfAbsent(element.id(), element) != null) {
+                        throw new IllegalArgumentException("Duplicate molding object id");
+                    }
+                }
+                case ReplaceElement replace -> replaceElement(elements, groups, replace.element());
+                case RemoveElements remove -> removeElements(elements, groups, remove.ids());
+                case AddGroup add -> {
+                    MoldingGroup group = add.group();
+                    checkParent(groups, group.parentId(), group.id(), "Parent group is locked");
+                    if (elements.containsKey(group.id()) || groups.putIfAbsent(group.id(), group) != null) {
+                        throw new IllegalArgumentException("Duplicate molding object id");
+                    }
+                }
+                case ReplaceGroup replace -> replaceGroup(groups, replace.group());
+                case RemoveGroup remove -> removeGroup(elements, groups, remove.id());
+                case RenameModel rename -> {
+                    name = rename.name();
+                    EditableMoldingModel.validateName(name);
+                }
+                case SetRequestedType requested -> {
+                    type = requested.type();
+                    EditableMoldingModel.validateRequestedType(type);
+                }
+                case Undo undo -> throw new UnsupportedOperationException("Undo requires session history");
+                case Redo redo -> throw new UnsupportedOperationException("Redo requires session history");
+                case Batch nested -> throw new IllegalArgumentException("Nested commands are not allowed in a batch");
             }
-            List<MoldingElement> elements = model.mutableElementCopy();
-            elements.add(this.element);
-            return model.withElements(elements);
+            if (elements.size() > EditableMoldingModel.MAX_ELEMENTS || groups.size() > EditableMoldingModel.MAX_GROUPS) {
+                throw new IllegalArgumentException("Molding model exceeds element or group limit");
+            }
+        }
+        return new EditableMoldingModel(model.formatVersion(), name, type, List.copyOf(elements.values()), List.copyOf(groups.values()));
+    }
+
+    private static void replaceElement(
+        Map<UUID, MoldingElement> elements,
+        Map<UUID, MoldingGroup> groups,
+        MoldingElement element
+    ) {
+        MoldingElement previous = elements.get(element.id());
+        if (previous == null) {
+            throw new IllegalArgumentException("Unknown molding element");
+        }
+        checkParent(groups, previous.groupId(), element.id(), "Element parent group is locked");
+        if (!previous.groupId().equals(element.groupId())) {
+            checkParent(groups, element.groupId(), element.id(), "Element parent group is locked");
+        }
+        if (previous.locked() && !isUnlockOnly(previous, element)) {
+            throw new IllegalArgumentException("Element is locked");
+        }
+        elements.put(element.id(), element);
+    }
+
+    private static void removeElements(
+        Map<UUID, MoldingElement> elements,
+        Map<UUID, MoldingGroup> groups,
+        List<UUID> ids
+    ) {
+        int before = elements.size();
+        for (UUID id : ids) {
+            MoldingElement removed = elements.remove(id);
+            if (removed == null) {
+                continue;
+            }
+            if (removed.locked()) {
+                throw new IllegalArgumentException("Element is locked");
+            }
+            checkParent(groups, removed.groupId(), id, "Element is locked");
+        }
+        if (before == elements.size()) {
+            throw new IllegalArgumentException("No molding elements were removed");
         }
     }
 
-    record ReplaceElement(MoldingElement element) implements MoldingCommand {
-        @Override
-        public EditableMoldingModel apply(EditableMoldingModel model) {
-            List<MoldingElement> elements = model.mutableElementCopy();
-            for (int index = 0; index < elements.size(); index++) {
-                if (!elements.get(index).id().equals(this.element.id())) continue;
-                MoldingElement previous = elements.get(index);
-                if (hasLockedGroup(model, previous.groupId()) || hasLockedGroup(model, this.element.groupId())) {
-                    throw new IllegalArgumentException("Element parent group is locked");
-                }
-                if (previous.locked() && !isUnlockOnly(previous, this.element)) {
-                    throw new IllegalArgumentException("Element is locked");
-                }
-                elements.set(index, this.element);
-                return model.withElements(elements);
+    private static void replaceGroup(Map<UUID, MoldingGroup> groups, MoldingGroup group) {
+        MoldingGroup previous = groups.get(group.id());
+        if (previous == null) {
+            throw new IllegalArgumentException("Unknown molding group");
+        }
+        checkParent(groups, previous.parentId(), group.id(), "Parent group is locked");
+        if (!previous.parentId().equals(group.parentId())) {
+            checkParent(groups, group.parentId(), group.id(), "Parent group is locked");
+        }
+        if (previous.locked() && !isUnlockOnly(previous, group)) {
+            throw new IllegalArgumentException("Group is locked");
+        }
+        groups.put(group.id(), group);
+    }
+
+    private static void removeGroup(
+        Map<UUID, MoldingElement> elements,
+        Map<UUID, MoldingGroup> groups,
+        UUID id
+    ) {
+        MoldingGroup removed = groups.remove(id);
+        if (removed == null) {
+            throw new IllegalArgumentException("Unknown molding group");
+        }
+        if (removed.locked()) {
+            throw new IllegalArgumentException("Group is locked");
+        }
+        checkParent(groups, removed.parentId(), id, "Group is locked");
+        groups.replaceAll((key, group) -> id.equals(group.parentId().orElse(null))
+            ? new MoldingGroup(key, group.name(), removed.parentId(), group.transform(), group.visible(), group.locked())
+            : group);
+        elements.replaceAll((key, element) -> id.equals(element.groupId().orElse(null))
+            ? element.withGroup(removed.parentId())
+            : element);
+    }
+
+    private static void checkParent(Map<UUID, MoldingGroup> groups, Optional<UUID> parent, UUID child, String lockedReason) {
+        while (parent.isPresent()) {
+            UUID id = parent.orElseThrow();
+            if (id.equals(child)) {
+                throw new IllegalArgumentException("Cyclic molding group hierarchy");
             }
-            throw new IllegalArgumentException("Unknown molding element");
+            MoldingGroup group = groups.get(id);
+            if (group == null) {
+                throw new IllegalArgumentException("Missing parent group");
+            }
+            if (group.locked()) {
+                throw new IllegalArgumentException(lockedReason);
+            }
+            parent = group.parentId();
         }
     }
 
@@ -69,63 +179,6 @@ public sealed interface MoldingCommand permits MoldingCommand.AddElement,
             && !after.locked();
     }
 
-    record RemoveElements(List<UUID> ids) implements MoldingCommand {
-        public RemoveElements {
-            ids = List.copyOf(ids);
-            if (ids.isEmpty() || ids.size() > EditableMoldingModel.MAX_ELEMENTS) {
-                throw new IllegalArgumentException("Invalid molding element removal count");
-            }
-        }
-
-        @Override
-        public EditableMoldingModel apply(EditableMoldingModel model) {
-            Set<UUID> removals = new HashSet<>(this.ids);
-            boolean locked = model.elements().stream()
-                .anyMatch(element -> removals.contains(element.id())
-                    && (element.locked() || hasLockedGroup(model, element.groupId())));
-            if (locked) throw new IllegalArgumentException("Element is locked");
-            List<MoldingElement> elements = model.elements().stream()
-                .filter(element -> !removals.contains(element.id()))
-                .toList();
-            if (elements.size() == model.elements().size()) {
-                throw new IllegalArgumentException("No molding elements were removed");
-            }
-            return model.withElements(elements);
-        }
-    }
-
-    record AddGroup(MoldingGroup group) implements MoldingCommand {
-        @Override
-        public EditableMoldingModel apply(EditableMoldingModel model) {
-            if (hasLockedGroup(model, this.group.parentId())) {
-                throw new IllegalArgumentException("Parent group is locked");
-            }
-            List<MoldingGroup> groups = model.mutableGroupCopy();
-            groups.add(this.group);
-            return model.withGroups(groups);
-        }
-    }
-
-    record ReplaceGroup(MoldingGroup group) implements MoldingCommand {
-        @Override
-        public EditableMoldingModel apply(EditableMoldingModel model) {
-            List<MoldingGroup> groups = model.mutableGroupCopy();
-            for (int index = 0; index < groups.size(); index++) {
-                if (!groups.get(index).id().equals(this.group.id())) continue;
-                MoldingGroup previous = groups.get(index);
-                if (hasLockedGroup(model, previous.parentId()) || hasLockedGroup(model, this.group.parentId())) {
-                    throw new IllegalArgumentException("Parent group is locked");
-                }
-                if (previous.locked() && !isUnlockOnly(previous, this.group)) {
-                    throw new IllegalArgumentException("Group is locked");
-                }
-                groups.set(index, this.group);
-                return model.withGroups(groups);
-            }
-            throw new IllegalArgumentException("Unknown molding group");
-        }
-    }
-
     private static boolean isUnlockOnly(MoldingGroup before, MoldingGroup after) {
         return before.id().equals(after.id())
             && before.name().equals(after.name())
@@ -135,56 +188,34 @@ public sealed interface MoldingCommand permits MoldingCommand.AddElement,
             && !after.locked();
     }
 
-    record RemoveGroup(UUID id) implements MoldingCommand {
-        @Override
-        public EditableMoldingModel apply(EditableMoldingModel model) {
-            MoldingGroup removed = model.groups().stream()
-                .filter(group -> group.id().equals(this.id))
-                .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Unknown molding group"));
-            if (removed.locked() || hasLockedGroup(model, removed.parentId())) {
-                throw new IllegalArgumentException("Group is locked");
+    record AddElement(MoldingElement element) implements MoldingCommand {
+    }
+
+    record ReplaceElement(MoldingElement element) implements MoldingCommand {
+    }
+
+    record RemoveElements(List<UUID> ids) implements MoldingCommand {
+        public RemoveElements {
+            ids = List.copyOf(ids);
+            if (ids.isEmpty() || ids.size() > EditableMoldingModel.MAX_ELEMENTS) {
+                throw new IllegalArgumentException("Invalid molding element removal count");
             }
-            List<MoldingGroup> groups = model.groups().stream()
-                .filter(group -> !group.id().equals(this.id))
-                .map(group -> group.parentId().filter(this.id::equals).isPresent()
-                    ? new MoldingGroup(
-                        group.id(),
-                        group.name(),
-                        removed.parentId(),
-                        group.transform(),
-                        group.visible(),
-                        group.locked()
-                    )
-                    : group)
-                .toList();
-            List<MoldingElement> elements = model.elements().stream()
-                .map(element -> element.groupId().filter(this.id::equals).isPresent()
-                    ? element.withGroup(removed.parentId())
-                    : element)
-                .toList();
-            return new EditableMoldingModel(
-                model.formatVersion(),
-                model.name(),
-                model.requestedType(),
-                elements,
-                groups
-            );
         }
+    }
+
+    record AddGroup(MoldingGroup group) implements MoldingCommand {
+    }
+
+    record ReplaceGroup(MoldingGroup group) implements MoldingCommand {
+    }
+
+    record RemoveGroup(UUID id) implements MoldingCommand {
     }
 
     record RenameModel(String name) implements MoldingCommand {
-        @Override
-        public EditableMoldingModel apply(EditableMoldingModel model) {
-            return model.withName(this.name);
-        }
     }
 
     record SetRequestedType(ResourceLocation type) implements MoldingCommand {
-        @Override
-        public EditableMoldingModel apply(EditableMoldingModel model) {
-            return model.withRequestedType(this.type);
-        }
     }
 
     record Batch(List<MoldingCommand> commands) implements MoldingCommand {
@@ -199,36 +230,11 @@ public sealed interface MoldingCommand permits MoldingCommand.AddElement,
                 throw new IllegalArgumentException("Nested or history commands are not allowed in a batch");
             }
         }
-
-        @Override
-        public EditableMoldingModel apply(EditableMoldingModel model) {
-            EditableMoldingModel result = model;
-            for (MoldingCommand command : this.commands) result = command.apply(result);
-            return result;
-        }
     }
 
     record Undo() implements MoldingCommand {
-        @Override
-        public EditableMoldingModel apply(EditableMoldingModel model) {
-            throw new UnsupportedOperationException("Undo requires session history");
-        }
     }
 
     record Redo() implements MoldingCommand {
-        @Override
-        public EditableMoldingModel apply(EditableMoldingModel model) {
-            throw new UnsupportedOperationException("Redo requires session history");
-        }
-    }
-
-    private static boolean hasLockedGroup(EditableMoldingModel model, Optional<UUID> start) {
-        Map<UUID, MoldingGroup> groups = model.groupMap();
-        MoldingGroup current = start.map(groups::get).orElse(null);
-        while (current != null) {
-            if (current.locked()) return true;
-            current = current.parentId().map(groups::get).orElse(null);
-        }
-        return false;
     }
 }

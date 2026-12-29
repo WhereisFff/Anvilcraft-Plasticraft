@@ -23,8 +23,8 @@ public record EditableMoldingModel(
     List<MoldingGroup> groups
 ) {
     public static final int CURRENT_FORMAT_VERSION = 3;
-    public static final int MAX_ELEMENTS = 256;
-    public static final int MAX_GROUPS = 128;
+    public static final int MAX_ELEMENTS = 1024;
+    public static final int MAX_GROUPS = 256;
     public static final ResourceLocation NORMAL_TYPE = MoldingProductTypes.NORMAL_ID;
     private static final Codec<List<MoldingElement>> ELEMENTS_CODEC = MoldingElement.CODEC.listOf()
         .validate(elements -> elements.size() <= MAX_ELEMENTS
@@ -45,9 +45,7 @@ public record EditableMoldingModel(
     ).apply(instance, EditableMoldingModel::new)).validate(EditableMoldingModel::validateCodec);
 
     public EditableMoldingModel {
-        if (!MoldingProductTypes.isRegistered(requestedType)) {
-            throw new IllegalArgumentException("Unknown molding product type " + requestedType);
-        }
+        validateRequestedType(requestedType);
         elements = List.copyOf(elements);
         groups = List.copyOf(groups);
         validate(formatVersion, name, elements, groups);
@@ -98,8 +96,13 @@ public record EditableMoldingModel(
     }
 
     public Map<UUID, MoldingGroup> groupMap() {
-        Map<UUID, MoldingGroup> result = new HashMap<>();
-        for (MoldingGroup group : this.groups) result.put(group.id(), group);
+        if (this.groups.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, MoldingGroup> result = HashMap.newHashMap(this.groups.size());
+        for (MoldingGroup group : this.groups) {
+            result.put(group.id(), group);
+        }
         return Map.copyOf(result);
     }
 
@@ -120,6 +123,18 @@ public record EditableMoldingModel(
         }
     }
 
+    static void validateRequestedType(ResourceLocation requestedType) {
+        if (!MoldingProductTypes.isRegistered(requestedType)) {
+            throw new IllegalArgumentException("Unknown molding product type " + requestedType);
+        }
+    }
+
+    static void validateName(String name) {
+        if (name.isBlank() || name.length() > MoldingElement.MAX_NAME_LENGTH) {
+            throw new IllegalArgumentException("Invalid molding model name");
+        }
+    }
+
     private static void validate(
         int formatVersion,
         String name,
@@ -129,50 +144,48 @@ public record EditableMoldingModel(
         if (formatVersion != CURRENT_FORMAT_VERSION) {
             throw new IllegalArgumentException("Unsupported molding model format " + formatVersion);
         }
-        if (name.isBlank() || name.length() > MoldingElement.MAX_NAME_LENGTH) {
-            throw new IllegalArgumentException("Invalid molding model name");
-        }
+        validateName(name);
         if (elements.size() > MAX_ELEMENTS || groups.size() > MAX_GROUPS) {
             throw new IllegalArgumentException("Molding model exceeds element or group limit");
         }
 
-        Set<UUID> ids = new HashSet<>();
+        Map<UUID, MoldingGroup> groupMap = HashMap.newHashMap(groups.size());
         for (MoldingGroup group : groups) {
-            if (!ids.add(group.id())) throw new IllegalArgumentException("Duplicate molding object id");
+            if (groupMap.put(group.id(), group) != null) {
+                throw new IllegalArgumentException("Duplicate molding object id");
+            }
         }
+        Set<UUID> ids = HashSet.newHashSet(elements.size());
         for (MoldingElement element : elements) {
-            if (!ids.add(element.id())) throw new IllegalArgumentException("Duplicate molding object id");
+            if (!ids.add(element.id()) || groupMap.containsKey(element.id())) {
+                throw new IllegalArgumentException("Duplicate molding object id");
+            }
+            if (element.groupId().isPresent() && !groupMap.containsKey(element.groupId().orElseThrow())) {
+                throw new IllegalArgumentException("Missing element group");
+            }
         }
-
-        Map<UUID, MoldingGroup> groupMap = new HashMap<>();
-        for (MoldingGroup group : groups) groupMap.put(group.id(), group);
-        for (MoldingGroup group : groups) {
-            group.parentId().ifPresent(parent -> {
-                if (!groupMap.containsKey(parent)) throw new IllegalArgumentException("Missing parent group");
-            });
-            ensureAcyclic(group, groupMap);
-        }
-        for (MoldingElement element : elements) {
-            element.groupId().ifPresent(group -> {
-                if (!groupMap.containsKey(group)) throw new IllegalArgumentException("Missing element group");
-            });
+        if (!groups.isEmpty()) {
+            validateHierarchy(groupMap);
         }
     }
 
-    private static void ensureAcyclic(MoldingGroup start, Map<UUID, MoldingGroup> groups) {
-        Set<UUID> visited = new HashSet<>();
-        MoldingGroup current = start;
-        while (current.parentId().isPresent()) {
-            if (!visited.add(current.id())) throw new IllegalArgumentException("Cyclic molding group hierarchy");
-            current = groups.get(current.parentId().orElseThrow());
+    private static void validateHierarchy(Map<UUID, MoldingGroup> groups) {
+        Set<UUID> checked = HashSet.newHashSet(groups.size());
+        List<UUID> path = new ArrayList<>();
+        for (MoldingGroup start : groups.values()) {
+            MoldingGroup current = start;
+            while (current.parentId().isPresent() && !checked.contains(current.id())) {
+                if (path.size() >= groups.size()) {
+                    throw new IllegalArgumentException("Cyclic molding group hierarchy");
+                }
+                path.add(current.id());
+                current = groups.get(current.parentId().orElseThrow());
+                if (current == null) {
+                    throw new IllegalArgumentException("Missing parent group");
+                }
+            }
+            checked.addAll(path);
+            path.clear();
         }
-    }
-
-    public List<MoldingElement> mutableElementCopy() {
-        return new ArrayList<>(this.elements);
-    }
-
-    public List<MoldingGroup> mutableGroupCopy() {
-        return new ArrayList<>(this.groups);
     }
 }

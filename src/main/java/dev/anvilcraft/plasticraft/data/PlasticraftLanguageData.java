@@ -642,7 +642,8 @@ public final class PlasticraftLanguageData {
         provider.add("message.anvilcraftplasticraft.molding.unsafe_path", "Model path escapes its safe directory");
         provider.add("message.anvilcraftplasticraft.molding.unsafe_symlink", "Symbolic links are not allowed in model storage");
         provider.add("message.anvilcraftplasticraft.molding.unsupported_extension", "Only .json and .bbmodel files are supported");
-        provider.add("message.anvilcraftplasticraft.molding.file_too_large", "Model file exceeds 1 MiB");
+        provider.add("message.anvilcraftplasticraft.molding.file_too_large",
+            "File size limit exceeded (8 MiB for models, 1 MiB for blueprints)");
         provider.add("message.anvilcraftplasticraft.molding.json_too_deep", "Model JSON exceeds 64 nesting levels");
         provider.add("message.anvilcraftplasticraft.molding.invalid_json", "Invalid model JSON");
         provider.add("message.anvilcraftplasticraft.molding.invalid_blueprint", "Invalid Plasticraft blueprint");
@@ -651,8 +652,8 @@ public final class PlasticraftLanguageData {
         provider.add("message.anvilcraftplasticraft.molding.empty_import", "Imported file contains no supported geometry");
         provider.add("message.anvilcraftplasticraft.molding.unsupported_parent", "External parent model is not supported");
         provider.add("message.anvilcraftplasticraft.molding.unsupported_element", "Model contains an unsupported element");
-        provider.add("message.anvilcraftplasticraft.molding.too_many_elements", "Model exceeds 256 elements");
-        provider.add("message.anvilcraftplasticraft.molding.too_many_groups", "Model exceeds 128 groups");
+        provider.add("message.anvilcraftplasticraft.molding.too_many_elements", "Model exceeds 1024 elements");
+        provider.add("message.anvilcraftplasticraft.molding.too_many_groups", "Model exceeds 256 groups");
         provider.add("message.anvilcraftplasticraft.molding.import_too_large", "Imported bounds exceed 48 units on an axis");
         provider.add("message.anvilcraftplasticraft.molding.import_translation_required", "Model translation requires confirmation");
         provider.add("message.anvilcraftplasticraft.molding.import_translation_invalid", "Confirmed model translation is invalid");

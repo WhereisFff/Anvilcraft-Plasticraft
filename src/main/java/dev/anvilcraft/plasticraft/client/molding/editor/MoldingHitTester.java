@@ -6,7 +6,9 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
 import dev.anvilcraft.plasticraft.molding.model.MoldingGroup;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import org.joml.Vector3d;
+import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,26 +22,96 @@ public final class MoldingHitTester {
         {0, 1, 3, 2}, {4, 6, 7, 5}
     };
 
-    private MoldingHitTester() {
+    @Nullable
+    private EditableMoldingModel cachedModel;
+    private List<Candidate> candidates = List.of();
+    @Nullable
+    private ViewportRay lastRay;
+    private Optional<ElementHit> lastHit = Optional.empty();
+
+    MoldingHitTester() {
     }
 
     public static Optional<ElementHit> hitElement(EditableMoldingModel model, ViewportRay ray) {
-        ElementHit closest = null;
-        Map<UUID, MoldingGroup> groups = model.groupMap();
-        for (MoldingElement element : model.elements()) {
-            if (!isVisible(element, groups)) continue;
-            List<MoldingVec3> moldingVertices = MoldingModelBaker.transformedVertices(model, element);
-            List<Vector3d> vertices = moldingVertices.stream().map(MoldingHitTester::vector).toList();
-            double distance = element.hasVolume()
-                ? hitCube(ray, vertices)
-                : hitQuad(ray, vertices.get(0), vertices.get(1), vertices.get(2), vertices.get(3));
-            if (!Double.isFinite(distance) || closest != null && distance >= closest.distance()) continue;
-            closest = new ElementHit(element.id(), distance, ray.pointAt(distance));
-        }
-        return Optional.ofNullable(closest);
+        return new MoldingHitTester().pick(model, ray);
     }
 
-    private static boolean isVisible(MoldingElement element, Map<UUID, MoldingGroup> groups) {
+    Optional<ElementHit> pick(EditableMoldingModel model, ViewportRay ray) {
+        if (this.cachedModel != model) {
+            this.candidates = candidates(model);
+            this.cachedModel = model;
+        } else if (ray.equals(this.lastRay)) {
+            return this.lastHit;
+        }
+        Vector3d origin = ray.origin();
+        Vector3d direction = ray.direction();
+        ElementHit closest = null;
+        for (Candidate candidate : this.candidates) {
+            if (!candidate.intersects(origin, direction, closest == null ? Double.POSITIVE_INFINITY : closest.distance())) {
+                continue;
+            }
+            List<Vector3d> vertices = candidate.vertices();
+            double distance = candidate.volume()
+                ? hitCube(ray, vertices)
+                : hitQuad(ray, vertices.get(0), vertices.get(1), vertices.get(2), vertices.get(3));
+            if (!Double.isFinite(distance) || closest != null && distance >= closest.distance()) {
+                continue;
+            }
+            closest = new ElementHit(candidate.id(), distance, ray.pointAt(distance));
+        }
+        this.lastRay = ray;
+        this.lastHit = Optional.ofNullable(closest);
+        return this.lastHit;
+    }
+
+    private static List<Candidate> candidates(EditableMoldingModel model) {
+        Map<UUID, MoldingGroup> groups = model.groupMap();
+        List<Candidate> result = new ArrayList<>(model.elements().size());
+        for (MoldingElement element : model.elements()) {
+            if (!selectable(element, groups)) {
+                continue;
+            }
+            List<Vector3d> vertices = MoldingModelBaker.transformedVertices(groups, element).stream()
+                .map(MoldingHitTester::vector).toList();
+            Vector3d min = new Vector3d(Double.POSITIVE_INFINITY);
+            Vector3d max = new Vector3d(Double.NEGATIVE_INFINITY);
+            for (Vector3d vertex : vertices) {
+                min.min(vertex);
+                max.max(vertex);
+            }
+            // 三角形求交允许重心坐标略微越界，粗筛也要保留贴边射线和零厚度面。
+            double margin = EPSILON * (1 + 4 * min.distance(max));
+            min.sub(margin, margin, margin);
+            max.add(margin, margin, margin);
+            result.add(new Candidate(element.id(), element.hasVolume(), vertices, min, max));
+        }
+        return result;
+    }
+
+    private record Candidate(UUID id, boolean volume, List<Vector3d> vertices, Vector3d min, Vector3d max) {
+        boolean intersects(Vector3d origin, Vector3d direction, double far) {
+            double near = 0;
+            for (int axis = 0; axis < 3; axis++) {
+                double delta = direction.get(axis);
+                double lower = this.min.get(axis) - origin.get(axis);
+                double upper = this.max.get(axis) - origin.get(axis);
+                if (delta == 0) {
+                    if (lower > 0 || upper < 0) {
+                        return false;
+                    }
+                    continue;
+                }
+                near = Math.max(near, (delta > 0 ? lower : upper) / delta);
+                far = Math.min(far, (delta > 0 ? upper : lower) / delta);
+                if (near > far) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    static boolean selectable(MoldingElement element, Map<UUID, MoldingGroup> groups) {
         if (!element.visible() || element.locked()) return false;
         MoldingGroup group = element.groupId().map(groups::get).orElse(null);
         while (group != null) {

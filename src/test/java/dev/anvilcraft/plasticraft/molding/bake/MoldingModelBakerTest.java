@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.molding.bake;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingPrintingPlan;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
+import dev.anvilcraft.plasticraft.molding.model.MoldingGroup;
 import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
@@ -23,6 +24,7 @@ class MoldingModelBakerTest {
     void oversizedDraftKeepsItsSourceButCannotStart() {
         var box = MoldingElement.cube("大模型", MoldingVec3.ZERO, new MoldingVec3(512, 512, 512));
         var draft = EditableMoldingModel.empty().withElements(List.of(box)).withRequestedType(MoldingProductTypes.TANK_ID);
+        assertFalse(MoldingModelBaker.fitsWorkspaceBudget(draft));
         assertThrows(IllegalArgumentException.class, () -> MoldingModelBaker.validateWorkspaceBudget(draft));
         var baked = MoldingModelBaker.bake(draft);
         assertTrue(baked.analysis().empty());
@@ -50,6 +52,105 @@ class MoldingModelBakerTest {
         var model = EditableMoldingModel.empty().withRequestedType(MoldingProductTypes.TANK_ID).withElements(elements);
         assertThrows(IllegalArgumentException.class, () -> MoldingModelBaker.validateWorkspaceBudget(model));
         assertTrue(MoldingModelBaker.bake(model).analysis().empty());
+    }
+
+    @Test
+    void standardWorkspaceAlsoLimitsRepeatedCavityAnalysis() {
+        List<MoldingElement> reversed = new ArrayList<>();
+        for (int i = 0; i < 320; i++) {
+            reversed.add(MoldingElement.cube("反向", new MoldingVec3(1, 0, 0), new MoldingVec3(0, 1, 1)));
+        }
+        var model = EditableMoldingModel.empty().withRequestedType(MoldingProductTypes.TANK_ID).withElements(reversed);
+        assertFalse(MoldingModelBaker.fitsWorkspaceBudget(model));
+        assertTrue(MoldingModelBaker.bake(model).budgetExceeded());
+        assertThrows(IllegalArgumentException.class, () -> MoldingModelBaker.validateWorkspaceBudget(model));
+    }
+
+    @Test
+    void cavityBudgetUsesTheSameSnappedVerticesAsSubtraction() {
+        // Y、Z 两轴贴合整格后，有向体积才越过反向判定阈值，格心仍被覆盖。
+        var from = new MoldingVec3(0.500000050000004, 8e-8, 8e-8);
+        var to = new MoldingVec3(0.499999949999996, 0.99999992, 0.99999992);
+        List<MoldingElement> elements = new ArrayList<>();
+        for (int index = 0; index < 320; index++) {
+            elements.add(new MoldingElement(
+                UUID.randomUUID(), "薄层", Optional.empty(), from, to, MoldingTransform.IDENTITY, true, false
+            ));
+        }
+        var tank = EditableMoldingModel.empty().withRequestedType(MoldingProductTypes.TANK_ID);
+        var single = tank.withElements(List.of(elements.getFirst()));
+        assertTrue(MoldingModelBaker.negativeVolumeMasks(single).findFirst().orElseThrow().get(0, 0, 0));
+        var repeated = tank.withElements(elements);
+        assertFalse(MoldingModelBaker.fitsWorkspaceBudget(repeated));
+        assertTrue(MoldingModelBaker.bake(repeated).budgetExceeded());
+    }
+
+    @Test
+    void collapsedAxisSkipsInverseSamplingAtEmptyIntegerBoundary() {
+        var shrink = new MoldingTransform(MoldingVec3.ZERO, MoldingVec3.ZERO, new MoldingVec3(1e-6, 1, 1), new MoldingVec3(10, 0, 0));
+        List<MoldingGroup> groups = new ArrayList<>();
+        Optional<UUID> parent = Optional.empty();
+        for (int index = 0; index < 52; index++) {
+            var group = new MoldingGroup(UUID.randomUUID(), "缩放", parent, shrink, true, false);
+            parent = Optional.of(group.id());
+            groups.add(group);
+        }
+        var cube = MoldingElement.cube("窄片", new MoldingVec3(10, 0, 0), new MoldingVec3(11, 3, 3)).withGroup(parent);
+        var model = EditableMoldingModel.empty().withGroups(groups).withElements(List.of(cube));
+        var baked = MoldingModelBaker.bake(model);
+        assertFalse(baked.budgetExceeded());
+        assertTrue(baked.volumeMask().isEmpty());
+    }
+
+    @Test
+    void rowFillingPreservesMirroredOverlapsAndFractionalBoundarySamples() {
+        MoldingTransform mirror = new MoldingTransform(
+            new MoldingVec3(14, 0, 0), MoldingVec3.ZERO, new MoldingVec3(-2, 1, 1), MoldingVec3.ZERO
+        );
+        MoldingGroup group = new MoldingGroup(UUID.randomUUID(), "镜像", Optional.empty(), mirror, true, false);
+        MoldingElement mirrored = MoldingElement.cube("镜像", new MoldingVec3(1, 0, 1), new MoldingVec3(5, 3, 5))
+            .withGroup(Optional.of(group.id()));
+        MoldingElement overlap = MoldingElement.cube("重叠", new MoldingVec3(10, 0, 1), new MoldingVec3(14, 3, 5));
+        MoldingElement partial = MoldingElement.cube("边界", new MoldingVec3(15.5, 0, 0), new MoldingVec3(16.49, 1, 1));
+        MoldingElement single = MoldingElement.cube("单格", new MoldingVec3(2, 0, 0), new MoldingVec3(3, 1, 1));
+        var model = EditableMoldingModel.empty().withGroups(List.of(group)).withElements(List.of(mirrored, overlap, partial, single));
+        assertTrue(MoldingModelBaker.fitsWorkspaceBudget(model));
+        BakedMoldingModel baked = MoldingModelBaker.bake(model);
+        MoldingVolumeMask mask = baked.volumeMask();
+        assertEquals(122, baked.analysis().volume());
+        assertEquals(122, mask.volume());
+        assertTrue(mask.get(4, 0, 1));
+        assertTrue(mask.get(13, 2, 4));
+        assertTrue(mask.get(15, 0, 0));
+        assertFalse(mask.get(16, 0, 0));
+        assertEquals(1, MoldingModelBaker.createPaidVolumeMask(baked, 1).volume());
+    }
+
+    @Test
+    void groupIndexPreservesNestedRotationsAndInverseOrder() {
+        MoldingTransform rotation = new MoldingTransform(
+            new MoldingVec3(20, 0, 0), new MoldingVec3(0, 0, 90), MoldingVec3.ONE, MoldingVec3.ZERO
+        );
+        MoldingTransform translate = new MoldingTransform(
+            new MoldingVec3(1, 2, 3), MoldingVec3.ZERO, MoldingVec3.ONE, MoldingVec3.ZERO
+        );
+        MoldingGroup parent = new MoldingGroup(UUID.randomUUID(), "旋转", Optional.empty(), rotation, true, false);
+        MoldingGroup child = new MoldingGroup(UUID.randomUUID(), "平移", Optional.of(parent.id()), translate, true, false);
+        MoldingElement element = MoldingElement.cube("元素", MoldingVec3.ZERO, new MoldingVec3(2, 3, 4))
+            .withGroup(Optional.of(child.id()));
+        var model = EditableMoldingModel.empty().withGroups(List.of(child, parent)).withElements(List.of(element));
+        var groups = model.groupMap();
+        MoldingVec3 point = MoldingModelBaker.transformedPoint(groups, element, element.to());
+        assertEquals(point, MoldingModelBaker.transformedVertices(groups, element).getLast());
+        assertEquals(15, point.x(), 1e-10);
+        assertEquals(3, point.y(), 1e-10);
+        assertEquals(7, point.z(), 1e-10);
+        MoldingVec3 local = MoldingModelBaker.inverseTransformedPoint(groups, element, point);
+        assertEquals(0, element.to().subtract(local).lengthSquared(), 1e-20);
+        var mask = MoldingModelBaker.bake(model).volumeMask();
+        assertEquals(24, mask.volume());
+        assertTrue(mask.get(15, 1, 3));
+        assertTrue(mask.get(17, 2, 6));
     }
 
     @Test
