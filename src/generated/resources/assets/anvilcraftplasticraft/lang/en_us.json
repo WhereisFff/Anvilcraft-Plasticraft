@@ -566,6 +566,7 @@
   "screen.anvilcraftplasticraft.molding.workspace.undo.tooltip": "Undo the last edit (Ctrl+Z)",
   "screen.anvilcraftplasticraft.molding.writer": "Editing: %s",
   "screen.anvilcraftplasticraft.placement_orientation": "%s, %s°",
+  "screen.anvilcraftplasticraft.unlock_orientation": "Unlock placement orientation",
   "tooltip.anvilcraftplasticraft.bonded": "Bonded",
   "tooltip.anvilcraftplasticraft.color": "Color: %s",
   "tooltip.anvilcraftplasticraft.crate_window": "Right-click to open or deposit items. Equip a terminal in the side slot to access linked storage.",

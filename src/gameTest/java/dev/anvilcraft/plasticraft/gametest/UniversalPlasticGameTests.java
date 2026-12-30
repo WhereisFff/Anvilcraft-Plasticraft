@@ -20,6 +20,7 @@ import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
+import dev.anvilcraft.plasticraft.item.AbstractPlasticEntityItem;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
 import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
@@ -633,7 +634,7 @@ public final class UniversalPlasticGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate("9x9x9")
-    @TestHolder(description = "塑料制品贴合点击面，锁定的放置姿态经过物品存取后依然生效")
+    @TestHolder(description = "塑料制品存取后保留固定朝向，解除固定后重新按点击面放置")
     static void itemPlacementUsesEveryClickedFace(ExtendedGameTestHelper helper) {
         BlockPos clicked = new BlockPos(4, 4, 4);
         helper.setBlock(clicked, Blocks.STONE);
@@ -721,6 +722,20 @@ public final class UniversalPlasticGameTests {
                     check(close(attachmentContact(bounds, hitFace), clickedFaceCoordinate(clicked, hitFace)),
                         sample + " 锁定姿态没有贴合点击面");
                     placed.discard();
+
+                    var locked = savedStack.copy();
+                    new LockPlasticPlacementPacket(hand, slot, item, (byte) -1).handleOnServer(player);
+                    check(expected.equals(savedStack.get(component)), sample + " 无效朝向解除了固定");
+                    if (hand == InteractionHand.MAIN_HAND) {
+                        LockPlasticPlacementPacket.unlock(hand, (byte) (slot + 1), item).handleOnServer(player);
+                        check(expected.equals(savedStack.get(component)), sample + " 物品栏位置不匹配时解除了固定");
+                    }
+                    LockPlasticPlacementPacket.unlock(hand, slot, item).handleOnServer(player);
+                    var unlocked = ((AbstractPlasticEntityItem<?>) item).placementOrientation(savedStack, hit, player);
+                    check(!savedStack.has(component) && unlocked.attachmentFace() == hitFace,
+                        sample + " 解除固定后没有按点击面放置");
+                    new LockPlasticPlacementPacket(hand, slot, item, expected.pack()).handleOnServer(player);
+                    check(ItemStack.matches(savedStack, locked), sample + " 解除并重新固定朝向改变了物品数量或其他组件");
                 }
             }
         }

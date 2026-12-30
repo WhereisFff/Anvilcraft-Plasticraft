@@ -2,11 +2,16 @@ package dev.anvilcraft.plasticraft.client.event;
 
 import com.google.common.base.Suppliers;
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.anvilcraft.lib.v2.wheel.api.WheelEntry;
 import dev.anvilcraft.lib.v2.wheel.api.WheelMenuBuilder;
+import dev.anvilcraft.lib.v2.wheel.api.WheelMenuModel;
+import dev.anvilcraft.lib.v2.wheel.api.WheelOpenMode;
+import dev.anvilcraft.lib.v2.wheel.client.gui.component.WheelWidget;
 import dev.anvilcraft.lib.v2.wheel.client.gui.screen.WheelScreen;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticOrientationIcon;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.AbstractPlasticEntityItem;
 import dev.anvilcraft.plasticraft.mixin.WheelScreenAccessor;
 import dev.anvilcraft.plasticraft.network.LockPlasticPlacementPacket;
@@ -18,6 +23,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -28,7 +34,9 @@ import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 @EventBusSubscriber(modid = AnvilcraftPlasticraft.MOD_ID, value = Dist.CLIENT)
 public final class PlasticPlacementWheel {
@@ -134,9 +142,65 @@ public final class PlasticPlacementWheel {
                     context -> ClientPacketDistributor.sendToServer(new LockPlasticPlacementPacket(hand, slot, item, orientation.pack())));
             }
         }
-        var screen = WheelScreen.hold(builder.build());
+        var rotations = builder.build();
+        var screen = stack.has(PlasticraftDataComponents.PLACEMENT_ORIENTATION.get())
+            ? lockedWheel(rotations, LockPlasticPlacementPacket.unlock(hand, slot, item))
+            : WheelScreen.hold(rotations);
         active = new Selection(screen, player, hand, slot, stack);
         client.gui.setScreen(screen);
+    }
+
+    private static WheelScreen lockedWheel(WheelMenuModel rotations, LockPlasticPlacementPacket unlock) {
+        var barrier = new ItemStack(Items.BARRIER);
+        var reset = WheelEntry.action("unlock", Component.translatable("screen.anvilcraftplasticraft.unlock_orientation"),
+            (graphics, pose, width, height) -> {
+                float scale = Math.min(width, height) / 16f;
+                if (scale > 0) {
+                    pose.scale(scale, scale);
+                    graphics.fakeItem(barrier, -8, -8);
+                }
+            },
+            context -> ClientPacketDistributor.sendToServer(unlock));
+        var model = withUnlock(rotations, reset);
+        return new WheelScreen(model, WheelOpenMode.HOLD) {
+            @Override
+            protected int initialEntryIndex() {
+                // 窗口缩放时从首页重建，确保控件缓存的初始页始终是五瓣。
+                return ((WheelScreenAccessor) this).plasticraft$widget() == null ? -1 : 0;
+            }
+
+            @Override
+            protected void init() {
+                super.init();
+                var widget = Objects.requireNonNull(((WheelScreenAccessor) this).plasticraft$widget());
+                widget.clearSelection();
+                widget.setPageLayers(model.pageCount(), 0, page -> sections(model, page));
+            }
+        };
+    }
+
+    static WheelMenuModel withUnlock(WheelMenuModel rotations, WheelEntry reset) {
+        // 菜单按固定页宽查找动作，控件按各页实际选项数划分扇区。只在页尾补空槽，保持选中下标一致。
+        int slots = rotations.slotsPerPage() + 1;
+        var entries = new ArrayList<WheelEntry>();
+        for (int page = 0; page < rotations.pageCount(); page++) {
+            var face = new ArrayList<>(rotations.page(page).slots());
+            if (page == 0) {
+                face.addFirst(reset);
+            }
+            entries.addAll(WheelMenuModel.of(face, slots, rotations.deadZone()).page(0).slots());
+        }
+        return WheelMenuModel.of(entries, slots, rotations.deadZone(), rotations.selectionEffect(), rotations.selectionEffectColor());
+    }
+
+    static List<WheelWidget.RawSection> sections(WheelMenuModel model, int page) {
+        return model.page(page).slots().stream()
+            .filter(entry -> entry.isSelectable(WheelOpenMode.HOLD))
+            .map(entry -> {
+                var renderer = entry.renderer();
+                return new WheelWidget.RawSection(entry.label(), renderer == null ? null : renderer::render);
+            })
+            .toList();
     }
 
     private record Selection(WheelScreen screen, LocalPlayer player, InteractionHand hand, byte slot, ItemStack stack) {
