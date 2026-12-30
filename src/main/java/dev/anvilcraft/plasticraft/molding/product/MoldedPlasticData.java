@@ -41,6 +41,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 import java.util.ArrayList;
@@ -476,6 +477,22 @@ public record MoldedPlasticData(
     @Override
     public MoldingVolumeMask cavityMask() {
         return this.cavityMask.copy();
+    }
+
+    /** 最矮锅沿以上不再计入容量，高壁旁仍可沿未被封住的内腔向上攀爬。 */
+    public boolean hasOpenCavityBelow(Vec3 localPoint) {
+        int x = (int) Math.floor(localPoint.x * PIXELS_PER_BLOCK);
+        int y = (int) Math.floor(localPoint.y * PIXELS_PER_BLOCK);
+        int z = (int) Math.floor(localPoint.z * PIXELS_PER_BLOCK);
+        for (; y >= 0; y--) {
+            if (this.cavityMask.get(x, y, z)) {
+                return true;
+            }
+            if (this.volumeMask.get(x, y, z)) {
+                return false;
+            }
+        }
+        return false;
     }
 
     /**

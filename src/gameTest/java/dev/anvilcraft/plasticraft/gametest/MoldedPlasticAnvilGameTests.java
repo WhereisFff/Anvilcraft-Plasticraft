@@ -51,6 +51,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.Container;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
@@ -1034,7 +1035,7 @@ public final class MoldedPlasticAnvilGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "11x9x11", floor = true)
-    @TestHolder(description = "粘合大锅的外壁可攀爬，物品与流体接口按实际接触格定位并随拆除失效")
+    @TestHolder(description = "粘合大锅仅内壁可攀爬，物品与流体接口按实际接触格定位并随拆除失效")
     static void bondedLargeCauldronExposesWallCells(ExtendedGameTestHelper helper) {
         var level = helper.getLevel();
         BlockPos cell = new BlockPos(5, 2, 5);
@@ -1048,7 +1049,10 @@ public final class MoldedPlasticAnvilGameTests {
         source.discard();
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         player.moveTo(bounds.minX - player.getBbWidth() / 2, bounds.minY + 0.4, bounds.getCenter().z);
-        check(level.addFreshEntity(player) && player.onClimbable(), "粘合后跨格外壁不能攀爬");
+        check(level.addFreshEntity(player), "粘合大锅测试玩家未加入世界");
+        check(!player.onClimbable(), "粘合大锅的跨格外壁允许攀爬");
+        player.moveTo(bounds.minX + 1d / 16 + player.getBbWidth() / 2, player.getY(), player.getZ());
+        check(player.onClimbable(), "粘合大锅的跨格内壁无法攀爬");
         var wall = BlockPos.containing(bounds.minX + 0.01, bounds.maxY - 0.1, bounds.getCenter().z);
         var lower = new BlockPos(wall.getX(), anchor.getY(), wall.getZ());
         var side = level.getCapability(Capabilities.ItemHandler.BLOCK, wall, Direction.WEST);
@@ -1081,7 +1085,43 @@ public final class MoldedPlasticAnvilGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "9x8x9", floor = true)
-    @TestHolder(description = "Large plastic cauldrons absorb opening sources, extinguish entities in water and provide climbable walls")
+    @TestHolder(description = "玩家能沿一像素厚的内壁连续爬出大锅，只有从外侧才能推动锅")
+    static void largeCauldronInnerWallClimbing(ExtendedGameTestHelper helper) {
+        // 西壁高于其余三壁，越过最低锅沿后仍要能沿西壁向上爬。
+        var pot = createCauldronProduct(
+            helper, new BlockPos(4, 2, 4), 2, 41, 12, 40, MoldingProductTypes.LARGE_CAULDRON_ID, false, PlasticMaterial.UNIVERSAL
+        );
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        AABB bounds = pot.getBoundingBox();
+        Vec3 start = pot.position();
+        Vec3 floor = MoldedLargeCauldronInteraction.inputPosition(pot, -1);
+        double innerX = bounds.minX + 1d / 16 + player.getBbWidth() / 2;
+        player.moveTo(innerX + 0.05, floor.y, floor.z);
+        player.setOnGround(true);
+        for (int step = 0; step < 24 && player.getY() < bounds.maxY; step++) {
+            double previousY = player.getY();
+            player.setDeltaMovement(-0.1, player.getDeltaMovement().y, 0);
+            player.travel(Vec3.ZERO);
+            Vec3 velocity = player.getDeltaMovement();
+            pot.push(player);
+            check(player.getDeltaMovement().equals(velocity), "大锅把玩家推离内壁，第 " + step + " 步");
+            check(step == 0 || player.getY() > previousY, "玩家在内壁攀爬中途停滞，第 " + step + " 步");
+            check(pot.position().equals(start) && pot.getDeltaMovement().horizontalDistanceSqr() == 0,
+                "攀爬内壁时推动了大锅，第 " + step + " 步");
+        }
+        check(player.getY() >= bounds.maxY && !player.onClimbable(), "玩家未能越过锅沿并脱离攀爬");
+
+        player.moveTo(bounds.minX - player.getBbWidth() / 2, bounds.minY, floor.z);
+        player.setDeltaMovement(Vec3.ZERO);
+        player.setOnGround(true);
+        player.move(MoverType.SELF, new Vec3(0.15, 0, 0));
+        check(pot.getX() > start.x && !player.onClimbable(), "玩家从外侧未能正常推锅");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x8x9", floor = true)
+    @TestHolder(description = "大锅吸收锅口的流体源，用水灭火，外壁和锅中央不能攀爬")
     static void largeCauldronEnvironmentalBehavior(ExtendedGameTestHelper helper) {
         UniversalPlasticEntity pot = createCauldronProduct(helper, new BlockPos(4, 2, 4), 2, 41, 32, MoldingProductTypes.LARGE_CAULDRON_ID);
         AABB bounds = pot.getBoundingBox();
@@ -1108,7 +1148,7 @@ public final class MoldedPlasticAnvilGameTests {
         pot.plasticraft$tickBonded();
         check(!player.isOnFire() && pot.getMoldedFluidHandler().getBottomFluid().getAmount() == 63_750, "large-pot water did not extinguish the player for 250 mB");
         player.moveTo(bounds.minX - player.getBbWidth() / 2.0, floor.y + 0.05, bounds.getCenter().z);
-        check(player.onClimbable(), "large plastic pot wall was not climbable");
+        check(!player.onClimbable(), "一像素厚的大锅外壁允许攀爬");
         player.moveTo(floor.add(0, 0.3, 0));
         check(!player.onClimbable(), "large plastic pot allowed climbing in midair away from walls");
         Player other = helper.makeMockPlayer(GameType.SURVIVAL);
@@ -1570,6 +1610,13 @@ public final class MoldedPlasticAnvilGameTests {
         ExtendedGameTestHelper helper, BlockPos occupiedPos, int min, int interiorSize, int wallHeight,
         ResourceLocation expectedType, boolean typeOverride, PlasticMaterial material
     ) {
+        return createCauldronProduct(helper, occupiedPos, min, interiorSize, wallHeight, wallHeight, expectedType, typeOverride, material);
+    }
+
+    private static UniversalPlasticEntity createCauldronProduct(
+        ExtendedGameTestHelper helper, BlockPos occupiedPos, int min, int interiorSize, int wallHeight, int westHeight,
+        ResourceLocation expectedType, boolean typeOverride, PlasticMaterial material
+    ) {
         int outer = min + interiorSize + 2;
         int innerMin = min + 1;
         int innerMax = min + interiorSize + 1;
@@ -1580,7 +1627,7 @@ public final class MoldedPlasticAnvilGameTests {
             MoldingProductTypes.CAULDRON_ID,
             List.of(
                 MoldingElement.cube("Floor", vec(min, 0, min), vec(outer, 1, outer)),
-                MoldingElement.cube("West", vec(min, 1, min), vec(innerMin, top, outer)),
+                MoldingElement.cube("West", vec(min, 1, min), vec(innerMin, 1 + westHeight, outer)),
                 MoldingElement.cube("East", vec(innerMax, 1, min), vec(outer, top, outer)),
                 MoldingElement.cube("North", vec(innerMin, 1, min), vec(innerMax, top, innerMin)),
                 MoldingElement.cube("South", vec(innerMin, 1, innerMax), vec(innerMax, top, outer))

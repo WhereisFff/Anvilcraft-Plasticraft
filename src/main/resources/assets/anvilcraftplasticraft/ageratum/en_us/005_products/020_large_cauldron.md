@@ -12,6 +12,8 @@ A 46×2×46 base with walls 2 pixels thick and 12 high gives a 42×42 mouth and 
 
 ![A clear large plastic cauldron holding several colored layers of plastic melt](../../textures/large_cauldron.png)
 
+If you fall in, walk against the inner wall to climb out. Walk against the outside to push the cauldron.
+
 ## Sorting items
 
 Drop ingredients from above. Right-clicking the inner floor with an empty hand pulls ingredients from the outer eight zones and products from the center; place a hopper beneath to collect products automatically.

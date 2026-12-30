@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.entity.physics;
 import dev.anvilcraft.plasticraft.api.entity.CarrierMovableEntity;
 import dev.anvilcraft.plasticraft.api.entity.ShapedCollisionEntity;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
+import dev.anvilcraft.plasticraft.entity.MoldedLargeCauldronEnvironment;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondManager;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticConvexCollisionResolver;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticConvexShape;
@@ -30,7 +31,7 @@ public final class PlasticEntityPhysics {
     public static final double HEAD_CARRY_GAP = 0.3;
     public static final double FACE_EPSILON = 1.0E-5D;
     public static final double SIDE_PUSH_QUERY_DISTANCE = 0.20D;
-    public static final double SIDE_CONTACT_DISTANCE = 1.0E-3D;
+    public static final double SIDE_CONTACT_DISTANCE = PlasticEntityContactResolver.SIDE_CONTACT_DISTANCE;
     public static final double MAX_CARRY_DISTANCE = 0.75D;
 
     private static final double MIN_EFFECTIVE_GRAVITY_SQR = 1.0E-10D;
@@ -465,6 +466,7 @@ public final class PlasticEntityPhysics {
             || pusher.noPhysics
             || target.isPassengerOfSameVehicle(pusher)
             || EntityBondManager.areInSameComponent(target, pusher)
+            || MoldedLargeCauldronEnvironment.isInside(target, pusher, pusherBox)
             || !hasSidePushSupport(pusher, pusherBox)) {
             return false;
         }
@@ -757,6 +759,10 @@ public final class PlasticEntityPhysics {
 
     /** 当最小分离面与有效重力方向相切时返回 true。 */
     public static boolean isSideContact(Entity entity, Entity other, Direction gravityDirection) {
+        // 离开锅底后原版仍会尝试互推，水平冲量会使攀爬者脱离内壁。
+        if (MoldedLargeCauldronEnvironment.isInside(entity, other, other.getBoundingBox())) {
+            return false;
+        }
         Direction otherGravity = gravityDirection(other);
         if (hasSurfaceSupport(other, other.getBoundingBox(), entity, otherGravity)) return false;
         if (hasSurfaceSupport(entity, entity.getBoundingBox(), other, gravityDirection)) return false;

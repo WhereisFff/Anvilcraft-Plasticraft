@@ -11,6 +11,7 @@ import java.util.Objects;
 
 /** 从同一组真实凸体中解析支撑与推动接触。 */
 public final class PlasticEntityContactResolver {
+    public static final double SIDE_CONTACT_DISTANCE = 1.0E-3;
     private static final double CONTACT_EPSILON = 1.0E-5D;
 
     private PlasticEntityContactResolver() {
