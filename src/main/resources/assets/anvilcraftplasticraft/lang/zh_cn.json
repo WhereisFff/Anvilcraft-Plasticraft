@@ -191,6 +191,7 @@
   "tooltip.anvilcraftplasticraft.jade.gas": "%1$s %2$s / %3$s",
   "tooltip.anvilcraftplasticraft.jade.fluid": "%1$s %2$s / %3$s",
   "screen.anvilcraftplasticraft.placement_orientation": "%s面，旋转 %s°",
+  "screen.anvilcraftplasticraft.unlock_orientation": "解除朝向固定",
   "screen.anvilcraftplasticraft.hammer_direction.up": "上",
   "screen.anvilcraftplasticraft.hammer_direction.down": "下",
   "screen.anvilcraftplasticraft.hammer_direction.north": "北",

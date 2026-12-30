@@ -18,6 +18,7 @@ import net.minecraft.world.item.ItemStack;
 
 /** 服务端按手和物品栏位置修改当前物品堆。 */
 public record LockPlasticPlacementPacket(InteractionHand hand, byte slot, Item item, byte orientation) implements IServerboundPacket {
+    private static final byte UNLOCK = -2;
     public static final Type<LockPlasticPlacementPacket> TYPE = IPacket.type(AnvilcraftPlasticraft.of("lock_plastic_placement"));
     public static final StreamCodec<RegistryFriendlyByteBuf, LockPlasticPlacementPacket> STREAM_CODEC = StreamCodec.composite(
         StreamCodecUtil.enumStreamCodec(InteractionHand.class), LockPlasticPlacementPacket::hand,
@@ -26,6 +27,11 @@ public record LockPlasticPlacementPacket(InteractionHand hand, byte slot, Item i
         ByteBufCodecs.BYTE, LockPlasticPlacementPacket::orientation,
         LockPlasticPlacementPacket::new
     );
+
+    /** 解除固定沿用放置轮盘的手持物品校验，保留其余组件。 */
+    public static LockPlasticPlacementPacket unlock(InteractionHand hand, byte slot, Item item) {
+        return new LockPlasticPlacementPacket(hand, slot, item, UNLOCK);
+    }
 
     @Override
     public Type<LockPlasticPlacementPacket> type() {
@@ -36,11 +42,18 @@ public record LockPlasticPlacementPacket(InteractionHand hand, byte slot, Item i
     public void handleOnServer(Player player) {
         ItemStack stack = player.getItemInHand(this.hand);
         if (!player.isAlive() || player.isSpectator() || stack.isEmpty() || !(stack.getItem() instanceof AbstractPlasticEntityItem<?>)
-            || stack.getItem() != this.item || !PlasticEntityOrientation.isValidPacked(this.orientation)
+            || stack.getItem() != this.item
             || this.hand == InteractionHand.MAIN_HAND && player.getInventory().getSelectedSlot() != this.slot) {
             return;
         }
-        stack.set(PlasticraftDataComponents.PLACEMENT_ORIENTATION.get(), PlasticEntityOrientation.unpack(this.orientation));
+        var component = PlasticraftDataComponents.PLACEMENT_ORIENTATION.get();
+        if (this.orientation == UNLOCK) {
+            stack.remove(component);
+        } else if (PlasticEntityOrientation.isValidPacked(this.orientation)) {
+            stack.set(component, PlasticEntityOrientation.unpack(this.orientation));
+        } else {
+            return;
+        }
         player.getInventory().setChanged();
     }
 }
