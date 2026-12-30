@@ -1,0 +1,28 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/molded_product",
+  "criteria": {
+    "tray": {
+      "conditions": {
+        "product": "anvilcraftplasticraft:tray"
+      },
+      "trigger": "anvilcraftplasticraft:place_molded_product"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.redstone_tray.description"
+    },
+    "icon": {
+      "id": "minecraft:repeater"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.redstone_tray.title"
+    }
+  },
+  "requirements": [
+    [
+      "tray"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

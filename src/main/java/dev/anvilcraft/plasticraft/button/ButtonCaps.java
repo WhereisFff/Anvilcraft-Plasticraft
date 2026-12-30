@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.button;
 
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
+import dev.anvilcraft.plasticraft.init.PlasticraftTriggers;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.dubhe.anvilcraft.block.entity.BigRedButtonBlockEntity;
@@ -13,6 +14,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponentGetter;
 import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -117,6 +119,9 @@ public final class ButtonCaps {
             if (cap) {
                 var face = button.getBlockState().getValue(BigRedButtonBlock.FACING);
                 set(button, ButtonCap.BASE, null, material, PlasticEntityOrientation.forPlacement(face, player));
+                if (player instanceof ServerPlayer serverPlayer) {
+                    PlasticraftTriggers.INSTALL_BOTTLE_CAP.get().trigger(serverPlayer);
+                }
                 sound = button.getBlockState().getSounds(level, pos, player);
             } else {
                 Block block = ((BlockItem) stack.getItem()).getBlock();

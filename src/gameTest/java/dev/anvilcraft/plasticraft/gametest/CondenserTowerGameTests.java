@@ -660,6 +660,36 @@ public final class CondenserTowerGameTests {
     }
 
     @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("11x12x11")
+    @TestHolder(description = "只有在经验气体内升到或跨过目标等级才完成挑战，直接升级和经验点换级都有效")
+    static void levelUpInExperienceVapor(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var pot = placeLargeCauldron(helper, new BlockPos(5, 2, 5));
+        var context = new VaporizationContext(level, new LargeCauldronVaporHost(pot));
+        release(context, CondenserGas.GASEOUS_EXPERIENCE, 5);
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var inside = Vec3.atCenterOf(context.outletPos());
+        player.setPos(inside.add(3, 0, 0));
+        player.setExperienceLevels(2026);
+        player.giveExperienceLevels(1);
+        player.setPos(inside);
+        player.giveExperienceLevels(1);
+        check(!PlasticraftAdvancementGameTests.done(player, "experience_vapor"), "在范围外升到目标等级后进入气体误获挑战");
+        player.setExperienceLevels(2026);
+        player.giveExperiencePoints(1);
+        check(!PlasticraftAdvancementGameTests.done(player, "experience_vapor"), "尚未升级就获得了挑战");
+        player.giveExperiencePoints(player.getXpNeededForNextLevel());
+        check(PlasticraftAdvancementGameTests.done(player, "experience_vapor"), "在经验气体内通过经验点升级未完成挑战");
+
+        var other = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        other.setPos(inside.add(1, 0, 0));
+        other.setExperienceLevels(2026);
+        other.giveExperienceLevels(2);
+        check(PlasticraftAdvancementGameTests.done(other, "experience_vapor"), "一次跨过目标等级未完成挑战");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
     @EmptyTemplate("13x14x13")
     @TestHolder(description = "经验环境只放大实际获取的经验，同类范围合并且不改变扣除量")
     static void experienceAmplifiesGains(ExtendedGameTestHelper helper) {
@@ -1183,6 +1213,8 @@ public final class CondenserTowerGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos base = helper.absolutePos(new BlockPos(3, 2, 3));
         BlockPos topCenter = base.above(3);
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(Vec3.atCenterOf(topCenter.east(2)));
         AABB bounds = new AABB(Vec3.atLowerCornerOf(base.offset(-1, 0, -1)),
             Vec3.atLowerCornerOf(base.offset(2, 3, 2)));
         for (Rotation rotation : Rotation.values()) {
@@ -1219,6 +1251,8 @@ public final class CondenserTowerGameTests {
                 }
             }
         }
+        check(PlasticraftAdvancementGameTests.done(player, "condenser_tower"),
+            conversion ? "原位转化冷凝塔未解锁进度" : "压制冷凝塔物品未解锁进度");
     }
 
     private static void placeCondenserCraftingTables(ServerLevel level, BlockPos topCenter, boolean conversion) {

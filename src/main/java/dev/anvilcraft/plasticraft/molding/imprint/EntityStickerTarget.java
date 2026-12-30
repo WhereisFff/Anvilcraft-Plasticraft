@@ -7,6 +7,7 @@ import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticModelPose;
 import dev.anvilcraft.plasticraft.entity.collision.BondedPlasticShapeIndex;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
+import dev.anvilcraft.plasticraft.init.PlasticraftTriggers;
 import dev.anvilcraft.plasticraft.item.ImprintedSheetItem;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
@@ -15,6 +16,7 @@ import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker.Plane;
 import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker.Point;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.ItemTags;
@@ -308,6 +310,9 @@ public record EntityStickerTarget(AbstractPlasticEntity entity, @Nullable Bonded
             stickers = old.isEmpty() ? List.of(sheet)
                 : StickerSurface.overpaint(old, sheet, surface.coverage(contact.plane(), center, pattern));
             held.consume(1, player);
+            if (player instanceof ServerPlayer serverPlayer) {
+                PlasticraftTriggers.APPLY_STICKER.get().trigger(serverPlayer);
+            }
             level.playSound(null, pos, SoundEvents.ITEM_FRAME_PLACE, SoundSource.BLOCKS, 1, 1);
             level.gameEvent(player, GameEvent.BLOCK_PLACE, pos);
         }

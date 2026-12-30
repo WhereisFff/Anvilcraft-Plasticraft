@@ -1,0 +1,32 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/root",
+  "criteria": {
+    "anvil": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:resin_anvil"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.resin_anvil.description"
+    },
+    "icon": {
+      "id": "anvilcraftplasticraft:resin_anvil"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.resin_anvil.title"
+    }
+  },
+  "requirements": [
+    [
+      "anvil"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

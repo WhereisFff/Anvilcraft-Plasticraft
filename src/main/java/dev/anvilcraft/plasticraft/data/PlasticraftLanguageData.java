@@ -19,6 +19,7 @@ public final class PlasticraftLanguageData {
 
     private static void generate(RegistrumLangProvider provider) {
         ConfigData.readConfigClass(provider, PlasticraftClientConfig.class);
+        advancements(provider);
         provider.add("screen.anvilcraft.big_red_button.flowing", "Flowing Rainbow");
         provider.add("screen.anvilcraft.big_red_button.gradient", "Color Cycle");
         provider.add("block.anvilcraft.big_red_button.base", "Big Button Base");
@@ -751,5 +752,68 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.hammer_direction.east", "East");
         provider.add("screen.anvilcraftplasticraft.hammer_direction.south", "South");
         provider.add("screen.anvilcraftplasticraft.hammer_direction.west", "West");
+    }
+
+    private static void advancements(RegistrumLangProvider provider) {
+        advancement(provider, "root", "Plasticraft",
+            "From a bouncing anvil to a workshop of your own");
+        advancement(provider, "resin_anvil", "Spring Loaded",
+            "Obtain a Resin Anvil and see what happens when it lands");
+        advancement(provider, "hardened_anvil", "A Tough Nut to Crack",
+            "Obtain a Hardened Resin Anvil. Try fast cooking a Resin Anvil in an empty cauldron");
+        advancement(provider, "capture_spawner", "Eviction Notice",
+            "Use a Resin Anvil to capture the mob inside a spawner");
+        advancement(provider, "resin_hammer", "Handle with Care",
+            "Obtain a Resin Anvil Hammer");
+        advancement(provider, "recoil", "Equal and Opposite",
+            "Strike a block with a Resin Anvil Hammer and bounce back");
+        advancement(provider, "resin_cauldron", "Cold Brew",
+            "Obtain a Hardened Resin Cauldron and try chilling Plastic Oil in it");
+        advancement(provider, "sticky_resin", "Stuck on You",
+            "Obtain a bucket of Liquid High-Viscosity Resin or a High-Viscosity Resin Block");
+        advancement(provider, "condenser_tower", "Going Up",
+            "See a Giant Anvil form a Condenser Tower or obtain a tower module");
+        advancement(provider, "experience_vapor", "A Breath of 2027",
+            "Reach level 2027 while surrounded by experience vapor");
+        advancement(provider, "plastic_oil", "Second Story",
+            "Obtain a bucket of Plastic Oil, the second fraction of crude oil");
+        advancement(provider, "all_fractions", "Every Last Drop",
+            "Collect a bucket each of High-Heat Fuel, Plastic Oil and Crude Oil Essence");
+        advancement(provider, "universal_plastic", "All-Purpose",
+            "Obtain Universal Plastic as a melt bucket, granule or product. Try heating Plastic Oil with Royal Steel");
+        advancement(provider, "clear_plastic", "Crystal Clear",
+            "Obtain Clear Plastic as a melt bucket, granule or product. Try heating Plastic Oil with Royal Glass");
+        advancement(provider, "elastic_plastic", "Bounce Back",
+            "Obtain Elastic Plastic as a melt bucket, granule or product. Try chilling Plastic Oil with resin");
+        advancement(provider, "engineering_plastic", "Built to Last",
+            "Obtain Engineering Plastic as a melt bucket, granule or product. Try adding Frost Metal to Universal Plastic Melt");
+        advancement(provider, "heat_resistant_plastic", "Some Like It Hot",
+            "Obtain Heat-Resistant Plastic as a melt bucket, granule or product. Try heating Universal Plastic Melt with Ember Metal");
+        advancement(provider, "all_granules", "Mixed Bag",
+            "Collect Universal, Clear, Elastic, Engineering and Heat-Resistant Plastic Granules");
+        advancement(provider, "molding_chamber", "Breaking the Mold",
+            "Place a Plastic Molding Chamber");
+        advancement(provider, "printing", "Layer by Layer",
+            "Install a 3D Printing Component on a Plastic Molding Chamber");
+        advancement(provider, "bottle_cap", "Put a Lid on It",
+            "Fit a printed bottle cap onto a Big Red Button base");
+        advancement(provider, "imprinting", "Hot off the Press",
+            "Install a Plastic Imprinting Component on a Plastic Molding Chamber");
+        advancement(provider, "decorate", "Finishing Touches",
+            "Apply both Plastic Wallpaper and a Plastic Sticker");
+        advancement(provider, "molded_product", "Off the Drawing Board",
+            "Place a cast or printed plastic product");
+        advancement(provider, "storage", "Room to Spare",
+            "Place both a plastic crate and a plastic tank");
+        advancement(provider, "redstone_tray", "Circuit Board",
+            "Place a plastic redstone tray");
+        advancement(provider, "workshop", "Anvilcraft in Plastic",
+            "Place a plastic anvil, a plastic cauldron and a large plastic cauldron");
+    }
+
+    private static void advancement(RegistrumLangProvider provider, String id, String title, String description) {
+        String prefix = "advancements.anvilcraftplasticraft." + id;
+        provider.add(prefix + ".title", title);
+        provider.add(prefix + ".description", description);
     }
 }

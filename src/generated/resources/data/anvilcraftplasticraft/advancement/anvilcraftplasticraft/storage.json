@@ -1,0 +1,38 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/molded_product",
+  "criteria": {
+    "crate": {
+      "conditions": {
+        "product": "anvilcraftplasticraft:crate"
+      },
+      "trigger": "anvilcraftplasticraft:place_molded_product"
+    },
+    "tank": {
+      "conditions": {
+        "product": "anvilcraftplasticraft:tank"
+      },
+      "trigger": "anvilcraftplasticraft:place_molded_product"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.storage.description"
+    },
+    "frame": "goal",
+    "icon": {
+      "id": "anvilcraft:fluid_tank"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.storage.title"
+    }
+  },
+  "requirements": [
+    [
+      "crate"
+    ],
+    [
+      "tank"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

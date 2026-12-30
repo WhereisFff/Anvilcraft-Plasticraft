@@ -1,0 +1,32 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/resin_anvil",
+  "criteria": {
+    "hammer": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:resin_anvil_hammer"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.resin_hammer.description"
+    },
+    "icon": {
+      "id": "anvilcraftplasticraft:resin_anvil_hammer"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.resin_hammer.title"
+    }
+  },
+  "requirements": [
+    [
+      "hammer"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

@@ -1,0 +1,31 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/resin_cauldron",
+  "criteria": {
+    "place": {
+      "conditions": {
+        "location": {
+          "type": "minecraft:match_block",
+          "blocks": "anvilcraftplasticraft:plastic_molding_chamber"
+        }
+      },
+      "trigger": "minecraft:placed_block"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.molding_chamber.description"
+    },
+    "icon": {
+      "id": "anvilcraftplasticraft:plastic_molding_chamber"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.molding_chamber.title"
+    }
+  },
+  "requirements": [
+    [
+      "place"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

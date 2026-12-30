@@ -1,0 +1,31 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/molding_chamber",
+  "criteria": {
+    "install": {
+      "conditions": {
+        "location": {
+          "type": "minecraft:match_block",
+          "blocks": "anvilcraftplasticraft:plastic_3d_printing_component"
+        }
+      },
+      "trigger": "minecraft:placed_block"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.printing.description"
+    },
+    "icon": {
+      "id": "anvilcraftplasticraft:plastic_3d_printing_component"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.printing.title"
+    }
+  },
+  "requirements": [
+    [
+      "install"
+    ]
+  ],
+  "sends_telemetry_event": true
+}
