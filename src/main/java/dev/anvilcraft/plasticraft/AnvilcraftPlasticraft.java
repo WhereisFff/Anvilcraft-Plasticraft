@@ -20,6 +20,7 @@ import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.PlasticraftMenuTypes;
 import dev.anvilcraft.plasticraft.init.PlasticraftParticles;
 import dev.anvilcraft.plasticraft.init.PlasticraftRecipeTypes;
+import dev.anvilcraft.plasticraft.init.PlasticraftTriggers;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
@@ -80,6 +81,7 @@ public final class AnvilcraftPlasticraft {
         PlasticraftMenuTypes.register();
         PlasticraftParticles.register(modEventBus);
         PlasticraftRecipeTypes.register(modEventBus);
+        PlasticraftTriggers.register(modEventBus);
         PlasticraftDatagen.init();
         VaporizationSources.register(PlasmaJetVaporizationSource.INSTANCE);
         AnvilCraftApiBootstrap.register();

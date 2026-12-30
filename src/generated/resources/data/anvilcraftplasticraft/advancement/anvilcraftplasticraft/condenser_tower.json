@@ -1,0 +1,47 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/sticky_resin",
+  "criteria": {
+    "assemble": {
+      "conditions": {
+        "id": "anvilcraftplasticraft:multiblock/condenser_tower"
+      },
+      "trigger": "anvilcraft:in_world_recipe"
+    },
+    "convert": {
+      "conditions": {
+        "id": "anvilcraftplasticraft:multiblock_conversion/condenser_tower"
+      },
+      "trigger": "anvilcraft:in_world_recipe"
+    },
+    "tower": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:condenser_tower"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.condenser_tower.description"
+    },
+    "frame": "goal",
+    "icon": {
+      "id": "anvilcraftplasticraft:condenser_tower"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.condenser_tower.title"
+    }
+  },
+  "requirements": [
+    [
+      "assemble",
+      "convert",
+      "tower"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

@@ -12,6 +12,7 @@ import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderHelp
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
+import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.item.ResinAnvilItem;
@@ -81,6 +82,9 @@ public final class UniversalPlasticItemRenderer implements SpecialModelRenderer<
             state = state.setValue(AbstractPlasticEntityBlock.MAGNETIZED, PlasticItemData.isMagnetized(stack));
         }
         var component = stack.get(PlasticraftDataComponents.MOLDED_PLASTIC.get());
+        if (component == null && PlasticItemData.isAdvancementIcon(stack)) {
+            component = MoldedPlasticDemoItemStacks.advancementAnvil();
+        }
         var data = component == null ? null : this.components.asMap().computeIfAbsent(component, this.models::intern);
         Direction outlet = data != null && MoldingProductTypes.isCauldron(data.finalType())
             ? MoldedPlasticCauldronState.get(stack).flatMap(MoldedPlasticCauldronState::outletSide).orElse(null) : null;

@@ -6,9 +6,11 @@ import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticCauldrons;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveBondingService;
+import dev.anvilcraft.plasticraft.init.PlasticraftTriggers;
 import dev.anvilcraft.plasticraft.item.ResinAnvilHammerItem;
 import dev.dubhe.anvilcraft.api.event.HammerChangeBlockEvent;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
@@ -113,6 +115,9 @@ public final class ResinAnvilHammerEvents {
         Player player = event.getEntity();
         ResinAnvilHammerItem.triggerAnvilImpact(player, event.getLevel(), event.getPos());
         recoilBehindView(player);
+        if (player instanceof ServerPlayer serverPlayer) {
+            PlasticraftTriggers.HAMMER_RECOIL.get().trigger(serverPlayer);
+        }
         player.currentImpulseImpactPos = player.position();
         player.setIgnoreFallDamageFromCurrentImpulse(true, player.position());
     }

@@ -1,0 +1,32 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/imprinting",
+  "criteria": {
+    "sticker": {
+      "trigger": "anvilcraftplasticraft:apply_sticker"
+    },
+    "wallpaper": {
+      "trigger": "anvilcraftplasticraft:apply_wallpaper"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.decorate.description"
+    },
+    "frame": "goal",
+    "icon": {
+      "id": "anvilcraftplasticraft:plastic_sticker"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.decorate.title"
+    }
+  },
+  "requirements": [
+    [
+      "sticker"
+    ],
+    [
+      "wallpaper"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

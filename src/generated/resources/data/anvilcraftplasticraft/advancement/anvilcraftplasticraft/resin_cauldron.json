@@ -1,0 +1,32 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/condenser_tower",
+  "criteria": {
+    "cauldron": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:hardend_resin_cauldron"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.resin_cauldron.description"
+    },
+    "icon": {
+      "id": "anvilcraftplasticraft:hardend_resin_cauldron"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.resin_cauldron.title"
+    }
+  },
+  "requirements": [
+    [
+      "cauldron"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

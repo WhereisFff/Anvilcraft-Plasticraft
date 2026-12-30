@@ -1181,6 +1181,7 @@ public final class PlasticMoldingChamberGameTests {
                 }
             }
         }
+        check(PlasticraftAdvancementGameTests.done(player, "printing"), "安装打印组件后未获得打印进度");
         player.setGameMode(GameType.SURVIVAL);
         player.setShiftKeyDown(false);
         player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
@@ -2749,6 +2750,7 @@ public final class PlasticMoldingChamberGameTests {
         check(player.gameMode.useItemOn(player, level, recovered, InteractionHand.MAIN_HAND, hit).consumesAction()
             && level.getBlockState(componentPos).is(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.get())
             && menu.pigmentMask() == pigments, "重装压印组件后颜色发生变化，拆下前的染料种数为 " + Integer.bitCount(pigments));
+        check(PlasticraftAdvancementGameTests.done(player, "imprinting"), "安装压印组件后未获得压印进度");
     }
 
     @GameTest(timeoutTicks = 160)

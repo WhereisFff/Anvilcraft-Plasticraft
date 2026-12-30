@@ -1,0 +1,26 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/condenser_tower",
+  "criteria": {
+    "level_up": {
+      "trigger": "anvilcraftplasticraft:experience_vapor"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.experience_vapor.description"
+    },
+    "frame": "challenge",
+    "icon": {
+      "id": "minecraft:experience_bottle"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.experience_vapor.title"
+    }
+  },
+  "requirements": [
+    [
+      "level_up"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

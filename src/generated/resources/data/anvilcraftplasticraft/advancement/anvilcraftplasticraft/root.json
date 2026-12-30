@@ -1,0 +1,33 @@
+{
+  "criteria": {
+    "join": {
+      "trigger": "minecraft:tick"
+    }
+  },
+  "display": {
+    "announce_to_chat": false,
+    "background": "anvilcraftplasticraft:gui/background/advancement",
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.root.description"
+    },
+    "icon": {
+      "components": {
+        "minecraft:custom_data": {
+          "PlasticMeltColor": "cyan",
+          "PlasticraftAdvancementIcon": 1
+        }
+      },
+      "id": "anvilcraftplasticraft:universal_plastic"
+    },
+    "show_toast": false,
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.root.title"
+    }
+  },
+  "requirements": [
+    [
+      "join"
+    ]
+  ],
+  "sends_telemetry_event": true
+}
