@@ -25,7 +25,7 @@ Choose a product type on the left of the [chamber](../004_molding/index.md) befo
 
 ## Placing, moving, and mounting
 
-- **Lock orientation**: hold `Alt` with a plastic product in hand to open the orientation wheel, scroll through the six faces, and release to place at that angle.
+- **Lock orientation**: hold `Alt` with a plastic product in hand to open the orientation wheel, scroll through the six faces, and release to lock the orientation. To unlock it, hold `Alt` again and release over the barrier icon at the top of the first wheel.
 - **Turn and pack**: products fall and slide; hold right-click with an anvil hammer to rotate, or sneak and right-click to pack them up along with their contents.
 - **Lead and magnetize**: right-click with a <ref item="minecraft:lead"/> to pull a product (or a glued group) along; sneak and right-click with a Magnet or Multitool in Magnet mode to magnetize or demagnetize.
 - **Wall mounting**: fix products to walls or each other with [resin glue](../001_resin/040_bonding.md).
