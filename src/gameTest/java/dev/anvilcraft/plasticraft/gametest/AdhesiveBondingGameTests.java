@@ -29,9 +29,12 @@ import dev.anvilcraft.plasticraft.entity.physics.PlasticEntityPhysics;
 import dev.anvilcraft.plasticraft.event.BondedFallingBlockEvents;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
+import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.inventory.HardenedResinAnvilMenu;
+import dev.anvilcraft.plasticraft.item.HighViscosityResinBucketItem;
+import dev.anvilcraft.plasticraft.network.AdhesivePlacePatchPacket;
 import dev.anvilcraft.plasticraft.network.BondedPlasticHammerRotatePacket;
 import dev.anvilcraft.plasticraft.network.PlasticEntityHammerRotatePacket;
 import dev.dubhe.anvilcraft.block.logistics.sliding.ISlidingRail;
@@ -77,6 +80,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.BlockSnapshot;
@@ -480,6 +484,79 @@ public final class AdhesiveBondingGameTests {
     }
 
     @GameTest(timeoutTicks = 15)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "A resin bucket places twenty patches and returns an empty bucket only on the last one")
+    static void resinBucketMetering(ExtendedGameTestHelper helper) {
+        var player = bucketPlayer(helper, new Vec3(3.5, 2, 3.5));
+        for (int use = 1; use <= 20; use++) {
+            BlockPos support = helper.absolutePos(new BlockPos(1 + (use - 1) % 5, 1, 1 + (use - 1) / 5));
+            check(AdhesiveBondingService.placePatch(player, InteractionHand.MAIN_HAND, support, Direction.UP),
+                "could not place patch " + use);
+            ItemStack bucket = player.getMainHandItem();
+            if (use < 20) {
+                check(bucket.isBarVisible() && HighViscosityResinBucketItem.amount(bucket) == 1000 - use * 50,
+                    "incorrect remaining resin after patch " + use);
+            } else {
+                check(bucket.is(Items.BUCKET), "last patch did not return an empty bucket");
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 15)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "Resin buckets pour their actual contents into tanks but only full buckets fill a cauldron")
+    static void resinBucketTransfer(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var hand = InteractionHand.MAIN_HAND;
+        var player = bucketPlayer(helper, new Vec3(3.5, 2, 1.5));
+        BlockPos pot = new BlockPos(3, 2, 3);
+        helper.setBlock(pot, Blocks.CAULDRON);
+        for (var tank : List.of(ModBlocks.FISH_TANK, ModBlocks.FLUID_TANK)) {
+            for (int amount : new int[]{1000, 950}) {
+                player.setItemInHand(hand, PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack());
+                if (amount == 950) {
+                    BlockPos support = helper.absolutePos(new BlockPos(2, 1, 2));
+                    check(AdhesiveBondingService.placePatch(player, hand, support, Direction.UP), "could not use resin");
+                    BondedFallingBlocks.removePatch(level, support, Direction.UP);
+                    helper.getBlockState(pot).useItemOn(player.getMainHandItem(), level, player, hand, blockHit(helper, pot));
+                    check(helper.getBlockState(pot).is(Blocks.CAULDRON), "partial bucket filled ordinary cauldron");
+                    check(!PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get().emptyContents(
+                        player, level, support.above(), null, player.getMainHandItem()), "partial bucket placed a fluid source");
+                }
+                BlockPos pos = new BlockPos(2, 2, 3);
+                helper.setBlock(pos, tank.getDefaultState());
+                player.gameMode.useItemOn(player, level, player.getMainHandItem(), hand, blockHit(helper, pos));
+                var storage = level.getCapability(Capabilities.Fluid.BLOCK, helper.absolutePos(pos), Direction.UP);
+                check(storage != null && storage.getAmountAsInt(0) == amount
+                    && storage.getResource(0).getFluid() == PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get(),
+                    "wrong resin amount in " + tank.getId() + ", expected " + amount);
+                check(player.getMainHandItem().is(Items.BUCKET), "transfer did not return an empty bucket");
+                if (tank == ModBlocks.FISH_TANK && amount == 950) {
+                    player.setItemInHand(hand, PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack());
+                    HighViscosityResinBucketItem.consumeGlue(player, hand);
+                    player.gameMode.useItemOn(player, level, player.getMainHandItem(), hand, blockHit(helper, pos));
+                    check(HighViscosityResinBucketItem.amount(player.getMainHandItem()) == 950
+                        && storage != null && storage.getAmountAsInt(0) == 950, "not enough room in fish tank but resin changed");
+                }
+                helper.setBlock(pos, Blocks.AIR);
+            }
+        }
+        player.setItemInHand(hand, PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack());
+        player.gameMode.useItemOn(player, level, player.getMainHandItem(), hand, blockHit(helper, pot));
+        check(player.getMainHandItem().is(Items.BUCKET) && !helper.getBlockState(pot).is(Blocks.CAULDRON),
+            "ordinary cauldron rejected a full bucket");
+
+        var large = MoldedPlasticAnvilGameTests.placeLargeCauldron(helper, new BlockPos(4, 2, 4));
+        player.setItemInHand(hand, PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack());
+        HighViscosityResinBucketItem.consumeGlue(player, hand);
+        player.gameMode.useItemOn(player, level, player.getMainHandItem(), hand, blockHit(helper, new BlockPos(4, 3, 4)));
+        check(large.getFluids().getTotalAmount() == 950 && player.getMainHandItem().is(Items.BUCKET),
+            "large cauldron did not accept exactly the remaining resin");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 15)
     @EmptyTemplate(value = "7x7x7", floor = true)
     @TestHolder(description = "Sneaking with the resin bucket bypasses all adhesive interactions")
     static void sneakingResinBucketBypassesAdhesiveMode(ExtendedGameTestHelper helper) {
@@ -506,6 +583,23 @@ public final class AdhesiveBondingGameTests {
             !BondedFallingBlocks.hasPatch(helper.getLevel(), helper.absolutePos(support), Direction.UP),
             "sneaking bucket left adhesive data"
         );
+
+        var hand = InteractionHand.MAIN_HAND;
+        var level = helper.getLevel();
+        var source = helper.absolutePos(new BlockPos(2, 2, 3));
+        player.setXRot(90);
+        player.setShiftKeyDown(false);
+        player.gameMode.useItem(player, level, player.getMainHandItem(), hand);
+        check(level.getFluidState(source).isEmpty(), "ordinary right-click poured resin into the world");
+        player.setShiftKeyDown(true);
+        HighViscosityResinBucketItem.consumeGlue(player, hand);
+        player.gameMode.useItem(player, level, player.getMainHandItem(), hand);
+        check(level.getFluidState(source).isEmpty() && HighViscosityResinBucketItem.amount(player.getMainHandItem()) == 950,
+            "sneaking poured a partial bucket");
+        player.setItemInHand(hand, PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack());
+        player.gameMode.useItem(player, level, player.getMainHandItem(), hand);
+        check(level.getFluidState(source).getType() == PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get()
+            && player.getMainHandItem().is(Items.BUCKET), "sneaking did not pour a full bucket");
         helper.succeed();
     }
 
@@ -525,6 +619,32 @@ public final class AdhesiveBondingGameTests {
             BondedFallingBlocks.putPatch(helper.getLevel(), helper.absolutePos(coveredSupport), Direction.UP),
             "covered adhesive patch could not be placed"
         );
+
+        BlockPos offsetPos = helper.absolutePos(new BlockPos(2, 2, 3));
+        helper.setBlock(new BlockPos(2, 2, 3), Blocks.STONE);
+        Vec3 offset = new Vec3(-0.25, 0, 0);
+        check(BondedFallingBlocks.putPatch(helper.getLevel(), offsetPos, Direction.UP, offset), "offset patch rejected");
+        var saved = BondedFallingBlocks.getAdhesion(helper.getLevel(), offsetPos);
+        check(saved != null && BlockAdhesionState.load(saved.save()).offset(Direction.UP).equals(offset),
+            "patch position lost during save");
+        Zombie miss = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.9, 3, 3.5));
+        SurfaceAdhesiveService.tickEntity(miss);
+        check(!miss.hasData(PlasticraftAttachments.ENTITY_ADHESION), "entity missed the patch but bonded to its face");
+        Zombie hit = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.1, 3, 3.5));
+        SurfaceAdhesiveService.tickEntity(hit);
+        check(hit.hasData(PlasticraftAttachments.ENTITY_ADHESION), "entity touching the offset patch did not bond");
+
+        BlockPos slab = new BlockPos(6, 2, 3);
+        helper.setBlock(slab, Blocks.STONE_SLAB);
+        var player = bucketPlayer(helper, new Vec3(6.5, 3, 1.5));
+        var slabPos = helper.absolutePos(slab);
+        Vec3 point = Vec3.atCenterOf(slabPos).add(0.25, 0, 0);
+        var aim = new BlockHitResult(point, Direction.UP, slabPos, false);
+        new AdhesivePlacePatchPacket(InteractionHand.MAIN_HAND, aim, false).handleOnServer(player);
+        var onSlab = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(6.75, 2.5, 3.5));
+        SurfaceAdhesiveService.tickEntity(onSlab);
+        check(onSlab.hasData(PlasticraftAttachments.ENTITY_ADHESION) && Math.abs(onSlab.getY() - point.y) < EPSILON,
+            "a patch on the slab did not hold its entity at the clicked height");
 
         Zombie first = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(4.15D, 3.0D, 3.15D));
         Zombie second = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(4.85D, 3.0D, 3.85D));
@@ -604,8 +724,8 @@ public final class AdhesiveBondingGameTests {
             "clicking a neighboring face reclaimed another face of the original block"
         );
         check(
-            player.getMainHandItem().is(Items.BUCKET),
-            "placing adhesive on the neighboring face did not consume the resin bucket"
+            HighViscosityResinBucketItem.amount(player.getMainHandItem()) == 950,
+            "placing a patch did not consume exactly 50 mB"
         );
 
         player.setItemInHand(InteractionHand.MAIN_HAND, PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack());
@@ -799,7 +919,7 @@ public final class AdhesiveBondingGameTests {
         helper.setBlock(originalFloor, Blocks.SANDSTONE);
         helper.setBlock(support, Blocks.SAND);
         check(
-            BondedFallingBlocks.putPatch(helper.getLevel(), helper.absolutePos(support), Direction.WEST),
+            BondedFallingBlocks.putPatch(helper.getLevel(), helper.absolutePos(support), Direction.WEST, new Vec3(0, 0.25, 0)),
             "bare adhesive patch could not be placed for block placement"
         );
         GameTestPlayer player = bucketPlayer(helper, new Vec3(2.5D, 2.0D, 2.5D));
@@ -809,6 +929,10 @@ public final class AdhesiveBondingGameTests {
             helper.getLevel(),
             absolutePlaced
         );
+        helper.setBlock(placed, Blocks.STONE_SLAB);
+        BondedFallingBlockEvents.blockPlaced(new BlockEvent.EntityPlaceEvent(snapshot, helper.getBlockState(support), player));
+        check(!BondedFallingBlocks.hasBlockBond(helper.getLevel(), absolutePlaced, Direction.EAST),
+            "bottom slab bonded to a patch on the upper half of the wall");
         helper.setBlock(placed, Blocks.SAND);
         BondedFallingBlockEvents.blockPlaced(new BlockEvent.EntityPlaceEvent(
             snapshot,
@@ -2400,7 +2524,7 @@ public final class AdhesiveBondingGameTests {
             Direction.UP
         ), "ordinary entity bonding failed");
         check(zombie.hasData(PlasticraftAttachments.ADHESIVE_TRANSIT), "ordinary entity did not enter adhesive transit");
-        check(player.getMainHandItem().is(Items.BUCKET), "survival bonding did not return an empty bucket");
+        check(HighViscosityResinBucketItem.amount(player.getMainHandItem()) == 950, "bonding did not consume 50 mB");
 
         helper.runAfterDelay(10, () -> {
             check(zombie.hasData(PlasticraftAttachments.ENTITY_ADHESION), "ordinary entity has no adhesion attachment");

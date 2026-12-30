@@ -2,11 +2,13 @@ package dev.anvilcraft.plasticraft.block;
 
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
+import dev.anvilcraft.plasticraft.item.HighViscosityResinBucketItem;
 import dev.dubhe.anvilcraft.block.cauldron.Layered4LevelCauldronBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.cauldron.CauldronInteraction;
 import net.minecraft.core.cauldron.CauldronInteractions;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.InsideBlockEffectApplier;
 import net.minecraft.world.item.Items;
@@ -38,15 +40,20 @@ public class HighViscosityResinCauldronBlock extends Layered4LevelCauldronBlock 
         );
         CauldronInteractions.EMPTY.put(
             PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get(),
-            (state, level, pos, player, hand, stack) -> CauldronInteractions.emptyBucket(
-                level,
-                pos,
-                player,
-                hand,
-                stack,
-                PlasticraftBlocks.LIQUID_HIGH_VISCOSITY_RESIN_CAULDRON.get().fullFilled(),
-                SoundEvents.BUCKET_EMPTY
-            )
+            (state, level, pos, player, hand, stack) -> {
+                if (HighViscosityResinBucketItem.amount(stack) != HighViscosityResinBucketItem.CAPACITY) {
+                    return InteractionResult.FAIL;
+                }
+                return CauldronInteractions.emptyBucket(
+                    level,
+                    pos,
+                    player,
+                    hand,
+                    stack,
+                    PlasticraftBlocks.LIQUID_HIGH_VISCOSITY_RESIN_CAULDRON.get().fullFilled(),
+                    SoundEvents.BUCKET_EMPTY
+                );
+            }
         );
     }
 

@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.event;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
+import dev.anvilcraft.plasticraft.entity.adhesive.SurfaceAdhesiveService;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticStorageHandle;
 import dev.dubhe.anvilcraft.block.workstation.GiantAnvilBlock;
@@ -58,8 +59,15 @@ public final class BondedFallingBlockEvents {
         for (Direction direction : Direction.values()) {
             BlockPos supportPos = placedPos.relative(direction);
             Direction supportFace = direction.getOpposite();
-            if (!BondedFallingBlocks.hasPatch(level, supportPos, supportFace)) continue;
-            BondedFallingBlocks.connect(level, supportPos, placedPos);
+            var state = BondedFallingBlocks.getAdhesion(level, supportPos);
+            if (state == null || !state.hasPatch(supportFace)) {
+                continue;
+            }
+            var patch = SurfaceAdhesiveService.patchBounds(supportPos, supportFace, state.offset(supportFace));
+            var shape = level.getBlockState(placedPos).getCollisionShape(level, placedPos);
+            if (shape.toAabbs().stream().anyMatch(box -> patch.intersects(box.move(placedPos)))) {
+                BondedFallingBlocks.connect(level, supportPos, placedPos);
+            }
         }
     }
 

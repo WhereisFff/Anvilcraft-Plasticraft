@@ -1792,7 +1792,7 @@ public final class MoldedPlasticAnvilGameTests {
         );
     }
 
-    private static LargeCauldronBlockEntity placeLargeCauldron(
+    static LargeCauldronBlockEntity placeLargeCauldron(
         ExtendedGameTestHelper helper,
         BlockPos base
     ) {
