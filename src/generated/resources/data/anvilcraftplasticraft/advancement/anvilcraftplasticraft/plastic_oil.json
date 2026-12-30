@@ -1,0 +1,33 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/condenser_tower",
+  "criteria": {
+    "oil": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:plastic_oil_bucket"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.plastic_oil.description"
+    },
+    "icon": {
+      "count": 1,
+      "id": "anvilcraftplasticraft:plastic_oil_bucket"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.plastic_oil.title"
+    }
+  },
+  "requirements": [
+    [
+      "oil"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

@@ -8,6 +8,8 @@ import dev.anvilcraft.plasticraft.molding.blueprint.BlueprintException;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprint;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintCodec;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
+import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
+import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
@@ -50,6 +52,30 @@ public final class MoldedPlasticDemoItemStacks {
     );
 
     private MoldedPlasticDemoItemStacks() {
+    }
+
+    /** 进度加载早于流体组件绑定，等到渲染图标时再用青色通用塑料构造无贴图的皇家铁砧。 */
+    public static MoldedPlasticData advancementAnvil() {
+        return AdvancementIcon.ANVIL;
+    }
+
+    private static final class AdvancementIcon {
+        private static final MoldedPlasticData ANVIL = create();
+
+        private static MoldedPlasticData create() {
+            var model = EditableMoldingModel.empty().withRequestedType(MoldingProductTypes.ANVIL_ID)
+                .withElements(List.of(
+                    MoldingElement.cube("Base", new MoldingVec3(2, 0, 2), new MoldingVec3(14, 4, 14)),
+                    MoldingElement.cube("Core", new MoldingVec3(6, 4, 6), new MoldingVec3(10, 10, 10)),
+                    MoldingElement.cube("Front", new MoldingVec3(5, 4, 4), new MoldingVec3(11, 10, 6)),
+                    MoldingElement.cube("Back", new MoldingVec3(5, 4, 10), new MoldingVec3(11, 10, 12)),
+                    MoldingElement.cube("Top", new MoldingVec3(3, 10, 0), new MoldingVec3(13, 16, 16))
+                ));
+            var data = load(new DemoDefinition(MoldingProductTypes.ANVIL_ID, () -> model));
+            var melt = data.material();
+            PlasticMeltColor.set(melt, DyeColor.CYAN);
+            return data.withMaterial(melt);
+        }
     }
 
     public static List<ItemStack> all() {

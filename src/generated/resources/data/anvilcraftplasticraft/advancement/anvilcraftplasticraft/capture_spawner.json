@@ -1,0 +1,28 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/resin_anvil",
+  "criteria": {
+    "capture": {
+      "trigger": "anvilcraftplasticraft:capture_spawner"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.capture_spawner.description"
+    },
+    "frame": "goal",
+    "hidden": true,
+    "icon": {
+      "count": 1,
+      "id": "minecraft:spawner"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.capture_spawner.title"
+    }
+  },
+  "requirements": [
+    [
+      "capture"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

@@ -131,6 +131,10 @@ public final class ButtonCapGameTests {
                 "按压后安装物的组件发生变化：" + original);
             check((ButtonCaps.plastic(button.components()) != null) == (original == cap),
                 "安装物使用了错误的按钮组件：" + original);
+            if (original == log || original == cap) {
+                helper.assertTrue(PlasticraftAdvancementGameTests.done(player, "bottle_cap") == (original == cap),
+                    "瓶盖进度没有区分木头和塑料瓶盖");
+            }
             var state = level.getBlockState(pos);
             var picked = state.getCloneItemStack(baseHit, level, pos, player);
             var complete = picked.copy();

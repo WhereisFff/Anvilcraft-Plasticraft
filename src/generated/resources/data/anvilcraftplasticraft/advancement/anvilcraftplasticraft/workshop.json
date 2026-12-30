@@ -1,0 +1,51 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/molded_product",
+  "criteria": {
+    "anvil": {
+      "conditions": {
+        "product": "anvilcraftplasticraft:anvil"
+      },
+      "trigger": "anvilcraftplasticraft:place_molded_product"
+    },
+    "cauldron": {
+      "conditions": {
+        "product": "anvilcraftplasticraft:cauldron"
+      },
+      "trigger": "anvilcraftplasticraft:place_molded_product"
+    },
+    "large_cauldron": {
+      "conditions": {
+        "product": "anvilcraftplasticraft:large_cauldron"
+      },
+      "trigger": "anvilcraftplasticraft:place_molded_product"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.workshop.description"
+    },
+    "frame": "challenge",
+    "icon": {
+      "count": 1,
+      "id": "anvilcraft:large_cauldron"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.workshop.title"
+    }
+  },
+  "requirements": [
+    [
+      "anvil"
+    ],
+    [
+      "cauldron"
+    ],
+    [
+      "large_cauldron"
+    ]
+  ],
+  "rewards": {
+    "experience": 200
+  },
+  "sends_telemetry_event": true
+}

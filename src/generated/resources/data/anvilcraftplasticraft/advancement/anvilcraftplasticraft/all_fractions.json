@@ -1,0 +1,63 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/condenser_tower",
+  "criteria": {
+    "essence": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:crude_oil_acid_bucket"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "fuel": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:high_heat_fuel_bucket"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "oil": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:plastic_oil_bucket"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.all_fractions.description"
+    },
+    "frame": "challenge",
+    "icon": {
+      "count": 1,
+      "id": "anvilcraftplasticraft:crude_oil_acid_bucket"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.all_fractions.title"
+    }
+  },
+  "requirements": [
+    [
+      "fuel"
+    ],
+    [
+      "oil"
+    ],
+    [
+      "essence"
+    ]
+  ],
+  "rewards": {
+    "experience": 50
+  },
+  "sends_telemetry_event": true
+}

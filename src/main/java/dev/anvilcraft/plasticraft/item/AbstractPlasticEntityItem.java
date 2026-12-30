@@ -4,10 +4,13 @@ import dev.anvilcraft.plasticraft.api.item.EntityFacePlaceableItem;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
+import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
+import dev.anvilcraft.plasticraft.init.PlasticraftTriggers;
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticStorageHandle;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -123,6 +126,10 @@ public abstract class AbstractPlasticEntityItem<E extends AbstractPlasticEntity>
                 1.08F + level.getRandom().nextFloat() * 0.12F
             );
             level.gameEvent(player, GameEvent.ENTITY_PLACE, position);
+            if (player instanceof ServerPlayer serverPlayer && entity instanceof UniversalPlasticEntity plastic) {
+                plastic.getMoldedData().ifPresent(data ->
+                    PlasticraftTriggers.PLACE_MOLDED_PRODUCT.get().trigger(serverPlayer, data.finalType()));
+            }
             if (player != null) {
                 stack.consume(1, player);
             }

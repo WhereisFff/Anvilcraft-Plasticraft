@@ -8,6 +8,7 @@ import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderHelp
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
+import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
@@ -54,6 +55,9 @@ public final class UniversalPlasticItemRenderer extends BlockEntityWithoutLevelR
         int packedOverlay
     ) {
         MoldedPlasticData data = MoldedPlasticData.get(stack).orElse(null);
+        if (data == null && PlasticItemData.isAdvancementIcon(stack)) {
+            data = MoldedPlasticDemoItemStacks.advancementAnvil();
+        }
         var sheets = stack.get(PlasticraftDataComponents.ENTITY_STICKERS.get());
         boolean translucent = data == null ? PlasticEntityRenderHelper.isTransparent(Block.byItem(stack.getItem()).defaultBlockState())
             : PlasticMaterial.fromMelt(data.material()).map(PlasticMaterial::isTransparent).orElse(false);

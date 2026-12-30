@@ -10,8 +10,20 @@ public final class PlasticItemData {
     private static final String MATERIAL_KEY = "PlasticMaterial";
     private static final String MAGNETIZED_KEY = "Magnetized";
     private static final String DEMONSTRATION_MODEL_KEY = "DemonstrationModel";
+    private static final String ADVANCEMENT_ICON_KEY = "PlasticraftAdvancementIcon";
 
     private PlasticItemData() {
+    }
+
+    public static CustomData advancementIcon() {
+        var tag = PlasticMeltColor.explicitColorData(DyeColor.CYAN).copyTag();
+        tag.putBoolean(ADVANCEMENT_ICON_KEY, true);
+        return CustomData.of(tag);
+    }
+
+    public static boolean isAdvancementIcon(ItemStack stack) {
+        var data = stack.get(DataComponents.CUSTOM_DATA);
+        return data != null && data.contains(ADVANCEMENT_ICON_KEY) && data.copyTag().getBoolean(ADVANCEMENT_ICON_KEY);
     }
 
     public static DyeColor getColor(ItemStack stack) {

@@ -1,0 +1,55 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/plastic_oil",
+  "criteria": {
+    "has_elastic_plastic": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:elastic_plastic"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "has_elastic_plastic_granule": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:elastic_plastic_granule"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "has_elastic_plastic_melt_bucket": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:elastic_plastic_melt_bucket"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.elastic_plastic.description"
+    },
+    "icon": {
+      "count": 1,
+      "id": "anvilcraftplasticraft:elastic_plastic_melt_bucket"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.elastic_plastic.title"
+    }
+  },
+  "requirements": [
+    [
+      "has_elastic_plastic_melt_bucket",
+      "has_elastic_plastic_granule",
+      "has_elastic_plastic"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

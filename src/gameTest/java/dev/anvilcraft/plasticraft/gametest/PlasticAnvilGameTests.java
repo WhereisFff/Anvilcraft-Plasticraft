@@ -1330,7 +1330,7 @@ public final class PlasticAnvilGameTests {
     @EmptyTemplate
     @TestHolder(description = "Resin hammer block clicks trigger a resin-sounded anvil impact and recoil")
     static void resinAnvilHammerBlockRecoil(ExtendedGameTestHelper helper) {
-        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
         player.setYRot(0.0F);
         player.setXRot(0.0F);
         player.setDeltaMovement(Vec3.ZERO);
@@ -1365,6 +1365,7 @@ public final class PlasticAnvilGameTests {
         ));
         check(player.getDeltaMovement().z < -2.4D, "block click did not launch the player directly backward");
         check(player.isIgnoringFallDamageFromCurrentImpulse(), "block recoil did not suppress its resulting fall damage");
+        check(PlasticraftAdvancementGameTests.done(player, "recoil"), "树脂铁砧锤敲击方块后未获得反冲进度");
         check(landingEventCount.get() == 1, "block click did not post exactly one anvil landing event");
         check(resinSoundCount.get() == 1, "block click did not play exactly one resin impact sound");
         check(anvilSoundCount.get() == 0, "block click also played the vanilla anvil landing sound");

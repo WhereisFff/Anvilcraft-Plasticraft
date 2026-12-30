@@ -1,0 +1,27 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/resin_hammer",
+  "criteria": {
+    "recoil": {
+      "trigger": "anvilcraftplasticraft:hammer_recoil"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.recoil.description"
+    },
+    "frame": "goal",
+    "icon": {
+      "count": 1,
+      "id": "minecraft:firework_rocket"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.recoil.title"
+    }
+  },
+  "requirements": [
+    [
+      "recoil"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

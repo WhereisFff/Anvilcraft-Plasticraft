@@ -2921,8 +2921,10 @@ public final class MoldingProductGameTests {
         int[] paper = new int[48 * 16];
         Arrays.fill(paper, -1);
         check(useSheet(player, top, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 48, 16, paper), "跨格墙纸铺设失败");
+        check(!PlasticraftAdvancementGameTests.done(player, "decorate"), "只贴墙纸就完成了装饰进度");
         var north = new BlockHitResult(anchor.getCenter().add(0, 0, -0.5), Direction.NORTH, anchor, false);
         check(useSheet(player, north, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "同一原木的侧面贴纸放置失败");
+        check(PlasticraftAdvancementGameTests.done(player, "decorate"), "墙纸和贴纸都贴好后未完成装饰进度");
         var wirePos = anchor.west().above();
         var wire = Blocks.REDSTONE_WIRE.defaultBlockState();
         check(wire.canSurvive(level, wirePos), "跨格墙纸没有提供红石支撑");
@@ -3361,6 +3363,8 @@ public final class MoldingProductGameTests {
         aimStickerDown(player, entity.getBoundingBox().getCenter());
         player.setItemInHand(InteractionHand.MAIN_HAND, stickerStack(5, 5));
         check(new EntityStickerTarget(entity, null).use(player, InteractionHand.MAIN_HAND, 0, 0, false), "制品贴放失败");
+        var sticker = PlasticraftAdvancementGameTests.progress(player, "decorate").getCriterion("sticker");
+        check(sticker != null && sticker.isDone(), "贴在制品上的贴纸未计入装饰进度");
         var stickers = List.copyOf(entity.stickers());
         ItemStack initial = entity.getPickResult();
         ItemStack complete = entity.getCompletePickResult();

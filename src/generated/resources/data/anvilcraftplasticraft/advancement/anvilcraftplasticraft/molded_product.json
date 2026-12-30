@@ -1,0 +1,27 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/molding_chamber",
+  "criteria": {
+    "place": {
+      "trigger": "anvilcraftplasticraft:place_molded_product"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.molded_product.description"
+    },
+    "frame": "goal",
+    "icon": {
+      "count": 1,
+      "id": "anvilcraftplasticraft:universal_plastic"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.molded_product.title"
+    }
+  },
+  "requirements": [
+    [
+      "place"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

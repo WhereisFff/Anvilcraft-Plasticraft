@@ -1,9 +1,11 @@
 package dev.anvilcraft.plasticraft.item;
 
+import dev.anvilcraft.plasticraft.init.PlasticraftTriggers;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPlacement;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionResult;
@@ -49,6 +51,10 @@ public final class ImprintedSheetItem extends Item {
         var level = context.getLevel();
         if (!level.isClientSide) {
             ImprintedSurfaces.place(level, tiles);
+            if (context.getPlayer() instanceof ServerPlayer player) {
+                var trigger = this.wallpaper ? PlasticraftTriggers.APPLY_WALLPAPER : PlasticraftTriggers.APPLY_STICKER;
+                trigger.get().trigger(player);
+            }
             context.getItemInHand().consume(1, context.getPlayer());
             level.playSound(null, context.getClickedPos(), SoundEvents.ITEM_FRAME_PLACE, SoundSource.BLOCKS, 1, 1);
             level.gameEvent(context.getPlayer(), GameEvent.BLOCK_PLACE, context.getClickedPos());
