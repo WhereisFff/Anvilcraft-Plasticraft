@@ -10,6 +10,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -17,9 +19,31 @@ import java.util.List;
 
 /** 检测实体与裸露树脂胶点的接触，并把胶点转换为正式粘合。 */
 public final class SurfaceAdhesiveService {
-    private static final double PATCH_MIN = 0.25D;
-    private static final double PATCH_MAX = 0.75D;
-    private static final double PATCH_THICKNESS = 0.22D;
+    // 胶斑模型宽 8 像素，凸出支撑面 3 像素。
+    private static final double RADIUS = 4d / 16;
+    private static final double THICKNESS = 3d / 16;
+
+    public static Vec3 offset(BlockHitResult hit, boolean free) {
+        Direction face = hit.getDirection();
+        Vec3 relative = hit.getLocation().subtract(Vec3.atCenterOf(hit.getBlockPos()));
+        Vec3 normal = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
+        Vec3 offset = relative.subtract(normal.scale(0.5));
+        if (free) {
+            return offset;
+        }
+        return new Vec3(
+            normal.x == 0 ? Math.round(offset.x * 16) / 16d : offset.x,
+            normal.y == 0 ? Math.round(offset.y * 16) / 16d : offset.y,
+            normal.z == 0 ? Math.round(offset.z * 16) / 16d : offset.z
+        );
+    }
+
+    public static AABB patchBounds(BlockPos pos, Direction face, Vec3 offset) {
+        Vec3 normal = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
+        Vec3 center = Vec3.atCenterOf(pos).add(offset).add(normal.scale(0.5 + THICKNESS / 2));
+        return AABB.ofSize(center, normal.x == 0 ? 2 * RADIUS : THICKNESS,
+            normal.y == 0 ? 2 * RADIUS : THICKNESS, normal.z == 0 ? 2 * RADIUS : THICKNESS);
+    }
 
     private SurfaceAdhesiveService() {
     }
@@ -34,42 +58,56 @@ public final class SurfaceAdhesiveService {
             return;
         }
         AABB bounds = entity.getBoundingBox();
-        BlockPos min = BlockPos.containing(bounds.minX - PATCH_THICKNESS, bounds.minY - PATCH_THICKNESS, bounds.minZ - PATCH_THICKNESS);
-        BlockPos max = BlockPos.containing(bounds.maxX + PATCH_THICKNESS, bounds.maxY + PATCH_THICKNESS, bounds.maxZ + PATCH_THICKNESS);
+        BlockPos min = BlockPos.containing(bounds.minX - RADIUS, bounds.minY - RADIUS, bounds.minZ - RADIUS);
+        BlockPos max = BlockPos.containing(bounds.maxX + RADIUS, bounds.maxY + RADIUS, bounds.maxZ + RADIUS);
         for (BlockPos mutablePos : BlockPos.betweenClosed(min, max)) {
             BlockPos supportPos = mutablePos.immutable();
             BlockAdhesionState state = BondedFallingBlocks.getAdhesion(level, supportPos);
-            if (state == null || state.patchMask() == 0) continue;
+            if (state == null || state.patchMask() == 0) {
+                continue;
+            }
             for (Direction face : Direction.values()) {
-                if (!state.hasPatch(face) || !hasUncoveredContact(level, entity, supportPos, face)) continue;
-                if (AdhesiveBondingService.bondEntityFromPatch(level, entity, supportPos, face)) return;
+                if (!state.hasPatch(face)) {
+                    continue;
+                }
+                if (AdhesiveBondingService.bondEntityFromPatch(level, entity, supportPos, face)) {
+                    return;
+                }
             }
         }
     }
 
-    static boolean hasUncoveredContact(ServerLevel level, Entity target, BlockPos supportPos, Direction face) {
-        AABB patch = patchBounds(supportPos, face);
-        if (!patch.intersects(target.getBoundingBox())) return false;
+    static boolean hasUncoveredContact(ServerLevel level, Entity target, BlockPos supportPos, Direction face, AABB patch) {
+        if (!patch.intersects(target.getBoundingBox())) {
+            return false;
+        }
         List<Entity> attached = level.getEntities(
             (Entity) null,
             patch,
             entity -> entity != target && isAttachedTo(entity, supportPos, face)
         );
         for (AABB targetBox : ShapedCollisionEntity.interactionComponents(target)) {
-            if (!patch.intersects(targetBox)) continue;
-            SurfaceRect contact = projectedContact(supportPos, face, targetBox);
-            if (contact == null) continue;
+            SurfaceRect contact = projectedContact(patch, face, targetBox);
+            if (contact == null) {
+                continue;
+            }
 
             List<SurfaceRect> covered = new ArrayList<>();
             for (Entity entity : attached) {
                 for (AABB attachedBox : ShapedCollisionEntity.interactionComponents(entity)) {
-                    SurfaceRect overlap = projectedContact(supportPos, face, attachedBox);
-                    if (overlap == null) continue;
+                    SurfaceRect overlap = projectedContact(patch, face, attachedBox);
+                    if (overlap == null) {
+                        continue;
+                    }
                     SurfaceRect intersection = contact.intersection(overlap);
-                    if (intersection.hasArea()) covered.add(intersection);
+                    if (intersection.hasArea()) {
+                        covered.add(intersection);
+                    }
                 }
             }
-            if (hasUncoveredArea(contact, covered)) return true;
+            if (hasUncoveredArea(contact, covered)) {
+                return true;
+            }
         }
         return false;
     }
@@ -81,35 +119,16 @@ public final class SurfaceAdhesiveService {
             && adhesion.attachmentFace() == face;
     }
 
-    private static @Nullable SurfaceRect projectedContact(BlockPos pos, Direction face, AABB box) {
-        double firstMin;
-        double firstMax;
-        double secondMin;
-        double secondMax;
-        switch (face.getAxis()) {
-            case X -> {
-                firstMin = Math.max(box.minY, pos.getY() + PATCH_MIN);
-                firstMax = Math.min(box.maxY, pos.getY() + PATCH_MAX);
-                secondMin = Math.max(box.minZ, pos.getZ() + PATCH_MIN);
-                secondMax = Math.min(box.maxZ, pos.getZ() + PATCH_MAX);
-            }
-            case Y -> {
-                firstMin = Math.max(box.minX, pos.getX() + PATCH_MIN);
-                firstMax = Math.min(box.maxX, pos.getX() + PATCH_MAX);
-                secondMin = Math.max(box.minZ, pos.getZ() + PATCH_MIN);
-                secondMax = Math.min(box.maxZ, pos.getZ() + PATCH_MAX);
-            }
-            case Z -> {
-                firstMin = Math.max(box.minX, pos.getX() + PATCH_MIN);
-                firstMax = Math.min(box.maxX, pos.getX() + PATCH_MAX);
-                secondMin = Math.max(box.minY, pos.getY() + PATCH_MIN);
-                secondMax = Math.min(box.maxY, pos.getY() + PATCH_MAX);
-            }
-            default -> throw new MatchException(null, null);
+    private static @Nullable SurfaceRect projectedContact(AABB patch, Direction face, AABB box) {
+        if (!patch.intersects(box)) {
+            return null;
         }
-        return firstMax - firstMin > 1.0E-6D && secondMax - secondMin > 1.0E-6D
-            ? new SurfaceRect(firstMin, firstMax, secondMin, secondMax)
-            : null;
+        AABB overlap = patch.intersect(box);
+        return switch (face.getAxis()) {
+            case X -> new SurfaceRect(overlap.minY, overlap.maxY, overlap.minZ, overlap.maxZ);
+            case Y -> new SurfaceRect(overlap.minX, overlap.maxX, overlap.minZ, overlap.maxZ);
+            case Z -> new SurfaceRect(overlap.minX, overlap.maxX, overlap.minY, overlap.maxY);
+        };
     }
 
     private static boolean hasUncoveredArea(SurfaceRect contact, List<SurfaceRect> covered) {
@@ -165,22 +184,5 @@ public final class SurfaceAdhesiveService {
             return this.firstMax - this.firstMin > 1.0E-6D
                 && this.secondMax - this.secondMin > 1.0E-6D;
         }
-    }
-
-    private static AABB patchBounds(BlockPos pos, Direction face) {
-        double minX = pos.getX() + PATCH_MIN;
-        double minY = pos.getY() + PATCH_MIN;
-        double minZ = pos.getZ() + PATCH_MIN;
-        double maxX = pos.getX() + PATCH_MAX;
-        double maxY = pos.getY() + PATCH_MAX;
-        double maxZ = pos.getZ() + PATCH_MAX;
-        return switch (face) {
-            case EAST -> new AABB(pos.getX() + 0.98D, minY, minZ, pos.getX() + 1.0D + PATCH_THICKNESS, maxY, maxZ);
-            case WEST -> new AABB(pos.getX() - PATCH_THICKNESS, minY, minZ, pos.getX() + 0.02D, maxY, maxZ);
-            case UP -> new AABB(minX, pos.getY() + 0.98D, minZ, maxX, pos.getY() + 1.0D + PATCH_THICKNESS, maxZ);
-            case DOWN -> new AABB(minX, pos.getY() - PATCH_THICKNESS, minZ, maxX, pos.getY() + 0.02D, maxZ);
-            case SOUTH -> new AABB(minX, minY, pos.getZ() + 0.98D, maxX, maxY, pos.getZ() + 1.0D + PATCH_THICKNESS);
-            case NORTH -> new AABB(minX, minY, pos.getZ() - PATCH_THICKNESS, maxX, maxY, pos.getZ() + 0.02D);
-        };
     }
 }

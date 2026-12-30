@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.client.hud;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
+import dev.anvilcraft.plasticraft.item.HighViscosityResinBucketItem;
 import dev.anvilcraft.plasticraft.item.ImprintedSheetItem;
 import dev.anvilcraft.plasticraft.network.ImprintRotationPacket;
 import dev.dubhe.anvilcraft.init.item.ModItems;
@@ -62,15 +63,31 @@ public final class ImprintHud {
     public static void render(GuiGraphicsExtractor graphics) {
         var minecraft = Minecraft.getInstance();
         var player = minecraft.player;
-        if (player == null || minecraft.gui.screen() != null || minecraft.gui.hud.isHidden() || !active(player)) {
+        if (player == null || minecraft.gui.screen() != null || minecraft.gui.hud.isHidden() || player.isSpectator()) {
+            return;
+        }
+        var bucket = player.getMainHandItem().getItem() instanceof HighViscosityResinBucketItem
+            ? player.getMainHandItem() : player.getOffhandItem();
+        int amount = HighViscosityResinBucketItem.amount(bucket);
+        if (amount == 0 && !active(player)) {
             return;
         }
         var use = minecraft.options.keyUse.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.GREEN);
         var alt = Component.literal("Alt").withStyle(ChatFormatting.AQUA);
         var ctrl = Component.literal("Ctrl").withStyle(ChatFormatting.AQUA);
-        var wheel = Component.translatable("hud.anvilcraftplasticraft.imprint.wheel").withStyle(ChatFormatting.AQUA);
-        int degrees = player.getData(PlasticraftAttachments.IMPRINT_ROTATION) * 90;
-        var hint = Component.translatable("hud.anvilcraftplasticraft.imprint.controls", use, ctrl, alt, alt, wheel, degrees);
+        Component hint;
+        if (amount > 0) {
+            if (amount == HighViscosityResinBucketItem.CAPACITY) {
+                var shift = minecraft.options.keyShift.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.AQUA);
+                hint = Component.translatable("hud.anvilcraftplasticraft.resin.full", alt, use, ctrl, use, amount, shift, use);
+            } else {
+                hint = Component.translatable("hud.anvilcraftplasticraft.resin.partial", alt, use, ctrl, use, amount);
+            }
+        } else {
+            var wheel = Component.translatable("hud.anvilcraftplasticraft.imprint.wheel").withStyle(ChatFormatting.AQUA);
+            int degrees = player.getData(PlasticraftAttachments.IMPRINT_ROTATION) * 90;
+            hint = Component.translatable("hud.anvilcraftplasticraft.imprint.controls", use, ctrl, alt, alt, wheel, degrees);
+        }
         var font = minecraft.font;
         var lines = font.split(hint, graphics.guiWidth() - 20);
         int offset = Math.max(Math.max(minecraft.gui.hud.leftHeight, minecraft.gui.hud.rightHeight) + 9, 68);

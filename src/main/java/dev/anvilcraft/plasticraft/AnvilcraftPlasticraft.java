@@ -13,6 +13,7 @@ import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveInvisibilityService;
 import dev.anvilcraft.plasticraft.event.AnvilCraftApiBootstrap;
 import dev.anvilcraft.plasticraft.event.HighViscosityResinEvents;
 import dev.anvilcraft.plasticraft.fluid.LayeredCauldronFluids;
+import dev.anvilcraft.plasticraft.fluid.ResinBucketWrapper;
 import dev.anvilcraft.plasticraft.fluid.UniversalPlasticMeltBucketWrapper;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
@@ -181,6 +182,11 @@ public final class AnvilcraftPlasticraft {
             PlasticraftBlockEntities.PLASTIC_MOLDING_CHAMBER.get(),
             (chamber, side) -> chamber.energyStorage()
         );
+        event.registerItem(
+            Capabilities.Fluid.ITEM,
+            (stack, access) -> new ResinBucketWrapper(access),
+            PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get()
+        );
         for (PlasticMaterial material : PlasticMaterial.values()) {
             event.registerItem(
                 Capabilities.Fluid.ITEM,
@@ -212,6 +218,6 @@ public final class AnvilcraftPlasticraft {
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        NetworkRegistrar.register(event.registrar("19"), MOD_ID);
+        NetworkRegistrar.register(event.registrar("20"), MOD_ID);
     }
 }

@@ -16,6 +16,12 @@ Green and yellow paths work; if a path turns red, clear the way and keep both en
 
 ## Coat a surface first
 
-Right-click a block face (hold right-click on interactive blocks such as chests). Touch the patch with a product or place a block against it to bond them.
+Hold `Alt` and aim at the surface. The preview snaps to the pixel grid. Hold `Ctrl` as well to position it freely. Right-click to apply the patch, even on a chest. A product or a newly placed block must touch the patch itself to stick.
 
-Each application takes one bucket. To separate glued parts, right-click the bonded face with another bucket of liquid high-viscosity resin.
+To remove glue, hold `Alt` and right-click the coated block face, or right-click the bonded face of a product. Removing glue costs no resin.
+
+## Resin left in the bucket
+
+Each patch or direct bond uses 50 mB. The bar shows how much remains. After 20 uses you get an empty bucket.
+
+Right-click a fish tank, fluid tank or large cauldron to transfer all remaining resin. A regular cauldron needs a full bucket. To pour resin into the world, hold `Shift` and right-click with a full bucket.

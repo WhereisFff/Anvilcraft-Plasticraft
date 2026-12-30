@@ -10,7 +10,6 @@ import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.TriState;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
@@ -28,7 +27,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
-/** 为非标准输入路径提供服务端树脂桶交互兜底。 */
+/** 处理实体选面、粘合确认和粘合状态清理。 */
 @EventBusSubscriber(modid = AnvilcraftPlasticraft.MOD_ID)
 public final class HighViscosityResinAdhesionEvents {
     private HighViscosityResinAdhesionEvents() {
@@ -90,12 +89,8 @@ public final class HighViscosityResinAdhesionEvents {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void rightClickBlock(PlayerInteractEvent.RightClickBlock event) {
         if (event.getEntity().isShiftKeyDown()
-            || !event.getItemStack().is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get())) {
-            return;
-        }
-        if (!AdhesiveSelectionManager.hasSelection(event.getEntity())) {
-            // 短按重放普通交互时只允许方块处理，避免树脂桶退回流体放置。
-            event.setUseItem(TriState.FALSE);
+            || !event.getItemStack().is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get())
+            || !AdhesiveSelectionManager.hasSelection(event.getEntity())) {
             return;
         }
         if (event.getEntity().level().isClientSide()) return;

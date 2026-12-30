@@ -28,7 +28,9 @@ public final class PlasticItemTooltipManager {
             "Highly adhesive and non-volatile; it appears to need thousands of years to solidify",
             """
                 Right-click an entity, then right-click a block or another entity to bond the two
-                Right-click a block to place a blob of adhesive that sticks entities it touches"""
+                Alt + right-click to apply or remove glue. Each bond or patch uses 50 mB (20 per bucket)
+                Right-click a tank to transfer the remaining resin
+                Only full buckets can fill a cauldron or pour into the world with Shift + right-click"""
         );
         register(
             AnvilcraftPlasticraft.of("condenser_tower"),
