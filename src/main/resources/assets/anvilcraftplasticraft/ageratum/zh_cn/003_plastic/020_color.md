@@ -10,9 +10,9 @@ items:
   - anvilcraftplasticraft:elastic_plastic_granule
 ---
 
-# 趁熔体还在锅里染色
+# 染色与冷却
 
-把一份染料丢进装有熔体的炼药锅，落砧染色。用桶舀走时颜色会保留。要做[成型制品](../004_molding/index.md)，直接把熔体送进机器。
+往装着塑料熔体的炼药锅里丢一份染料，让铁砧砸一下锅口。再用桶把熔体舀出来，颜色就一起带走了。做家具或容器时，把这桶熔体直接倒进[成型舱](../004_molding/index.md)。
 
 <row halign="center">
 <item id="minecraft:cyan_dye" showText="false"/>
@@ -20,18 +20,18 @@ items:
 <item id="anvilcraftplasticraft:universal_plastic_granule" showText="false"/>
 </row>
 
-## 想要塑料粒
+## 用雪球冷却
 
-往一桶熔体里丢一个雪球，落砧后能收获 16 个同色塑料粒。
+往一桶熔体里扔一个雪球，再让铁砧砸一下，就能得到 16 粒同色的塑料粒。
 
 <recipe id="anvilcraftplasticraft:solid_liquid/cool_universal_plastic_melt"/>
 
-也可以在大型炼药锅里混合一桶熔体和一桶水或细雪，用巨型铁砧砸锅。五种材料都能这样制粒。
+五种塑料都能这样做。用大型炼药锅时，把一桶熔体和一桶水或细雪倒在一起，换巨型铁砧砸锅。
 
 <tip>
-新手珠宝商会指定一种颜色，用 2 颗绿宝石收购 8 个这种颜色的通用塑料粒。先看报价再染色。
+新手珠宝商愿意拿 2 颗绿宝石换 8 粒通用塑料粒，不过他会挑颜色。染色前先看看他收哪一种。
 </tip>
 
-## 想要整块塑料
+## 在地上凝成块
 
-把熔体倒在地面上，旁边放水或冰，或让雨淋到熔体。它会就地凝成一块略矮于一格的[移动制品](../005_products/index.md)。
+把熔体倒在地上，在旁边放水或冰，也可以等一场雨。熔体冷却后就成了一整块[能推着走的塑料](../005_products/index.md)，比一格稍矮一点。

@@ -6,26 +6,20 @@ navigation:
 
 # Move a circuit
 
-Choose **Tray** and make a panel with a flat top and bottom, at most 4 pixels thick. Each 16×16 cell holds one component, up to nine in all.
+Choose **Tray** and make a panel with flat top and bottom faces at most 4 pixels thick. Each 16×16 cell holds one component, up to nine in total.
 
 ![A three-cell tray carrying redstone components](../../textures/tray.png)
 
 ## Try a row of three
 
-Use [casting](../004_molding/020_casting.md). Enter `-16, 0, 0` for position and `48, 2, 16` for size. This tray takes 384 mB of melt.
+Enter `-16, 0, 0` for position and `48, 2, 16` for size (384 mB of melt; use [casting](../004_molding/020_casting.md) or 3D printing with a Space Overcompressor).
 
-1. Right-click the first cell with a lever. Add a repeater to each of the next two cells, both pointing away from the lever.
-2. Put a redstone lamp at the far end and flip the lever. The outputs move and turn with the tray.
+1. Right-click the first cell with a lever, then place two repeaters pointing away from it in the remaining cells.
+2. Set a redstone lamp at the end and flip the lever; moving or rotating the tray rotates its output with it.
 3. Sneak and right-click a component with an empty hand to remove it.
 
-Comparators, redstone torches, pressure plates, pulse generators and item detectors fit too.
-
-## Configure components in your inventory
-
-Right-click a tray in your inventory to adjust pulse generators, advanced comparators and item detectors. A single configurable component opens directly. With several, each settings window connects to its mounting point in a preview of the tray.
-
-Drag the preview to move the group, or drag one window on its own. Right-click a connection point to close that window and click the point again to reopen it. The tray keeps the settings when you place it back in the world.
+Trays also accept comparators, advanced comparators, redstone torches, buttons, pressure plates, daylight detectors, pulse generators, and item detectors. Configurable components can be tuned inside your inventory; see [Portable use](005_portable_use.md).
 
 <tip>
-For a plastic block that conducts redstone, make a 16×16×16 cube from universal, engineering or heat-resistant plastic. Clear and elastic plastic do not conduct.
+For a plastic block that conducts redstone like a solid block, make a 16×16×16 cube from universal, engineering, or heat-resistant plastic. Clear and elastic plastic do not conduct.
 </tip>

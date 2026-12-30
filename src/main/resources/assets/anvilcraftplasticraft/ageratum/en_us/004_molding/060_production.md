@@ -6,17 +6,17 @@ navigation:
 
 # Run a production line
 
-Use the roller at the lower left to choose when the next piece starts.
+Use the roller at lower left to decide when the next piece starts.
 
-- **Single processing** makes one piece, then returns to editing.
-- **Redstone control** is the default. Pulse the idle machine once per cycle. A steady signal only starts one cycle.
-- **Continuous processing** repeats the current design. Remove each product to make room. Casting still needs an anvil strike each time.
+- **Single processing**: makes one piece and unlocks so you can keep editing.
+- **Redstone control** (default): starts one cycle on a redstone pulse while idle; a steady signal does not repeat.
+- **Continuous processing**: keeps preparing batches of the current design as finished pieces are cleared (casting still needs an anvil drop each round).
 
 ## Supplies and speed
 
-[Check the melt and clay costs of the examples](../005_products/060_supplies.md).
+[Check melt and clay costs for the examples](../005_products/060_supplies.md)
 
-Pipe melt into the bottom of the chamber and feed clay balls and other items through the sides. Right-click an empty resource slot with an empty cursor to set a filter. Scroll over the slot to change its limit. Drain old melt before changing material or color.
+Pipe melt into the bottom of the chamber and feed clay balls or upgrades through the sides. Right-click an empty resource slot with an empty cursor to set a filter, and scroll to adjust its limit. Drain old melt before switching plastic materials (or returning to a pure single color).
 
 <row halign="center">
 <item id="anvilcraft:capacitor" showText="false"/>
@@ -24,11 +24,12 @@ Pipe melt into the bottom of the chamber and feed clay balls and other items thr
 <item id="anvilcraft:spacetime_supercomputer" showText="false"/>
 </row>
 
-A spacetime supercomputer in one resource slot gives 4× speed. One in each slot gives 16×. Stacking both in one slot still gives 4×.
+A spacetime supercomputer in one resource slot gives 4× speed; one in each slot reaches 16× (stacking them in a single slot stays at 4×).
 
-## What is it waiting for?
+## Common wait states
 
-- **Clay** shares space with the melt buffer. Drain some melt if clay will not fit.
-- **Blocked area** means players, drops or products may be in the way. Clear the area and remove completed prints.
-- **Power** can come from the grid or a charged capacitor.
-- **Ready** means the mold is prepared. Check the amount of melt and drop the giant anvil onto the [platform](020_casting.md).
+- **Waiting for clay**: add enough clay balls for casting, or raise the clay slot limit.
+- **Waiting for Space Overcompressor**: the model exceeds the default print bounds and needs a Space Overcompressor in a resource slot.
+- **Blocked area**: clear players, drops, and completed prints from the work area.
+- **Waiting for power**: supply 256 kW from the grid or insert a charged capacitor.
+- **Ready**: the mold is ready; verify the melt batch and drop a giant anvil onto the [platform](020_casting.md).

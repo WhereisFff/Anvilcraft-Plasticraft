@@ -6,28 +6,24 @@ navigation:
 
 # Model blueprints
 
-Place a <ref item="anvilcraft:structure_disk"/> in the slot on the right. Use the down arrow to save the model to the disk and the shared library. Insert the disk into another chamber and click the up arrow to load it.
+Place a <ref item="anvilcraft:structure_disk"/> in the slot on the right. Click the down arrow to save the current model to the disk and shared library, or insert a written disk into another chamber and click the up arrow to load it.
 
 ![Load above, save below, library to the right](../../textures/disk.png)
 
 <warning>
-Structures, molding models and imprint patterns use the same disks. Check the contents before confirming an overwrite.
+Structures, molding models, and imprint patterns share the same disk item. Check what is stored before overwriting.
 </warning>
 
-## Share a blueprint
+## Shared library
 
-Insert a blank disk and click the colored cube on the right to open the library. Left-click a blueprint to write it to the disk. Click the up arrow to load it. Deleting a shared blueprint leaves existing disk copies intact.
+Insert a blank disk and click the colored cube on the right to open the library. Left-click a blueprint to write it to the disk, then click the up arrow to load it. Deleting a shared blueprint keeps existing disk copies intact.
 
-## Import a file
+## Importing files
 
-1. In the library, hold `Shift` and click the folder button to open the import directory.
-2. Add a Minecraft Java model (`.json`) or Blockbench model (`.bbmodel`). Return to the game and click the folder button to refresh.
-3. Check the files, sharing destination and any proposed shift in position before confirming.
+1. Hold `Shift` and click the folder button in the library to open the import folder.
+2. Drop in Minecraft Java models (`.json`) or Blockbench models (`.bbmodel`), then click the folder button in-game to refresh.
+3. Review the file names, destination, and suggested offset before confirming.
 
-Each source file can be up to 8 MiB with up to 1,024 cubes and 256 groups per model. Each batch accepts up to eight models totaling 512 KiB. Refresh again to import the rest.
+Imports preserve face UVs, box UVs, and animated textures. Embed PNGs in Blockbench or place them beside the model; Java models read from active resource packs or `assets/<namespace>/textures/` inside the import folder, with `.png.mcmeta` files next to their PNGs. Missing textures fall back to the plastic's default finish.
 
-Face UVs, box UVs and animated textures travel with the blueprint. Embed PNGs in Blockbench or place them next to the model. Java models can use active resource packs or `assets/<namespace>/textures/` inside the import directory. Keep each `.png.mcmeta` beside its PNG. Confirming shares the textures with the model. Source files stay on this device.
-
-A model can use up to 64 images with 1,048,576 pixels across all frames and 256 KiB of compressed texture data. Each frame can be up to 1,024 pixels wide and tall. Missing textures leave the geometry intact and use the plastic’s default finish.
-
-Load the imported model from the library as above. Check size and orientation before [choosing a process](index.md).
+Write the imported blueprint to a disk, load it into the chamber, and check size and facing before [choosing a process](index.md).

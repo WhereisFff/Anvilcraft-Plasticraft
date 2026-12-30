@@ -6,8 +6,12 @@ navigation:
 
 # Plastic seats
 
-Select Seat in the molding chamber to cast a seat or use the 3D Printing Component to print one. The creative tab includes a single-seat stool in each of the five materials. For a custom design, leave a flat area for riders. Make it wider to fit a hoglin or longer to seat several riders on a bench.
+Choose **Seat** in the molding chamber to cast or 3D-print a seat. Leave a flat surface on top for riders: stretch it lengthwise for a multi-rider bench, or make it wider to seat large mobs such as hoglins.
 
-Right-click where you want to sit and press Sneak to get up. Nearby mobs can board from the side, stand on the seat, or get picked up by a falling seat. Water touching the seat or a rider makes them dismount immediately.
+![A single plastic stool beside a longer bench with seated mobs](../../textures/seats.png)
 
-A seat still works when fixed in place with [resin glue](../001_resin/040_bonding.md). Removing it releases its riders.
+## Sitting and carrying mobs
+
+Right-click where you want to sit and press Sneak to stand up. Empty seats draw in nearby or standing mobs, and a falling seat picks up mobs it hits; water touching the seat or rider makes mobs dismount right away.
+
+Seats still work when fixed in place with [resin glue](../001_resin/040_bonding.md), and removing a seat releases its riders.

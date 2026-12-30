@@ -6,16 +6,16 @@ navigation:
 
 # Paint a design
 
-Pour colored melt into the buffer to paint with its base color. For another hue, pick up one dye and click the pigment strip beneath the color picker.
+Pour colored melt into the tank to paint with its base color. To unlock another hue, pick up a dye and click the pigment bar below the color picker.
 
 ![A resin drop and a teal anvil on the canvas](../../textures/canvas.png)
 
 ## Try a crate label
 
-1. Use `B` for the brush and outline the design. Close any gaps, then flood-fill the inside.
-2. Press `E` to erase parts and leave transparent holes. Hold `Alt` to sample a color from the canvas.
-3. Use the `M` selection tool to select the design and move it into place.
+1. Press `B` for the brush to outline the shape, then fill the inside with flood-fill or a gradient.
+2. Press `E` for the eraser (with adjustable radius) to punch transparent holes, and hold `Alt` to pick colors from the canvas.
+3. Press `M` to cycle rectangle, lasso, magic wand, and same-color selections to reposition your artwork.
 
-Each large grid square spans 16 pixels. Keep the design inside one square to fit it on a single block.
+Each large grid square spans 16 pixels. Keep the artwork within one square to fit it onto a single block.
 
-[Save or import artwork](010_images.md) or [start imprinting](index.md).
+[Save or import artwork](010_images.md) | [Start imprinting](index.md)

@@ -6,21 +6,21 @@ navigation:
 
 # Choose a plastic
 
-![Universal, engineering, clear, heat-resistant and elastic plastic](../../textures/materials.png)
+![Universal, engineering, clear, heat-resistant, and elastic plastic](../../textures/materials.png)
 
-From left to right you can see universal, engineering, clear, heat-resistant and elastic plastic. All five take [16 colors](020_color.md) and can make the same [products](../005_products/index.md).
+From left to right: universal, engineering, clear, heat-resistant, and elastic plastic. All five take [16 colors](020_color.md) and form the same [products](../005_products/index.md).
 
 ## Directly from plastic oil
 
-- **Universal** suits furniture, decorations and first attempts.
-- **Clear** lets lasers through. A tinted product also colors a beacon beam passing through it.
-- **Elastic** bounces off blocks and launches creatures that land on it. Sneak to keep your footing.
+- **Universal**: suited to furniture, decoration, and first prototypes.
+- **Clear**: lets lasers and spectral anvils pass through; tinted pieces also color beacon beams.
+- **Elastic**: bounces off blocks and launches falling mobs without slowing walking speed; sneak to keep your footing.
 
 [Make these three melts](000_catalysis.md)
 
 ## From universal melt
 
-- **Engineering** is stronger. An anvil made from it gives Silk Touch drops when mining with a stonecutter.
-- **Heat-resistant** withstands fire around lava. Use it for an anvil to get smelted drops with a stonecutter.
+- **Engineering**: tougher; an anvil made from it mines with Silk Touch over a stonecutter.
+- **Heat-resistant**: fireproof near lava; its anvil produces smelted drops over a stonecutter.
 
 [Make the two upgraded melts](010_processing.md)

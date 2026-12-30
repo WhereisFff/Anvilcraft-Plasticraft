@@ -6,15 +6,15 @@ navigation:
 
 # Edit a model
 
-Press `Ctrl+Space` to expand the workspace. When pieces overlap, select one by name in the outline on the right. Press `F` to focus on it or `Home` to see the whole model.
+Press `Ctrl+Space` to expand the modeling workspace. When parts overlap, select them by name in the outliner on the right, press `F` to focus, or press `Home` to view the whole model.
 
-![Expanded workspace with coordinates, size and the parts list on the right](../../textures/workspace_en.png)
+![Expanded workspace with coordinates, size, and outliner on the right](../../textures/workspace_en.png)
 
-## Check the seams
+## Camera and selection
 
-Drag with the left button in empty space to orbit. Right-drag to pan and scroll to zoom. Press `1`, `3` or `7` for front, right or top views. Press `5` for perspective.
+Left-drag empty space to orbit, right-drag to pan, and scroll to zoom. Press `1`, `3`, or `7` for front, right, or top views, and `5` to return to perspective. Hold `Ctrl` to multi-select or `Shift` to box-select.
 
-## Shape the parts
+## Common controls
 
 | Action | Keys |
 | --- | --- |
@@ -24,10 +24,10 @@ Drag with the left button in empty space to orbit. Right-drag to pan and scroll 
 | Duplicate, group | Ctrl+D, Ctrl+G |
 | Undo, redo | Ctrl+Z, Ctrl+Y |
 
-Hold `Ctrl` to pick several parts or `Shift` and drag a box around them. To raise a group of panels by one block, enter `+16` in the Y position field and press Enter.
+Numeric fields accept expressions (such as `+16` to raise selected panels by one block, or `8/2`), and scrolling over a field adjusts it in steps (hold `Shift` for finer steps or `Ctrl` for larger ones).
 
 <tip>
-Set one dimension to zero to make a flat face. It accepts stickers, but you can walk through it. Give steps some thickness.
+Setting one edge to 0 creates a flat sheet that accepts stickers without blocking movement. Leave thickness on floors or steps.
 </tip>
 
 [Save or import a model](050_blueprints.md)

@@ -7,11 +7,15 @@ items:
   - anvilcraftplasticraft:heat_resistant_plastic_melt_bucket
 ---
 
-# 从通用熔体再走一步
+# 工程塑料和耐热塑料
 
-两种做法都从[通用塑料熔体](000_catalysis.md)开始。先把熔体留在锅里，改换催化条件。熔体的颜色和体积不变。
+刚做好的[通用塑料熔体](000_catalysis.md)先别舀出来。做工程塑料要换锅底，做耐热塑料要换锅里的金属锭。两种做法都保留原来的颜色和体积。
 
-## 做工程塑料
+<structure id="../../structures/advanced_catalysis.nbt"/>
+
+## 工程塑料
+
+留下锅里的皇家钢锭，把锅底的电加热器换成浮冰。等约 20 秒，就能舀出工程塑料熔体。
 
 <row halign="center">
 <item id="anvilcraftplasticraft:universal_plastic_melt_bucket" showText="false"/>
@@ -20,11 +24,11 @@ items:
 <item id="anvilcraftplasticraft:engineering_plastic_melt_bucket" showText="false"/>
 </row>
 
-锅里留一块皇家钢锭，把锅底的热源换成浮冰。约 20 秒后即可取出工程塑料熔体。
+用浮霜金属锭更省事，连浮冰都省了。如果用它催化塑料油，又只打算做通用塑料，记得及时捡回金属锭。多等一会儿，锅里就成了工程塑料。
 
-也可以只用浮霜金属锭，锅底无须冷源。用它从塑料油起步时，想停在通用熔体就要及时捡回金属锭。
+## 耐热塑料
 
-## 做耐热塑料
+让电加热器继续工作，把皇家钢锭换成余烬金属锭。即使锅里还留着浮霜金属，熔体也会先变成耐热塑料。
 
 <row halign="center">
 <item id="anvilcraftplasticraft:universal_plastic_melt_bucket" showText="false"/>
@@ -33,12 +37,8 @@ items:
 <item id="anvilcraftplasticraft:heat_resistant_plastic_melt_bucket" showText="false"/>
 </row>
 
-让电加热器继续工作，把催化剂换成余烬金属锭。若锅里还有浮霜金属，此时会优先生成耐热塑料。
+## 一次多做几桶
 
-## 一次多做些
+鱼缸和大型炼药锅可以一次催化整层液体。大锅里有好几层时，最靠下且符合条件的那一层先变。需要加热时，尽量用加热器铺满锅底。需要冷却时，把浮冰放在锅底正中。
 
-用鱼缸或大型炼药锅扩大产量。大锅每轮从下往上找第一层能反应的液体，整层一起转化。中途撤掉热源或催化剂，补回后会继续反应。
-
-需要加热时尽量铺满锅底，需要寒冷时把浮冰放在锅底正中。
-
-多放几种有效催化剂能加快反应，重复投入同一种没有加速效果。
+催化剂也能搭配着用。比如已经放了一块皇家钢锭，再放一块同样的锭不会更快，换成皇家钢粒、皇家钢块或同材质的工具就能加快反应。

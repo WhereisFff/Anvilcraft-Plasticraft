@@ -6,18 +6,18 @@ navigation:
 
 # Eight layers of liquid
 
-Choose **Cauldron** and make the opening **larger than 1,600 square pixels**. The finished pot automatically becomes a large plastic cauldron. A 40×40 mouth falls just short. A 42×42 mouth works. Use [casting](../004_molding/020_casting.md) for this size.
+Choose **Cauldron** and make the opening **larger than 1,600 square pixels** to automatically upgrade the pot into a large plastic cauldron (40×40 stays small; 42×42 upgrades). This size uses [casting](../004_molding/020_casting.md) by default, or [3D printing](../004_molding/030_printing.md) with a Space Overcompressor.
 
-Try a 46×2×46 floor with walls 2 pixels thick and 12 pixels high around its rim. This leaves a 42×42 opening. The whole pot takes 2,114 mB of melt.
+A 46×2×46 base with walls 2 pixels thick and 12 high gives a 42×42 mouth and costs 2,114 mB of melt.
 
-## Sort the contents
+![A clear large plastic cauldron holding several colored layers of plastic melt](../../textures/large_cauldron.png)
 
-![Top view of the eight ingredient zones around the central output](../../textures/nine_zones.png)
+## Sorting items
 
-Feed ingredients from above. Right-click the inner floor with an empty hand. The outer eight zones return ingredients from their own area. The center gives you products. Put a hopper under the pot to collect products automatically.
+Drop ingredients from above. Right-clicking the inner floor with an empty hand pulls ingredients from the outer eight zones and products from the center; place a hopper beneath to collect products automatically.
 
-## Choose a layer
+## Choosing a layer
 
-By default, each of the eight layers holds 64 buckets. Aim a bucket at the height you want on the outer wall. Pipes draw from the bottom layer underneath the pot and the top layer elsewhere.
+Each of the 8 layers holds 64 buckets by default. Aim a bucket at the target layer height on the outer wall; pipes draw from the bottom layer underneath and from the top layer elsewhere.
 
-Catalysis starts with the lowest eligible layer. Different colors of one melt can form separate layers. Leave room for matching layers to merge when dyeing.
+Catalysis starts with the lowest eligible layer. Different colors of the same melt form separate layers, so leave room if dyeing will merge them.
