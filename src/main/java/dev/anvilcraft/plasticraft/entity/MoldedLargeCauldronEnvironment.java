@@ -4,6 +4,7 @@ import dev.anvilcraft.plasticraft.block.IgnitedFluidEffects;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.UniversalPlasticMeltBlockEntity;
 import dev.anvilcraft.plasticraft.entity.collision.BondedPlasticShapeIndex;
+import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityContactResolver;
 import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
@@ -28,6 +29,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.fluids.FluidInstance;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
@@ -248,33 +250,43 @@ public final class MoldedLargeCauldronEnvironment {
         return false;
     }
 
+    /** 攀爬和侧推按同一位置区分内外，侧推需要使用移动前的碰撞箱。 */
+    public static boolean isInside(Entity target, Entity entity, AABB box) {
+        if (!(entity instanceof LivingEntity) || !(target instanceof UniversalPlasticEntity pot)
+            || pot.getOrientation().attachmentFace() != Direction.UP || !MoldedLargeCauldronInteraction.applies(pot)
+            || box.minY >= pot.getBoundingBox().maxY - EPSILON) {
+            return false;
+        }
+        // 从脚底中心向上略偏，避免站在锅底时因坐标误差采到实心像素。
+        Vec3 feet = box.getCenter().with(Direction.Axis.Y, box.minY + EPSILON);
+        return pot.getMoldedData().orElseThrow().hasOpenCavityBelow(MoldedLargeCauldronInteraction.localPoint(pot, feet));
+    }
+
     public static boolean canClimb(LivingEntity entity) {
-        if (entity.isSpectator()) return false;
-        AABB box = entity.getBoundingBox();
-        AABB search = box.inflate(EPSILON);
-        List<UniversalPlasticEntity> pots = new ArrayList<>(entity.level().getEntitiesOfClass(
-            UniversalPlasticEntity.class, search, MoldedLargeCauldronInteraction::applies
-        ));
+        if (entity.isSpectator()) {
+            return false;
+        }
+        AABB search = entity.getBoundingBox().inflate(PlasticEntityContactResolver.SIDE_CONTACT_DISTANCE);
+        for (var pot : entity.level().getEntitiesOfClass(UniversalPlasticEntity.class, search)) {
+            if (touchesInnerWall(pot, entity)) {
+                return true;
+            }
+        }
         for (var entry : BondedPlasticShapeIndex.collisionEntries(entity.level(), search)) {
             if (entry.travel() == null && entity.level().hasChunkAt(entry.anchor())
                 && entity.level().getBlockEntity(entry.anchor()) instanceof BondedEntityBlockEntity bonded
                 && bonded.getOrCreateRenderEntity() instanceof UniversalPlasticEntity pot
-                && MoldedLargeCauldronInteraction.applies(pot)) {
-                pots.add(pot);
-            }
-        }
-        for (UniversalPlasticEntity pot : pots) {
-            if (pot.getOrientation().attachmentFace() != Direction.UP) continue;
-            double floor = pot.cauldronFluidArea(0).maxY;
-            if (box.maxY <= floor + EPSILON) continue;
-            for (AABB wall : pot.plasticraft$getCollisionBox().shape().toAabbs()) {
-                if (wall.maxY <= floor + EPSILON || box.maxY <= wall.minY + EPSILON || box.minY >= wall.maxY - EPSILON) continue;
-                if (box.maxZ > wall.minZ + EPSILON && box.minZ < wall.maxZ - EPSILON
-                    && (Math.abs(box.maxX - wall.minX) <= EPSILON || Math.abs(box.minX - wall.maxX) <= EPSILON)) return true;
-                if (box.maxX > wall.minX + EPSILON && box.minX < wall.maxX - EPSILON
-                    && (Math.abs(box.maxZ - wall.minZ) <= EPSILON || Math.abs(box.minZ - wall.maxZ) <= EPSILON)) return true;
+                && touchesInnerWall(pot, entity)) {
+                return true;
             }
         }
         return false;
+    }
+
+    private static boolean touchesInnerWall(UniversalPlasticEntity pot, LivingEntity entity) {
+        return isInside(pot, entity, entity.getBoundingBox())
+            && PlasticEntityContactResolver.hasLateralContact(
+                entity, pot, Direction.DOWN, PlasticEntityContactResolver.SIDE_CONTACT_DISTANCE
+            );
     }
 }
