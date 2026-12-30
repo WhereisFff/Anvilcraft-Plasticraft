@@ -10,6 +10,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -78,12 +79,16 @@ public final class BondedFallingBlocks {
     }
 
     public static boolean putPatch(ServerLevel level, BlockPos pos, Direction face) {
+        return putPatch(level, pos, face, Vec3.ZERO);
+    }
+
+    public static boolean putPatch(ServerLevel level, BlockPos pos, Direction face, Vec3 offset) {
         if (!level.hasChunkAt(pos)) return false;
         BlockState blockState = level.getBlockState(pos);
         if (blockState.isAir()) return false;
         BlockAdhesionState state = currentAdhesion(level, pos, blockState);
         if (state.hasPatch(face) || state.hasBlockBond(face)) return false;
-        putAdhesion(level, pos, state.withPatch(face));
+        putAdhesion(level, pos, state.withPatch(face, offset));
         return true;
     }
 
@@ -105,8 +110,9 @@ public final class BondedFallingBlocks {
         BlockAdhesionState firstState = currentAdhesion(level, first, firstBlock);
         BlockAdhesionState secondState = currentAdhesion(level, second, secondBlock);
         boolean invisible = firstState.isInvisible(direction) || secondState.isInvisible(opposite);
-        BlockAdhesionState firstBond = firstState.withBlockBond(direction);
-        BlockAdhesionState secondBond = secondState.withBlockBond(opposite);
+        Vec3 offset = firstState.hasPatch(direction) ? firstState.offset(direction) : secondState.offset(opposite);
+        BlockAdhesionState firstBond = firstState.withBlockBond(direction, offset);
+        BlockAdhesionState secondBond = secondState.withBlockBond(opposite, offset);
         putAdhesion(level, first, invisible ? firstBond.withInvisible(direction) : firstBond);
         putAdhesion(level, second, invisible ? secondBond.withInvisible(opposite) : secondBond);
         return true;

@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.init;
 
+import com.mojang.serialization.Codec;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.button.ButtonCap;
 import dev.anvilcraft.plasticraft.button.ButtonMaterial;
@@ -13,6 +14,7 @@ import dev.anvilcraft.plasticraft.molding.machine.MeltLayers;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -24,6 +26,12 @@ public final class PlasticraftDataComponents {
     private static final DeferredRegister<DataComponentType<?>> COMPONENTS = DeferredRegister.create(
         Registries.DATA_COMPONENT_TYPE,
         AnvilcraftPlasticraft.MOD_ID
+    );
+
+    /** 记录还能涂几次胶，避免工具修理和经验修补凭空补充树脂。 */
+    public static final Supplier<DataComponentType<Integer>> RESIN_USES = COMPONENTS.register(
+        "resin_uses", () -> DataComponentType.<Integer>builder()
+            .persistent(Codec.intRange(1, 20)).networkSynchronized(ByteBufCodecs.VAR_INT).build()
     );
 
     public static final Supplier<DataComponentType<ButtonCap>> BUTTON_CAP = COMPONENTS.register(

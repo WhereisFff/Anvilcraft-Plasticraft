@@ -5,7 +5,6 @@ import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,11 +17,7 @@ public record SlidingAdhesionData(List<Part> parts) {
             buffer.writeVarInt(data.parts.size());
             for (Part part : data.parts) {
                 BlockPos.STREAM_CODEC.encode(buffer, part.relativePos);
-                ResourceLocation.STREAM_CODEC.encode(buffer, part.state.blockId());
-                buffer.writeByte(part.state.patchMask());
-                buffer.writeByte(part.state.blockBondMask());
-                buffer.writeByte(part.state.entityBondMask());
-                buffer.writeByte(part.state.invisibleMask());
+                buffer.writeNbt(part.state.save());
             }
         },
         buffer -> {
@@ -30,13 +25,11 @@ public record SlidingAdhesionData(List<Part> parts) {
             List<Part> parts = new ArrayList<>(size);
             for (int index = 0; index < size; index++) {
                 BlockPos relativePos = BlockPos.STREAM_CODEC.decode(buffer);
-                BlockAdhesionState state = new BlockAdhesionState(
-                    ResourceLocation.STREAM_CODEC.decode(buffer),
-                    buffer.readUnsignedByte(),
-                    buffer.readUnsignedByte(),
-                    buffer.readUnsignedByte(),
-                    buffer.readUnsignedByte()
-                );
+                var tag = buffer.readNbt();
+                if (tag == null) {
+                    throw new IllegalArgumentException("滑动方块缺少粘合数据");
+                }
+                BlockAdhesionState state = BlockAdhesionState.load(tag);
                 parts.add(new Part(relativePos, state));
             }
             return new SlidingAdhesionData(parts);

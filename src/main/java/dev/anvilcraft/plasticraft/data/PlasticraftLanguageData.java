@@ -47,6 +47,10 @@ public final class PlasticraftLanguageData {
         provider.add("item.anvilcraftplasticraft.plastic_molding_chamber", "Plastic Molding Chamber");
         provider.add("item.anvilcraftplasticraft.molded_product_suffix.bottle_cap", "Bottle Cap");
         provider.add("hud.anvilcraftplasticraft.imprint.wheel", "Scroll");
+        provider.add("hud.anvilcraftplasticraft.resin.full",
+            "%s + %s Apply or remove glue   %s Free placement\n%s Select or fill   %s mB   %s + %s Pour");
+        provider.add("hud.anvilcraftplasticraft.resin.partial",
+            "%s + %s Apply or remove glue   %s Free placement\n%s Select or fill   %s mB   Full bucket required to pour");
         provider.add("hud.anvilcraftplasticraft.imprint.controls", "%s Place   %s Free placement   %s Pin preview\n%s + %s Rotate (%s°)");
         provider.add("tooltip.anvilcraftplasticraft.plastic_sticker", "Sticks to blocks and plastic entities. Remove with an axe.");
         provider.add("tooltip.anvilcraftplasticraft.plastic_wallpaper", "Rigid sheet, attaches wherever it fits; remove with an axe");

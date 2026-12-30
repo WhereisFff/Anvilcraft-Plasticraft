@@ -5,7 +5,10 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Objects;
 
 /** 记录一个真实方块六个面上的裸胶、方块粘合和实体粘合。 */
@@ -14,7 +17,8 @@ public record BlockAdhesionState(
     int patchMask,
     int blockBondMask,
     int entityBondMask,
-    int invisibleMask
+    int invisibleMask,
+    Map<Direction, Vec3> offsets
 ) {
     private static final String TAG_BLOCK = "Block";
     private static final String TAG_PATCHES = "Patches";
@@ -30,15 +34,27 @@ public record BlockAdhesionState(
         entityBondMask &= FACE_MASK;
         // 裸胶被方块粘合占用后不再作为可再放胶面，但已粘上的实体可以和后来方块化的邻接结构共存。
         patchMask &= ~blockBondMask;
-        invisibleMask &= patchMask | blockBondMask | entityBondMask;
+        int occupied = patchMask | blockBondMask | entityBondMask;
+        invisibleMask &= occupied;
+        if (!offsets.isEmpty()) {
+            var active = new EnumMap<Direction, Vec3>(Direction.class);
+            offsets.forEach((face, offset) -> {
+                if ((occupied & bit(face)) != 0 && !offset.equals(Vec3.ZERO)) {
+                    active.put(face, offset);
+                }
+            });
+            offsets = Map.copyOf(active);
+        } else {
+            offsets = Map.of();
+        }
     }
 
     public BlockAdhesionState(ResourceLocation blockId, int patchMask, int blockBondMask, int entityBondMask) {
-        this(blockId, patchMask, blockBondMask, entityBondMask, 0);
+        this(blockId, patchMask, blockBondMask, entityBondMask, 0, Map.of());
     }
 
     public static BlockAdhesionState empty(BlockState state) {
-        return new BlockAdhesionState(BuiltInRegistries.BLOCK.getKey(state.getBlock()), 0, 0, 0, 0);
+        return new BlockAdhesionState(BuiltInRegistries.BLOCK.getKey(state.getBlock()), 0, 0, 0);
     }
 
     public boolean matches(BlockState state) {
@@ -73,15 +89,32 @@ public record BlockAdhesionState(
         return (this.patchMask | this.blockBondMask | this.entityBondMask) == 0;
     }
 
-    public BlockAdhesionState withPatch(Direction face) {
+    public Vec3 offset(Direction face) {
+        return this.offsets.getOrDefault(face, Vec3.ZERO);
+    }
+
+    private Map<Direction, Vec3> withOffset(Direction face, Vec3 offset) {
+        if (this.offset(face).equals(offset)) {
+            return this.offsets;
+        }
+        var updated = new EnumMap<Direction, Vec3>(Direction.class);
+        updated.putAll(this.offsets);
+        updated.put(face, offset);
+        return updated;
+    }
+
+    public BlockAdhesionState withPatch(Direction face, Vec3 offset) {
         int bit = bit(face);
-        if ((this.blockBondMask & bit) != 0) return this;
+        if ((this.blockBondMask & bit) != 0) {
+            return this;
+        }
         return new BlockAdhesionState(
             this.blockId,
             this.patchMask | bit,
             this.blockBondMask,
             this.entityBondMask,
-            this.invisibleMask
+            this.invisibleMask,
+            this.withOffset(face, offset)
         );
     }
 
@@ -91,18 +124,20 @@ public record BlockAdhesionState(
             this.patchMask & ~bit(face),
             this.blockBondMask,
             this.entityBondMask,
-            this.invisibleMask
+            this.invisibleMask,
+            this.offsets
         );
     }
 
-    public BlockAdhesionState withBlockBond(Direction face) {
+    public BlockAdhesionState withBlockBond(Direction face, Vec3 offset) {
         int bit = bit(face);
         return new BlockAdhesionState(
             this.blockId,
             this.patchMask & ~bit,
             this.blockBondMask | bit,
             this.entityBondMask,
-            this.invisibleMask
+            this.invisibleMask,
+            this.withOffset(face, offset)
         );
     }
 
@@ -112,7 +147,8 @@ public record BlockAdhesionState(
             this.patchMask,
             this.blockBondMask & ~bit(face),
             this.entityBondMask,
-            this.invisibleMask
+            this.invisibleMask,
+            this.offsets
         );
     }
 
@@ -123,7 +159,8 @@ public record BlockAdhesionState(
             this.patchMask,
             this.blockBondMask,
             this.entityBondMask | bit,
-            this.invisibleMask
+            this.invisibleMask,
+            this.offsets
         );
     }
 
@@ -133,7 +170,8 @@ public record BlockAdhesionState(
             this.patchMask,
             this.blockBondMask,
             this.entityBondMask & ~bit(face),
-            this.invisibleMask
+            this.invisibleMask,
+            this.offsets
         );
     }
 
@@ -144,7 +182,8 @@ public record BlockAdhesionState(
             this.patchMask,
             this.blockBondMask,
             this.entityBondMask,
-            this.invisibleMask | bit(face)
+            this.invisibleMask | bit(face),
+            this.offsets
         );
     }
 
@@ -155,18 +194,36 @@ public record BlockAdhesionState(
         tag.putByte(TAG_BLOCK_BONDS, (byte) this.blockBondMask);
         tag.putByte(TAG_ENTITY_BONDS, (byte) this.entityBondMask);
         tag.putByte(TAG_INVISIBLE, (byte) this.invisibleMask);
+        this.offsets.forEach((face, offset) -> {
+            String key = face.getSerializedName();
+            tag.putDouble(key + "X", offset.x);
+            tag.putDouble(key + "Y", offset.y);
+            tag.putDouble(key + "Z", offset.z);
+        });
         return tag;
     }
 
     public static BlockAdhesionState load(CompoundTag tag) {
         ResourceLocation blockId = ResourceLocation.tryParse(tag.getString(TAG_BLOCK));
         if (blockId == null) blockId = BuiltInRegistries.BLOCK.getDefaultKey();
+        var offsets = new EnumMap<Direction, Vec3>(Direction.class);
+        for (Direction face : Direction.values()) {
+            String key = face.getSerializedName();
+            if (tag.contains(key + "X")) {
+                offsets.put(face, new Vec3(
+                    tag.getDouble(key + "X"),
+                    tag.getDouble(key + "Y"),
+                    tag.getDouble(key + "Z")
+                ));
+            }
+        }
         return new BlockAdhesionState(
             blockId,
             tag.getByte(TAG_PATCHES),
             tag.getByte(TAG_BLOCK_BONDS),
             tag.getByte(TAG_ENTITY_BONDS),
-            tag.getByte(TAG_INVISIBLE)
+            tag.getByte(TAG_INVISIBLE),
+            offsets
         );
     }
 
