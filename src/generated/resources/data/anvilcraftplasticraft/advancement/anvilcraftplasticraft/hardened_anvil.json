@@ -1,0 +1,32 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/resin_anvil",
+  "criteria": {
+    "hardened": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:hardend_resin_anvil"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.hardened_anvil.description"
+    },
+    "icon": {
+      "id": "anvilcraftplasticraft:hardend_resin_anvil"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.hardened_anvil.title"
+    }
+  },
+  "requirements": [
+    [
+      "hardened"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

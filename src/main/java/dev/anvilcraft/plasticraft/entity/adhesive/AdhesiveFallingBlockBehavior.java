@@ -105,8 +105,8 @@ public final class AdhesiveFallingBlockBehavior {
         }
         for (Neighbor entry : anchors.values()) {
             Entity anchor = entry.entity();
-            Direction face = Direction.getNearest(
-                anchor.getBoundingBox().getCenter().subtract(placedPos.getCenter())
+            Direction face = Direction.getApproximateNearest(
+                anchor.getBoundingBox().getCenter().subtract(Vec3.atCenterOf(placedPos))
             );
             if (!BondedFallingBlocks.setEntityBond(level, placedPos, face, true)) continue;
             EntityAdhesion adhesion = new EntityAdhesion(
@@ -123,8 +123,8 @@ public final class AdhesiveFallingBlockBehavior {
             if (entry.invisible()) BondedFallingBlocks.setInvisible(level, placedPos, face);
             anchor.setDeltaMovement(Vec3.ZERO);
             anchor.fallDistance = 0.0F;
-            anchor.hasImpulse = true;
-            anchor.hurtMarked = true;
+            anchor.needsSync = true;
+            anchor.syncVelocity = true;
         }
     }
 

@@ -3,95 +3,108 @@ package dev.anvilcraft.plasticraft.entity;
 import dev.anvilcraft.plasticraft.api.entity.CarrierMovableEntity;
 import dev.anvilcraft.plasticraft.api.entity.PlasticGravityTypeProvider;
 import dev.anvilcraft.plasticraft.api.entity.ShapedCollisionEntity;
-import dev.anvilcraft.plasticraft.api.item.EntityFacePlaceableItem;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
-import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.block.piston.PlasticPistonOccupancy;
+import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveBondingService;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveFaces;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondManager;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondState;
-import dev.anvilcraft.plasticraft.entity.collision.PlasticConvexCollisionOutline;
+import dev.anvilcraft.plasticraft.entity.collision.PlasticCarrierPrediction;
+import dev.anvilcraft.plasticraft.entity.collision.PlasticConvexShape;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityCollisionBox;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityContactResolver;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
-import dev.anvilcraft.plasticraft.entity.collision.PlasticCarrierPrediction;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticPushChain;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticBlockEpoch;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticEntityGridSnapping;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticEntityPhysics;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticEntityRestState;
-import dev.anvilcraft.plasticraft.entity.physics.PlasticFallingBlockSupport;
+import dev.anvilcraft.plasticraft.entity.physics.PlasticFaceSupport;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticFluidPhysics;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticMagnetism;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticRestIndex;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticSlidingRailPhysics;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticWallSnapping;
 import dev.anvilcraft.plasticraft.entity.redstone.PlasticObserverContact;
-import dev.anvilcraft.plasticraft.event.CatalyticPressAnvilEvents;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
+import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
+import dev.anvilcraft.plasticraft.recipe.HardenedResinCauldronSupport;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
-import dev.dubhe.anvilcraft.block.item.PipeBlockItem;
 import dev.dubhe.anvilcraft.init.ModSoundEvents;
-import dev.dubhe.anvilcraft.item.AnvilHammerItem;
-import dev.dubhe.anvilcraft.item.MagnetItem;
-import dev.dubhe.anvilcraft.item.MultitoolItem;
+import dev.dubhe.anvilcraft.item.tool.AnvilHammerItem;
+import dev.dubhe.anvilcraft.item.tool.MultitoolItem;
+import dev.dubhe.anvilcraft.item.tool.MultitoolMode;
+import dev.dubhe.anvilcraft.item.utility.MagnetItem;
 import dev.dubhe.anvilcraft.util.AccelerateManager;
 import dev.dubhe.anvilcraft.util.GravityManager;
 import dev.dubhe.anvilcraft.util.GravityType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.Tag;
+import net.minecraft.core.Holder;
+import net.minecraft.core.PositionAndRotation;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
-import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
+import net.minecraft.util.Prediction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.world.entity.EntityEvent;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Leashable;
+import net.minecraft.world.entity.InterpolationHandler;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.PositionPath;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.vehicle.Boat;
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.item.context.UseOnContext;
-import net.minecraft.world.level.GameRules;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.entity.EntityInLevelCallback;
 import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.material.PushReaction;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.neoforged.neoforge.common.ItemAbilities;
 import net.neoforged.neoforge.common.NeoForge;
+import org.joml.Vector3f;
+import org.joml.Vector3fc;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -103,9 +116,15 @@ import java.util.UUID;
  * 同时明确管理这一不同的生命周期。</p>
  */
 public abstract class AbstractPlasticEntity extends FallingBlockEntity
-    implements PlasticGravityTypeProvider, CarrierMovableEntity, ShapedCollisionEntity {
+    implements PlasticGravityTypeProvider, CarrierMovableEntity, ShapedCollisionEntity, Leashable {
     public static final float COLLISION_SIZE = 1.0F;
+    public static final float WOBBLE_DURATION_TICKS = 5f;
 
+    private boolean processingMovement;
+    private @Nullable LeashData leashData;
+    private @Nullable BlockPos pendingRecipeDamage;
+
+    private static final long HIT_BREAK_WINDOW_TICKS = 10L;
     private static final double AIR_DRAG = 0.98D;
     private static final double FLUID_VERTICAL_DRAG = 0.82D;
     private static final double FLUID_HORIZONTAL_DRAG = 0.86D;
@@ -138,6 +157,15 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         AbstractPlasticEntity.class,
         EntityDataSerializers.ITEM_STACK
     );
+    private static final EntityDataAccessor<Integer> HEAD_CARRIER = SynchedEntityData.defineId(
+        AbstractPlasticEntity.class, EntityDataSerializers.INT
+    );
+    private static final EntityDataAccessor<Integer> HEAD_FOLLOWER = SynchedEntityData.defineId(
+        AbstractPlasticEntity.class, EntityDataSerializers.INT
+    );
+    private static final EntityDataAccessor<Vector3fc> HEAD_OFFSET = SynchedEntityData.defineId(
+        AbstractPlasticEntity.class, EntityDataSerializers.VECTOR3
+    );
     private static final String TAG_HAMMER_STABLE_ORIENTATION = "HammerStableOrientation";
     private static final String TAG_HAMMER_RETURN_AT = "HammerReturnAt";
     private static final String TAG_HAMMER_RETURN_FROM = "HammerReturnFrom";
@@ -153,6 +181,11 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     private ItemStack dropStack = ItemStack.EMPTY;
     private PlasticEntityPhysics.SupportObservation supportObservation;
+    private Vec3 headTravel = Vec3.ZERO;
+    private @Nullable Vec3 clearHeadMovement;
+    private long headTravelTime = Long.MIN_VALUE;
+    private double clientHeadFallSpeed;
+    private boolean clientHeadReleased;
     private Direction supportDirection;
     private Direction effectiveGravityDirection;
     private float directionalFallDistance;
@@ -171,7 +204,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     private long lastSidePushCarrierGameTime = Long.MIN_VALUE;
     private boolean sideEntityPushInProgress;
     private final PlasticSlidingRailPhysics.State slidingRailState = new PlasticSlidingRailPhysics.State();
-    private Set<BlockPos> supportedFallingBlocks = Set.of();
+    private PlasticFaceSupport.@Nullable Registration faceSupport;
     private boolean clientSnapshotPending;
     private int clientSnapshotSteps;
     private float clientSnapshotYRot;
@@ -189,6 +222,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     private double clientCarrierMoveStartY;
     private double clientCarrierMoveStartZ;
     private long hammerReturnAt = -1L;
+    private long lastHit = Long.MIN_VALUE / 2;
     private boolean plasticGeometryReady;
     private PlasticEntityGeometry cachedGeometry;
     private PlasticEntityOrientation cachedGeometryOrientation;
@@ -252,7 +286,10 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             .define(HAMMER_STABLE_ORIENTATION, NO_HAMMER_ORIENTATION)
             .define(HAMMER_RETURN_FROM, (byte) PlasticEntityOrientation.DEFAULT.pack())
             .define(HAMMER_RETURN_STARTED, -1L)
-            .define(PICK_STACK, ItemStack.EMPTY);
+            .define(PICK_STACK, ItemStack.EMPTY)
+            .define(HEAD_CARRIER, 0)
+            .define(HEAD_FOLLOWER, 0)
+            .define(HEAD_OFFSET, new Vector3f());
     }
 
     public final BlockState getDisplayState() {
@@ -265,7 +302,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
      * 必须在 {@code changeDimension} 保存实体前调用，否则新维度会读到末地尘。
      */
     public final void rejectPortalConversion() {
-        if (this.level().isClientSide) return;
+        if (this.level().isClientSide()) return;
         BlockState display = this.getDisplayState();
         if (this.blockState.equals(display)) return;
         this.blockState = display;
@@ -288,11 +325,33 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     @Override
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
+        if (HEAD_CARRIER.equals(key)) {
+            this.clientHeadReleased = false;
+            this.clientHeadFallSpeed = 0;
+        }
         if (DISPLAY_STATE.equals(key)) {
             this.blockState = this.entityData.get(DISPLAY_STATE);
         }
         if (ORIENTATION.equals(key) || DISPLAY_STATE.equals(key)) {
             this.invalidatePlasticGeometry();
+        }
+    }
+
+    @Override
+    public void onSyncedDataUpdated(List<SynchedEntityData.DataValue<?>> updates) {
+        super.onSyncedDataUpdated(updates);
+        int id = this.entityData.get(HEAD_CARRIER);
+        if (id == 0 || !this.level().isClientSide() || this.isNoGravity()) {
+            return;
+        }
+        // 承载者和接触偏移分开同步。整批数据生效后，先结束接住前的下落插值，
+        // 否则空中接住的第一步横移会把旧高度误判为玩家已从制品下方飞出。
+        for (var update : updates) {
+            if (update.id() == HEAD_CARRIER.id() && this.level().getEntity(id) instanceof Player player
+                && player.isAlive() && !player.isSpectator()) {
+                this.startClientHeadCarry(player);
+                return;
+            }
         }
     }
 
@@ -305,6 +364,10 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     public void recreateFromPacket(ClientboundAddEntityPacket packet) {
         super.recreateFromPacket(packet);
         this.setDisplayState(this.blockState);
+        this.resetClientSnapshots();
+    }
+
+    private void resetClientSnapshots() {
         this.clientSnapshotYRot = this.getYRot();
         this.clientSnapshotXRot = this.getXRot();
         this.clientSnapshotPending = false;
@@ -320,11 +383,44 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     }
 
     @Override
-    public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) {
-        if (!this.level().isClientSide) {
-            super.lerpTo(x, y, z, yRot, xRot, steps);
-            return;
+    protected InterpolationHandler createInterpolationHandler() {
+        if (!this.level().isClientSide()) {
+            return InterpolationHandler.NO_OP;
         }
+        // 实体刻会先核对承载预测再进行插值，原版逐刻插值和位移预测不能再叠加一次。
+        return new InterpolationHandler.NoOpInterpolationHandler() {
+            @Override
+            public PositionAndRotation target() {
+                Vec3 position = clientServerPositionInitialized
+                    ? new Vec3(clientServerX, clientServerY, clientServerZ)
+                    : AbstractPlasticEntity.this.position();
+                boolean active = this.hasActiveInterpolation();
+                return new PositionAndRotation.Immutable(position,
+                    active ? clientSnapshotYRot : getYRot(), active ? clientSnapshotXRot : getXRot());
+            }
+
+            @Override
+            public boolean interpolateTo(@Nullable PositionPath path, float yaw, float pitch, boolean hasRotation) {
+                PositionAndRotation previous = this.target();
+                Vec3 end = path == null ? previous.position() : path.endPosition();
+                acceptServerSnapshot(end.x, end.y, end.z,
+                    hasRotation ? yaw : previous.yRot(), hasRotation ? pitch : previous.xRot());
+                return true;
+            }
+
+            @Override
+            public boolean hasActiveInterpolation() {
+                return clientSnapshotPending || clientSnapshotSteps > 0;
+            }
+
+            @Override
+            public void cancel() {
+                resetClientSnapshots();
+            }
+        };
+    }
+
+    private void acceptServerSnapshot(double x, double y, double z, float yRot, float xRot) {
         Vec3 serverMovement = this.clientServerPositionInitialized
             ? new Vec3(x - this.clientServerX, y - this.clientServerY, z - this.clientServerZ)
             : Vec3.ZERO;
@@ -345,37 +441,8 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         this.clientServerZ = z;
         this.clientSnapshotYRot = yRot;
         this.clientSnapshotXRot = xRot;
-        this.clientSnapshotSteps = Math.max(1, steps);
+        this.clientSnapshotSteps = 3;
         this.clientSnapshotPending = true;
-    }
-
-    @Override
-    public double lerpTargetX() {
-        return this.clientServerPositionInitialized ? this.clientServerX : this.getX();
-    }
-
-    @Override
-    public double lerpTargetY() {
-        return this.clientServerPositionInitialized ? this.clientServerY : this.getY();
-    }
-
-    @Override
-    public double lerpTargetZ() {
-        return this.clientServerPositionInitialized ? this.clientServerZ : this.getZ();
-    }
-
-    @Override
-    public float lerpTargetYRot() {
-        return this.clientSnapshotPending || this.clientSnapshotSteps > 0
-            ? this.clientSnapshotYRot
-            : this.getYRot();
-    }
-
-    @Override
-    public float lerpTargetXRot() {
-        return this.clientSnapshotPending || this.clientSnapshotSteps > 0
-            ? this.clientSnapshotXRot
-            : this.getXRot();
     }
 
     private boolean clearExpiredClientPrediction() {
@@ -442,8 +509,8 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         this.entityData.set(HAMMER_RETURN_FROM, packedTarget);
         this.entityData.set(HAMMER_RETURN_STARTED, -1L);
         this.hammerReturnAt = this.level().getGameTime() + HAMMER_DEFLECTION_HOLD_TICKS;
-        this.hasImpulse = true;
-        this.hurtMarked = true;
+        this.needsSync = true;
+        this.syncVelocity = true;
         return true;
     }
 
@@ -487,12 +554,31 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         return this.prepareDropStack(copy);
     }
 
+    public final List<EntitySticker> stickers() {
+        return this.entityData.get(PICK_STACK).getOrDefault(PlasticraftDataComponents.ENTITY_STICKERS.get(), List.of());
+    }
+
+    public final void setStickers(List<EntitySticker> stickers) {
+        ItemStack stack = this.dropStack.isEmpty() ? this.createDefaultDropStack() : this.dropStack.copy();
+        if (stickers.isEmpty()) {
+            stack.remove(PlasticraftDataComponents.ENTITY_STICKERS.get());
+        } else {
+            stack.set(PlasticraftDataComponents.ENTITY_STICKERS.get(), List.copyOf(stickers));
+        }
+        // 贴纸只改变表面，保留成型库存和托盘的运行状态。
+        this.dropStack = stack;
+        this.entityData.set(PICK_STACK, stack.copy());
+    }
+
     public final void setDropStack(ItemStack stack) {
         this.dropStack = stack == null ? ItemStack.EMPTY : stack.copy();
         if (this.dropStack.getCount() > 1) {
             this.dropStack.setCount(1);
         }
         if (!this.dropStack.isEmpty()) {
+            if (this.dropStack.getOrDefault(PlasticraftDataComponents.ENTITY_STICKERS.get(), List.of()).isEmpty()) {
+                this.dropStack.remove(PlasticraftDataComponents.ENTITY_STICKERS.get());
+            }
             PlasticItemData.setMaterial(this.dropStack, this.materialKey());
             if (!this.supportsDyeing()) PlasticItemData.clearColor(this.dropStack);
         }
@@ -570,7 +656,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     /** 后续塑料类型可用自身的损坏状态或耐久模型替代销毁行为。 */
     protected void handleAnvilCraftLandingDamage(BlockPos centerPos) {
-        this.applyAnvilCraftRecipeDamage(centerPos);
+        this.requestRecipeDamage(centerPos);
     }
 
     /** 功能类型可在逐格落砧事件之前执行只按整次落地生效的流程。 */
@@ -580,6 +666,19 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     /** 功能类型可在普通落砧配方发布前执行并消费单格落地流程。 */
     protected boolean handleAdditionalAnvilCraftLanding(AnvilEvent.OnLand event) {
         return false;
+    }
+
+    public boolean isProcessingImpact() {
+        return this.processingMovement;
+    }
+
+    /** 同一轮移动可同时触发实体接触和方块落砧，全部加工后统一结算损伤。 */
+    public void requestRecipeDamage(BlockPos pos) {
+        if (this.processingMovement) {
+            this.pendingRecipeDamage = pos;
+        } else {
+            this.applyAnvilCraftRecipeDamage(pos);
+        }
     }
 
     /** 不伪造落地事件，直接应用 DamageAnvil 配方结果。 */
@@ -634,7 +733,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         this.observerContactsDirty = true;
         // 自身移动会改变周围实体的支撑与侧向接触关系。索引登记时已外扩一格，
         // 因此用移动后的包围盒直接查询即可命中所有一格内的休眠实体（含自身）。
-        if (!this.level().isClientSide) {
+        if (!this.level().isClientSide()) {
             PlasticRestIndex.wakeInBounds(this.level(), this.getBoundingBox());
         }
     }
@@ -698,7 +797,16 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     @Override
     public void tick() {
-        Vec3 pistonTarget = PlasticPistonOccupancy.movementTarget(this);
+        // 落方块不走 Entity.baseTick，拉力要在休眠判断前写入速度。
+        if (this.leashData != null && this.level() instanceof ServerLevel level) {
+            Entity holder = this.leashData.leashHolder;
+            if (holder != null && holder.level() != level) {
+                this.dropLeash();
+            } else {
+                Leashable.tickLeash(level, this);
+            }
+        }
+        PlasticPistonOccupancy.MotionTarget pistonTarget = PlasticPistonOccupancy.movementTarget(this);
         if (pistonTarget != null) {
             // 活塞分支在休眠检查之前返回，若不在此唤醒，被推动的休眠实体会留下过期的索引登记。
             this.plasticraft$wakeFromRest();
@@ -706,7 +814,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             this.refreshObserverContacts();
             return;
         }
-        if (this.level().isClientSide) {
+        if (this.level().isClientSide()) {
             // ClientLevel 会在每个实体执行刻逻辑前记录旧坐标。本地玩家可能在同一轮实体处理中更早推动该实体，
             // 因此保留推动前位置，让原版局部刻渲染器绘制这段位移，而不是将其隐藏。
             if (this.clientCarrierMoveGameTime == this.level().getGameTime()) {
@@ -714,61 +822,78 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
                 this.yOld = this.yo = this.clientCarrierMoveStartY;
                 this.zOld = this.zo = this.clientCarrierMoveStartZ;
             }
-            boolean receivedSnapshot = this.clientSnapshotPending;
-            if (receivedSnapshot) {
-                if (this.clientCarrierPrediction.reconcile(this.clientPendingServerMovement)) {
-                    this.clientLastPredictionConfirmationGameTime = this.level().getGameTime();
-                }
-                this.clientPendingServerMovement = Vec3.ZERO;
-                this.clientSnapshotPending = false;
+            if (this.entityData.get(HEAD_CARRIER) != 0 && !this.clientHeadReleased) {
+                ClientHeadCarry.defer(this);
+            } else {
+                this.tickClientSnapshot();
             }
-            boolean predictionCleared = this.clearExpiredClientPrediction();
-            if (predictionCleared && this.clientSnapshotSteps == 0) {
-                this.clientSnapshotSteps = 1;
-            }
-            // 服务端确认量与本刻本地推动在同一处归并，避免包处理顺序让链尾实体重复前进。
-            if (this.clientServerPositionInitialized
-                && (receivedSnapshot || predictionCleared || this.clientSnapshotSteps > 0)) {
-                Vec3 snapshotPosition = new Vec3(
-                    this.clientServerX,
-                    this.clientServerY,
-                    this.clientServerZ
-                ).add(this.clientCarrierPrediction.pendingMovement());
-                if (this.clientSnapshotHardCorrection || this.shouldHardCorrectClientSnapshot(snapshotPosition)) {
-                    this.setPos(snapshotPosition);
-                    this.setRot(this.clientSnapshotYRot, this.clientSnapshotXRot);
-                    this.clientSnapshotSteps = 0;
-                    this.xOld = this.xo = this.getX();
-                    this.yOld = this.yo = this.getY();
-                    this.zOld = this.zo = this.getZ();
-                } else {
-                    int interpolationSteps = Math.max(1, this.clientSnapshotSteps);
-                    this.setPos(this.position().lerp(snapshotPosition, 1.0D / interpolationSteps));
-                    this.setRot(
-                        this.getYRot()
-                            + Mth.wrapDegrees(this.clientSnapshotYRot - this.getYRot()) / interpolationSteps,
-                        this.getXRot()
-                            + Mth.wrapDegrees(this.clientSnapshotXRot - this.getXRot()) / interpolationSteps
-                    );
-                    this.clientSnapshotSteps = interpolationSteps - 1;
-                }
-                this.clientSnapshotHardCorrection = false;
-            }
-            // 仅重建本地玩家碰撞预测所需的支撑关系，实体运动仍由服务端快照决定。
-            this.refreshClientSupportObservation();
             this.firstTick = false;
             return;
         }
 
         if (this.restState.isResting() && !this.tickWhileResting()) return;
 
-        this.supportedFallingBlocks = PlasticFallingBlockSupport.updateSupportChecks(
-            this,
-            this.supportedFallingBlocks
-        );
+        this.processingMovement = true;
+        try {
+            this.tickServerMovement();
+        } finally {
+            this.processingMovement = false;
+            BlockPos damagePos = this.pendingRecipeDamage;
+            this.pendingRecipeDamage = null;
+            if (damagePos != null && !this.isRemoved()) {
+                this.applyAnvilCraftRecipeDamage(damagePos);
+            }
+        }
+    }
+
+    private void tickClientSnapshot() {
+        boolean receivedSnapshot = this.clientSnapshotPending;
+        if (receivedSnapshot) {
+            if (this.clientCarrierPrediction.reconcile(this.clientPendingServerMovement)) {
+                this.clientLastPredictionConfirmationGameTime = this.level().getGameTime();
+            }
+            this.clientPendingServerMovement = Vec3.ZERO;
+            this.clientSnapshotPending = false;
+        }
+        boolean predictionCleared = this.clearExpiredClientPrediction();
+        if (predictionCleared && this.clientSnapshotSteps == 0) {
+            this.clientSnapshotSteps = 1;
+        }
+        // 服务端确认量与本刻本地推动在同一处归并，避免包处理顺序让链尾实体重复前进。
+        if (this.clientServerPositionInitialized
+            && (receivedSnapshot || predictionCleared || this.clientSnapshotSteps > 0)) {
+            Vec3 snapshotPosition = new Vec3(
+                this.clientServerX,
+                this.clientServerY,
+                this.clientServerZ
+            ).add(this.clientCarrierPrediction.pendingMovement());
+            if (this.clientSnapshotHardCorrection || this.shouldHardCorrectClientSnapshot(snapshotPosition)) {
+                this.setPos(snapshotPosition);
+                this.setRot(this.clientSnapshotYRot, this.clientSnapshotXRot);
+                this.clientSnapshotSteps = 0;
+                this.xOld = this.xo = this.getX();
+                this.yOld = this.yo = this.getY();
+                this.zOld = this.zo = this.getZ();
+            } else {
+                int interpolationSteps = Math.max(1, this.clientSnapshotSteps);
+                this.setPos(this.position().lerp(snapshotPosition, 1.0D / interpolationSteps));
+                this.setRot(
+                    this.getYRot()
+                        + Mth.wrapDegrees(this.clientSnapshotYRot - this.getYRot()) / interpolationSteps,
+                    this.getXRot()
+                        + Mth.wrapDegrees(this.clientSnapshotXRot - this.getXRot()) / interpolationSteps
+                );
+                this.clientSnapshotSteps = interpolationSteps - 1;
+            }
+            this.clientSnapshotHardCorrection = false;
+        }
+        // 仅重建本地玩家碰撞预测所需的支撑关系，实体运动仍由服务端快照决定。
+        this.refreshClientSupportObservation();
+    }
+
+    private void tickServerMovement() {
         // FallingBlockEntity.tick 有意跳过 Entity#baseTick。
         // 此处保留通常由 baseTick 推进的插值和边沿触发状态。
-        CatalyticPressAnvilEvents.beforeFallingAnvilTick(this);
         this.xo = this.getX();
         this.yo = this.getY();
         this.zo = this.getZ();
@@ -783,7 +908,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
         // FallingBlockEntity 使用精简的生命周期，不调用 Entity#baseTick。
         // 浮力依赖 NeoForge 的流体映射，因此需要显式刷新流体占用情况。
-        this.updateInWaterStateAndDoFluidPushing();
+        this.updateFluidInteraction();
         // 首刻之后仍保持持久化实体的流体和熔岩生命周期一致；
         // 原版 FallingBlockEntity 通常会在此差异产生影响前消失。
         this.firstTick = false;
@@ -827,6 +952,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             ? null
             : PlasticEntityPhysics.directionOrNull(effectiveGravity);
         this.updateEffectiveGravityDirection(gravityDirection);
+        this.releaseHeadCarryIfSeparated(gravityDirection);
         if (accelerationRequestedMovement.lengthSqr()
             > PlasticEntityPhysics.FACE_EPSILON * PlasticEntityPhysics.FACE_EPSILON) {
             boolean hadBlockSupportBeforeAcceleration = gravityDirection != null
@@ -873,13 +999,14 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
                         accelerationPostSupport,
                         gravityDirection
                     ),
-                hadBlockSupportBeforeAcceleration
+                gravityDirection != null
+                    && PlasticEntityPhysics.hasImmediateBlockContact(this, boxBeforeAcceleration, gravityDirection)
             );
             if (this.isRemoved()) return;
         } else {
             this.initializeExistingBlockContact(gravityDirection);
         }
-        this.handleSweptCauldronImpact(positionBeforeAcceleration);
+        this.handleSweptCauldronImpact(positionBeforeAcceleration, accelerationActualMovement);
         if (this.isRemoved()) return;
         Entity support = gravityDirection == null
             ? null
@@ -903,6 +1030,8 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             : this.cachedFindSupport(gravityDirection);
         boolean hadBlockSupportBeforeMove = gravityDirection != null
             && this.cachedHasBlockSupport(gravityDirection);
+        boolean hadBlockContactBeforeMove = gravityDirection != null
+            && PlasticEntityPhysics.hasImmediateBlockContact(this, gravityDirection);
         boolean hadEntitySupportBeforeMove = support != null
             && PlasticEntityPhysics.hasImmediateEntityContact(this, support, gravityDirection);
 
@@ -921,12 +1050,6 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             requestedMovement,
             actualMovement
         );
-        velocityAfterMove = this.resolveCollisionVelocity(
-            requestedMovement,
-            actualMovement,
-            velocityAfterMove,
-            gravityDirection
-        );
         Entity entitySupportAfterMove = gravityDirection == null
             ? null
             : this.cachedFindSupport(gravityDirection);
@@ -934,6 +1057,15 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             && entitySupportAfterMove != null
             && PlasticEntityPhysics.collidedAlongGravity(requestedMovement, actualMovement, gravityDirection)
             && !this.cachedHasBlockSupport(gravityDirection);
+        // 下降后重新落到同一玩家头上时消去法向冲量，避免弹性制品反复弹起并向下推玩家。
+        boolean backOnHead = entitySupportCollision && gravityDirection == Direction.DOWN
+            && this.carriesOnHead(entitySupportAfterMove, entitySupportAfterMove.getBoundingBox());
+        velocityAfterMove = this.resolveCollisionVelocity(
+            backOnHead ? requestedMovement.with(Direction.Axis.Y, actualMovement.y) : requestedMovement,
+            actualMovement,
+            velocityAfterMove,
+            gravityDirection
+        );
         if (entitySupportCollision) {
             velocityAfterMove = PlasticEntityPhysics.removeIntoSupportVelocity(velocityAfterMove, gravityDirection);
             this.handleEntityImpact(
@@ -946,7 +1078,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             );
         }
         this.handleNewCollisionContacts(requestedMovement, actualMovement);
-        this.handleSweptCauldronImpact(positionBeforeMove);
+        this.handleSweptCauldronImpact(positionBeforeMove, actualMovement);
         if (this.isRemoved()) return;
         PlasticFluidPhysics.FluidContact postMoveFluid = PlasticFluidPhysics.sample(this);
         boolean onSlidingRailAfterMove = this.slidingRailState.isOnSlidingRail(this);
@@ -974,18 +1106,23 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             gravityDirection = postMoveGravityDirection;
             this.updateEffectiveGravityDirection(gravityDirection);
             // 移动期间被忽略的方向不可能存在已追踪的支撑边沿。
-            hadBlockSupportBeforeMove = false;
+            hadBlockContactBeforeMove = false;
         }
         Entity postMoveSupport = gravityDirection == null
             ? null
             : this.cachedFindSupport(gravityDirection);
+        boolean touchingSupport = postMoveSupport != null
+            && PlasticEntityPhysics.hasImmediateEntityContact(this, postMoveSupport, gravityDirection);
+        if (touchingSupport && gravityDirection == Direction.DOWN && postMoveSupport instanceof Player player
+            && this.getDeltaMovement().y <= PlasticEntityPhysics.FACE_EPSILON) {
+            this.observeHeadCarry(player, this);
+        }
         this.updateLandingState(
             gravityDirection,
             requestedMovement,
             actualMovement,
-            postMoveSupport != null
-                && PlasticEntityPhysics.hasImmediateEntityContact(this, postMoveSupport, gravityDirection),
-            hadBlockSupportBeforeMove
+            touchingSupport,
+            hadBlockContactBeforeMove
         );
         if (this.isRemoved()) {
             return;
@@ -996,8 +1133,8 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         this.supportDirection = postMoveSupport == null ? null : gravityDirection;
 
         if (accelerationChangedMovement) {
-            this.hasImpulse = true;
-            this.hurtMarked = true;
+            this.needsSync = true;
+            this.syncVelocity = true;
         }
 
         Direction pushGravityDirection = gravityDirection == null ? Direction.DOWN : gravityDirection;
@@ -1014,7 +1151,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
                 this.sideEntityPushInProgress = false;
             }
         }
-        // 原版 ServerEntity 对 hurtMarked 无条件每刻广播一次运动包。重力每刻给 y 加 -0.04 又被
+        // 原版 ServerEntity 对 syncVelocity 无条件每刻广播一次运动包。重力每刻给 y 加 -0.04 又被
         // move() 裁回 0，令 actualMovement 与 requestedMovement 对任何静止实体永远不等，若照此
         // 置位会持续每刻广播。改为仅当广播用速度实质变化、或流体接触状态翻转时才广播。
         boolean fluidContactChanged = postMoveFluid.isPresent() != this.lastFluidContact;
@@ -1024,8 +1161,8 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             || broadcastMovement.distanceToSqr(this.lastBroadcastDeltaMovement)
                 > PlasticEntityPhysics.FACE_EPSILON * PlasticEntityPhysics.FACE_EPSILON) {
             this.lastBroadcastDeltaMovement = broadcastMovement;
-            this.hasImpulse = true;
-            this.hurtMarked = true;
+            this.needsSync = true;
+            this.syncVelocity = true;
         }
         this.refreshObserverContacts();
         this.checkBelowWorld();
@@ -1080,13 +1217,14 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             || this.isRemoved()
             || gravityDirection == null
             || this.supportObservation != null
+            || this.entityData.get(HEAD_CARRIER) != 0
             || this.observerContactsDirty
             || fluidContact.isPresent()
             || onSlidingRail
             || this.isHammerDeflected()
             || this.hammerReturnAt >= 0L
             || EntityBondManager.hasBonds(this)
-            || PlasticPistonOccupancy.movementTarget(this) != null) {
+            || PlasticPistonOccupancy.isMoving(this)) {
             return;
         }
         Vec3 velocity = this.getDeltaMovement();
@@ -1120,7 +1258,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     }
 
     private void refreshObserverContacts() {
-        if (this.level().isClientSide || this.isRemoved() || !this.observerContactsDirty) return;
+        if (this.level().isClientSide() || this.isRemoved() || !this.observerContactsDirty) return;
         PlasticObserverContact.ScanResult scan = PlasticObserverContact.scan(this);
         if (this.silentObserverContactHydration) {
             this.observerContacts = scan.contacts();
@@ -1136,6 +1274,232 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             scan.contacts()
         );
         this.observerContactsDirty = false;
+    }
+
+    /** 从件没有独立重力，复用整组下落裁剪时查到的实体，静止的玩家也能托住整组。 */
+    public final void plasticraft$observeFollowerSupport(AbstractPlasticEntity follower, List<Entity> obstacles) {
+        if (!this.processingMovement || this.effectiveGravityDirection != Direction.DOWN || this.entityData.get(HEAD_CARRIER) != 0) {
+            return;
+        }
+        for (Entity obstacle : obstacles) {
+            if (obstacle instanceof Player player && PlasticEntityPhysics.hasImmediateEntityContact(follower, player, Direction.DOWN)
+                && !this.carrierStandsOnBondedComponent(player, player.getBoundingBox())) {
+                this.observeHeadCarry(player, follower);
+                return;
+            }
+        }
+    }
+
+    // 只在真实接触时记录支撑面偏移，斜面、凹面和实体外框的最低点可以相差很远。
+    final void observeHeadCarry(Player player, AbstractPlasticEntity contact) {
+        if (this.entityData.get(HEAD_CARRIER) == player.getId() || this.isNoGravity()) {
+            return;
+        }
+        this.clearHeadCarry();
+        this.entityData.set(HEAD_OFFSET, new Vector3f(
+            (float) (this.getX() - player.getX()),
+            (float) (this.getY() - player.getBoundingBox().maxY),
+            (float) (this.getZ() - player.getZ())
+        ));
+        this.entityData.set(HEAD_FOLLOWER, contact == this ? 0 : contact.getId());
+        this.entityData.set(HEAD_CARRIER, player.getId());
+        if (!EntityBondManager.hasBonds(this) && this.getOrientation().attachmentFace() == Direction.DOWN
+            && PlasticCauldrons.isCauldron(this)) {
+            CauldronCover.attach(player, this.getId());
+        }
+    }
+
+    // 胶合组只有主件受重力和客户端预测驱动，脱离高度取实际顶在头上的那一件。
+    private AbstractPlasticEntity headRoot() {
+        return EntityBondManager.isFollower(this)
+            && EntityBondManager.resolveLeader(this.level(), this) instanceof AbstractPlasticEntity leader ? leader : this;
+    }
+
+    final double headContactY() {
+        return this.getY() - this.entityData.get(HEAD_OFFSET).y();
+    }
+
+    private @Nullable AABB headLoadBounds() {
+        int id = this.entityData.get(HEAD_FOLLOWER);
+        Entity contact = id == 0 ? this : this.level().getEntity(id);
+        if (contact == null || (contact != this && !EntityBondManager.areInSameComponent(this, contact))) {
+            return null;
+        }
+        return contact.getBoundingBox();
+    }
+
+    private boolean belowHeadLoad(double headY) {
+        return this.belowHeadLoad(headY, this.headLoadBounds());
+    }
+
+    private boolean belowHeadLoad(double headY, @Nullable AABB bounds) {
+        return bounds == null || headY < bounds.minY - PlasticEntityPhysics.FACE_EPSILON
+            && this.headContactY() - headY > PlasticEntityPhysics.HEAD_CARRY_GAP + PlasticEntityPhysics.FACE_EPSILON;
+    }
+
+    private static boolean overlapsHorizontally(AABB player, AABB load) {
+        return player.minX < load.maxX && player.maxX > load.minX && player.minZ < load.maxZ && player.maxZ > load.minZ;
+    }
+
+    /** 起身会直接改变碰撞箱高度，必须先抬起头顶制品，顶到天花板时保留原姿态。 */
+    public static Pose liftForPose(Player player, Pose pose) {
+        double height = player.getDimensions(pose).height();
+        if (height <= player.getBbHeight()) {
+            return pose;
+        }
+        AABB box = player.getBoundingBox();
+        double newTop = player.getY() + height;
+        for (Entity entity : player.level().getEntities(player, box.expandTowards(0, height - player.getBbHeight(), 0))) {
+            if (entity instanceof AbstractPlasticEntity plastic && plastic.carriesOnHead(player, box)) {
+                AbstractPlasticEntity root = plastic.headRoot();
+                double rise = newTop - root.headContactY();
+                if (rise > 0 && !root.moveForPose(player, rise)) {
+                    return player.getPose();
+                }
+            }
+        }
+        return pose;
+    }
+
+    final boolean moveForPose(Player player, double dy) {
+        if (Math.abs(dy) < PlasticEntityPhysics.FACE_EPSILON) {
+            return true;
+        }
+        Vec3 movement = new Vec3(0, dy, 0);
+        var plan = PlasticPushChain.create(this, player, movement);
+        if (plan == null) {
+            return false;
+        }
+        plan.move(this, player);
+        Vec3 actual = EntityBondManager.hasBonds(this)
+            ? this.moveBondedComponentWithCarrier(player, movement)
+            : this.moveWithCarrierDisplacement(player, movement);
+        this.supportObservation = null;
+        return Math.abs(actual.y - dy) < PlasticEntityPhysics.FACE_EPSILON;
+    }
+
+    final boolean carriesOnHead(Entity carrier, AABB box) {
+        if (!(carrier instanceof Player)) {
+            return false;
+        }
+        if (this.isNoGravity()) {
+            AbstractPlasticEntity root = this.headRoot();
+            return root != this && !root.isNoGravity() && root.entityData.get(HEAD_FOLLOWER) == this.getId()
+                && root.carriesOnHead(carrier, box);
+        }
+        if (this.clientHeadReleased || this.entityData.get(HEAD_CARRIER) != carrier.getId()
+            || !carrier.isAlive() || carrier.isSpectator()) {
+            return false;
+        }
+        Vector3fc offset = this.entityData.get(HEAD_OFFSET);
+        return Math.abs(this.getX() - (box.minX + box.maxX) * 0.5 - offset.x()) < PlasticEntityPhysics.FACE_EPSILON
+            && Math.abs(this.getZ() - (box.minZ + box.maxZ) * 0.5 - offset.z()) < PlasticEntityPhysics.FACE_EPSILON
+            && !this.belowHeadLoad(box.maxY)
+            && box.maxY + offset.y() <= this.getY() + PlasticEntityPhysics.FACE_EPSILON;
+    }
+
+    private void releaseHeadCarryIfSeparated(@Nullable Direction gravity) {
+        int id = this.entityData.get(HEAD_CARRIER);
+        if (id == 0) {
+            return;
+        }
+        Entity player = this.level().getEntity(id);
+        if (gravity == Direction.DOWN && player != null && this.carriesOnHead(player, player.getBoundingBox())) {
+            return;
+        }
+        this.clearHeadCarry();
+    }
+
+    private void clearHeadCarry() {
+        int id = this.entityData.get(HEAD_CARRIER);
+        if (id == 0 || this.level().isClientSide()) {
+            return;
+        }
+        if (this.level().getEntity(id) instanceof Player player) {
+            CauldronCover.detach(player, this.getId());
+        }
+        this.entityData.set(HEAD_CARRIER, 0);
+        this.entityData.set(HEAD_FOLLOWER, 0);
+        this.headTravel = Vec3.ZERO;
+        this.clearHeadMovement = null;
+    }
+
+    private void startClientHeadCarry(Player player) {
+        Vector3fc offset = this.entityData.get(HEAD_OFFSET);
+        double height = player.getBoundingBox().maxY - player.getY() + offset.y();
+        double y = player.getY() + height;
+        // 确认可能晚到数刻，只重放本地玩家最后一步下降，不能把多刻缓降的累计落差当成一次俯冲。
+        if (player.isLocalPlayer() && this.clientServerPositionInitialized && player.yo > player.getY() && this.clientServerY > y) {
+            double startY = Math.min(player.yo + height, this.clientServerY);
+            AABB bounds = this.headLoadBounds();
+            AABB box = player.getBoundingBox().move(
+                this.getX() - this.clientServerX, this.getY() - startY, this.getZ() - this.clientServerZ
+            );
+            if (bounds != null && this.belowHeadLoad(box.maxY, bounds)) {
+                this.clientHeadReleased = !overlapsHorizontally(box, bounds);
+                return;
+            }
+            y = this.clientFallTo(startY, y);
+        }
+        this.yOld = player.yOld + height;
+        this.yo = player.yo + height;
+        this.alignClientHeadLoad(player, offset, y);
+    }
+
+    // 普通位置包会滞后数刻，托举期间按承载者和首次接触偏移绘制，下降独立积分。
+    final void tickClientHeadCarry() {
+        int id = this.entityData.get(HEAD_CARRIER);
+        if (id == 0 || this.clientHeadReleased || this.isNoGravity()
+            || !(this.level().getEntity(id) instanceof Player player) || !player.isAlive() || player.isSpectator()) {
+            this.clientHeadFallSpeed = 0;
+            this.tickClientSnapshot();
+            return;
+        }
+        Vector3fc offset = this.entityData.get(HEAD_OFFSET);
+        AABB playerBox = player.getBoundingBox();
+        double contactY = playerBox.maxY + offset.y();
+        boolean covered = player.hasPose(Pose.SWIMMING) && CauldronCover.hidesPlayer(player, this.getId());
+        AABB bounds = this.headLoadBounds();
+        if (!covered && this.belowHeadLoad(playerBox.maxY, bounds)) {
+            // 远端玩家插值不经过移动碰撞。仅在本刻从制品下方飞出时锁定脱离，避免误判初次同步的落差。
+            if (bounds != null && !overlapsHorizontally(playerBox, bounds)) {
+                AABB previous = playerBox.move(player.xo - player.getX(), 0, player.zo - player.getZ());
+                this.clientHeadReleased = overlapsHorizontally(previous, bounds);
+            }
+            this.clientHeadFallSpeed = 0;
+            this.tickClientSnapshot();
+            return;
+        }
+        // 本地先趴下、服务端稍后确认隐身。等待期间锅沿也不能穿进脚下的地面。
+        double floorY = this.getY() + (player.getY() - this.getBoundingBox().minY);
+        if (covered) {
+            this.clientHeadFallSpeed = 0;
+            this.alignClientHeadLoad(player, offset, floorY);
+            return;
+        }
+        double supportY = player.onGround() ? Math.max(floorY, contactY) : contactY;
+        this.alignClientHeadLoad(player, offset, this.clientFallTo(this.getY(), supportY));
+    }
+
+    private double clientFallTo(double startY, double supportY) {
+        double y = Math.max(supportY, startY + this.clientHeadFallSpeed - this.getGravity());
+        this.clientHeadFallSpeed = y > supportY ? (y - startY) * AIR_DRAG : 0;
+        return y;
+    }
+
+    private void alignClientHeadLoad(Player player, Vector3fc offset, double y) {
+        // 实体渲染读 xOld，透明外壳和选取读 xo。两条路径都使用玩家本刻的起点，竖直方向保留制品自己的落差。
+        this.xOld = player.xOld + offset.x();
+        this.zOld = player.zOld + offset.z();
+        this.xo = player.xo + offset.x();
+        this.zo = player.zo + offset.z();
+        this.setPos(player.getX() + offset.x(), y, player.getZ() + offset.z());
+        EntityBondManager.alignClientHeadLoad(this);
+        this.clientCarrierPrediction.clear();
+        this.clientPendingServerMovement = Vec3.ZERO;
+        this.clientSnapshotPending = false;
+        this.clientSnapshotSteps = 0;
+        this.clientSnapshotHardCorrection = false;
     }
 
     private void refreshClientSupportObservation() {
@@ -1179,7 +1543,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         }
 
         Vec3 velocity = this.getDeltaMovement();
-        Vec3 normal = Vec3.atLowerCornerOf(gravityDirection.getNormal());
+        Vec3 normal = Vec3.atLowerCornerOf(gravityDirection.getUnitVec3i());
         double normalVelocity = velocity.dot(normal);
         Vec3 tangential = velocity.subtract(normal.scale(normalVelocity)).scale(retention);
         if (tangential.lengthSqr() < 1.0E-5D) tangential = Vec3.ZERO;
@@ -1211,7 +1575,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         Vec3 requestedMovement,
         Vec3 actualMovement,
         boolean hasEntitySupport,
-        boolean hadBlockSupportBeforeMove
+        boolean hadBlockContactBeforeMove
     ) {
         if (gravityDirection == null) {
             this.directionalFallDistance = 0.0F;
@@ -1219,26 +1583,24 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             return;
         }
 
-        Vec3 normal = Vec3.atLowerCornerOf(gravityDirection.getNormal());
+        Vec3 normal = Vec3.atLowerCornerOf(gravityDirection.getUnitVec3i());
         double fallStep = actualMovement.dot(normal);
         if (fallStep > 0.0D) {
             this.directionalFallDistance += (float) fallStep;
-            if (!hadBlockSupportBeforeMove) {
+            if (!hadBlockContactBeforeMove) {
                 this.impactTrackingArmed = true;
             }
         }
 
         int directionMask = PlasticEntityPhysics.directionMask(gravityDirection);
-        boolean blockContact = this.cachedHasBlockSupport(gravityDirection);
-        // 支撑探针有厚度，落体可能先落进探针深度、下一刻才真正被裁剪。若只认裁剪，接触那一刻会抢先
-        // 占掉落地边沿，随后真正停下的一刻反被当成本来就站在地面上，整次落地一个事件都发不出来。
-        boolean gainedBlockContact = blockContact && !hadBlockSupportBeforeMove;
+        // 宽支撑探针只用于移动稳定性；落砧必须等到实际接触，不能吞掉短于探针深度的下落。
+        boolean blockContact = PlasticEntityPhysics.hasImmediateBlockContact(this, gravityDirection);
+        boolean gainedBlockContact = blockContact && !hadBlockContactBeforeMove;
         boolean newImpact = blockContact
             && (this.blockContactMask & directionMask) == 0
             && this.impactTrackingArmed
             && (gainedBlockContact
-                || PlasticEntityPhysics.collidedAlongGravity(requestedMovement, actualMovement, gravityDirection))
-            && this.directionalFallDistance > PlasticEntityPhysics.FACE_EPSILON;
+                || PlasticEntityPhysics.collidedAlongGravity(requestedMovement, actualMovement, gravityDirection));
         if (newImpact) {
             this.playImpactSound(gravityDirection, requestedMovement.length());
             this.postLandingEvent(gravityDirection);
@@ -1272,7 +1634,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             return;
         }
 
-        Vec3 normal = Vec3.atLowerCornerOf(gravityDirection.getNormal());
+        Vec3 normal = Vec3.atLowerCornerOf(gravityDirection.getUnitVec3i());
         double fallStep = actualMovement.dot(normal);
         float impactDistance = this.directionalFallDistance + (float) Math.max(0.0D, fallStep);
         if (impactDistance <= PlasticEntityPhysics.FACE_EPSILON
@@ -1292,7 +1654,8 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         }
     }
 
-    private void tickPistonMovement(Vec3 targetPosition) {
+    private void tickPistonMovement(PlasticPistonOccupancy.MotionTarget target) {
+        Vec3 targetPosition = target.position();
         Vec3 start = this.position();
         AABB startBox = this.getBoundingBox();
         Vec3 movement = targetPosition.subtract(start);
@@ -1304,14 +1667,14 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         if (movement.lengthSqr() > PlasticEntityPhysics.FACE_EPSILON * PlasticEntityPhysics.FACE_EPSILON) {
             this.displaceEntitiesFromPistonOccupancy(startBox, movement);
         }
-        this.setDeltaMovement(Vec3.ZERO);
+        this.setDeltaMovement(target.velocity());
         this.supportObservation = null;
         this.supportDirection = null;
         this.blockContactMask = 0;
         this.previousImpactContactMask = 0;
         this.impactContactMask = 0;
-        this.hasImpulse = true;
-        this.hurtMarked = true;
+        this.needsSync = true;
+        this.syncVelocity = true;
         this.firstTick = false;
         if (this.time < Integer.MAX_VALUE) this.time++;
     }
@@ -1332,7 +1695,9 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     private boolean canDisplaceFromPistonOccupancy(Entity entity) {
         if (!entity.isAlive() || entity.isSpectator() || entity.isPassenger()) return false;
-        if (entity.getPistonPushReaction() == PushReaction.IGNORE) return false;
+        if (entity.getPistonPushReaction() == PushReaction.IGNORE_ENTITY) {
+            return false;
+        }
         if (entity instanceof AbstractPlasticEntity plastic && PlasticPistonOccupancy.isMoving(plastic)) {
             return false;
         }
@@ -1347,63 +1712,68 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         for (Direction direction : Direction.values()) {
             if ((newContacts & PlasticEntityPhysics.directionMask(direction)) == 0) continue;
             this.playImpactSound(direction, Math.abs(requested.get(direction.getAxis())));
+            if (direction == this.getOrientation().attachmentFace().getOpposite() && !PlasticCauldrons.isCauldron(this)) {
+                for (PlasticCauldron pot : HardenedResinCauldronSupport.findImpactTargets(this, direction)) {
+                    if (!EntityBondManager.areInSameComponent(this, pot.plasticraft$cauldronEntity())) {
+                        pot.processAnvilImpact(this, direction);
+                    }
+                }
+            }
             if (this.cachedHasBlockSupport(direction)) {
-                this.onBondedBlockImpact(direction);
                 continue;
             }
             Entity contact = this.cachedFindSupport(direction);
-            if (contact != null) {
+            if (contact != null && !PlasticCauldrons.isCauldron(contact)) {
                 this.onEntityImpact(contact, direction, (float) Math.abs(requested.get(direction.getAxis())));
             }
         }
     }
 
     /** 真实凹形碰撞允许砧底进入锅口，因此配方碰撞单独按两个功能平面的穿越判断。 */
-    private void handleSweptCauldronImpact(Vec3 startPosition) {
-        if (this.level().isClientSide || startPosition.equals(this.position())) return;
-        Vec3 movement = this.position().subtract(startPosition);
-        AABB sweptBounds = this.getBoundingBox()
-            .move(-movement.x, -movement.y, -movement.z)
+    private void handleSweptCauldronImpact(Vec3 startPosition, Vec3 movement) {
+        PlasticCauldron self = PlasticCauldrons.of(this);
+        Direction opening = this.getOrientation().attachmentFace();
+        Direction face = self == null ? opening.getOpposite() : opening;
+        if (movement.get(face.getAxis()) * face.getAxisDirection().getStep() <= PlasticEntityPhysics.FACE_EPSILON) {
+            return;
+        }
+        Vec3 endPosition = startPosition.add(movement);
+        AABB sweptBounds = this.plasticraft$getCollisionBox().bounds()
+            .move(startPosition.subtract(this.position()))
             .expandTowards(movement)
             .inflate(PlasticEntityPhysics.FACE_EPSILON);
-        PlasticCauldron self = PlasticCauldrons.of(this);
         if (self != null) {
             for (AbstractPlasticEntity anvil : this.level().getEntitiesOfClass(
                 AbstractPlasticEntity.class,
                 sweptBounds,
-                candidate -> candidate != this && candidate.isAlive()
+                candidate -> candidate != this && candidate.isAlive() && !EntityBondManager.areInSameComponent(this, candidate)
             )) {
                 self.processSweptAnvilImpact(
                     anvil,
                     anvil.position(),
                     anvil.position(),
                     startPosition,
-                    this.position()
+                    endPosition
                 );
             }
             return;
         }
-        for (PlasticCauldron pot : PlasticCauldrons.findIn(this.level(), sweptBounds)) {
+        for (PlasticCauldron pot : HardenedResinCauldronSupport.findCauldrons(this.level(), sweptBounds)) {
+            if (EntityBondManager.areInSameComponent(this, pot.plasticraft$cauldronEntity())) {
+                continue;
+            }
             pot.processSweptAnvilImpact(
                 this,
                 startPosition,
-                this.position(),
+                endPosition,
                 pot.position(),
                 pot.position()
             );
         }
     }
 
-    private void onBondedBlockImpact(Direction impactDirection) {
-        BlockPos contactPos = PlasticEntityPhysics.landingPosition(this, impactDirection);
-        if (this.level().getBlockEntity(contactPos) instanceof BondedEntityBlockEntity bonded
-            && bonded.isInitialized()) {
-            bonded.processAnvilImpact(this, impactDirection);
-        }
-    }
-
     protected void playImpactSound(Direction direction, double speed) {
-        if (this.level().isClientSide || this.isSilent()) return;
+        if (this.level().isClientSide() || this.isSilent()) return;
         if (this.impactSoundTick != this.tickCount) {
             this.impactSoundTick = this.tickCount;
             this.impactSoundMask = 0;
@@ -1413,18 +1783,13 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         this.impactSoundMask |= directionMask;
         float volume = (float) Math.min(0.9D, 0.48D + speed * 0.12D);
         float pitch = 0.96F + this.random.nextFloat() * 0.12F;
-        this.level().playSound(
-            null,
-            this.blockPosition(),
-            this.impactSound(),
-            SoundSource.BLOCKS,
-            volume,
-            pitch
-        );
+        this.impactSound().ifPresent(sound ->
+            this.level().playSound(null, this.blockPosition(), sound, SoundSource.BLOCKS,
+                volume, pitch));
     }
 
-    protected SoundEvent impactSound() {
-        return SoundEvents.BONE_BLOCK_PLACE;
+    protected Optional<Holder<SoundEvent>> impactSound() {
+        return SoundEvents.BONE_BLOCK.placeSound();
     }
 
     /**
@@ -1459,8 +1824,11 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     }
 
     private void postLandingEvent(Direction gravityDirection) {
-        if (this.level().isClientSide || !this.triggersAnvilCraftLandingEvents(gravityDirection)) return;
+        if (this.level().isClientSide() || !this.triggersAnvilCraftLandingEvents(gravityDirection)) return;
         List<BlockPos> landingPositions = PlasticEntityPhysics.landingPositions(this, gravityDirection);
+        if (landingPositions.isEmpty()) {
+            return;
+        }
         BlockPos centerPos = landingPositions.getFirst();
         float fallDistance = this.directionalFallDistance;
         this.handleLandingOnce(centerPos, fallDistance);
@@ -1469,8 +1837,8 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             // 逐格配方可能直接销毁制品，剩余格不能再拿已移除的实体当落砧来源。
             if (this.isRemoved()) break;
             AnvilEvent.OnLand event = new AnvilEvent.OnLand(
-                this.level(),
-                landingPos,
+                (ServerLevel) this.level(),
+                this.level().getBlockState(landingPos).is(BlockTags.CAULDRONS) ? landingPos.above() : landingPos,
                 this,
                 fallDistance
             );
@@ -1485,7 +1853,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     }
 
     @Override
-    public float anvilcraft$getFallDistance() {
+    public double anvilcraft$getFallDistance() {
         return this.directionalFallDistance;
     }
 
@@ -1501,61 +1869,110 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     @Override
     public void plasticraft$moveWithCarrier(Entity carrier, Vec3 actualMovement) {
-        if (actualMovement.lengthSqr() <= PlasticEntityPhysics.FACE_EPSILON * PlasticEntityPhysics.FACE_EPSILON
-            || !PlasticEntityPhysics.isWithinCarryDistance(actualMovement)) return;
+        Vec3 checked = this.clearHeadMovement;
+        this.clearHeadMovement = null;
+        if (actualMovement.lengthSqr() <= PlasticEntityPhysics.FACE_EPSILON * PlasticEntityPhysics.FACE_EPSILON) {
+            return;
+        }
 
         AABB previousCarrierBox = carrier.getBoundingBox().move(actualMovement.scale(-1.0D));
         CarrierTransfer transfer = this.carrierTransfer(carrier, previousCarrierBox, actualMovement);
-        if (transfer == null) return;
+        if (transfer == null) {
+            return;
+        }
+        AbstractPlasticEntity root = this.headRoot();
+        boolean head = transfer.isCarried() && this.carriesOnHead(carrier, previousCarrierBox);
+        if (head && root.belowHeadLoad(carrier.getBoundingBox().maxY)) {
+            if (this.level().isClientSide()) {
+                // 潜降脱离后立即回升时，旧同步数据不能把已飞离的制品拉回来。
+                root.clientHeadReleased = true;
+            } else {
+                // 脱离只继承上一段实际水平行程，俯冲时的新方向不会继续牵引制品。
+                if (root.headTravelTime >= this.level().getGameTime() - 1) {
+                    root.setDeltaMovement(root.getDeltaMovement().add(root.headTravel.x, 0, root.headTravel.z));
+                }
+                root.clearHeadCarry();
+            }
+            return;
+        }
         Vec3 transferredMovement = transfer.targetMovement();
         if (!transfer.isCarried()) {
             transferredMovement = PlasticWallSnapping.extendToNearbyBlock(this, transferredMovement);
         }
 
-        PlasticPushChain.ClippedPlan clipped = PlasticPushChain.clip(this, carrier, transferredMovement);
-        transferredMovement = clipped.movement();
-        if (transferredMovement.lengthSqr()
-            <= PlasticEntityPhysics.FACE_EPSILON * PlasticEntityPhysics.FACE_EPSILON) return;
-        clipped.plan().move(this, carrier);
+        if (transferredMovement.lengthSqr() <= PlasticEntityPhysics.FACE_EPSILON * PlasticEntityPhysics.FACE_EPSILON) {
+            return;
+        }
+        // 仅复用本次预检放行的独立位移，实际 move 仍会处理沿途的方块和实体碰撞。
+        if (checked == null || !head
+            || checked.distanceToSqr(transferredMovement) > PlasticEntityPhysics.FACE_EPSILON * PlasticEntityPhysics.FACE_EPSILON) {
+            PlasticPushChain.ClippedPlan clipped = PlasticPushChain.clip(this, carrier, transferredMovement);
+            transferredMovement = clipped.movement();
+            if (head && Math.abs(transferredMovement.x - actualMovement.x) + Math.abs(transferredMovement.z - actualMovement.z)
+                > PlasticEntityPhysics.FACE_EPSILON) {
+                // 平底制品被墙挡住，玩家仍能走开。客户端也需立刻停止跟随。
+                root.clientHeadReleased = this.level().isClientSide();
+                root.clearHeadCarry();
+                head = false;
+            }
+            if (transferredMovement.lengthSqr() <= PlasticEntityPhysics.FACE_EPSILON * PlasticEntityPhysics.FACE_EPSILON) {
+                return;
+            }
+            clipped.plan().move(this, carrier);
+        }
 
-        if (EntityBondManager.hasBonds(this)) {
-            Vec3 moved = this.moveBondedComponentWithCarrier(carrier, transferredMovement);
-            if (transfer.isCarried()) {
-                this.supportObservation = PlasticEntityPhysics.SupportObservation.capture(carrier);
-                this.supportDirection = transfer.supportDirection();
-            } else {
-                Entity leader = EntityBondManager.resolveLeader(this.level(), this);
-                if (leader instanceof AbstractPlasticEntity plasticLeader) {
-                    plasticLeader.finishTransferredSidePush(carrier, moved);
+        Vec3 moved = EntityBondManager.hasBonds(this)
+            ? this.moveBondedComponentWithCarrier(carrier, transferredMovement)
+            : this.moveWithCarrierDisplacement(carrier, transferredMovement);
+        if (transfer.isCarried()) {
+            if (head) {
+                root.headTravel = moved;
+                root.headTravelTime = this.level().getGameTime();
+                for (Entity passenger : this.getPassengers()) {
+                    this.positionRider(passenger);
                 }
             }
+            // 同时顶住接缝时，主件下一刻不能再按上次观测重复补偿同一段位移。
+            var observation = PlasticEntityPhysics.SupportObservation.capture(carrier);
+            this.supportObservation = root.supportObservation = observation;
+            this.supportDirection = root.supportDirection = transfer.supportDirection();
             return;
         }
-
-        Vec3 moved = this.moveWithCarrierDisplacement(carrier, transferredMovement);
-        if (transfer.isCarried()) {
-            this.supportObservation = PlasticEntityPhysics.SupportObservation.capture(carrier);
-            this.supportDirection = transfer.supportDirection();
-            return;
+        Entity leader = root == this && EntityBondManager.hasBonds(this) ? EntityBondManager.resolveLeader(this.level(), this) : root;
+        if (leader instanceof AbstractPlasticEntity plasticLeader) {
+            plasticLeader.finishTransferredSidePush(carrier, moved);
         }
-        this.finishTransferredSidePush(carrier, moved);
     }
 
     @Override
     public Vec3 plasticraft$clampCarrierMovement(Entity carrier, Vec3 requestedMovement) {
+        this.clearHeadMovement = null;
         CarrierTransfer transfer = this.carrierTransfer(
             carrier,
             carrier.getBoundingBox(),
             requestedMovement
         );
-        if (this.carrierMoveInProgress || transfer == null) return requestedMovement;
+        if (this.carrierMoveInProgress || transfer == null) {
+            return requestedMovement;
+        }
+        boolean head = this.carriesOnHead(carrier, carrier.getBoundingBox());
+        if (head) {
+            if (this.headRoot().belowHeadLoad(carrier.getBoundingBox().maxY + requestedMovement.y)) {
+                return requestedMovement;
+            }
+            if (this.clearHeadPath(carrier, transfer.targetMovement())) {
+                this.clearHeadMovement = transfer.targetMovement();
+                return requestedMovement;
+            }
+        }
         Vec3 allowedTargetMovement = PlasticPushChain.clip(
             this,
             carrier,
             transfer.targetMovement()
         ).movement();
-        if (transfer.isCarried() && !(carrier instanceof AbstractPlasticEntity)) {
-            // 玩家或生物头顶承载被世界挡住时，只限制朝制品的法向位移，切向仍可走出制品下方。
+        // 头伸进锅沿或椅腿之间时，墙体也限制水平移动。平底承载物被挡住时仍可从下方走出。
+        boolean inside = head && carrier.getBoundingBox().maxY > this.getBoundingBox().minY + PlasticEntityPhysics.FACE_EPSILON;
+        if (transfer.isCarried() && !(carrier instanceof AbstractPlasticEntity) && !inside) {
             return clampLivingHeadCarry(
                 requestedMovement,
                 transfer.targetMovement(),
@@ -1564,6 +1981,17 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             );
         }
         return transfer.clampCarrierMovement(requestedMovement, allowedTargetMovement);
+    }
+
+    // 空中通常只有玩家和头顶制品，直接扫掠凸体即可，碰到障碍再建立整条推挤链。
+    private boolean clearHeadPath(Entity carrier, Vec3 movement) {
+        if (EntityBondManager.hasBonds(this)) {
+            return false;
+        }
+        var box = this.plasticraft$getCollisionBox();
+        return box.hasConvexComponents()
+            && box.collide(this, movement, this.level(), List.of(), other -> other != carrier)
+                .distanceToSqr(movement) <= PlasticEntityPhysics.FACE_EPSILON * PlasticEntityPhysics.FACE_EPSILON;
     }
 
     private static Vec3 clampLivingHeadCarry(
@@ -1608,12 +2036,21 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         this.lastSidePushCarrierId = carrier.getUUID();
         this.lastSidePushCarrierGameTime = this.level().getGameTime();
         this.slidingRailState.reapplyPoweredDrive(this);
-        this.hasImpulse = true;
-        this.hurtMarked = true;
+        this.needsSync = true;
+        this.syncVelocity = true;
     }
 
     private CarrierTransfer carrierTransfer(Entity carrier, AABB carrierBox, Vec3 requestedMovement) {
-        if (!PlasticEntityPhysics.isWithinCarryDistance(requestedMovement)) return null;
+        if (this.carriesOnHead(carrier, carrierBox)) {
+            double gap = this.headRoot().headContactY() - carrierBox.maxY;
+            return CarrierTransfer.carried(
+                requestedMovement.with(Direction.Axis.Y, Math.max(0, requestedMovement.y - Math.max(0, gap))),
+                Direction.DOWN
+            );
+        }
+        if (!PlasticEntityPhysics.isWithinCarryDistance(requestedMovement)) {
+            return null;
+        }
         if (this.carrierStandsOnBondedComponent(carrier, carrierBox)) {
             return null;
         }
@@ -1691,6 +2128,9 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     }
 
     private boolean isCurrentSupport(Entity carrier, AABB carrierBox) {
+        if (this.carriesOnHead(carrier, carrierBox)) {
+            return true;
+        }
         Direction observedDirection = this.supportDirection;
         return this.supportObservation != null
             && observedDirection != null
@@ -1756,13 +2196,13 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         Vec3 actualMovement = this.position().subtract(start);
         PlasticEntityGridSnapping.applyAfterMove(this, movement, actualMovement);
         actualMovement = this.position().subtract(start);
-        if (!this.level().isClientSide
+        if (!this.level().isClientSide()
             && actualMovement.lengthSqr()
                 > PlasticEntityPhysics.FACE_EPSILON * PlasticEntityPhysics.FACE_EPSILON) {
             this.observerContactsDirty = true;
             this.refreshObserverContacts();
         }
-        if (this.level().isClientSide
+        if (this.level().isClientSide()
             && actualMovement.lengthSqr()
                 > PlasticEntityPhysics.FACE_EPSILON * PlasticEntityPhysics.FACE_EPSILON) {
             long gameTime = this.level().getGameTime();
@@ -1771,6 +2211,9 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
                 this.clientCarrierMoveStartX = start.x;
                 this.clientCarrierMoveStartY = start.y;
                 this.clientCarrierMoveStartZ = start.z;
+            }
+            if (this.entityData.get(HEAD_CARRIER) != 0) {
+                return actualMovement;
             }
             boolean predictionWasEmpty = this.clientCarrierPrediction.isEmpty();
             this.clientCarrierPrediction.add(actualMovement);
@@ -1855,12 +2298,6 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         return this.currentPushGravityDirection();
     }
 
-    public final void plasticraft$recordSupportedFallingBlock(BlockPos pos) {
-        Set<BlockPos> positions = new HashSet<>(this.supportedFallingBlocks);
-        positions.add(pos.immutable());
-        this.supportedFallingBlocks = positions;
-    }
-
     public final void plasticraft$applyTransferredPush(Entity pusher, Vec3 movement) {
         if (!EntityBondManager.hasBonds(this)) {
             this.finishTransferredSidePush(pusher, this.moveWithCarrierDisplacement(pusher, movement));
@@ -1873,6 +2310,61 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         }
     }
 
+    @Override
+    public void setLevelCallback(EntityInLevelCallback callback) {
+        if (callback == EntityInLevelCallback.NULL) {
+            super.setLevelCallback(callback);
+            return;
+        }
+        if (this.faceSupport == null) {
+            this.faceSupport = new PlasticFaceSupport.Registration();
+        }
+        // 原版只在原始坐标改变时通知区段索引，同一回调也覆盖传送和活塞移动。
+        super.setLevelCallback(new EntityInLevelCallback() {
+            @Override
+            public void onMove() {
+                callback.onMove();
+                AbstractPlasticEntity.this.updateFaceSupport();
+            }
+
+            @Override
+            public void onRemove(RemovalReason reason) {
+                callback.onRemove(reason);
+            }
+        });
+    }
+
+    @Override
+    public void onAddedToLevel() {
+        super.onAddedToLevel();
+        this.updateFaceSupport();
+    }
+
+    public boolean hasFullPatch(Vec3 center, Direction side) {
+        return this.faceSupport != null && this.faceSupport.hasFullPatch(center, side);
+    }
+
+    public boolean suppliesFace(BlockPos pos, Direction side) {
+        return this.faceSupport != null && this.faceSupport.has(pos, side);
+    }
+
+    private void updateFaceSupport() {
+        if (this.faceSupport != null) {
+            this.faceSupport.update(this);
+        }
+    }
+
+    @Override
+    public void onRemoval(RemovalReason reason) {
+        PlasticFaceSupport.Registration registration = this.faceSupport;
+        this.faceSupport = null;
+        if (registration != null) {
+            boolean notify = reason != RemovalReason.UNLOADED_TO_CHUNK && reason != RemovalReason.UNLOADED_WITH_PLAYER;
+            registration.clear(this.level(), notify);
+        }
+        super.onRemoval(reason);
+    }
+
     /** 侧面接触是否参与共用的连续承载移动。 */
     protected boolean transfersSidePushWithCarrier(Entity carrier) {
         return true;
@@ -1880,7 +2372,16 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     @Override
     public void remove(RemovalReason reason) {
-        if (!this.level().isClientSide) {
+        if (this.level() instanceof ServerLevel level) {
+            if (reason.shouldDestroy() && this.leashData != null) {
+                // 重载后到找到持绳者之前，原版的 dropLeash 还不能释放栓绳。
+                if (this.isAddedToLevel() && this.leashData.delayedLeashInfo != null) {
+                    this.leashData = null;
+                    this.spawnAtLocation(level, Items.LEAD);
+                } else {
+                    this.dropLeash();
+                }
+            }
             // 索引持有实体强引用，注销必须先于移除；同时唤醒周围实体重算失去本实体后的接触关系。
             this.plasticraft$wakeFromRest();
             PlasticRestIndex.wakeInBounds(this.level(), this.getBoundingBox());
@@ -1898,22 +2399,28 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
      */
     @Override
     public void onRemovedFromLevel() {
+        this.clearHeadCarry();
         this.plasticraft$wakeFromRest();
         super.onRemovedFromLevel();
     }
 
     @Override
+    public boolean isAlive() {
+        return super.isAlive() && !AdhesiveBondingService.isBlockified(this);
+    }
+
+    @Override
     public boolean isAttackable() {
-        return true;
+        return this.isAlive();
     }
 
     @Override
     public boolean isPickable() {
-        return !this.isRemoved();
+        return this.isAlive();
     }
 
     @Override
-    public boolean canBeCollidedWith() {
+    public boolean canBeCollidedWith(@Nullable Entity other) {
         return true;
     }
 
@@ -1925,7 +2432,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     @Override
     public boolean canCollideWith(Entity entity) {
         return !EntityBondManager.areInSameComponent(this, entity)
-            && Boat.canVehicleCollide(this, entity);
+            && AbstractBoat.canVehicleCollide(this, entity);
     }
 
     @Override
@@ -1935,9 +2442,9 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     }
 
     @Override
-    protected final AABB makeBoundingBox() {
-        if (!this.plasticGeometryReady) return super.makeBoundingBox();
-        return this.currentGeometry().boundingBoxAt(this.position(), this.getOrientation());
+    protected final AABB makeBoundingBox(Vec3 position) {
+        if (!this.plasticGeometryReady) return super.makeBoundingBox(position);
+        return this.currentGeometry().boundingBoxAt(position, this.getOrientation());
     }
 
     /** 子类返回不可变几何；动态模型数据变化后必须调用 {@link #invalidatePlasticGeometry()}。 */
@@ -1949,6 +2456,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     /** 供后续由同步模型数据派生几何的实体主动刷新碰撞和宽阶段范围。 */
     protected final void invalidatePlasticGeometry() {
+        this.clearHeadCarry();
         // 几何体变化会改写碰撞子盒，已登记的休眠格随之失效；这里统一覆盖锤击旋转、
         // 展示方块替换、托盘内容变化等所有几何来源，无需在各调用点单独挂唤醒钩子。
         this.plasticraft$wakeFromRest();
@@ -1964,6 +2472,9 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         this.supportCacheGameTime = Long.MIN_VALUE;
         if (this.plasticGeometryReady) {
             this.setBoundingBox(this.makeBoundingBox());
+            if (this.faceSupport != null) {
+                this.faceSupport.update(this, true);
+            }
         }
     }
 
@@ -1991,14 +2502,6 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             this.cachedInteractionShape = geometry.interactionShapeAt(position, orientation);
         }
         return this.cachedInteractionShape;
-    }
-
-    /** 返回当前朝向下与平移无关的局部碰撞轮廓，供高亮和 F3+B 复用。 */
-    public final PlasticConvexCollisionOutline.PackedOutline plasticraft$getCollisionOutline() {
-        PlasticEntityGeometry geometry = this.currentGeometry();
-        PlasticEntityOrientation orientation = this.getOrientation();
-        this.currentOrientedGeometry(geometry, orientation);
-        return geometry.packedOutline(orientation);
     }
 
     /** 返回该朝向贴住指定首格时的实体位置。 */
@@ -2050,7 +2553,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     @Override
     public PushReaction getPistonPushReaction() {
-        return PushReaction.NORMAL;
+        return PushReaction.PUSH_PULL;
     }
 
     @Override
@@ -2060,7 +2563,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     /** 返回 Ctrl 中键使用的完整物品状态。 */
     public ItemStack getCompletePickResult() {
-        if (!this.level().isClientSide) return this.getDropStack();
+        if (!this.level().isClientSide()) return this.getDropStack();
         ItemStack synchronizedStack = this.entityData.get(PICK_STACK);
         if (synchronizedStack.isEmpty()) return this.getDropStack();
         ItemStack result = synchronizedStack.copyWithCount(1);
@@ -2076,14 +2579,89 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     }
 
     @Override
+    public @Nullable LeashData getLeashData() {
+        return this.leashData;
+    }
+
+    @Override
+    public void setLeashData(@Nullable LeashData data) {
+        this.leashData = data;
+    }
+
+    @Override
+    public void setDelayedLeashHolderId(int id) {
+        if (id == 0) {
+            this.leashData = null;
+        } else {
+            Leashable.super.setDelayedLeashHolderId(id);
+        }
+    }
+
+    @Override
+    public boolean canBeLeashed() {
+        // 粘合方块也用塑料实体执行交互，其内部副本不能接受栓绳。
+        return this.isAddedToLevel() && (this.leashData == null || this.isLeashed());
+    }
+
+    @Override
+    public Vec3 getLeashOffset(float partialTicks) {
+        // 渲染器还会转到实体朝向，先将世界坐标的形心偏移还原到其局部坐标。
+        return this.getBoundingBox().getCenter().subtract(this.position()).yRot(this.getPreciseBodyRotation(partialTicks) * Mth.DEG_TO_RAD);
+    }
+
+    @Override
+    public boolean checkElasticInteractions(Entity holder, LeashData data) {
+        if (!EntityBondManager.isFollower(this)) {
+            return Leashable.super.checkElasticInteractions(holder, data);
+        }
+        // 从属实体的速度会被胶合约束重置。仍按拴住的成员计算原版拉力，由基准实体带动整组碰撞。
+        Entity leader = EntityBondManager.resolveLeader(this.level(), this);
+        if (leader == null || !leader.isAlive()) {
+            return false;
+        }
+        Vec3 before = this.getDeltaMovement();
+        if (!Leashable.super.checkElasticInteractions(holder, data)) {
+            return false;
+        }
+        leader.addDeltaMovement(this.getDeltaMovement().subtract(before));
+        this.setDeltaMovement(before);
+        return true;
+    }
+
+    private InteractionResult interactLeash(Player player, InteractionHand hand, Vec3 location) {
+        ItemStack held = player.getItemInHand(hand);
+        if (!this.isAddedToLevel() || this.leashData == null && !held.is(Items.LEAD)
+            && !player.isSecondaryUseActive() && !held.canPerformAction(ItemAbilities.SHEARS_HARVEST)) {
+            return InteractionResult.PASS;
+        }
+        int count = held.getCount();
+        InteractionResult result = super.interact(player, hand, location);
+        if (player.hasInfiniteMaterials() && held.getCount() < count) {
+            held.setCount(count);
+        }
+        return result;
+    }
+
+    @Override
+    public final InteractionResult interact(Player player, InteractionHand hand, Vec3 location) {
+        return this.interactAt(player, location, hand);
+    }
+
     public final InteractionResult interact(Player player, InteractionHand hand) {
+        if (!this.isAlive()) {
+            return InteractionResult.FAIL;
+        }
+        InteractionResult leash = this.interactLeash(player, hand, Vec3.ZERO);
+        if (leash.consumesAction()) {
+            return leash;
+        }
         ItemStack stack = player.getItemInHand(hand);
         if (player.isShiftKeyDown()) {
             if (stack.getItem() instanceof AnvilHammerItem) {
                 return this.pickUpWithAnvilHammer(player);
             }
             if (this.anvilcraft$acceptMagnetization(player, stack)) {
-                return InteractionResult.sidedSuccess(this.level().isClientSide);
+                return InteractionResult.SUCCESS;
             }
             return InteractionResult.PASS;
         }
@@ -2097,20 +2675,15 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         }
 
         if (this.getDropStack().isEmpty()) return InteractionResult.FAIL;
-        if (this.level().isClientSide) return InteractionResult.SUCCESS;
+        if (this.level().isClientSide()) return InteractionResult.SUCCESS;
 
         this.prepareAnvilHammerPickup(player);
         ItemStack drop = this.getDropStack();
         if (drop.isEmpty()) return InteractionResult.FAIL;
-        player.getInventory().placeItemBackInInventory(drop);
-        this.level().playSound(
-            null,
-            occupiedPos,
-            this.getDisplayState().getSoundType().getBreakSound(),
-            SoundSource.BLOCKS,
-            0.8F,
-            1.0F
-        );
+        player.getInventory().placeItemBackInInventory(drop, Prediction.SERVER_ONLY);
+        this.getDisplayState().getSounds(this.level()).breakSound().ifPresent(sound ->
+            this.level().playSound(null, occupiedPos, sound, SoundSource.BLOCKS,
+                0.8F, 1f));
         this.gameEvent(GameEvent.ENTITY_INTERACT, player);
         this.discard();
         return InteractionResult.CONSUME;
@@ -2122,18 +2695,16 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
 
     @Override
     public final boolean anvilcraft$acceptMagnetization(Player player, ItemStack stack) {
-        if (!this.supportsCreativeMagnetization()
-            || !player.isCreative()
-            || !player.isShiftKeyDown()
-            || !isMagnetizationTool(stack)) {
+        if (!player.isShiftKeyDown() || player.isSpectator() || !isMagnetizationTool(stack)) {
             return false;
         }
-        if (!this.level().isClientSide) {
+        if (!this.level().isClientSide()) {
+            this.plasticraft$wakeFromRest();
             boolean magnetized = !this.isMagnetized();
             this.setMagnetized(magnetized);
-            this.hasImpulse = true;
-            this.hurtMarked = true;
-            player.getCooldowns().addCooldown(stack.getItem(), 5);
+            this.needsSync = true;
+            this.syncVelocity = true;
+            player.getCooldowns().addCooldown(stack, 5);
             this.level().playSound(
                 null,
                 this.blockPosition(),
@@ -2144,10 +2715,6 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             );
             this.gameEvent(GameEvent.ENTITY_INTERACT, player);
         }
-        return true;
-    }
-
-    protected boolean supportsCreativeMagnetization() {
         return true;
     }
 
@@ -2255,17 +2822,29 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             int maxX = Mth.floor(probe.maxX);
             int maxY = Mth.floor(probe.maxY);
             int maxZ = Mth.floor(probe.maxZ);
-            for (int x = minX; x <= maxX; x++) {
-                for (int y = minY; y <= maxY; y++) {
-                    for (int z = minZ; z <= maxZ; z++) {
+            // 栅栏、墙等邻格方块的碰撞体可以伸进目标格。
+            for (int x = minX - 1; x <= maxX + 1; x++) {
+                for (int y = minY - 1; y <= maxY + 1; y++) {
+                    for (int z = minZ - 1; z <= maxZ + 1; z++) {
                         cursor.set(x, y, z);
-                        if (ignoredBlocks.contains(cursor)) continue;
-                        if (!this.level().hasChunkAt(cursor)) return false;
+                        if (ignoredBlocks.contains(cursor)) {
+                            continue;
+                        }
+                        boolean adjacent = x < minX || x > maxX || y < minY || y > maxY || z < minZ || z > maxZ;
+                        if (!this.level().hasChunkAt(cursor)) {
+                            if (!adjacent) {
+                                return false;
+                            }
+                            continue;
+                        }
                         long key = cursor.asLong();
                         List<AABB> collision = blockCollisions.get(key);
                         if (collision == null) {
-                            collision = this.level().getBlockState(cursor)
-                                .getCollisionShape(this.level(), cursor, context)
+                            BlockState state = this.level().getBlockState(cursor);
+                            if (adjacent && !state.hasLargeCollisionShape() && !state.is(Blocks.MOVING_PISTON)) {
+                                continue;
+                            }
+                            collision = state.getCollisionShape(this.level(), cursor, context)
                                 .move(x, y, z)
                                 .toAabbs();
                             blockCollisions.put(key, collision);
@@ -2342,8 +2921,8 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         if (!EntityBondManager.hasBonds(this) || !this.startHammerDeflection(changed)) {
             this.setOrientation(changed);
         }
-        this.hasImpulse = true;
-        this.hurtMarked = true;
+        this.needsSync = true;
+        this.syncVelocity = true;
         this.level().playSound(
             null,
             this.blockPosition(),
@@ -2359,40 +2938,78 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     private static boolean isMagnetizationTool(ItemStack stack) {
         return stack.getItem() instanceof MagnetItem
             || stack.getItem() instanceof MultitoolItem
-                && MultitoolItem.getMode(stack) == MultitoolItem.MAGNET_MODE;
+                && MultitoolItem.getMode(stack) == MultitoolMode.MAGNET;
     }
 
     protected InteractionResult interactNormally(Player player, InteractionHand hand) {
         return InteractionResult.PASS;
     }
 
-    @Override
-    public InteractionResult interactAt(Player player, Vec3 location, InteractionHand hand) {
+    public final InteractionResult interactAt(Player player, Vec3 location, InteractionHand hand) {
+        if (!this.isAlive()) {
+            return InteractionResult.FAIL;
+        }
+        // 大型锅和支架在精确命中时就会处理物品，牵引交互必须先于这些部件。
+        InteractionResult leash = this.interactLeash(player, hand, location);
+        if (leash.consumesAction()) {
+            return leash;
+        }
+        InteractionResult aimed = this.interactAtHit(player, location, hand);
+        if (aimed != InteractionResult.PASS) {
+            return aimed;
+        }
+        InteractionResult action = this.interactBeforeSurfaceUse(player, hand);
+        if (action != InteractionResult.PASS) {
+            return action;
+        }
+        if (!this.allowsSurfaceUse(player, hand, location)) {
+            return player.getItemInHand(hand).isEmpty() ? InteractionResult.PASS : InteractionResult.CONSUME.withoutItem();
+        }
+        return PlasticSurfaceUse.use(this, player, hand, location);
+    }
+
+    /** 粘合方块与活动实体共用命中部位的操作，随后由各自的载体处理菜单和物品放置。 */
+    public InteractionResult interactAtHit(Player player, Vec3 location, InteractionHand hand) {
         this.plasticraft$wakeFromRest();
-        ItemStack stack = player.getItemInHand(hand);
-        if (!player.isShiftKeyDown() && stack.getItem() instanceof AnvilHammerItem) {
+        if (!player.isShiftKeyDown() && player.getItemInHand(hand).getItem() instanceof AnvilHammerItem) {
             return this.plasticraft$useAnvilHammer(player, hand, this.nearestInteractionFace(location));
         }
-        if (!player.isShiftKeyDown()) return InteractionResult.PASS;
-
-        if (this.anvilcraft$acceptMagnetization(player, stack)) {
-            return InteractionResult.sidedSuccess(this.level().isClientSide);
-        }
-        if (stack.isEmpty()) return InteractionResult.PASS;
-        Vec3 absoluteHit = this.position().add(location);
-        Direction face = this.nearestInteractionFace(location);
-        Vec3 faceLocation = AdhesiveFaces.faceLocation(this, absoluteHit, face);
-        BlockPos targetPos = outsideFaceBlockPos(faceLocation, face);
-        if (!this.level().getBlockState(targetPos).canBeReplaced()) return InteractionResult.FAIL;
-        BlockHitResult hit = new BlockHitResult(faceLocation, face, targetPos, false);
-        if (stack.getItem() instanceof EntityFacePlaceableItem entityItem) {
-            if (this.level().isClientSide) return InteractionResult.SUCCESS;
-            return entityItem.plasticraft$placeOnEntityFace(this.level(), player, hand, stack, hit);
-        }
-        if (stack.getItem() instanceof BlockItem || stack.getItem() instanceof PipeBlockItem) {
-            return stack.useOn(new UseOnContext(this.level(), player, hand, stack, hit));
-        }
         return InteractionResult.PASS;
+    }
+
+    protected InteractionResult interactBeforeSurfaceUse(Player player, InteractionHand hand) {
+        return this.interact(player, hand);
+    }
+
+    public boolean allowsSurfaceUse(Player player, InteractionHand hand, Vec3 location) {
+        ItemStack stack = player.getItemInHand(hand);
+        return !stack.isEmpty() && !(stack.getItem() instanceof AnvilHammerItem);
+    }
+
+    /** 实体表面的放置命中使用实际几何外侧单元，供交互与放置预览共用。 */
+    public final BlockHitResult placementHit(Vec3 relativeLocation) {
+        Vec3 absoluteHit = this.position().add(relativeLocation);
+        Direction face = this.nearestInteractionFace(relativeLocation);
+        Direction precise = null;
+        // 斜面上的实际命中点可能与外包围盒表面相隔数格，物品应从玩家点中的位置使用。
+        for (PlasticConvexShape component : this.plasticraft$getCollisionBox().convexComponents()) {
+            if (component.isAxisAlignedBox() || !component.contains(absoluteHit, PlasticEntityPhysics.FACE_EPSILON)) {
+                continue;
+            }
+            for (PlasticConvexShape.Face surface : component.faces()) {
+                if (Math.abs(surface.signedDistance(absoluteHit)) <= PlasticEntityPhysics.FACE_EPSILON) {
+                    precise = Direction.getApproximateNearest(surface.normal());
+                    if (precise == face) {
+                        return new BlockHitResult(absoluteHit, face, this.outsideFaceBlockPos(absoluteHit, face), false);
+                    }
+                }
+            }
+        }
+        if (precise != null) {
+            return new BlockHitResult(absoluteHit, precise, this.outsideFaceBlockPos(absoluteHit, precise), false);
+        }
+        Vec3 faceLocation = AdhesiveFaces.faceLocation(this, absoluteHit, face);
+        return new BlockHitResult(faceLocation, face, this.outsideFaceBlockPos(faceLocation, face), false);
     }
 
     public final Direction nearestInteractionFace(Vec3 relativeLocation) {
@@ -2400,7 +3017,13 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         return AdhesiveFaces.hitFace(this, absolute);
     }
 
-    private static BlockPos outsideFaceBlockPos(Vec3 faceLocation, Direction face) {
+    private BlockPos outsideFaceBlockPos(Vec3 faceLocation, Direction face) {
+        if (this.faceSupport != null) {
+            BlockPos outside = this.faceSupport.outside(faceLocation, face);
+            if (outside != null) {
+                return outside;
+            }
+        }
         int x = Mth.floor(faceLocation.x);
         int y = Mth.floor(faceLocation.y);
         int z = Mth.floor(faceLocation.z);
@@ -2415,20 +3038,59 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     }
 
     @Override
-    public boolean hurt(DamageSource source, float amount) {
-        if (this.isInvulnerableTo(source)) {
+    public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
+        if (!this.isAlive() || this.isInvulnerableToBase(source)) {
             return false;
         }
-        if (!this.level().isClientSide) {
-            this.playBlockBreakEffect();
-            if (!isCreativePlayerDamage(source)
-                && this.level().getGameRules().getBoolean(GameRules.RULE_DOENTITYDROPS)) {
-                this.spawnDropAtGeometry(this.getDropStack());
-            }
-            this.discard();
-        } else {
-            this.markHurt();
+        boolean creative = isCreativePlayerDamage(source);
+        long gameTime = level.getGameTime();
+        if (!creative
+            && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
+            && !source.is(DamageTypeTags.IS_EXPLOSION)
+            && gameTime - this.lastHit > HIT_BREAK_WINDOW_TICKS) {
+            this.lastHit = gameTime;
+            level.broadcastEntityEvent(this, EntityEvent.ARMORSTAND_WOBBLE);
+            this.gameEvent(GameEvent.ENTITY_DAMAGE, source.getEntity());
+            return true;
         }
+        this.onBeforeDestroy(level, source);
+        this.playBlockBreakEffect();
+        if (!creative && level.getGameRules().get(GameRules.ENTITY_DROPS)) {
+            this.spawnDropAtGeometry(this.getDropStack());
+        }
+        this.discard();
+        return true;
+    }
+
+    /** 允许子类在实体移除前处理其持有的内容物。 */
+    protected void onBeforeDestroy(ServerLevel level, DamageSource source) {}
+
+    @Override
+    public void handleEntityEvent(byte event) {
+        if (event != EntityEvent.ARMORSTAND_WOBBLE) {
+            super.handleEntityEvent(event);
+            return;
+        }
+        if (this.level().isClientSide()) {
+            this.lastHit = this.level().getGameTime();
+            Vec3 center = this.getBoundingBox().getCenter();
+            this.getDisplayState().getSounds(this.level()).hitSound().ifPresent(sound ->
+                this.level().playLocalSound(center.x, center.y, center.z, sound.value(), this.getSoundSource(), 0.7f,
+                    0.95f + this.random.nextFloat() * 0.1f, false));
+        }
+    }
+
+    /** 客户端记录收到事件的世界时刻，使完整晃动不受传输延迟影响。 */
+    public long lastHit() {
+        return this.lastHit;
+    }
+
+    @Override
+    public boolean hurtClient(DamageSource source) {
+        if (this.isInvulnerableToBase(source)) {
+            return false;
+        }
+        this.markHurt();
         return true;
     }
 
@@ -2457,7 +3119,7 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             stack
         );
         Direction awayFromSupport = this.getOrientation().attachmentFace();
-        Vec3 outward = Vec3.atLowerCornerOf(awayFromSupport.getNormal());
+        Vec3 outward = Vec3.atLowerCornerOf(awayFromSupport.getUnitVec3i());
         double halfExtent = awayFromSupport.getAxis() == Direction.Axis.Y
             ? item.getBbHeight() * 0.5D
             : item.getBbWidth() * 0.5D;
@@ -2479,11 +3141,12 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     }
 
     @Override
-    protected void addAdditionalSaveData(CompoundTag tag) {
+    protected void addAdditionalSaveData(ValueOutput tag) {
         super.addAdditionalSaveData(tag);
+        this.writeLeashData(tag, this.leashData);
         ItemStack stack = this.getDropStack();
         if (!stack.isEmpty()) {
-            tag.put("DropStack", stack.save(this.registryAccess()));
+            tag.store("DropStack", ItemStack.CODEC, stack);
         }
         PlasticEntityOrientation orientation = this.getOrientation();
         tag.putString("AttachmentFace", orientation.attachmentFace().getName());
@@ -2509,59 +3172,41 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
     }
 
     @Override
-    protected void readAdditionalSaveData(CompoundTag tag) {
+    protected void readAdditionalSaveData(ValueInput tag) {
         // 存档与区块加载共用这条 NBT 路径；已有接触只能恢复边沿，不能当成新接触发脉冲。
         this.silentObserverContactHydration = true;
-        // 改用落方块基类前的实体不会保存此标志，因此让这些实体保持轻量且不造成伤害。
-        CompoundTag fallingBlockData = tag;
-        if (!tag.contains("HurtEntities", Tag.TAG_ANY_NUMERIC)) {
-            fallingBlockData = tag.copy();
-            fallingBlockData.putBoolean("HurtEntities", false);
-        }
-        super.readAdditionalSaveData(fallingBlockData);
+        super.readAdditionalSaveData(tag);
+        this.readLeashData(tag);
         this.setDisplayState(this.blockState);
 
-        if (tag.contains("DropStack", Tag.TAG_COMPOUND)) {
-            this.setDropStack(ItemStack.parseOptional(this.registryAccess(), tag.getCompound("DropStack")));
-        } else if (tag.contains("DropItem", Tag.TAG_STRING)) {
-            ResourceLocation key = ResourceLocation.parse(tag.getString("DropItem"));
-            this.setDropStack(new ItemStack(BuiltInRegistries.ITEM.get(key)));
-        }
+        tag.read("DropStack", ItemStack.CODEC).ifPresent(this::setDropStack);
 
-        Direction attachmentFace = Direction.byName(tag.getString("AttachmentFace"));
-        if (attachmentFace != null && tag.contains("InPlaneRotation", Tag.TAG_ANY_NUMERIC)) {
-            this.setOrientation(new PlasticEntityOrientation(attachmentFace, tag.getInt("InPlaneRotation")));
+        Direction attachmentFace = Direction.byName(tag.getStringOr("AttachmentFace", ""));
+        if (attachmentFace != null && tag.keySet().contains("InPlaneRotation")) {
+            this.setOrientation(new PlasticEntityOrientation(attachmentFace, tag.getIntOr("InPlaneRotation", 0)));
         } else {
             this.setOrientation(PlasticEntityOrientation.fromLegacyState(this.getBlockState()));
         }
 
-        this.directionalFallDistance = Math.max(0.0F, tag.getFloat("DirectionalFallDistance"));
-        this.blockContactMask = Math.max(0, tag.getInt("BlockContactMask"));
-        this.impactTrackingArmed = tag.getBoolean("ImpactTrackingArmed");
-        this.setMagnetized(tag.getBoolean("Magnetized"));
+        this.directionalFallDistance = Math.max(0.0F, tag.getFloatOr("DirectionalFallDistance", 0f));
+        this.blockContactMask = Math.max(0, tag.getIntOr("BlockContactMask", 0));
+        this.impactTrackingArmed = tag.getBooleanOr("ImpactTrackingArmed", false);
+        this.setMagnetized(tag.getBooleanOr("Magnetized", false));
         this.entityData.set(
             HAMMER_STABLE_ORIENTATION,
-            tag.contains(TAG_HAMMER_STABLE_ORIENTATION, Tag.TAG_ANY_NUMERIC)
-                ? tag.getByte(TAG_HAMMER_STABLE_ORIENTATION)
-                : NO_HAMMER_ORIENTATION
+            tag.getByteOr(TAG_HAMMER_STABLE_ORIENTATION, NO_HAMMER_ORIENTATION)
         );
-        this.hammerReturnAt = tag.contains(TAG_HAMMER_RETURN_AT, Tag.TAG_ANY_NUMERIC)
-            ? tag.getLong(TAG_HAMMER_RETURN_AT)
-            : -1L;
+        this.hammerReturnAt = tag.getLongOr(TAG_HAMMER_RETURN_AT, -1L);
         this.entityData.set(
             HAMMER_RETURN_FROM,
-            tag.contains(TAG_HAMMER_RETURN_FROM, Tag.TAG_ANY_NUMERIC)
-                ? tag.getByte(TAG_HAMMER_RETURN_FROM)
-                : this.entityData.get(ORIENTATION)
+            tag.getByteOr(TAG_HAMMER_RETURN_FROM, this.entityData.get(ORIENTATION))
         );
         this.entityData.set(
             HAMMER_RETURN_STARTED,
-            tag.contains(TAG_HAMMER_RETURN_STARTED, Tag.TAG_ANY_NUMERIC)
-                ? tag.getLong(TAG_HAMMER_RETURN_STARTED)
-                : -1L
+            tag.getLongOr(TAG_HAMMER_RETURN_STARTED, -1L)
         );
         this.slidingRailState.load(tag);
-        this.effectiveGravityDirection = Direction.byName(tag.getString("EffectiveGravityDirection"));
+        this.effectiveGravityDirection = Direction.byName(tag.getStringOr("EffectiveGravityDirection", ""));
         if (this.effectiveGravityDirection == null) {
             this.directionalFallDistance = 0.0F;
             this.blockContactMask = 0;
@@ -2578,8 +3223,8 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             this.entityData.set(HAMMER_STABLE_ORIENTATION, NO_HAMMER_ORIENTATION);
             this.entityData.set(HAMMER_RETURN_STARTED, gameTime);
             this.hammerReturnAt = -1L;
-            this.hasImpulse = true;
-            this.hurtMarked = true;
+            this.needsSync = true;
+            this.syncVelocity = true;
             return;
         }
         long returnStarted = this.entityData.get(HAMMER_RETURN_STARTED);

@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "key": {
+    "B": "anvilcraft:large_fluid_tank",
+    "E": "minecraft:ender_eye",
+    "F": "anvilcraft:pipe",
+    "I": "minecraft:iron_ingot",
+    "L": "anvilcraft:induction_light",
+    "M": "anvilcraft:magnetoelectric_core",
+    "P": "anvilcraft:processor",
+    "T": "anvilcraft:fluid_tank"
+  },
+  "pattern": [
+    "LEB",
+    "PT ",
+    "MFI"
+  ],
+  "result": {
+    "id": "anvilcraftplasticraft:plastic_3d_printing_component"
+  }
+}

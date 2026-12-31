@@ -33,7 +33,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:fast_cooking/liquid_high_viscosity_resin"
+        "recipes": "anvilcraftplasticraft:fast_cooking/liquid_high_viscosity_resin"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

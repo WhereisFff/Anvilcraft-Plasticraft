@@ -6,16 +6,18 @@ import dev.anvilcraft.plasticraft.block.PlasticMoldingChamberBlock;
 import dev.anvilcraft.plasticraft.block.PlasticMoldingChamberStructure;
 import dev.anvilcraft.plasticraft.block.PlasticMoldingMachineState;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
+import dev.anvilcraft.plasticraft.block.entity.Plastic3DPrintingComponentBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.block.piston.PlasticPistonOccupancy;
-import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.EngineeringPlasticEntity;
+import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveBondingService;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesivePathPlanner;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveTransit;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
 import dev.anvilcraft.plasticraft.entity.redstone.MoldedPlasticRedstoneConductor;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
@@ -30,27 +32,30 @@ import dev.anvilcraft.plasticraft.molding.bake.BakedMoldingModel;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingFormingMode;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingPowerBridge;
-import dev.anvilcraft.plasticraft.molding.machine.MoldingProcessSnapshot;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingPrintingDoorState;
+import dev.anvilcraft.plasticraft.molding.machine.MoldingProcessSnapshot;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingProductionMode;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingWaitReason;
 import dev.anvilcraft.plasticraft.molding.machine.PlasticMoldingAnvilProcessor;
+import dev.anvilcraft.plasticraft.molding.machine.PrintingPalette;
+import dev.anvilcraft.plasticraft.molding.model.CubeFaces;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
+import dev.anvilcraft.plasticraft.molding.model.FaceUv;
 import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
+import dev.anvilcraft.plasticraft.molding.model.MoldingTextures;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.type.MoldingSeat;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
 import dev.dubhe.anvilcraft.event.giantanvil.GiantAnvilLandingEventListener;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Optional;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -83,10 +88,16 @@ import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.network.connection.ConnectionType;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
+import net.neoforged.testframework.gametest.GameTest;
+
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
 
 public final class PlasticMoldingProductionGameTests {
     private static final double EPSILON = 1.0E-8;
@@ -379,6 +390,59 @@ public final class PlasticMoldingProductionGameTests {
             for (BlockPos pos : BlockPos.betweenClosed(new BlockPos(0, 1, 0), new BlockPos(5, 3, 8))) {
                 check(!helper.getBlockState(pos).is(Blocks.MOVING_PISTON),
                     "short piston pulse left a moving-piston wall at " + pos);
+            }
+            helper.succeed();
+        });
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "48x20x36", floor = true)
+    @TestHolder(description = "Slime and resin launch plastic after a completed push, while honey and stone only move it")
+    static void elasticBlocksLaunchPlasticAfterPistonMovement(ExtendedGameTestHelper helper) {
+        Direction[] directions = Direction.values();
+        BlockState[] carriers = {
+            Blocks.SLIME_BLOCK.defaultBlockState(),
+            ModBlocks.RESIN_BLOCK.getDefaultState(),
+            PlasticraftBlocks.HIGH_VISCOSITY_RESIN_BLOCK.getDefaultState(),
+            Blocks.HONEY_BLOCK.defaultBlockState(),
+            Blocks.STONE.defaultBlockState()
+        };
+        int cases = directions.length + carriers.length - 1;
+        UniversalPlasticEntity[] plastics = new UniversalPlasticEntity[cases];
+        Vec3[] starts = new Vec3[cases];
+        MoldedPlasticData data = fullData(model(
+            "Piston Launch Cube",
+            cube("Body", 16.0D, 0.0D, 16.0D, 32.0D, 16.0D, 32.0D)
+        ), DyeColor.WHITE);
+        for (int index = 0; index < cases; index++) {
+            Direction direction = index < directions.length ? directions[index] : Direction.EAST;
+            BlockState carrier = carriers[Math.max(0, index - directions.length + 1)];
+            BlockPos piston = new BlockPos(6 + index % 4 * 12, 10, 6 + index / 4 * 12);
+            BlockPos occupied = piston.relative(direction, 2);
+            helper.setBlock(piston, Blocks.PISTON.defaultBlockState()
+                .setValue(BlockStateProperties.FACING, direction));
+            helper.setBlock(piston.relative(direction), carrier);
+            plastics[index] = createMoldedProduct(helper, occupied, data);
+            starts[index] = plastics[index].position();
+            helper.setBlock(piston.relative(direction.getOpposite()), Blocks.REDSTONE_BLOCK);
+        }
+        helper.runAfterDelay(8, () -> {
+            for (int index = 0; index < cases; index++) {
+                Direction direction = index < directions.length ? directions[index] : Direction.EAST;
+                BlockState carrier = carriers[Math.max(0, index - directions.length + 1)];
+                Vec3 offset = plastics[index].position().subtract(starts[index]);
+                double travel = offset.dot(Vec3.atLowerCornerOf(direction.getUnitVec3i()));
+                String label = carrier + " toward " + direction;
+                check(!PlasticPistonOccupancy.isMoving(plastics[index]),
+                    label + " did not finish moving the plastic entity");
+                if (carrier.isSlimeBlock()) {
+                    check(travel > 1.5D, label + " did not launch plastic after pushing: travel=" + travel);
+                } else {
+                    check(Math.abs(travel - 1.0D) < 0.08D,
+                        label + " unexpectedly launched plastic: travel=" + travel);
+                }
+                check(offset.subtract(Vec3.atLowerCornerOf(direction.getUnitVec3i()).scale(travel)).length() < 0.08D,
+                    label + " deflected plastic away from the push axis");
             }
             helper.succeed();
         });
@@ -738,7 +802,7 @@ public final class PlasticMoldingProductionGameTests {
             BlockPos occupied = support.above();
             check(helper.getBlockState(occupied).is(PlasticraftBlocks.UNIVERSAL_PLASTIC.get()),
                 "sideways model canceled instead of completing its upright transit");
-            check(helper.getBlockEntity(occupied) instanceof BondedEntityBlockEntity bonded
+            check(helper.getLevel().getBlockEntity(helper.absolutePos(occupied)) instanceof BondedEntityBlockEntity bonded
                     && bonded.getPlasticOrientation().equals(plan.targetOrientation()),
                 "completed upright transit lost its target orientation");
             helper.succeed();
@@ -761,7 +825,7 @@ public final class PlasticMoldingProductionGameTests {
             MoldedPlasticData.set(stack, baseData);
             PlasticMeltColor.set(stack, DyeColor.MAGENTA);
             player.setItemInHand(InteractionHand.MAIN_HAND, stack);
-            BlockHitResult hit = new BlockHitResult(absoluteSupport.getCenter(), face, absoluteSupport, false);
+            BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(absoluteSupport), face, absoluteSupport, false);
             InteractionResult placement = stack.useOn(new UseOnContext(helper.getLevel(), player, InteractionHand.MAIN_HAND, stack, hit));
             check(placement.consumesAction(), "dynamic product placement failed for " + String.valueOf(face));
             UniversalPlasticEntity entity = onlyPlasticEntity(helper, new AABB(absoluteSupport).inflate(4.0));
@@ -772,9 +836,9 @@ public final class PlasticMoldingProductionGameTests {
             for (int turn = 0; turn < 4; ++turn) {
                 PlasticEntityOrientation orientation = new PlasticEntityOrientation(face, turn);
                 entity.setOrientation(orientation);
-                CompoundTag saved = entity.saveWithoutId(new CompoundTag());
+                CompoundTag saved = PlasticraftTestData.save(entity);
                 UniversalPlasticEntity loaded = new UniversalPlasticEntity(PlasticraftEntities.UNIVERSAL_PLASTIC.get(), helper.getLevel());
-                loaded.load(saved);
+                PlasticraftTestData.read(loaded.registryAccess(), saved, loaded::load);
                 check(loaded.getOrientation().equals(orientation), "saved product entity lost orientation " + face + "/" + turn);
                 check(loaded.getMoldedData().orElseThrow().orientation().equals(PlasticEntityOrientation.DEFAULT), "saved product item data retained orientation " + face + "/" + turn);
                 ItemStack recovered = entity.getDropStack();
@@ -791,7 +855,9 @@ public final class PlasticMoldingProductionGameTests {
         MoldedPlasticData.set(planeStack, planeData);
         PlasticMeltColor.set(planeStack, DyeColor.YELLOW);
         player.setItemInHand(InteractionHand.MAIN_HAND, planeStack);
-        InteractionResult planePlacement = planeStack.useOn(new UseOnContext(helper.getLevel(), player, InteractionHand.MAIN_HAND, planeStack, new BlockHitResult(absoluteSupport.getCenter(), Direction.UP, absoluteSupport, false)));
+        InteractionResult planePlacement = planeStack.useOn(new UseOnContext(helper.getLevel(),
+            player, InteractionHand.MAIN_HAND, planeStack, new BlockHitResult(Vec3.atCenterOf(absoluteSupport),
+            Direction.UP, absoluteSupport, false)));
         check(planePlacement.consumesAction(), "zero-thickness product could not be placed");
         UniversalPlasticEntity plane = onlyPlasticEntity(helper, new AABB(absoluteSupport).inflate(4.0));
         plane.setNoGravity(true);
@@ -814,9 +880,9 @@ public final class PlasticMoldingProductionGameTests {
         helper.setBlock(bondedPos.west(), Blocks.STONE);
         BlockState bondedState = displayState.setValue(AbstractPlasticEntityBlock.BONDED, true);
         helper.setBlock(bondedPos, bondedState);
-        BlockEntity blockEntity = helper.getBlockEntity(bondedPos);
+        BlockEntity blockEntity = helper.getLevel().getBlockEntity(helper.absolutePos(bondedPos));
         if (!(blockEntity instanceof BondedEntityBlockEntity bonded)) {
-            throw new GameTestAssertException("bonded dynamic product block entity was missing");
+            throw new PlasticraftTestFailure("bonded dynamic product block entity was missing");
         }
         check(bonded.initialize(bondedProduct, displayState, Direction.EAST, bondedOrientation, false), "dynamic product could not initialize bonded storage");
         UniversalPlasticEntity renderEntity = (UniversalPlasticEntity)bonded.getOrCreateRenderEntity();
@@ -827,21 +893,21 @@ public final class PlasticMoldingProductionGameTests {
         CompoundTag bondedTag = bonded.saveWithoutMetadata(helper.getLevel().registryAccess());
         BondedEntityBlockEntity loadedBonded = new BondedEntityBlockEntity(PlasticraftBlockEntities.BONDED_ENTITY.get(), bonded.getBlockPos(), bondedState);
         loadedBonded.setLevel(helper.getLevel());
-        loadedBonded.loadWithComponents(bondedTag, helper.getLevel().registryAccess());
+        PlasticraftTestData.read(helper.getLevel().registryAccess(), bondedTag, loadedBonded::loadWithComponents);
         check(loadedBonded.getPlasticOrientation().equals(bondedOrientation), "bonded persistence lost the 24-way orientation");
         Entity entity = loadedBonded.getOrCreateRenderEntity();
         check(entity instanceof UniversalPlasticEntity loadedRender
             && loadedRender.getMoldedData().orElseThrow().equals(bondedData), "bonded persistence lost dynamic product data");
         ItemStack bondedClone = PlasticraftBlocks.UNIVERSAL_PLASTIC.get().getCloneItemStack(
-            bondedState,
-            new BlockHitResult(helper.absolutePos(bondedPos).getCenter(), Direction.UP, helper.absolutePos(bondedPos), false),
             helper.getLevel(),
             helper.absolutePos(bondedPos),
+            bondedState,
+            true,
             player
         );
         check(MoldedPlasticData.get(bondedClone).orElseThrow().equals(baseData), "pick-block on a bonded product returned the generic universal-plastic block");
         check(helper.getLevel().destroyBlock(helper.absolutePos(bondedPos), true, player), "bonded product could not be destroyed for drop verification");
-        ItemStack bondedDrop = helper.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(helper.absolutePos(bondedPos)).inflate(1.0), item -> MoldedPlasticData.get(item.getItem()).isPresent()).stream().map(ItemEntity::getItem).findFirst().orElseThrow(() -> new GameTestAssertException("bonded product destruction produced no molded item"));
+        ItemStack bondedDrop = helper.getLevel().getEntitiesOfClass(ItemEntity.class, new AABB(helper.absolutePos(bondedPos)).inflate(1.0), item -> MoldedPlasticData.get(item.getItem()).isPresent()).stream().map(ItemEntity::getItem).findFirst().orElseThrow(() -> new PlasticraftTestFailure("bonded product destruction produced no molded item"));
         check(ItemStack.isSameItemSameComponents(bondedClone, bondedDrop), "bonded pick-block result differed from its destruction drop");
         player.discard();
         helper.succeed();
@@ -910,6 +976,51 @@ public final class PlasticMoldingProductionGameTests {
             check(chamber.machineState() == PlasticMoldingMachineState.EDITABLE, "unready top structure changed the chamber state");
             assertTopStructureIntact(helper.getLevel(), topCenter, placement.outputMode());
         }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "13x8x13", floor = true)
+    @TestHolder(description = "欠料铸造按各色实际用量分层，加工失败后保留各色用量")
+    static void layeredCastingAndRollback(ExtendedGameTestHelper helper) {
+        var chamber = placeChamber(helper, new BlockPos(6, 2, 3), Direction.NORTH);
+        check(chamber.replaceEditableModel(almostFullModel(), chamber.revision()).accepted(), "分层铸造模型未载入");
+        chamber.inventory().setItem(0, new ItemStack(Items.CLAY_BALL));
+        PlasticraftTestData.charge(chamber.energyStorage(), MoldingPowerBridge.capacity());
+        check(chamber.requestLock().accepted(), "分层铸造未能锁定");
+        tick(chamber, PlasticMoldingChamberBlockEntity.MOLD_FILL_TICKS);
+        var fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
+        var execute = FluidTransfer.EXECUTE;
+        check(fluids.fill(melt(100, DyeColor.RED), execute) == 100
+            && fluids.fill(melt(200, DyeColor.BLUE), execute) == 200, "红蓝熔体未能分层注入");
+        tick(chamber, 1);
+        var layers = chamber.batchLayers();
+        check(layers.size() == 2 && layers.color(0) == DyeColor.RED && layers.amountAt(0) == 100
+            && layers.color(1) == DyeColor.BLUE && layers.amountAt(1) == 150 && chamber.stagingFluidAmount() == 50,
+            "跨层泵送未按从下到上的顺序扣料");
+        check(chamber.unlock().accepted() && chamber.stagingLayers().color(0) == DyeColor.RED
+            && chamber.stagingLayers().amountAt(1) == 200, "退料改变了暂存槽层序或数量");
+        check(chamber.requestLock().accepted(), "退料后未能重新锁定");
+        tick(chamber, PlasticMoldingChamberBlockEntity.MOLD_FILL_TICKS + 1);
+        check(fluids.fill(melt(250, DyeColor.RED), execute) == 250, "跨刻补充红色失败");
+        tick(chamber, 1);
+        layers = chamber.batchLayers();
+        check(layers.size() == 3 && layers.amountAt(0) == 100 && layers.amountAt(1) == 200 && layers.amountAt(2) == 200,
+            "两次红色之间的蓝色层被错误合并");
+        var snapshot = chamber.beginProcessing().orElseThrow();
+        check(chamber.abortProcessing(snapshot) && chamber.batchLayers().equals(layers), "加工回滚未恢复分层批次");
+        var top = topCenter(chamber.getBlockPos(), Direction.NORTH);
+        placeTopStructure(helper.getLevel(), top, PlasticMoldingAnvilProcessor.OutputMode.ITEM);
+        fireGiantAnvil(helper, top);
+        var bounds = PlasticMoldingChamberStructure.regionBounds(chamber.getBlockPos(), Direction.NORTH);
+        var stack = productItems(helper.getLevel(), bounds).getFirst().getItem();
+        var data = MoldedPlasticData.get(stack).orElseThrow();
+        var bands = data.finish().bands();
+        check(bands.size() == 3 && bands.getFirst().color() == DyeColor.RED && bands.get(1).color() == DyeColor.BLUE
+            && bands.getLast().color() == DyeColor.RED && Math.abs(bands.getFirst().top() / bands.getLast().top() - 0.2) < 1e-5
+            && Math.abs(bands.get(1).top() / bands.getLast().top() - 0.6) < 1e-5,
+            "欠料成品的分界未对应红蓝红三段实际消耗量");
+        check(chamber.stagingFluidAmount() == 50 && chamber.batchFluidAmount() == 0, "成品消耗了暂存槽中的余料");
         helper.succeed();
     }
 
@@ -1046,7 +1157,7 @@ public final class PlasticMoldingProductionGameTests {
         for (Entity entity : entitiesIn(helper.getLevel(), ready.bounds())) {
             entity.discard();
         }
-        ItemStack clayRemainder = ready.chamber().clayItemHandler().insertItem(0, new ItemStack(Items.CLAY_BALL, 108), false);
+        ItemStack clayRemainder = PlasticraftTestData.items(ready.chamber().clayItemHandler()).insertItem(0, new ItemStack(Items.CLAY_BALL, 108), false);
         check(clayRemainder.isEmpty(), "returned clay could not be fed back through the item capability");
         tick(ready.chamber(), 1);
         check(ready.chamber().machineState() == PlasticMoldingMachineState.WAITING_TO_LOCK, "cleared continuous cycle did not prepare the next mold");
@@ -1061,21 +1172,289 @@ public final class PlasticMoldingProductionGameTests {
     static void interruptedProcessingReloadRestoresTransaction(ExtendedGameTestHelper helper) {
         ReadyChamber ready = prepareChamber(helper, new BlockPos(5, 2, 3), Direction.NORTH, model("Reload", cube("Body", 0.0, 0.0, 0.0, 8.0, 8.0, 8.0)), 108, MoldingProductionMode.SINGLE, PlasticMoldingAnvilProcessor.OutputMode.ITEM, DyeColor.PURPLE);
         int energyBefore = ready.chamber().energyStored();
-        MoldingProcessSnapshot snapshot = ready.chamber().beginProcessing().orElseThrow(() -> new GameTestAssertException("process-ready chamber refused an interruption snapshot"));
+        MoldingProcessSnapshot snapshot = ready.chamber().beginProcessing().orElseThrow(() -> new PlasticraftTestFailure("process-ready chamber refused an interruption snapshot"));
         check(ready.chamber().machineState() == PlasticMoldingMachineState.PROCESSING, "beginProcessing did not enter the transaction state");
         check(ready.chamber().energyStored() == energyBefore - MoldingPowerBridge.energyPerWorkingTick(), "beginProcessing did not reserve one processing tick of energy");
         CompoundTag saved = ready.chamber().saveWithoutMetadata(helper.getLevel().registryAccess());
         PlasticMoldingChamberBlockEntity restored = new PlasticMoldingChamberBlockEntity(PlasticraftBlockEntities.PLASTIC_MOLDING_CHAMBER.get(), ready.chamber().getBlockPos(), ready.chamber().getBlockState());
         restored.setLevel(helper.getLevel());
-        restored.loadWithComponents(saved, helper.getLevel().registryAccess());
+        PlasticraftTestData.read(helper.getLevel().registryAccess(), saved, restored::loadWithComponents);
         check(restored.machineState() == PlasticMoldingMachineState.PROCESSING, "saved interruption did not retain its transaction marker");
         restored.onLoad();
         check(restored.machineState() == PlasticMoldingMachineState.PROCESS_READY, "interrupted transaction did not return to process-ready after load");
-        check(restored.batchFluidAmount() == snapshot.batchFluid().getAmount(), "interrupted transaction lost its batch melt");
+        check(restored.batchFluidAmount() == snapshot.batchLayers().amount(), "interrupted transaction lost its batch melt");
         check(restored.stagingFluidAmount() == STAGING_RESERVE, "interrupted transaction changed independently staged melt");
         check(restored.moldedClayBalls() == snapshot.moldedClayBalls(), "interrupted transaction lost molded clay");
         check(restored.cycleMode() == MoldingProductionMode.SINGLE, "interrupted transaction changed its cycle mode");
         check(restored.energyStored() == energyBefore, "interrupted transaction did not refund reserved processing energy");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "31x8x25", floor = true)
+    @TestHolder(description = "打印按整件所需原色均分扣料，缺色、重载及成品回收后保留实际外观")
+    static void colorPrinting(ExtendedGameTestHelper helper) {
+        record Supply(int red, int yellow, int blue, boolean textured, PrintingPalette expected) {
+        }
+        var supplies = List.of(
+            new Supply(83, 83, 84, true, PrintingPalette.FULL),
+            new Supply(125, 125, 82, true, PrintingPalette.RED_YELLOW),
+            new Supply(125, 1, 125, true, PrintingPalette.RED_BLUE),
+            new Supply(0, 125, 125, true, PrintingPalette.YELLOW_BLUE),
+            new Supply(250, 1, 0, true, PrintingPalette.MELT),
+            new Supply(125, 125, 125, false, PrintingPalette.MELT)
+        );
+        var level = helper.getLevel();
+        var registries = level.registryAccess();
+        for (int index = 0; index < supplies.size(); index++) {
+            var supply = supplies.get(index);
+            var pos = new BlockPos(5 + 10 * (index % 3), 2, 3 + 12 * (index / 3));
+            var chamber = prepareAutomaticPrinter(helper, pos, MoldingProductionMode.SINGLE, 7);
+            if (supply.textured()) {
+                check(chamber.replaceEditableModel(texturedCube(1), chamber.revision()).accepted(), "未接受带贴图模型");
+            } else {
+                var sheet = model("薄片", cube("纸面", 16, 16, 16, 18, 24, 16));
+                check(chamber.replaceEditableModel(sheet, chamber.revision()).accepted(), "未接受无贴图薄片");
+            }
+            var fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
+            var execute = FluidTransfer.EXECUTE;
+            if (supply.red() > 0) {
+                check(fluids.fill(melt(supply.red(), DyeColor.RED), execute) == supply.red(), "打印前红色熔体注入失败");
+            }
+            boolean delayed = supply.expected() == PrintingPalette.FULL;
+            if (delayed) {
+                check(chamber.requestLock().accepted(), "分批供料前未能锁定");
+                tick(chamber, 1);
+                check(chamber.batchFluidAmount() == 0, "整件用量未凑齐时已先取走槽底的非原色熔体");
+            }
+            check(fluids.fill(melt(supply.yellow(), DyeColor.YELLOW), execute) == supply.yellow(), "打印前黄色熔体注入失败");
+            if (supply.blue() > 0) {
+                check(fluids.fill(melt(supply.blue(), DyeColor.BLUE), execute) == supply.blue(), "打印前蓝色熔体注入失败");
+            }
+            int total = chamber.stagingFluidAmount();
+            if (!delayed) {
+                check(chamber.requestLock().accepted(), "带贴图模型未能锁定");
+            }
+            tick(chamber, 1);
+            var batch = chamber.batchLayers();
+            check(batch.amount() == 250 && chamber.stagingFluidAmount() == total - batch.amount(), "打印改变了原有的整件耗量");
+            check(PrintingPalette.fromBatch(batch) == supply.expected(), "泵入的各色份额与可供足的组合不符 " + supply);
+            if (supply.expected() == PrintingPalette.MELT) {
+                check(batch.amountAt(0) == 7 && batch.color(0) == DyeColor.WHITE, "缺料或无图时未从槽底取料");
+            } else {
+                check(chamber.stagingLayers().amount(DyeColor.WHITE) == 7, "打印消耗了原色之外的熔体");
+            }
+            if (supply.expected() == PrintingPalette.FULL) {
+                tick(chamber, 101);
+                check(chamber.batchFluidAmount() > 0 && chamber.batchFluidAmount() < batch.amount(), "重载前未实际消耗原色");
+                var component = (Plastic3DPrintingComponentBlockEntity) level.getBlockEntity(chamber.getBlockPos().above());
+                if (component == null) {
+                    throw new PlasticraftTestFailure("打印组件丢失");
+                }
+                var remaining = component.saveWithoutMetadata(registries);
+                var saved = chamber.saveWithoutMetadata(registries);
+                PlasticraftTestData.read(registries, remaining, component::loadWithComponents);
+                PlasticraftTestData.read(registries, saved, chamber::loadWithComponents);
+            }
+            waitForPrintingDischarge(chamber);
+            var bounds = PlasticMoldingChamberStructure.regionBounds(chamber.getBlockPos(), Direction.NORTH);
+            var product = onlyPlasticEntity(helper, bounds);
+            var data = product.getMoldedData().orElseThrow();
+            check(chamber.batchFluidAmount() == 0 && chamber.stagingFluidAmount() == total - batch.amount(),
+                "出件后组件仍有熔体或重复扣除了暂存槽熔体");
+            if (supply.expected() == PrintingPalette.MELT) {
+                check(data.finish().print().isEmpty() && data.finish().bands().size() == batch.size(),
+                    "缺料或无图打印没有保留实际颜色层");
+                if (!supply.textured()) {
+                    var bands = data.finish().bands();
+                    check(Math.abs(bands.getFirst().top() - (16 + 8f * 7 / 250)) < 1e-5 && bands.getLast().top() == 24,
+                        "没有实体体积的薄片应按表面高度分配实际色层");
+                }
+            } else {
+                var finish = data.finish().print().orElseThrow();
+                check(finish.palette() == supply.expected() && finish.textures().equals(chamber.model().textures())
+                    && finish.faces().size() == data.surfaceMesh().size(), "成品没有保留实际配色和贴图映射");
+            }
+            var ops = registries.createSerializationContext(NbtOps.INSTANCE);
+            var tag = ItemStack.CODEC.encodeStart(ops, product.getDropStack()).getOrThrow();
+            var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), registries, ConnectionType.NEOFORGE);
+            try {
+                ItemStack.STREAM_CODEC.encode(buffer, ItemStack.CODEC.parse(ops, tag).getOrThrow());
+                var loaded = MoldedPlasticData.get(ItemStack.STREAM_CODEC.decode(buffer)).orElseThrow();
+                check(loaded.equals(data) && !buffer.isReadable(), "打印品回收、保存或同步后丢失实际外观");
+            } finally {
+                buffer.release();
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x8x11", floor = true)
+    @TestHolder(description = "彩色批次分多刻泵送时保留整件配额，退料后每色数量守恒")
+    static void printingQuotasAcrossTicks(ExtendedGameTestHelper helper) {
+        var chamber = prepareAutomaticPrinter(helper, new BlockPos(5, 2, 3), MoldingProductionMode.SINGLE, 8);
+        check(chamber.replaceEditableModel(texturedCube(16), chamber.revision()).accepted(), "无法载入整块彩色模型");
+        var fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
+        for (DyeColor color : List.of(DyeColor.RED, DyeColor.YELLOW, DyeColor.BLUE)) {
+            check(fluids.fill(melt(500, color), FluidTransfer.EXECUTE) == 500, "多刻打印前补料失败");
+        }
+        check(chamber.requestLock().accepted(), "多刻彩色打印未能锁定");
+        tick(chamber, 1);
+        check(chamber.batchFluidAmount() == 250, "彩色泵送未遵守单刻速率");
+        tick(chamber, 4);
+        var batch = chamber.batchLayers();
+        check(batch.amount(DyeColor.RED) == 342 && batch.amount(DyeColor.YELLOW) == 341 && batch.amount(DyeColor.BLUE) == 341,
+            "分多刻泵送重复分配了余数");
+        check(chamber.unlock().accepted() && chamber.batchFluidAmount() == 0, "多色批次未能退料");
+        for (DyeColor color : List.of(DyeColor.RED, DyeColor.YELLOW, DyeColor.BLUE)) {
+            check(chamber.stagingLayers().amount(color) == 500, "退料后原色数量变化");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x8x11", floor = true)
+    @TestHolder(description = "跨两罐供料的彩色制品保留三原色配额，槽底杂色留在暂存罐")
+    static void expandedColorPrinting(ExtendedGameTestHelper helper) {
+        var chamber = prepareAutomaticPrinter(helper, new BlockPos(5, 2, 3), MoldingProductionMode.SINGLE, 7);
+        chamber.inventory().setItem(PlasticMoldingChamberBlockEntity.RESOURCE_SLOT, ModBlocks.SPACE_OVERCOMPRESSOR.asStack());
+        check(chamber.replaceEditableModel(texturedCube(48), chamber.revision()).accepted(), "未接受整舱彩色模型");
+        var fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
+        var execute = FluidTransfer.EXECUTE;
+        int share = chamber.batchFluidCapacity() / 3;
+        int firstYellow = PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY - 7 - share;
+        check(fluids.fill(melt(share, DyeColor.RED), execute) == share
+            && fluids.fill(melt(firstYellow, DyeColor.YELLOW), execute) == firstYellow && chamber.requestLock().accepted(),
+            "无法准备第一罐彩色熔体");
+        tick(chamber, 60);
+        int rest = share - firstYellow;
+        check(fluids.fill(melt(rest, DyeColor.YELLOW), execute) == rest
+            && fluids.fill(melt(share, DyeColor.BLUE), execute) == share, "首批未给剩余原色腾出空间");
+        for (int t = 0; t < 80 && chamber.machineState() != PlasticMoldingMachineState.PROCESS_READY; t++) {
+            tick(chamber, 1);
+        }
+        check(chamber.machineState() == PlasticMoldingMachineState.PROCESS_READY
+            && PrintingPalette.fromBatch(chamber.batchLayers()) == PrintingPalette.FULL
+            && chamber.stagingLayers().amount(DyeColor.WHITE) == 7, "分批补料改变了整件原色配额");
+        helper.succeed();
+    }
+
+    private static EditableMoldingModel texturedCube(int size) {
+        int start = Math.min(16, 48 - size);
+        int end = start + size;
+        var source = cube("方块", start, start, start, end, end, end);
+        var faces = new CubeFaces(Collections.nCopies(6, new FaceUv(0, 0, 0, 1, 1, 0)));
+        var element = new MoldingElement(source.id(), source.name(), source.groupId(), source.from(), source.to(),
+            source.transform(), true, false, faces);
+        var frames = List.of(new MoldingTextures.Frame(0, 2), new MoldingTextures.Frame(1, 4));
+        var textures = MoldingTextures.create(List.of(new MoldingTextures.Image(1, 1, 2, true, frames)),
+            List.of(new int[]{0xFF1288DC, 0x80D22350}));
+        return new EditableMoldingModel(EditableMoldingModel.CURRENT_FORMAT_VERSION, "彩色模型", EditableMoldingModel.NORMAL_TYPE,
+            List.of(element), List.of(), textures);
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x10x11", floor = true)
+    @TestHolder(description = "完整打印区能分批备齐实心制品的全部熔体，移走超压器时暂停加工")
+    static void expandedPrintingBatch(ExtendedGameTestHelper helper) {
+        int staging = PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY;
+        var chamber = prepareAutomaticPrinter(helper, new BlockPos(5, 5, 3), MoldingProductionMode.SINGLE, staging);
+        int slot = PlasticMoldingChamberBlockEntity.RESOURCE_SLOT;
+        chamber.inventory().setItem(slot, ModBlocks.SPACE_OVERCOMPRESSOR.asStack());
+        check(chamber.replaceEditableModel(model("越界", cube("外沿", 0, 0, 0, 49, 1, 1)), chamber.revision()).accepted()
+            && !chamber.requestLock().accepted(), "安装超压器后仍应拒绝超出三格的几何体");
+        var full = model("整舱", cube("实心", 0, 0, 0, 48, 48, 48));
+        check(chamber.replaceEditableModel(full, chamber.revision()).accepted() && chamber.requestLock().accepted(),
+            "无法锁定完整三格实心模型");
+        tick(chamber, 70);
+        check(chamber.batchFluidAmount() == staging && chamber.stagingFluidAmount() == 0, "打印组件未收下第一罐熔体");
+        int remainder = chamber.batchFluidCapacity() - staging;
+        check(PlasticraftTestData.fluids(chamber.fluidHandler()).fill(
+            melt(remainder, DyeColor.WHITE), FluidTransfer.EXECUTE) == remainder,
+            "未能补齐剩余熔体");
+        tick(chamber, 50);
+        check(chamber.isPrintingProcess() && chamber.printingTotal() == chamber.bakedModel().analysis().volume(),
+            "打印没有按原尺寸备料并开始加工");
+        var removed = chamber.inventory().removeItem(slot, 1);
+        int amount = chamber.batchFluidAmount();
+        tick(chamber, 80);
+        check(chamber.waitReason() == MoldingWaitReason.MISSING_OVERCOMPRESSOR && chamber.batchFluidAmount() == amount,
+            "取走超压器后继续消耗大模型的熔体");
+        chamber.inventory().setItem(slot, removed);
+        tick(chamber, 80);
+        check(chamber.printingProgress() > 0 && chamber.batchFluidAmount() < amount, "放回超压器没有恢复加工");
+        chamber.inventory().setItem(slot + 1, ModBlocks.SPACETIME_SUPERCOMPUTER.asStack());
+        int limit = chamber.printingTotal();
+        while (!chamber.printingDischargeOpen() && limit-- > 0) {
+            if (chamber.energyStored() < MoldingPowerBridge.energyPerWorkingTick()) {
+                PlasticraftTestData.charge(chamber.energyStorage(), MoldingPowerBridge.capacity());
+            }
+            tick(chamber, 1);
+        }
+        var bounds = PlasticMoldingChamberStructure.regionBounds(chamber.getBlockPos(), Direction.NORTH);
+        var product = onlyPlasticEntity(helper, bounds);
+        var data = product.getMoldedData().orElseThrow();
+        check(chamber.printingDischargeOpen() && chamber.batchFluidAmount() == 0
+            && data.volumeMask().volume() == chamber.bakedModel().analysis().volume(), "整舱打印丢失体积或未耗尽整批熔体");
+        for (int t = 0; t < 30; t++) {
+            tick(chamber, 1);
+            product.tick();
+        }
+        check(product.getBoundingBox().maxY <= bounds.minY && product.expansionDoor() == null,
+            "实心制品未完整离舱或仍在缩小");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "31x10x11", floor = true)
+    @TestHolder(description = "空间超压器按占用槽数决定出料形态，制品离舱后保持完整几何")
+    static void spaceOvercompressorDischarge(ExtendedGameTestHelper helper) {
+        for (int mode = 0; mode < 3; mode++) {
+            var chamber = prepareAutomaticPrinter(helper, new BlockPos(5 + 10 * mode, 5, 3), MoldingProductionMode.SINGLE, 250);
+            int slot = PlasticMoldingChamberBlockEntity.RESOURCE_SLOT;
+            chamber.inventory().setItem(slot, ModBlocks.SPACE_OVERCOMPRESSOR.asStack().copyWithCount(2));
+            if (mode > 0) {
+                var wide = model("长条", cube("横梁", 0, 1, 20, 48, 2, 21));
+                check(chamber.replaceEditableModel(wide, chamber.revision()).accepted(), "未能放入三格长条");
+            }
+            if (mode == 2) {
+                chamber.inventory().setItem(slot + 1, ModBlocks.SPACE_OVERCOMPRESSOR.asStack());
+            }
+            check(chamber.requestLock().accepted(), "安装超压器后无法锁定打印模型");
+            tick(chamber, 3);
+            var target = chamber.printingMotion().to();
+            check(mode == 0 ? target.equals(new MoldingVec3(16, 16, 16)) : target.x() >= 8 && target.x() < 40,
+                "小模型打印位置发生变化或大模型打印头越界");
+            waitForPrintingDischarge(chamber);
+            var bounds = PlasticMoldingChamberStructure.regionBounds(chamber.getBlockPos(), Direction.NORTH);
+            var items = productItems(helper.getLevel(), bounds);
+            Entity output;
+            if (mode == 2) {
+                check(items.size() == 1 && productEntities(helper.getLevel(), bounds).isEmpty(), "双槽打印应只生成一个掉落物");
+                var item = items.getFirst();
+                check(MoldedPlasticData.get(item.getItem()).isPresent() && chamber.inventory().getItem(slot + 1).getCount() == 1,
+                    "掉落物丢失制品数据或消耗了右槽超压器");
+                output = item;
+            } else {
+                var product = onlyPlasticEntity(helper, bounds);
+                check(items.isEmpty() && (mode == 0 ? product.expansionDoor() == null
+                    : chamber.getBlockPos().equals(product.expansionDoor()) && product.getBoundingBox().getXsize() >= 2.99),
+                    "单槽打印改变了普通制品或缩小了长条的实际尺寸");
+                output = product;
+            }
+            check(chamber.inventory().getItem(slot).getCount() == 2, "消耗了左槽内堆叠的超压器");
+            for (int t = 0; t < 36; t++) {
+                tick(chamber, 1);
+                output.tick();
+            }
+            check(output.getBoundingBox().maxY <= bounds.minY && !chamber.printingDischargeOpen(),
+                "制品未穿过舱门或出料后未关门，模式 " + mode);
+            if (mode == 1 && output instanceof UniversalPlasticEntity product) {
+                check(product.expansionDoor() == null && product.getBoundingBox().getXsize() >= 2.99,
+                    "出舱后的长条仍然受到舱内缩放影响");
+            }
+        }
         helper.succeed();
     }
 
@@ -1308,6 +1687,51 @@ public final class PlasticMoldingProductionGameTests {
         helper.succeed();
     }
 
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x8x11", floor = true)
+    @TestHolder(description = "打印区域损坏时暂停扣料，修复后完成打印，开门期间拆机恢复重力")
+    static void interruptedPrintingDischarge(ExtendedGameTestHelper helper) {
+        var chamber = prepareAutomaticPrinter(helper, new BlockPos(5, 2, 3), MoldingProductionMode.SINGLE, 250);
+        check(chamber.requestLock().accepted(), "打印无法锁定");
+        tick(chamber, 3);
+        var center = chamber.getBlockPos().south(2).above();
+        int amount = chamber.batchFluidAmount();
+        int energy = chamber.energyStored();
+        helper.getLevel().setBlockAndUpdate(center, Blocks.STONE.defaultBlockState());
+        tick(chamber, 400);
+        check(chamber.waitReason() == MoldingWaitReason.STRUCTURE_INCOMPLETE && chamber.batchFluidAmount() == amount
+            && chamber.energyStored() == energy && productEntities(helper.getLevel(), new AABB(center)).isEmpty(),
+            "区域损坏时仍消耗熔体、电力或在障碍物内生成产品");
+        helper.getLevel().removeBlock(center, false);
+        waitForPrintingDischarge(chamber);
+        var bounds = PlasticMoldingChamberStructure.regionBounds(chamber.getBlockPos(), Direction.NORTH);
+        var product = onlyPlasticEntity(helper, bounds);
+        check(product.isNoGravity(), "未进入开门阶段");
+        helper.getLevel().destroyBlock(chamber.getBlockPos(), true);
+        check(!product.isNoGravity(), "开门期间拆机后产品仍然悬空");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x8x11", floor = true)
+    @TestHolder(description = "铸造期间禁止临时安装打印组件，恢复后正常落砧")
+    static void castingRejectsPrintingCabin(ExtendedGameTestHelper helper) {
+        var ready = prepareChamber(helper, new BlockPos(5, 2, 3), Direction.NORTH,
+            model("模型", cube("方块", 16, 16, 16, 17, 17, 17)), 108, MoldingProductionMode.SINGLE,
+            PlasticMoldingAnvilProcessor.OutputMode.ENTITY, DyeColor.WHITE);
+        var chamber = ready.chamber();
+        check(!chamber.canInstallComponent(MoldingFormingMode.PRINTING), "铸造期间仍允许安装打印组件");
+        var component = chamber.getBlockPos().above();
+        helper.getLevel().setBlockAndUpdate(component, PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.getDefaultState());
+        fireGiantAnvil(helper, ready.topCenter());
+        check(chamber.batchFluidAmount() == 250 && productEntities(helper.getLevel(), ready.bounds()).isEmpty(),
+            "铸造批次在临时装上的打印舱内出货");
+        helper.getLevel().removeBlock(component, false);
+        fireGiantAnvil(helper, ready.topCenter());
+        check(productEntities(helper.getLevel(), ready.bounds()).size() == 1, "移除打印组件后铸造无法继续");
+        helper.succeed();
+    }
+
     private static MoldedPlasticData fullData(EditableMoldingModel model, DyeColor color) {
         return fullData(model, color, PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get());
     }
@@ -1347,6 +1771,39 @@ public final class PlasticMoldingProductionGameTests {
         return entity;
     }
 
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "25x9x13", floor = true)
+    @TestHolder(description = "同一张板凳经铸造和打印均保留座位功能")
+    static void seatProduction(ExtendedGameTestHelper helper) {
+        for (boolean printing : new boolean[]{false, true}) {
+            UniversalPlasticEntity product = produceSeat(helper, MoldingSeat.defaultModel(), printing);
+            check(product.isMoldedSeat(), (printing ? "打印" : "铸造") + "丢失座位类型");
+        }
+        helper.succeed();
+    }
+
+    private static UniversalPlasticEntity produceSeat(ExtendedGameTestHelper helper, EditableMoldingModel model, boolean printing) {
+        var requirements = MoldingModelBaker.bake(model).analysis();
+        AABB bounds;
+        if (printing) {
+            var printer = prepareAutomaticPrinter(helper, new BlockPos(18, 2, 3), MoldingProductionMode.SINGLE,
+                requirements.minimumMeltMillibuckets());
+            check(printer.replaceEditableModel(model, printer.revision()).accepted(), "打印机未接受座位模型");
+            check(printer.requestLock().accepted(), "打印座位时无法锁定模型");
+            waitForPrintingDischarge(printer);
+            bounds = PlasticMoldingChamberStructure.regionBounds(printer.getBlockPos(), Direction.NORTH);
+        } else {
+            ReadyChamber ready = prepareChamber(helper, new BlockPos(6, 2, 3), Direction.NORTH, model,
+                requirements.clayBallRequirement(), MoldingProductionMode.SINGLE, PlasticMoldingAnvilProcessor.OutputMode.ENTITY,
+                DyeColor.BLUE);
+            fireGiantAnvil(helper, ready.topCenter());
+            bounds = ready.bounds();
+        }
+        var products = productEntities(helper.getLevel(), bounds);
+        check(products.size() == 1, (printing ? "打印" : "铸造") + "未产出一张板凳");
+        return products.getFirst();
+    }
+
     private static PlasticMoldingChamberBlockEntity prepareAutomaticPrinter(
         ExtendedGameTestHelper helper,
         BlockPos relativeController,
@@ -1366,10 +1823,10 @@ public final class PlasticMoldingProductionGameTests {
         );
         check(chamber.formingMode() == MoldingFormingMode.PRINTING,
             "printing component did not select automatic printing");
-        chamber.energyStorage().receiveEnergy(MoldingPowerBridge.capacity(), false);
-        check(chamber.fluidHandler().fill(
+        PlasticraftTestData.charge(chamber.energyStorage(), MoldingPowerBridge.capacity());
+        check(PlasticraftTestData.fluids(chamber.fluidHandler()).fill(
             melt(meltAmount, DyeColor.WHITE),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         ) == meltAmount, "automatic printer rejected its staged melt");
         return chamber;
     }
@@ -1385,8 +1842,11 @@ public final class PlasticMoldingProductionGameTests {
     }
 
     private static void waitForPrintingDischarge(PlasticMoldingChamberBlockEntity chamber) {
-        int limit = chamber.batchFluidCapacity() + 128;
-        while (!chamber.printingDischargeOpen() && limit-- > 0) tick(chamber, 1);
+        // 多像素模型还要走完逐点移动行程，每段至多跨越整个打印区。
+        int limit = chamber.batchFluidCapacity() + 32 * chamber.printingTotal() + 128;
+        while (!chamber.printingDischargeOpen() && limit-- > 0) {
+            tick(chamber, 1);
+        }
         check(chamber.printingDischargeOpen(), "automatic printer did not complete its movement and output");
     }
 
@@ -1442,17 +1902,20 @@ public final class PlasticMoldingProductionGameTests {
         check(chamber.bakedModel().analysis().clayBallRequirement() == clayBalls, "production model did not require the expected clay total");
         check(chamber.setProductionMode(mode, chamber.revision()).accepted(), "production mode was rejected");
         chamber.inventory().setItem(0, new ItemStack(Items.CLAY_BALL, clayBalls));
-        check(chamber.energyStorage().receiveEnergy(MoldingPowerBridge.capacity(), false) == MoldingPowerBridge.capacity(), "production chamber did not accept a full energy buffer");
+        check(PlasticraftTestData.charge(chamber.energyStorage(), MoldingPowerBridge.capacity()) == MoldingPowerBridge.capacity(),
+            "production chamber did not accept a full energy buffer");
         check(chamber.requestLock().accepted(), "production model could not be locked");
         tick(chamber, 12);
         check(chamber.machineState() == PlasticMoldingMachineState.MOLD_READY, "production mold did not finish in twelve active ticks");
         check(chamber.moldedClayBalls() == clayBalls, "production mold did not reserve exact clay");
-        IFluidHandler fluids = chamber.fluidHandler();
-        check(fluids.fill(melt(material, 250, color), IFluidHandler.FluidAction.EXECUTE) == 250, "production chamber did not accept its minimum batch melt");
+        PlasticraftTestData.FluidsView fluids = PlasticraftTestData.fluids(chamber.fluidHandler());
+        check(fluids.fill(melt(material, 250, color), FluidTransfer.EXECUTE) == 250,
+            "production chamber did not accept its minimum batch melt");
         tick(chamber, 1);
         check(chamber.machineState() == PlasticMoldingMachineState.PROCESS_READY, "minimum batch melt did not make the chamber process-ready");
         check(chamber.batchFluidAmount() == 250, "minimum batch did not transfer exactly 250 mB");
-        check(fluids.fill(melt(material, STAGING_RESERVE, color), IFluidHandler.FluidAction.EXECUTE) == STAGING_RESERVE, "production chamber did not accept independent staging reserve");
+        check(fluids.fill(melt(material, STAGING_RESERVE, color), FluidTransfer.EXECUTE) == STAGING_RESERVE,
+            "production chamber did not accept independent staging reserve");
         BlockPos topCenter = topCenter(chamber.getBlockPos(), front);
         placeTopStructure(helper.getLevel(), topCenter, outputMode);
         AABB bounds = PlasticMoldingChamberStructure.regionBounds(chamber.getBlockPos(), front);
@@ -1466,7 +1929,7 @@ public final class PlasticMoldingProductionGameTests {
         check(PlasticMoldingChamberStructure.placeAtomically(helper.getLevel(), controller, state), "production test chamber placement failed for " + front);
         BlockEntity blockEntity = helper.getLevel().getBlockEntity(controller);
         if (!(blockEntity instanceof PlasticMoldingChamberBlockEntity chamber)) {
-            throw new GameTestAssertException("production test chamber block entity was missing");
+            throw helper.assertionException("production test chamber block entity was missing");
         }
         tick(chamber, 1);
         check(chamber.structureComplete(), "production test chamber structure was incomplete");
@@ -1540,7 +2003,7 @@ public final class PlasticMoldingProductionGameTests {
     private static UniversalPlasticEntity onlyPlasticEntity(ExtendedGameTestHelper helper, AABB bounds) {
         List<UniversalPlasticEntity> entities = helper.getLevel().getEntitiesOfClass(UniversalPlasticEntity.class, bounds, Entity::isAlive);
         if (entities.size() != 1) {
-            throw new GameTestAssertException("expected one dynamic plastic entity, found " + entities.size());
+            throw helper.assertionException("expected one dynamic plastic entity, found " + entities.size());
         }
         return entities.getFirst();
     }
@@ -1588,7 +2051,7 @@ public final class PlasticMoldingProductionGameTests {
 
     private static void check(boolean condition, String message) {
         if (!condition) {
-            throw new GameTestAssertException(message);
+            throw new PlasticraftTestFailure(message);
         }
     }
 

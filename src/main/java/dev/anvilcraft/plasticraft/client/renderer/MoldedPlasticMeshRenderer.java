@@ -1,34 +1,51 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.anvilcraft.plasticraft.api.texture.PlasticSurface;
 import dev.anvilcraft.plasticraft.api.texture.PlasticTextureLayout;
+import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.client.renderer.DynamicPlasticTextureManager.MoldedTextureRef;
 import dev.anvilcraft.plasticraft.client.renderer.entity.TransparentPlasticFaceCullingVertexConsumer;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexFace;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexHull;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
+import dev.anvilcraft.plasticraft.molding.model.FaceUv;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
+import dev.anvilcraft.plasticraft.molding.product.MoldedFinish;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticSurfaceAdapter;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticSurfaceAdapter.AdaptedSurfaces;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPrint;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTankFluidGeometry;
 import dev.dubhe.anvilcraft.util.LiquidEnchantmentClientFluidTypeExtension;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.FaceInfo;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.util.ARGB;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
-import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtensions;
+import net.neoforged.neoforge.client.extensions.common.IClientFluidExtensions;
 import net.neoforged.neoforge.fluids.FluidStack;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
 
-import java.util.List;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** 物品、实体和胶合方块态共用的动态制品网格渲染。 */
@@ -37,6 +54,17 @@ public final class MoldedPlasticMeshRenderer {
     private static final int INVALID_PREVIEW_COLOR = 0xFFFF1A1A;
     private static final int PREPARED_MESH_CACHE_LIMIT = 128;
     private static final int VERTEX_STRIDE = 8;
+    private static final Cache<PrintKey, PrintParts> PRINTED_MESHES = CacheBuilder.newBuilder()
+        .concurrencyLevel(1)
+        .maximumWeight(32L * 1024 * 1024)
+        .weigher((PrintKey key, PrintParts parts) -> parts.ink.bytes() + (parts.opaque == null ? 0 : parts.opaque.bytes())
+            + (parts.plain == null ? 0 : parts.plain.bytes()))
+        .build();
+    private static final Cache<BandKey, List<PreparedMesh>> BANDED_MESHES = CacheBuilder.newBuilder()
+        .concurrencyLevel(1)
+        .maximumWeight(32L * 1024 * 1024)
+        .weigher((BandKey key, List<PreparedMesh> meshes) -> meshes.stream().mapToInt(PreparedMesh::bytes).sum())
+        .build();
     private static final double PIXEL = 1.0D / PIXELS_PER_BLOCK;
     private static final double OUTLET_WIDTH_RATIO = 0.57D;
     private static final double OUTLET_HEIGHT_RATIO = 0.60D;
@@ -79,43 +107,67 @@ public final class MoldedPlasticMeshRenderer {
     public static RenderType render(
         MoldedPlasticData data,
         PoseStack pose,
-        MultiBufferSource buffers,
-        int packedLight,
-        int color,
-        boolean translucent
-    ) {
-        return render(data, pose, buffers, packedLight, color, translucent, null);
-    }
-
-    public static RenderType render(
-        MoldedPlasticData data,
-        PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
         int color,
         boolean translucent,
-        UniversalPlasticEntity cullingEntity
+        boolean magnetized,
+        @Nullable UniversalPlasticEntity cullingEntity
     ) {
-        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data);
+        var manager = DynamicPlasticTextureManager.INSTANCE;
+        if (data.finish().print().isPresent()) {
+            var print = data.finish().print().orElseThrow();
+            var atlas = MoldingAtlas.get(print.textures(), print.palette(), magnetized);
+            var parts = printedParts(data, print, atlas.translucentImages());
+            var texture = new MoldedTextureRef(atlas.id(), 0, 1);
+            if (parts.plain != null) {
+                renderPart(data, pose, buffers, packedLight, color, translucent, cullingEntity, parts.plain,
+                    manager.textureRef(data, magnetized));
+            }
+            if (parts.opaque != null) {
+                renderPart(data, pose, buffers, packedLight, color, translucent, cullingEntity, parts.opaque, texture);
+            }
+            return renderPart(data, pose, buffers, packedLight, color, translucent || parts.translucent, cullingEntity,
+                parts.ink, texture);
+        }
         PreparedMesh mesh = preparedMesh(data);
-        boolean deferredTransparent = translucent && ClearPlasticRenderTypes.isDeferredPassActive();
-        RenderType renderType = deferredTransparent
-            ? ClearPlasticRenderTypes.molded(textureRef.texture())
-            : translucent
-                ? RenderType.entityTranslucentCull(textureRef.texture())
-                : RenderType.entityCutoutNoCull(textureRef.texture());
-        if (deferredTransparent) {
-            renderDeferredTransparentMesh(
-                mesh,
-                pose,
-                buffers,
-                packedLight,
-                color,
-                cullingEntity,
-                renderType,
-                textureRef
-            );
-            return renderType;
+        if (!data.finish().mixed()) {
+            return renderPart(data, pose, buffers, packedLight, color, translucent, cullingEntity,
+                mesh, manager.textureRef(data, magnetized));
+        }
+        List<PreparedMesh> parts = mesh.bands(data);
+        var bands = data.finish().bands();
+        RenderType type = renderPart(data, pose, buffers, packedLight, color, translucent, cullingEntity,
+            parts.getFirst(), manager.textureRef(data, magnetized, bands.getFirst().color()));
+        for (int i = 1; i < parts.size(); i++) {
+            renderPart(data, pose, buffers, packedLight, color, translucent, cullingEntity,
+                parts.get(i), manager.textureRef(data, magnetized, bands.get(i).color()));
+        }
+        return type;
+    }
+
+    private static RenderType renderPart(
+        MoldedPlasticData data, PoseStack pose, PlasticVertexSource buffers,
+        int packedLight, int color, boolean translucent, @Nullable UniversalPlasticEntity cullingEntity,
+        PreparedMesh mesh, MoldedTextureRef textureRef
+    ) {
+        BlockPos controller = cullingEntity == null ? null : cullingEntity.expansionDoor();
+        if (cullingEntity != null && controller != null) {
+            float partialTick = ClearPlasticRenderTypes.isDeferredPassActive() ? ClearPlasticRenderTypes.deferredPartialTick()
+                : Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+            double originY = cullingEntity.getPosition(partialTick).y - cullingEntity.plasticraft$getGeometry().entityOrigin().y;
+            float door = (float) (controller.getY() - originY);
+            float opening = cullingEntity.level().getBlockEntity(controller) instanceof PlasticMoldingChamberBlockEntity chamber
+                ? chamber.printingDoorProgress(partialTick) : 1;
+            mesh = mesh.atDoor(data, door, opening);
+            // 邻面剔除按完整碰撞体计算，会误删缩小部分的外表面。
+            cullingEntity = null;
+        }
+        RenderType renderType = data.finish().print().isPresent() && !translucent
+            ? RenderTypes.entityCutoutCull(textureRef.texture()) : renderType(textureRef, translucent, buffers);
+        if (PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC) {
+            renderMesh(mesh.coreVertices(data), pose, buffers.getBuffer(renderType), packedLight,
+                ARGB.multiply(color, 0xFFD8D8D8), true, textureRef);
         }
         VertexConsumer consumer = buffers.getBuffer(renderType);
         if (cullingEntity != null) {
@@ -127,77 +179,65 @@ public final class MoldedPlasticMeshRenderer {
         return renderType;
     }
 
-    private static void renderDeferredTransparentMesh(
-        PreparedMesh mesh,
-        PoseStack pose,
-        MultiBufferSource buffers,
-        int packedLight,
-        int color,
-        UniversalPlasticEntity cullingEntity,
-        RenderType renderType,
-        MoldedTextureRef textureRef
-    ) {
-        renderDeferredMeshPart(
-            mesh.volumeVertices,
-            pose,
-            buffers,
-            packedLight,
-            color,
-            cullingEntity,
-            renderType,
-            true,
-            textureRef
-        );
-        if (mesh.zeroThicknessVertices.length > 0) {
-            renderDeferredMeshPart(
-                mesh.zeroThicknessVertices,
-                pose,
-                buffers,
-                packedLight,
-                color,
-                cullingEntity,
-                renderType,
-                false,
-                textureRef
-            );
+    private static RenderType renderType(MoldedTextureRef texture, boolean translucent, PlasticVertexSource buffers) {
+        if (!translucent) {
+            return RenderTypes.entityCutout(texture.texture());
         }
-    }
-
-    private static void renderDeferredMeshPart(
-        float[] vertices,
-        PoseStack pose,
-        MultiBufferSource buffers,
-        int packedLight,
-        int color,
-        UniversalPlasticEntity cullingEntity,
-        RenderType renderType,
-        boolean volumeCullable,
-        MoldedTextureRef textureRef
-    ) {
-        if (vertices.length == 0) return;
-        VertexConsumer consumer = buffers.getBuffer(renderType);
-        if (cullingEntity != null) {
-            consumer = TransparentPlasticFaceCullingVertexConsumer.wrap(cullingEntity, consumer);
+        // 图标沿用物品的深度写入，遮住与前壁交叠的后脚。世界中的透明壳体仍需透出内容物。
+        if (buffers instanceof PlasticRenderGeometry geometry && geometry.isGuiItem()) {
+            return RenderTypes.entityTranslucentCull(texture.texture());
         }
-        renderMesh(vertices, pose, consumer, packedLight, color, volumeCullable, textureRef);
-        TransparentPlasticFaceCullingVertexConsumer.finish(consumer);
+        return ClearPlasticRenderTypes.molded(texture.texture());
     }
 
     public static RenderType renderPreview(
         MoldedPlasticData data,
         PoseStack pose,
-        MultiBufferSource buffers,
-        boolean valid
+        PlasticVertexSource buffers,
+        boolean valid,
+        boolean magnetized
     ) {
-        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data);
+        var manager = DynamicPlasticTextureManager.INSTANCE;
+        if (data.finish().print().isPresent()) {
+            var print = data.finish().print().orElseThrow();
+            var atlas = MoldingAtlas.get(print.textures(), print.palette(), magnetized);
+            var parts = printedParts(data, print, atlas.translucentImages());
+            var texture = new MoldedTextureRef(atlas.id(), 0, 1);
+            if (parts.plain != null) {
+                renderPreviewPart(pose, buffers, valid, parts.plain, manager.textureRef(data, magnetized));
+            }
+            if (parts.opaque != null) {
+                renderPreviewPart(pose, buffers, valid, parts.opaque, texture);
+            }
+            return renderPreviewPart(pose, buffers, valid, parts.ink, texture);
+        }
+        PreparedMesh mesh = preparedMesh(data);
+        if (!data.finish().mixed()) {
+            return renderPreviewPart(pose, buffers, valid, mesh, manager.textureRef(data, magnetized));
+        }
+        List<PreparedMesh> parts = mesh.bands(data);
+        var bands = data.finish().bands();
+        RenderType type = renderPreviewPart(pose, buffers, valid,
+            parts.getFirst(), manager.textureRef(data, magnetized, bands.getFirst().color()));
+        for (int i = 1; i < parts.size(); i++) {
+            renderPreviewPart(pose, buffers, valid,
+                parts.get(i), manager.textureRef(data, magnetized, bands.get(i).color()));
+        }
+        return type;
+    }
+
+    private static RenderType renderPreviewPart(
+        PoseStack pose, PlasticVertexSource buffers,
+        boolean valid,
+        PreparedMesh mesh, MoldedTextureRef textureRef
+    ) {
         RenderType renderType = PlasticPreviewRenderTypes.moldedPreview(textureRef.texture());
         VertexConsumer consumer = buffers.getBuffer(renderType);
-        PreparedMesh mesh = preparedMesh(data);
         renderMesh(
             mesh.volumeVertices,
             pose,
             consumer,
-            LightTexture.FULL_BLOCK,
+            LightCoordsUtil.pack(15, 0),
             valid ? 0xFFFFFFFF : INVALID_PREVIEW_COLOR,
             true,
             textureRef
@@ -206,7 +246,7 @@ public final class MoldedPlasticMeshRenderer {
             mesh.zeroThicknessVertices,
             pose,
             consumer,
-            LightTexture.FULL_BLOCK,
+            LightCoordsUtil.pack(15, 0),
             valid ? 0xFFFFFFFF : INVALID_PREVIEW_COLOR,
             false,
             textureRef
@@ -219,19 +259,17 @@ public final class MoldedPlasticMeshRenderer {
         MoldedPlasticData data,
         Direction localDirection,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
-        boolean translucent
+        boolean translucent,
+        boolean magnetized
     ) {
-        if (!localDirection.getAxis().isHorizontal()) return;
-        OutletGeometry outlet = OutletGeometry.create(data, localDirection);
-        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data);
-        boolean deferredTransparent = translucent && ClearPlasticRenderTypes.isDeferredPassActive();
-        RenderType renderType = deferredTransparent
-            ? ClearPlasticRenderTypes.molded(textureRef.texture())
-            : translucent
-                ? RenderType.entityTranslucentCull(textureRef.texture())
-                : RenderType.entityCutoutNoCull(textureRef.texture());
+        if (!localDirection.getAxis().isHorizontal()) {
+            return;
+        }
+        OutletGeometry outlet = OutletGeometry.get(data, localDirection);
+        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data.materialView(), outlet.geometry, magnetized);
+        RenderType renderType = renderType(textureRef, translucent, buffers);
         renderMesh(
             outlet.vertices,
             pose,
@@ -248,18 +286,21 @@ public final class MoldedPlasticMeshRenderer {
         MoldedPlasticData data,
         Direction localDirection,
         PoseStack pose,
-        MultiBufferSource buffers,
-        boolean valid
+        PlasticVertexSource buffers,
+        boolean valid,
+        boolean magnetized
     ) {
-        if (!localDirection.getAxis().isHorizontal()) return;
-        OutletGeometry outlet = OutletGeometry.create(data, localDirection);
-        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data);
+        if (!localDirection.getAxis().isHorizontal()) {
+            return;
+        }
+        OutletGeometry outlet = OutletGeometry.get(data, localDirection);
+        MoldedTextureRef textureRef = DynamicPlasticTextureManager.INSTANCE.textureRef(data.materialView(), outlet.geometry, magnetized);
         RenderType renderType = PlasticPreviewRenderTypes.moldedPreview(textureRef.texture());
         renderMesh(
             outlet.vertices,
             pose,
             buffers.getBuffer(renderType),
-            LightTexture.FULL_BLOCK,
+            LightCoordsUtil.pack(15, 0),
             valid ? 0xFFFFFFFF : INVALID_PREVIEW_COLOR,
             true,
             textureRef
@@ -269,7 +310,7 @@ public final class MoldedPlasticMeshRenderer {
     /** 物品渲染缩放时把出料口伸出外壳的部分也纳入包围盒。 */
     public static AABB cauldronOutletBounds(MoldedPlasticData data, Direction localDirection) {
         return localDirection.getAxis().isHorizontal()
-            ? OutletGeometry.create(data, localDirection).bounds
+            ? OutletGeometry.bounds(data, localDirection)
             : data.surfaceBounds();
     }
 
@@ -282,7 +323,7 @@ public final class MoldedPlasticMeshRenderer {
     public static void renderTankFluids(
         PreparedTankFluids prepared,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight
     ) {
         renderTankFluids(prepared, pose, buffers, packedLight, FluidLayerRenderPass.ALL);
@@ -291,28 +332,45 @@ public final class MoldedPlasticMeshRenderer {
     public static void renderTankFluids(
         PreparedTankFluids prepared,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight,
         FluidLayerRenderPass renderPass
     ) {
-        if (prepared.layers.isEmpty()) return;
+        renderFluidLayers(prepared, pose, buffers, packedLight, renderPass, false);
+    }
+
+    static void renderItemTankFluids(PreparedTankFluids prepared, PoseStack pose, PlasticVertexSource buffers, int packedLight) {
+        renderFluidLayers(prepared, pose, buffers, packedLight, FluidLayerRenderPass.ALL, true);
+    }
+
+    private static void renderFluidLayers(
+        PreparedTankFluids prepared,
+        PoseStack pose,
+        PlasticVertexSource buffers,
+        int packedLight,
+        FluidLayerRenderPass renderPass,
+        boolean item
+    ) {
+        if (prepared.layers.isEmpty()) {
+            return;
+        }
         PoseStack.Pose lastPose = pose.last();
-        boolean deferredPass = ClearPlasticRenderTypes.isDeferredPassActive();
         for (PreparedFluidLayer layer : prepared.layers) {
             FluidStack fluid = layer.fluid;
-            IClientFluidTypeExtensions properties = IClientFluidTypeExtensions.of(fluid.getFluid());
+            IClientFluidExtensions properties = IClientFluidExtensions.of(fluid.getFluid());
             boolean opaque = FluidRenderOpacity.isOpaque(fluid);
-            if (!renderPass.includes(opaque)) continue;
-            VertexConsumer consumer = buffers.getBuffer(
-                deferredPass
-                    ? ClearPlasticRenderTypes.moldedFluid()
-                    : opaque
-                        ? RenderType.entityCutoutNoCull(InventoryMenu.BLOCK_ATLAS)
-                        : RenderType.translucent()
-            );
-            TextureAtlasSprite sprite = Minecraft.getInstance()
-                .getTextureAtlas(InventoryMenu.BLOCK_ATLAS)
-                .apply(properties.getStillTexture(fluid));
+            if (!renderPass.includes(opaque)) {
+                continue;
+            }
+            RenderType type;
+            if (item && !opaque) {
+                type = ClearPlasticRenderTypes.molded(TextureAtlas.LOCATION_BLOCKS);
+            } else {
+                type = opaque ? ClearPlasticRenderTypes.OPAQUE_MOLDED_FLUID
+                    : RenderTypes.entityTranslucentCull(TextureAtlas.LOCATION_BLOCKS);
+            }
+            VertexConsumer consumer = buffers.getBuffer(type);
+            TextureAtlasSprite sprite = FluidRenderOpacity.model(fluid).stillMaterial().sprite();
             int light = withFluidLight(packedLight, fluid);
             if (properties instanceof LiquidEnchantmentClientFluidTypeExtension extension) {
                 for (int color : extension.getLayerColors(fluid)) {
@@ -325,7 +383,7 @@ public final class MoldedPlasticMeshRenderer {
                     consumer,
                     lastPose,
                     light,
-                    properties.getTintColor(fluid)
+                    FluidRenderOpacity.tint(fluid)
                 );
             }
         }
@@ -362,7 +420,7 @@ public final class MoldedPlasticMeshRenderer {
     }
 
     private static int withFluidLight(int packedLight, FluidStack fluid) {
-        int blockLight = Math.max(packedLight >> 4 & 0xF, fluid.getFluidType().getLightLevel());
+        int blockLight = Math.max(packedLight >> 4 & 0xF, fluid.getFluid().getLightEmission());
         return packedLight & 0xF00000 | blockLight << 4;
     }
 
@@ -461,7 +519,7 @@ public final class MoldedPlasticMeshRenderer {
      * {@code Vector3f}，几百个制品实体同屏时这是渲染线程最大的分配来源；因此这里复用暂存向量，
      * 并改用一次写满整个顶点的重载，让 {@code BufferBuilder} 走直接写内存的快路径。</p>
      */
-    private static void renderMesh(
+    static void renderMesh(
         float[] vertices,
         PoseStack pose,
         VertexConsumer consumer,
@@ -508,76 +566,50 @@ public final class MoldedPlasticMeshRenderer {
         }
     }
 
-    private static int putOutletVertex(
-        float[] target,
-        int offset,
-        double x,
-        double y,
-        double z,
-        float normalX,
-        float normalY,
-        float normalZ,
-        float u,
-        float v
-    ) {
-        target[offset] = (float) x;
-        target[offset + 1] = (float) y;
-        target[offset + 2] = (float) z;
-        target[offset + 3] = normalX;
-        target[offset + 4] = normalY;
-        target[offset + 5] = normalZ;
-        target[offset + 6] = u;
-        target[offset + 7] = v;
-        return offset + VERTEX_STRIDE;
+    static AdaptedSurfaces outletSurfaces(AABB bounds) {
+        // 在局部原点展开出料口，使同尺寸部件共享图集，顶点绕序与原版方块一致。
+        Vector3f min = new Vector3f();
+        Vector3f max = new Vector3f((float) bounds.getXsize(), (float) bounds.getYsize(), (float) bounds.getZsize())
+            .mul(PIXELS_PER_BLOCK);
+        List<MoldingQuad> faces = new ArrayList<>(6);
+        for (Direction direction : Direction.values()) {
+            FaceInfo face = FaceInfo.fromFacing(direction);
+            faces.add(new MoldingQuad(
+                corner(face, 0, min, max), corner(face, 1, min, max), corner(face, 2, min, max), corner(face, 3, min, max),
+                new MoldingVec3(direction.getStepX(), direction.getStepY(), direction.getStepZ()), false
+            ));
+        }
+        return MoldedPlasticSurfaceAdapter.adaptWithLayout(faces);
     }
 
-    private static int putOutletQuad(
-        float[] target,
-        int offset,
-        double firstX,
-        double firstY,
-        double firstZ,
-        double secondX,
-        double secondY,
-        double secondZ,
-        double thirdX,
-        double thirdY,
-        double thirdZ,
-        double fourthX,
-        double fourthY,
-        double fourthZ,
-        float normalX,
-        float normalY,
-        float normalZ,
-        float u0,
-        float v0,
-        float u1,
-        float v1
-    ) {
-        offset = putOutletVertex(
-            target, offset, firstX, firstY, firstZ, normalX, normalY, normalZ, u0, v0
-        );
-        offset = putOutletVertex(
-            target, offset, fourthX, fourthY, fourthZ, normalX, normalY, normalZ, u1, v0
-        );
-        offset = putOutletVertex(
-            target, offset, thirdX, thirdY, thirdZ, normalX, normalY, normalZ, u1, v1
-        );
-        return putOutletVertex(
-            target, offset, secondX, secondY, secondZ, normalX, normalY, normalZ, u0, v1
-        );
+    private static MoldingVec3 corner(FaceInfo face, int index, Vector3f min, Vector3f max) {
+        Vector3f position = face.getVertexInfo(index).select(min, max);
+        return new MoldingVec3(position.x, position.y, position.z);
     }
 
     private static final class OutletGeometry {
-        private final AABB bounds;
+        private static final Cache<AABB, OutletGeometry> CACHE = CacheBuilder.newBuilder()
+            .maximumSize(PREPARED_MESH_CACHE_LIMIT)
+            .build();
+
+        private final AdaptedSurfaces geometry;
         private final float[] vertices;
 
-        private OutletGeometry(AABB bounds, float[] vertices) {
-            this.bounds = bounds;
-            this.vertices = vertices;
+        private OutletGeometry(AABB bounds) {
+            this.geometry = outletSurfaces(bounds);
+            this.vertices = PreparedMesh.createVertices(this.geometry.surfaces(), this.geometry.textureLayout(), false);
+            for (int i = 0; i < this.vertices.length; i += VERTEX_STRIDE) {
+                this.vertices[i] += (float) bounds.minX;
+                this.vertices[i + 1] += (float) bounds.minY;
+                this.vertices[i + 2] += (float) bounds.minZ;
+            }
         }
 
-        private static OutletGeometry create(MoldedPlasticData data, Direction direction) {
+        private static OutletGeometry get(MoldedPlasticData data, Direction direction) {
+            return CACHE.asMap().computeIfAbsent(bounds(data, direction), OutletGeometry::new);
+        }
+
+        private static AABB bounds(MoldedPlasticData data, Direction direction) {
             AABB shell = data.surfaceBounds();
             AABB cavity = data.cavityBounds().orElse(shell);
             boolean alongZ = direction.getAxis() == Direction.Axis.Z;
@@ -617,7 +649,7 @@ public final class MoldedPlasticMeshRenderer {
                 OUTLET_MAXIMUM_EXTENSION,
                 Math.max(OUTLET_MINIMUM_EXTENSION, Math.min(width, height) * 0.25D)
             );
-            AABB bounds = createBounds(
+            return createBounds(
                 shell,
                 cavity,
                 direction,
@@ -628,7 +660,6 @@ public final class MoldedPlasticMeshRenderer {
                 innerInset,
                 extension
             );
-            return new OutletGeometry(bounds, createVertices(bounds, data.textureLayout()));
         }
 
         private static double scaledDimension(double span, double ratio, double minimum, double maximum) {
@@ -693,79 +724,6 @@ public final class MoldedPlasticMeshRenderer {
                 default -> throw new IllegalArgumentException("Cauldron outlet must be horizontal");
             };
         }
-
-        private static float[] createVertices(AABB bounds, PlasticTextureLayout layout) {
-            PlasticTextureLayout.UvRegion region = largestRegion(layout);
-            float u0 = region.x() / (float) layout.atlasWidth();
-            float v0 = region.y() / (float) layout.atlasHeight();
-            float u1 = (region.x() + region.width()) / (float) layout.atlasWidth();
-            float v1 = (region.y() + region.height()) / (float) layout.atlasHeight();
-            float[] vertices = new float[6 * 4 * VERTEX_STRIDE];
-            int offset = 0;
-            offset = putOutletQuad(
-                vertices, offset,
-                bounds.minX, bounds.minY, bounds.maxZ,
-                bounds.minX, bounds.minY, bounds.minZ,
-                bounds.maxX, bounds.minY, bounds.minZ,
-                bounds.maxX, bounds.minY, bounds.maxZ,
-                0.0F, -1.0F, 0.0F, u0, v0, u1, v1
-            );
-            offset = putOutletQuad(
-                vertices, offset,
-                bounds.minX, bounds.maxY, bounds.minZ,
-                bounds.minX, bounds.maxY, bounds.maxZ,
-                bounds.maxX, bounds.maxY, bounds.maxZ,
-                bounds.maxX, bounds.maxY, bounds.minZ,
-                0.0F, 1.0F, 0.0F, u0, v0, u1, v1
-            );
-            offset = putOutletQuad(
-                vertices, offset,
-                bounds.minX, bounds.minY, bounds.minZ,
-                bounds.minX, bounds.maxY, bounds.minZ,
-                bounds.maxX, bounds.maxY, bounds.minZ,
-                bounds.maxX, bounds.minY, bounds.minZ,
-                0.0F, 0.0F, -1.0F, u0, v0, u1, v1
-            );
-            offset = putOutletQuad(
-                vertices, offset,
-                bounds.minX, bounds.minY, bounds.maxZ,
-                bounds.maxX, bounds.minY, bounds.maxZ,
-                bounds.maxX, bounds.maxY, bounds.maxZ,
-                bounds.minX, bounds.maxY, bounds.maxZ,
-                0.0F, 0.0F, 1.0F, u0, v0, u1, v1
-            );
-            offset = putOutletQuad(
-                vertices, offset,
-                bounds.minX, bounds.minY, bounds.minZ,
-                bounds.minX, bounds.minY, bounds.maxZ,
-                bounds.minX, bounds.maxY, bounds.maxZ,
-                bounds.minX, bounds.maxY, bounds.minZ,
-                -1.0F, 0.0F, 0.0F, u0, v0, u1, v1
-            );
-            putOutletQuad(
-                vertices, offset,
-                bounds.maxX, bounds.minY, bounds.maxZ,
-                bounds.maxX, bounds.minY, bounds.minZ,
-                bounds.maxX, bounds.maxY, bounds.minZ,
-                bounds.maxX, bounds.maxY, bounds.maxZ,
-                1.0F, 0.0F, 0.0F, u0, v0, u1, v1
-            );
-            return vertices;
-        }
-
-        private static PlasticTextureLayout.UvRegion largestRegion(PlasticTextureLayout layout) {
-            PlasticTextureLayout.UvRegion selected = null;
-            long largestArea = Long.MIN_VALUE;
-            for (PlasticTextureLayout.UvRegion region : layout.regions().values()) {
-                long area = (long) region.width() * region.height();
-                if (area > largestArea) {
-                    selected = region;
-                    largestArea = area;
-                }
-            }
-            if (selected == null) throw new IllegalStateException("Molded plastic texture layout is empty");
-            return selected;
-        }
     }
 
     private static PreparedMesh preparedMesh(MoldedPlasticData data) {
@@ -775,9 +733,75 @@ public final class MoldedPlasticMeshRenderer {
         }
     }
 
-    private static final class PreparedMesh {
+    private record PrintKey(String model, String shape, boolean elastic) {
+    }
+
+    private record PrintParts(PreparedMesh ink, boolean translucent, @Nullable PreparedMesh opaque, @Nullable PreparedMesh plain) {
+    }
+
+    private static PrintParts printedParts(MoldedPlasticData data, MoldedPrint print, long translucentImages) {
+        boolean elastic = PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC;
+        var key = new PrintKey(data.modelHash(), data.shapeHash(), elastic);
+        var cached = PRINTED_MESHES.getIfPresent(key);
+        if (cached != null) {
+            return cached;
+        }
+        var quads = data.surfaceMesh();
+        long used = 0;
+        for (var face : print.faces()) {
+            if (face.texture() >= 0) {
+                used |= 1L << face.texture();
+            }
+        }
+        long translucent = used & translucentImages;
+        long opaque = used & ~translucentImages;
+        var hulls = elastic ? data.collisionHulls() : List.<MoldingConvexHull>of();
+        var ink = new PreparedMesh(PrintedMesh.create(print, quads, hulls, translucent == 0 ? opaque : translucent));
+        PreparedMesh solid = opaque != 0 && translucent != 0 ? new PreparedMesh(PrintedMesh.create(print, quads, hulls, opaque)) : null;
+        PreparedMesh plain = null;
+        if (print.faces().contains(FaceUv.PLAIN)) {
+            var base = preparedMesh(data);
+            plain = new PreparedMesh(
+                PrintedMesh.plainVertices(base.volumeVertices, quads, print.faces(), false),
+                PrintedMesh.plainVertices(base.zeroThicknessVertices, quads, print.faces(), true)
+            );
+            if (elastic) {
+                plain.coreVertices = PrintedMesh.plainVertices(base.coreVertices(data), quads, print.faces(), false);
+            }
+        }
+        var parts = new PrintParts(ink, translucent != 0, solid, plain);
+        PRINTED_MESHES.put(key, parts);
+        return parts;
+    }
+
+    private record BandKey(String shape, List<MoldedFinish.Band> bands, boolean elastic) {
+    }
+
+    static final class PreparedMesh {
+        private static final List<PlasticSurface.Uv> CORNERS = List.of(
+            new PlasticSurface.Uv(0, 0), new PlasticSurface.Uv(0, 1),
+            new PlasticSurface.Uv(1, 1), new PlasticSurface.Uv(1, 0)
+        );
+
         private final float[] volumeVertices;
         private final float[] zeroThicknessVertices;
+        private float @Nullable [] coreVertices;
+
+        private PreparedMesh(PrintedMesh print) {
+            this(print.volume(), print.sheets());
+            this.coreVertices = print.core();
+        }
+
+        private PreparedMesh atDoor(MoldedPlasticData data, float door, float opening) {
+            var clipped = new PreparedMesh(
+                MeltMesh.atDoor(this.volumeVertices, door, opening),
+                MeltMesh.atDoor(this.zeroThicknessVertices, door, opening)
+            );
+            if (PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC) {
+                clipped.coreVertices = MeltMesh.atDoor(this.coreVertices(data), door, opening);
+            }
+            return clipped;
+        }
 
         private PreparedMesh(float[] volumeVertices, float[] zeroThicknessVertices) {
             this.volumeVertices = volumeVertices;
@@ -785,72 +809,134 @@ public final class MoldedPlasticMeshRenderer {
         }
 
         private static PreparedMesh create(MoldedPlasticData data) {
-            List<MoldingQuad> quads = data.surfaceMesh();
-            PlasticTextureLayout layout = data.textureLayout();
+            AdaptedSurfaces geometry = data.textureSurfaces();
             return new PreparedMesh(
-                createVertices(quads, layout, true, false),
-                createVertices(quads, layout, false, true)
+                createVertices(geometry.surfaces(), geometry.textureLayout(), false),
+                createVertices(geometry.surfaces(), geometry.textureLayout(), true)
             );
         }
 
-        private static float[] createVertices(
-            List<MoldingQuad> quads,
-            PlasticTextureLayout layout,
-            boolean includeVolume,
-            boolean includeZeroThickness
-        ) {
-            int quadCount = 0;
-            for (MoldingQuad quad : quads) {
-                if (quad.doubleSided() ? includeZeroThickness : includeVolume) {
-                    quadCount += quad.doubleSided() ? 2 : 1;
-                }
+        private int bytes() {
+            return 64 + Float.BYTES * (this.volumeVertices.length + this.zeroThicknessVertices.length
+                + (this.coreVertices == null ? 0 : this.coreVertices.length));
+        }
+
+        private List<PreparedMesh> bands(MoldedPlasticData data) {
+            boolean elastic = PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC;
+            BandKey key = new BandKey(data.shapeHash(), data.finish().bands(), elastic);
+            List<PreparedMesh> cached = BANDED_MESHES.getIfPresent(key);
+            if (cached != null) {
+                return cached;
             }
-            float[] vertices = new float[quadCount * 4 * VERTEX_STRIDE];
+            List<PreparedMesh> meshes = new ArrayList<>(key.bands().size());
+            float bottom = Float.NEGATIVE_INFINITY;
+            for (int i = 0; i < key.bands().size(); i++) {
+                float top = i == key.bands().size() - 1 ? Float.POSITIVE_INFINITY : key.bands().get(i).top() / PIXELS_PER_BLOCK;
+                PreparedMesh part = new PreparedMesh(
+                    MeltMesh.slice(this.volumeVertices, bottom, top),
+                    MeltMesh.slice(this.zeroThicknessVertices, bottom, top)
+                );
+                if (elastic) {
+                    part.coreVertices = MeltMesh.slice(this.coreVertices(data), bottom, top);
+                }
+                meshes.add(part);
+                bottom = top;
+            }
+            BANDED_MESHES.put(key, meshes);
+            return meshes;
+        }
+
+        private float[] coreVertices(MoldedPlasticData data) {
+            if (this.coreVertices == null) {
+                this.coreVertices = createCoreVertices(this.volumeVertices, data.collisionHulls());
+            }
+            return this.coreVertices;
+        }
+
+        static float[] createCoreVertices(float[] shell, List<MoldingConvexHull> hulls) {
+            // 烘焙器按相同顺序输出凸体和实体面。内芯沿用对应外壳的 UV，只缩小位置，薄片不生成内芯。
+            float[] core = shell.clone();
             int offset = 0;
-            for (int index = 0; index < quads.size(); index++) {
-                MoldingQuad quad = quads.get(index);
-                if (quad.doubleSided() ? !includeZeroThickness : !includeVolume) continue;
-                PlasticTextureLayout.UvRegion region = layout.regions().get("surface_" + index);
-                if (region == null) throw new IllegalStateException("Molded plastic texture layout is incomplete");
-                float u0 = region.x() / (float) layout.atlasWidth();
-                float v0 = region.y() / (float) layout.atlasHeight();
-                float u1 = (region.x() + region.width()) / (float) layout.atlasWidth();
-                float v1 = (region.y() + region.height()) / (float) layout.atlasHeight();
-                offset = putVertex(vertices, offset, quad.first(), quad.normal(), u0, v0);
-                offset = putVertex(vertices, offset, quad.second(), quad.normal(), u1, v0);
-                offset = putVertex(vertices, offset, quad.third(), quad.normal(), u1, v1);
-                offset = putVertex(vertices, offset, quad.fourth(), quad.normal(), u0, v1);
-                if (quad.doubleSided()) {
-                    MoldingVec3 reverseNormal = quad.normal().scale(-1.0D);
-                    offset = putVertex(vertices, offset, quad.first(), reverseNormal, u0, v0);
-                    offset = putVertex(vertices, offset, quad.fourth(), reverseNormal, u0, v1);
-                    offset = putVertex(vertices, offset, quad.third(), reverseNormal, u1, v1);
-                    offset = putVertex(vertices, offset, quad.second(), reverseNormal, u1, v0);
+            for (MoldingConvexHull hull : hulls) {
+                MoldingVec3 center = MoldingVec3.ZERO;
+                for (MoldingVec3 vertex : hull.vertices()) {
+                    center = center.add(vertex);
+                }
+                center = center.scale(1 / (hull.vertices().size() * PIXELS_PER_BLOCK));
+                for (MoldingConvexFace face : hull.faces()) {
+                    int end = offset + quadCount(face.vertices().size()) * 4 * VERTEX_STRIDE;
+                    if (end > core.length) {
+                        return new float[0];
+                    }
+                    while (offset < end) {
+                        core[offset] = Mth.lerp(0.75f, (float) center.x(), core[offset]);
+                        core[offset + 1] = Mth.lerp(0.75f, (float) center.y(), core[offset + 1]);
+                        core[offset + 2] = Mth.lerp(0.75f, (float) center.z(), core[offset + 2]);
+                        offset += VERTEX_STRIDE;
+                    }
                 }
             }
-            if (offset != vertices.length) {
-                throw new IllegalStateException("Molded plastic texture layout is incomplete");
+            return offset == core.length ? core : new float[0];
+        }
+
+        private static int quadCount(int vertexCount) {
+            return vertexCount == 4 ? 1 : vertexCount - 2;
+        }
+
+        static float[] createVertices(List<PlasticSurface> surfaces, PlasticTextureLayout layout, boolean doubleSided) {
+            int count = 0;
+            for (PlasticSurface surface : surfaces) {
+                if (surface.doubleSided() == doubleSided) {
+                    count += quadCount(surface.vertices().size());
+                }
+            }
+            float[] vertices = new float[count * (doubleSided ? 2 : 1) * 4 * VERTEX_STRIDE];
+            int offset = 0;
+            for (PlasticSurface surface : surfaces) {
+                if (surface.doubleSided() != doubleSided) {
+                    continue;
+                }
+                var region = layout.regions().get(surface.id());
+                if (region == null) {
+                    throw new IllegalStateException("Missing texture region for " + surface.id());
+                }
+                offset = writeFace(vertices, offset, surface, layout, region, false);
+                if (doubleSided) {
+                    offset = writeFace(vertices, offset, surface, layout, region, true);
+                }
             }
             return vertices;
         }
 
-        private static int putVertex(
-            float[] target,
+        private static int writeFace(
+            float[] vertices,
             int offset,
-            MoldingVec3 position,
-            MoldingVec3 normal,
-            float u,
-            float v
+            PlasticSurface surface,
+            PlasticTextureLayout layout,
+            PlasticTextureLayout.UvRegion region,
+            boolean back
         ) {
-            target[offset] = (float) position.x() / PIXELS_PER_BLOCK;
-            target[offset + 1] = (float) position.y() / PIXELS_PER_BLOCK;
-            target[offset + 2] = (float) position.z() / PIXELS_PER_BLOCK;
-            target[offset + 3] = (float) normal.x();
-            target[offset + 4] = (float) normal.y();
-            target[offset + 5] = (float) normal.z();
-            target[offset + 6] = u;
-            target[offset + 7] = v;
-            return offset + VERTEX_STRIDE;
+            int size = surface.vertices().size();
+            var uv = surface.outline().isEmpty() ? CORNERS : surface.outline();
+            int sign = back ? -1 : 1;
+            for (int part = 0; part < quadCount(size); part++) {
+                for (int i = 0; i < 4; i++) {
+                    int corner = back ? (4 - i) % 4 : i;
+                    // 三角扇重复末点，贴纸裁剪时可以直接去掉相邻的重复顶点。
+                    int index = size == 4 || corner == 0 ? corner : part + Math.min(corner, 2);
+                    var position = surface.vertices().get(index);
+                    var texel = uv.get(index);
+                    vertices[offset++] = (float) position.x() / PIXELS_PER_BLOCK;
+                    vertices[offset++] = (float) position.y() / PIXELS_PER_BLOCK;
+                    vertices[offset++] = (float) position.z() / PIXELS_PER_BLOCK;
+                    vertices[offset++] = (float) surface.normal().x() * sign;
+                    vertices[offset++] = (float) surface.normal().y() * sign;
+                    vertices[offset++] = (float) surface.normal().z() * sign;
+                    vertices[offset++] = (float) ((region.x() + texel.u() * region.width()) / layout.atlasWidth());
+                    vertices[offset++] = (float) ((region.y() + texel.v() * region.height()) / layout.atlasHeight());
+                }
+            }
+            return offset;
         }
     }
 }

@@ -1,11 +1,13 @@
 package dev.anvilcraft.plasticraft.molding.product;
 
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticStorageHandle;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
-import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.fluids.capability.IFluidHandlerItem;
+import net.neoforged.neoforge.transfer.TransferPreconditions;
+import net.neoforged.neoforge.transfer.access.ItemAccess;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,30 +22,24 @@ import java.util.function.Supplier;
  * 与 AnvilCraft 大型炼药锅的分层顺序一致。储罐不限层数，炼药锅按
  * {@link PlasticCauldronLayout} 限制层数与单层容量。
  */
-public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
+public final class MoldedPlasticFluidHandler implements MoldedFluidLayers {
     private final MoldedPlasticStorageHandle handle;
-    private final Supplier<ItemStack> container;
-    private final IFluidHandler bottomAccess = new BottomLayerView();
+    private final MoldedFluidLayers bottomAccess = new LayeredAccess(true, 0);
+    private final MoldedFluidLayers topAccess = new LayeredAccess(false, Integer.MAX_VALUE);
+
+    public MoldedPlasticFluidHandler(ItemAccess access) {
+        this.handle = new MoldedPlasticStorageHandle(access);
+    }
 
     public MoldedPlasticFluidHandler(
         Supplier<Optional<MoldedPlasticData>> data,
         Consumer<MoldedPlasticData> update
     ) {
-        this(data, update, () -> ItemStack.EMPTY);
+        this(new MoldedPlasticStorageHandle(data, update));
     }
 
-    public MoldedPlasticFluidHandler(
-        Supplier<Optional<MoldedPlasticData>> data,
-        Consumer<MoldedPlasticData> update,
-        Supplier<ItemStack> container
-    ) {
-        this.handle = new MoldedPlasticStorageHandle(data, update);
-        this.container = container;
-    }
-
-    @Override
-    public ItemStack getContainer() {
-        return this.container.get();
+    public MoldedPlasticFluidHandler(MoldedPlasticStorageHandle handle) {
+        this.handle = handle;
     }
 
     @Override
@@ -52,22 +48,48 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
             .filter(value -> MoldingProductTypes.holdsFluids(value.finalType()))
             .map(value -> {
                 PlasticCauldronLayout layout = PlasticCauldronLayout.of(value.finalType());
-                return layout == null
-                    ? Math.max(1, this.handle.fluids().size())
-                    : layout.fluidLayers();
+                if (layout != null) {
+                    return layout.fluidLayers();
+                }
+                List<FluidStack> fluids = this.handle.fluids();
+                boolean hasRoom = fluids.size() < MoldedPlasticContents.MAX_STORED_FLUIDS
+                    && fluids.stream().mapToLong(FluidStack::getAmount).sum() < value.capacity() * 1000L;
+                return Math.max(1, fluids.size() + (hasRoom ? 1 : 0));
             })
             .orElse(0);
     }
 
-    /** 最底层流体；点燃、燃料与配方查询按底层作答，对齐大型炼药锅的 index 0 语义。 */
+    /** 原始层序的最底层流体，对齐本体大型炼药锅的 index 0 语义。 */
     public FluidStack getBottomFluid() {
         List<FluidStack> fluids = this.handle.fluids();
         return fluids.isEmpty() ? FluidStack.EMPTY : fluids.getFirst();
     }
 
     /** 只作用于最底层的句柄，对齐大型炼药锅 {@code bottomAccess()} 的扣量方向。 */
-    public IFluidHandler bottomAccess() {
+    public MoldedFluidLayers bottomAccess() {
         return this.bottomAccess;
+    }
+
+    public MoldedFluidLayers topAccess() {
+        // 顶部视图始终从当前最高层抽取，不缓存可配置的总容量。
+        return this.topAccess;
+    }
+
+    public MoldedFluidLayers sideAccess(int accessibleAmount) {
+        return new LayeredAccess(false, accessibleAmount);
+    }
+
+    public List<FluidStack> copyFluids() {
+        return this.handle.fluids();
+    }
+
+    public void setFluids(List<FluidStack> fluids) {
+        this.handle.data().ifPresent(data -> {
+            List<FluidStack> compact = fluids.stream().filter(fluid -> !fluid.isEmpty()).toList();
+            // 提交前走制品本身的容量校验，不能让模拟器截断超量流体后静默丢弃。
+            data.withContents(new MoldedPlasticContents(List.of(), compact, data.contents().trayComponents()));
+            this.handle.setFluids(compact);
+        });
     }
 
     @Override
@@ -88,10 +110,23 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
 
     @Override
     public boolean isFluidValid(int tank, FluidStack stack) {
-        if (stack == null || stack.isEmpty() || tank < 0 || tank >= this.getTanks()) return false;
+        int tanks = this.getTanks();
+        if (stack == null || stack.isEmpty() || tank < 0 || tank >= tanks) {
+            return false;
+        }
+        var fluids = this.handle.fluids();
+        return fluids.size() < tanks || fluids.stream().anyMatch(stored -> FluidStack.isSameFluidSameComponents(stored, stack));
+    }
+
+    private boolean acceptsLayer(int tank, FluidStack stack) {
+        if (!this.isFluidValid(tank, stack)) {
+            return false;
+        }
         List<FluidStack> fluids = this.handle.fluids();
-        return fluids.stream().anyMatch(stored -> FluidStack.isSameFluidSameComponents(stored, stack))
-            || fluids.size() < this.getTanks();
+        if (tank < fluids.size()) {
+            return FluidStack.isSameFluidSameComponents(fluids.get(tank), stack);
+        }
+        return tank == fluids.size() && fluids.stream().noneMatch(stored -> FluidStack.isSameFluidSameComponents(stored, stack));
     }
 
     public void discardFluids() {
@@ -99,16 +134,26 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
     }
 
     @Override
-    public int fill(FluidStack resource, FluidAction action) {
-        return this.fillInternal(resource, action, false);
+    public int insert(int index, FluidResource resource, int amount, TransactionContext tx) {
+        TransferPreconditions.checkNonEmptyNonNegative(resource, amount);
+        if (index < 0 || index >= this.getTanks()) {
+            return 0;
+        }
+        if (!this.handle.data().map(data -> MoldingProductTypes.isLargeCauldron(data.finalType())).orElse(false)
+            && !this.acceptsLayer(index, resource.toStack(1))) {
+            return 0;
+        }
+        return this.insert(resource, amount, false, tx);
     }
 
-    /**
-     * 按容器形态分别实现储罐和炼药锅的填充语义。炼药锅的普通入口从顶部追加，
-     * {@code bottomAccess()} 则把新层放到底部；储罐继续使用整个容器的总容量。
-     */
-    private int fillInternal(FluidStack resource, FluidAction action, boolean atBottom) {
-        if (resource == null || resource.isEmpty()) return 0;
+    @Override
+    public int insert(FluidResource resource, int amount, TransactionContext tx) {
+        return this.insert(resource, amount, false, tx);
+    }
+
+    private int insert(FluidResource fluid, int amount, boolean atBottom, TransactionContext tx) {
+        TransferPreconditions.checkNonEmptyNonNegative(fluid, amount);
+        FluidStack resource = fluid.toStack(amount);
         Optional<MoldedPlasticData> current = this.handle.data();
         if (current.isEmpty() || !MoldingProductTypes.holdsFluids(current.orElseThrow().finalType())) return 0;
         MoldedPlasticData value = current.orElseThrow();
@@ -123,6 +168,7 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
         }
         int accepted;
         if (layout == null) {
+            if (match < 0 && fluids.size() >= MoldedPlasticContents.MAX_STORED_FLUIDS) return 0;
             // 储罐保持原有的共享总容量；每种流体可以占一个有序层。
             int totalCapacity = Math.multiplyExact(value.capacity(), 1000);
             long total = fluids.stream().mapToLong(FluidStack::getAmount).sum();
@@ -134,54 +180,50 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
             accepted = Math.min(resource.getAmount(), layerCapacity(value) - stored);
         }
         if (accepted <= 0) return 0;
-        if (action.execute()) {
-            FluidStack filled = match < 0
+        int layer = match;
+        return this.handle.transfer(tx, nested -> {
+            FluidStack filled = layer < 0
                 ? resource.copyWithAmount(accepted)
-                : fluids.get(match).copyWithAmount(fluids.get(match).getAmount() + accepted);
-            if (match >= 0) fluids.remove(match);
+                : fluids.get(layer).copyWithAmount(fluids.get(layer).getAmount() + accepted);
+            if (layer >= 0) fluids.remove(layer);
             if (atBottom) {
                 fluids.addFirst(filled);
-            } else if (match >= 0) {
-                fluids.add(match, filled);
+            } else if (layer >= 0) {
+                fluids.add(layer, filled);
             } else {
                 fluids.add(filled);
             }
             this.handle.setFluids(fluids);
-        }
-        return accepted;
+            return accepted;
+        });
     }
 
     @Override
-    public FluidStack drain(FluidStack resource, FluidAction action) {
-        if (resource == null || resource.isEmpty()) return FluidStack.EMPTY;
-        List<FluidStack> fluids = this.handle.fluids();
-        for (int index = fluids.size() - 1; index >= 0; index--) {
-            FluidStack stored = fluids.get(index);
-            if (!FluidStack.isSameFluidSameComponents(stored, resource)) continue;
-            return this.drainIndex(index, Math.min(resource.getAmount(), stored.getAmount()), action);
-        }
-        return FluidStack.EMPTY;
-    }
-
-    @Override
-    public FluidStack drain(int amount, FluidAction action) {
-        if (amount <= 0) return FluidStack.EMPTY;
-        List<FluidStack> fluids = this.handle.fluids();
-        return fluids.isEmpty()
-            ? FluidStack.EMPTY
-            : this.drainIndex(fluids.size() - 1, Math.min(amount, fluids.getLast().getAmount()), action);
-    }
-
-    private FluidStack drainIndex(int index, int amount, FluidAction action) {
+    public int extract(int index, FluidResource resource, int amount, TransactionContext tx) {
+        TransferPreconditions.checkNonEmptyNonNegative(resource, amount);
         List<FluidStack> fluids = new ArrayList<>(this.handle.fluids());
-        FluidStack stored = fluids.get(index);
-        FluidStack extracted = stored.copyWithAmount(amount);
-        if (action.execute()) {
-            fluids.set(index, stored.copyWithAmount(stored.getAmount() - amount));
-            fluids.removeIf(FluidStack::isEmpty);
-            this.handle.setFluids(fluids);
+        if (index < 0 || index >= fluids.size() || !resource.matches(fluids.get(index))) {
+            return 0;
         }
-        return extracted;
+        FluidStack stored = fluids.get(index);
+        int extracted = Math.min(amount, stored.getAmount());
+        if (extracted <= 0) {
+            return 0;
+        }
+        return this.handle.transfer(tx, nested -> {
+            if (extracted == stored.getAmount()) {
+                fluids.remove(index);
+            } else {
+                fluids.set(index, stored.copyWithAmount(stored.getAmount() - extracted));
+            }
+            this.handle.setFluids(fluids);
+            return extracted;
+        });
+    }
+
+    @Override
+    public FluidStack drain(int amount, FluidTransfer action) {
+        return this.topAccess.drain(amount, action);
     }
 
     /** 储罐共享整体容量，炼药锅按层均分。 */
@@ -192,61 +234,73 @@ public final class MoldedPlasticFluidHandler implements IFluidHandlerItem {
             : layout.fluidLayerCapacity(data.capacity());
     }
 
-    /** 以底层优先顺序暴露分层流体能力，与大型炼药锅的 bottomAccess 保持一致。 */
-    private final class BottomLayerView implements IFluidHandler {
+    private final class LayeredAccess implements MoldedFluidLayers {
+        private final boolean bottom;
+        private final int height;
+
+        private LayeredAccess(boolean bottom, int height) {
+            this.bottom = bottom;
+            this.height = height;
+        }
+
+        private int layer(int index, List<FluidStack> fluids) {
+            if (index < 0 || this.bottom || index >= fluids.size()) {
+                return index;
+            }
+            if (this.height == Integer.MAX_VALUE) {
+                return fluids.size() - 1 - index;
+            }
+            long sum = 0;
+            for (int layer = 0; layer < fluids.size(); layer++) {
+                sum += fluids.get(layer).getAmount();
+                if (sum >= this.height) {
+                    return layer - index;
+                }
+            }
+            return fluids.size() - 1 - index;
+        }
+
         @Override
         public int getTanks() {
             return MoldedPlasticFluidHandler.this.getTanks();
         }
 
         @Override
-        public FluidStack getFluidInTank(int tank) {
-            return MoldedPlasticFluidHandler.this.getFluidInTank(tank);
-        }
-
-        @Override
-        public int getTankCapacity(int tank) {
-            return MoldedPlasticFluidHandler.this.getTankCapacity(tank);
-        }
-
-        @Override
-        public boolean isFluidValid(int tank, FluidStack stack) {
-            return MoldedPlasticFluidHandler.this.isFluidValid(tank, stack);
-        }
-
-        @Override
-        public int fill(FluidStack resource, FluidAction action) {
-            return MoldedPlasticFluidHandler.this.fillInternal(resource, action, true);
-        }
-
-        @Override
-        public FluidStack drain(FluidStack resource, FluidAction action) {
-            if (resource == null || resource.isEmpty()) return FluidStack.EMPTY;
+        public FluidStack getFluidInTank(int index) {
             List<FluidStack> fluids = MoldedPlasticFluidHandler.this.handle.fluids();
-            for (int index = 0; index < fluids.size(); index++) {
-                FluidStack stored = fluids.get(index);
-                if (FluidStack.isSameFluidSameComponents(stored, resource)) {
-                    return MoldedPlasticFluidHandler.this.drainIndex(
-                        index,
-                        Math.min(resource.getAmount(), stored.getAmount()),
-                        action
-                    );
-                }
+            int physical = this.layer(index, fluids);
+            return physical >= 0 && physical < fluids.size() ? fluids.get(physical) : FluidStack.EMPTY;
+        }
+
+        @Override
+        public int getTankCapacity(int index) {
+            return MoldedPlasticFluidHandler.this.getTankCapacity(index);
+        }
+
+        @Override
+        public boolean isFluidValid(int index, FluidStack resource) {
+            return MoldedPlasticFluidHandler.this.isFluidValid(index, resource);
+        }
+
+        @Override
+        public int insert(int index, FluidResource resource, int amount, TransactionContext tx) {
+            TransferPreconditions.checkNonEmptyNonNegative(resource, amount);
+            if (!this.isFluidValid(index, resource.toStack(1))) {
+                return 0;
             }
-            return FluidStack.EMPTY;
+            // 点击高度只限制抽取，灌入时对整锅同种层合并。
+            return MoldedPlasticFluidHandler.this.insert(resource, amount, this.bottom, tx);
         }
 
         @Override
-        public FluidStack drain(int amount, FluidAction action) {
-            if (amount <= 0) return FluidStack.EMPTY;
-            List<FluidStack> fluids = MoldedPlasticFluidHandler.this.handle.fluids();
-            if (fluids.isEmpty()) return FluidStack.EMPTY;
-            FluidStack bottom = fluids.getFirst();
-            return MoldedPlasticFluidHandler.this.drainIndex(
-                0,
-                Math.min(amount, bottom.getAmount()),
-                action
-            );
+        public int insert(FluidResource resource, int amount, TransactionContext tx) {
+            return MoldedPlasticFluidHandler.this.insert(resource, amount, this.bottom, tx);
+        }
+
+        @Override
+        public int extract(int index, FluidResource resource, int amount, TransactionContext tx) {
+            int physical = this.layer(index, MoldedPlasticFluidHandler.this.handle.fluids());
+            return MoldedPlasticFluidHandler.this.extract(physical, resource, amount, tx);
         }
     }
 }

@@ -5,15 +5,15 @@ import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticConvexCollisionResolver;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
-import net.minecraft.core.Direction;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jspecify.annotations.Nullable;
 
-import javax.annotation.Nullable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -73,7 +73,7 @@ public final class EntityBondManager {
                 state.withLeader(leader, member.position().subtract(leader.position()))
             );
             if (member == leader) {
-                member.setNoGravity(state.originalNoGravity());
+                member.setNoGravity(state.originalNoGravity() || member.hasData(PlasticraftAttachments.ENTITY_ADHESION));
             } else {
                 member.setNoGravity(true);
                 member.setDeltaMovement(Vec3.ZERO);
@@ -200,7 +200,7 @@ public final class EntityBondManager {
             );
             member.setData(PlasticraftAttachments.ENTITY_BONDS, rebased);
             if (member == targetLeader) {
-                member.setNoGravity(rebased.originalNoGravity());
+                member.setNoGravity(rebased.originalNoGravity() || member.hasData(PlasticraftAttachments.ENTITY_ADHESION));
             } else {
                 member.setNoGravity(true);
                 member.setDeltaMovement(Vec3.ZERO);
@@ -228,9 +228,36 @@ public final class EntityBondManager {
     /** 在同一次推动内对齐全部从实体，避免被直接推动的从实体延迟到下一 tick 才追上主实体。 */
     public static void synchronizeComponent(Entity member) {
         Entity leader = resolveLeader(member.level(), member);
-        if (leader == null || !leader.isAlive()) return;
-        for (Entity componentMember : component(member.level(), leader)) {
-            if (componentMember != leader) enforceFollower(componentMember, leader);
+        if (leader == null || !leader.isAlive()) {
+            return;
+        }
+        synchronizeFollowers(leader, false);
+    }
+
+    /** 托举位置在乘客刻之后确定，座位和乘客必须共用主件的插值区间。 */
+    public static void alignClientHeadLoad(AbstractPlasticEntity leader) {
+        alignPassengers(leader);
+        if (hasBonds(leader)) {
+            synchronizeFollowers(leader, true);
+        }
+    }
+
+    private static void synchronizeFollowers(Entity leader, boolean alignRiders) {
+        for (Entity member : component(leader.level(), leader)) {
+            if (member == leader) {
+                continue;
+            }
+            enforceFollower(member, leader);
+            if (alignRiders && member instanceof AbstractPlasticEntity seat) {
+                alignPassengers(seat);
+            }
+        }
+    }
+
+    private static void alignPassengers(AbstractPlasticEntity seat) {
+        for (Entity passenger : seat.getPassengers()) {
+            seat.positionRider(passenger);
+            alignClientInterpolation(passenger, seat, passenger.position().subtract(seat.position()));
         }
     }
 
@@ -278,6 +305,7 @@ public final class EntityBondManager {
                 .filter(other -> !PlasticConvexCollisionResolver.hasConvexCollision(other))
                 .map(ShapedCollisionEntity::collisionShape)
                 .toList();
+            double beforeY = allowed.y;
             allowed = ShapedCollisionEntity.collideBoundingBox(
                 member,
                 allowed,
@@ -286,6 +314,10 @@ public final class EntityBondManager {
                 entityCollisions,
                 obstacles::contains
             );
+            if (beforeY < 0 && allowed.y > beforeY && !obstacles.isEmpty()
+                && leader instanceof AbstractPlasticEntity root && member instanceof AbstractPlasticEntity follower) {
+                root.plasticraft$observeFollowerSupport(follower, obstacles);
+            }
         }
         return allowed;
     }
@@ -493,11 +525,11 @@ public final class EntityBondManager {
     private static void restoreStandalone(Entity entity, EntityBondState state) {
         entity.removeData(PlasticraftAttachments.ADHESIVE_ELASTIC_MOTION);
         entity.removeData(PlasticraftAttachments.ENTITY_BONDS);
-        entity.setNoGravity(state.originalNoGravity());
+        entity.setNoGravity(state.originalNoGravity() || entity.hasData(PlasticraftAttachments.ENTITY_ADHESION));
         entity.setDeltaMovement(Vec3.ZERO);
         entity.fallDistance = 0.0F;
-        entity.hasImpulse = true;
-        entity.hurtMarked = true;
+        entity.needsSync = true;
+        entity.syncVelocity = true;
     }
 
     public static @Nullable Entity resolve(Level level, EntityBondLink link) {
@@ -549,15 +581,15 @@ public final class EntityBondManager {
         boolean originalNoGravity
     ) {
         EntityBondState state = get(entity);
-        return state == null
-            ? new EntityBondState(
-                entity.getUUID(),
-                entity.getId(),
-                Vec3.ZERO,
-                originalNoGravity,
-                List.of(link)
-            )
-            : state.withLink(link);
+        if (state != null) {
+            return state.withLink(link);
+        }
+        // 已粘在支撑面上的实体临时关闭了重力，最后一条连接解除时需要恢复粘合前的值。
+        EntityAdhesion anchor = entity.getExistingDataOrNull(PlasticraftAttachments.ENTITY_ADHESION.get());
+        return new EntityBondState(
+            entity.getUUID(), entity.getId(), Vec3.ZERO,
+            anchor == null ? originalNoGravity : anchor.originalNoGravity(), List.of(link)
+        );
     }
 
     /** 沿胶接图从基准向外传播真实胶接面对齐点，消除旧坐标偏移留下的缝隙。 */
@@ -580,8 +612,8 @@ public final class EntityBondManager {
                 );
                 if (neighbor.position().distanceToSqr(targetPosition) > 1.0E-10D) {
                     neighbor.setPos(targetPosition);
-                    neighbor.hasImpulse = true;
-                    neighbor.hurtMarked = true;
+                    neighbor.needsSync = true;
+                    neighbor.syncVelocity = true;
                 }
                 pending.addLast(neighbor);
             }
@@ -596,10 +628,10 @@ public final class EntityBondManager {
         follower.setNoGravity(true);
         follower.setDeltaMovement(Vec3.ZERO);
         follower.fallDistance = 0.0F;
-        if (follower.level().isClientSide) alignClientInterpolation(follower, leader, state.offsetFromLeader());
+        if (follower.level().isClientSide()) alignClientInterpolation(follower, leader, state.offsetFromLeader());
         if (follower.position().distanceToSqr(expected) > 1.0E-10D) follower.setPos(expected);
-        follower.hasImpulse = true;
-        follower.hurtMarked = true;
+        follower.needsSync = true;
+        follower.syncVelocity = true;
     }
 
     /** 让从属实体使用与基准相同的客户端插值区间，避免按逻辑刻跳动。 */

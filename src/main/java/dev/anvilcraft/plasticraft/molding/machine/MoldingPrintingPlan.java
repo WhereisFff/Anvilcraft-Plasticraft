@@ -5,17 +5,20 @@ import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingVolumeMask;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
+import dev.anvilcraft.plasticraft.molding.model.MoldingModelBounds;
+import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** 将烘焙模型转换为打印头逐像素执行的稳定扫描计划。 */
 public record MoldingPrintingPlan(String modelHash, MoldingVolumeMask voxelMask, int[] order) {
     private static final double EPSILON = 1.0E-7D;
     private static final int CACHE_LIMIT = 128;
-    private static final Map<String, MoldingPrintingPlan> CACHE = new LinkedHashMap<>(CACHE_LIMIT, 0.75F, true) {
+    private static final Map<EditableMoldingModel, MoldingPrintingPlan> CACHE = new LinkedHashMap<>(CACHE_LIMIT, 0.75F, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<String, MoldingPrintingPlan> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<EditableMoldingModel, MoldingPrintingPlan> eldest) {
             return this.size() > CACHE_LIMIT;
         }
     };
@@ -47,13 +50,19 @@ public record MoldingPrintingPlan(String modelHash, MoldingVolumeMask voxelMask,
         String hash = baked.modelHash();
         if (!hash.isEmpty()) {
             synchronized (CACHE) {
-                MoldingPrintingPlan cached = CACHE.get(hash);
+                MoldingPrintingPlan cached = CACHE.get(model);
                 if (cached != null) return cached;
             }
         }
+        if (baked.analysis().empty()) {
+            return new MoldingPrintingPlan(hash, baked.volumeMask(), new int[0]);
+        }
+        boolean standard = MoldingModelBounds.all(model).map(MoldingModelBounds::fitsPrintingWorkspace).orElse(false);
         MoldingVolumeMask mask = MoldingModelBaker.createIntersectingVolumeMask(model, baked.volumeMask());
         for (MoldingQuad quad : baked.surfaceMesh()) {
-            if (quad.doubleSided()) rasterizeSurface(mask, quad);
+            if (quad.doubleSided()) {
+                rasterizeSurface(mask, quad, standard);
+            }
         }
         int[] order = new int[mask.volume()];
         int orderIndex = 0;
@@ -71,49 +80,37 @@ public record MoldingPrintingPlan(String modelHash, MoldingVolumeMask voxelMask,
             throw new IllegalStateException("Molding printing plan volume changed while scanning");
         }
         MoldingPrintingPlan plan = new MoldingPrintingPlan(hash, mask, order);
-        if (!hash.isEmpty()) {
+        if (!hash.isEmpty() && mask.cellCount() <= MoldingVolumeMask.CELL_COUNT) {
             synchronized (CACHE) {
-                MoldingPrintingPlan cached = CACHE.get(hash);
-                if (cached != null) return cached;
-                CACHE.put(hash, plan);
+                MoldingPrintingPlan cached = CACHE.get(model);
+                if (cached != null) {
+                    return cached;
+                }
+                CACHE.put(model, plan);
             }
         }
         return plan;
     }
 
-    private static void rasterizeSurface(MoldingVolumeMask mask, MoldingQuad quad) {
-        double minX = Math.min(Math.min(quad.first().x(), quad.second().x()),
-            Math.min(quad.third().x(), quad.fourth().x()));
-        double maxX = Math.max(Math.max(quad.first().x(), quad.second().x()),
-            Math.max(quad.third().x(), quad.fourth().x()));
-        double minY = Math.min(Math.min(quad.first().y(), quad.second().y()),
-            Math.min(quad.third().y(), quad.fourth().y()));
-        double maxY = Math.max(Math.max(quad.first().y(), quad.second().y()),
-            Math.max(quad.third().y(), quad.fourth().y()));
-        double minZ = Math.min(Math.min(quad.first().z(), quad.second().z()),
-            Math.min(quad.third().z(), quad.fourth().z()));
-        double maxZ = Math.max(Math.max(quad.first().z(), quad.second().z()),
-            Math.max(quad.third().z(), quad.fourth().z()));
-        int fromX = Math.clamp((int) Math.floor(minX - 0.5D - EPSILON), 0, mask.sizeX() - 1);
-        int toX = Math.clamp((int) Math.ceil(maxX + 0.5D + EPSILON), 0, mask.sizeX());
-        int fromY = Math.clamp((int) Math.floor(minY - 0.5D - EPSILON), 0, mask.sizeY() - 1);
-        int toY = Math.clamp((int) Math.ceil(maxY + 0.5D + EPSILON), 0, mask.sizeY());
-        int fromZ = Math.clamp((int) Math.floor(minZ - 0.5D - EPSILON), 0, mask.sizeZ() - 1);
-        int toZ = Math.clamp((int) Math.ceil(maxZ + 0.5D + EPSILON), 0, mask.sizeZ());
+    private static void rasterizeSurface(MoldingVolumeMask mask, MoldingQuad quad, boolean standard) {
+        List<MoldingVec3> polygon = List.of(quad.first(), quad.second(), quad.third(), quad.fourth());
+        MoldingVec3 min = quad.first().min(quad.second()).min(quad.third()).min(quad.fourth());
+        MoldingVec3 max = quad.first().max(quad.second()).max(quad.third()).max(quad.fourth());
+        int horizontal = (int) MoldingModelBounds.PRINTING_WORKSPACE_HORIZONTAL_MAX;
+        int upperX = standard ? horizontal : mask.sizeX();
+        int upperY = standard ? (int) MoldingModelBounds.PRINTING_WORKSPACE_VERTICAL_MAX : mask.sizeY();
+        int upperZ = standard ? horizontal : mask.sizeZ();
+        // 格面上的薄片归正向一格，工作区上边界只能归内侧一格。
+        int fromX = Math.clamp((int) Math.floor(min.x()), 0, upperX - 1);
+        int fromY = Math.clamp((int) Math.floor(min.y()), 0, upperY - 1);
+        int fromZ = Math.clamp((int) Math.floor(min.z()), 0, upperZ - 1);
+        int toX = Math.clamp((int) Math.ceil(max.x()), fromX + 1, upperX);
+        int toY = Math.clamp((int) Math.ceil(max.y()), fromY + 1, upperY);
+        int toZ = Math.clamp((int) Math.ceil(max.z()), fromZ + 1, upperZ);
         for (int y = fromY; y < toY; y++) {
             for (int x = fromX; x < toX; x++) {
                 for (int z = fromZ; z < toZ; z++) {
-                    if (quadBoundsIntersectCell(
-                        minX,
-                        maxX,
-                        minY,
-                        maxY,
-                        minZ,
-                        maxZ,
-                        x,
-                        y,
-                        z
-                    )) {
+                    if (!mask.get(x, y, z) && hasArea(MoldingModelBaker.clipPolygonToCell(polygon, x, y, z))) {
                         mask.set(x, y, z);
                     }
                 }
@@ -121,19 +118,14 @@ public record MoldingPrintingPlan(String modelHash, MoldingVolumeMask voxelMask,
         }
     }
 
-    private static boolean quadBoundsIntersectCell(
-        double minX,
-        double maxX,
-        double minY,
-        double maxY,
-        double minZ,
-        double maxZ,
-        int x,
-        int y,
-        int z
-    ) {
-        return maxX >= x - EPSILON && minX <= x + 1.0D + EPSILON
-            && maxY >= y - EPSILON && minY <= y + 1.0D + EPSILON
-            && maxZ >= z - EPSILON && minZ <= z + 1.0D + EPSILON;
+    private static boolean hasArea(List<MoldingVec3> polygon) {
+        for (int index = 2; index < polygon.size(); index++) {
+            MoldingVec3 first = polygon.get(index - 1).subtract(polygon.getFirst());
+            MoldingVec3 second = polygon.get(index).subtract(polygon.getFirst());
+            if (first.cross(second).lengthSquared() > EPSILON * EPSILON) {
+                return true;
+            }
+        }
+        return false;
     }
 }

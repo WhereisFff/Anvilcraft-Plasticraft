@@ -13,7 +13,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:time_warp/resin_anvil_to_amber"
+        "recipes": "anvilcraftplasticraft:time_warp/resin_anvil_to_amber"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

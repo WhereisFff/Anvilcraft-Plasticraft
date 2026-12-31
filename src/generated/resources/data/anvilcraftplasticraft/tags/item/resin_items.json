@@ -1,0 +1,13 @@
+{
+  "values": [
+    "anvilcraft:resin",
+    "anvilcraft:hardened_resin",
+    "anvilcraft:resin_block",
+    "anvilcraftplasticraft:liquid_high_viscosity_resin_bucket",
+    "anvilcraftplasticraft:high_viscosity_resin_block",
+    "anvilcraftplasticraft:resin_anvil",
+    "anvilcraftplasticraft:hardend_resin_anvil",
+    "anvilcraftplasticraft:hardend_resin_cauldron",
+    "anvilcraftplasticraft:resin_anvil_hammer"
+  ]
+}

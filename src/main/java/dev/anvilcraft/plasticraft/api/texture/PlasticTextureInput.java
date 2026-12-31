@@ -82,6 +82,7 @@ public record PlasticTextureInput(
 
     private static void updateSurfaceHash(MessageDigest digest, PlasticSurface surface) {
         updateText(digest, surface.id());
+        updateInt(digest, surface.vertices().size());
         for (PlasticSurface.Point point : surface.vertices()) {
             updatePoint(digest, point);
         }
@@ -91,6 +92,11 @@ public record PlasticTextureInput(
         updateInt(digest, surface.doubleSided() ? 1 : 0);
         updateInt(digest, surface.grooveShade());
         updateInt(digest, surface.ambientOcclusionShade());
+        updateInt(digest, surface.outline().size());
+        for (PlasticSurface.Uv uv : surface.outline()) {
+            updateDouble(digest, uv.u());
+            updateDouble(digest, uv.v());
+        }
     }
 
     private static void updateText(MessageDigest digest, String value) {

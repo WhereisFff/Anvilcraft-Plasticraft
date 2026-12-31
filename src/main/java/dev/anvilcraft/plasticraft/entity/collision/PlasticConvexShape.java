@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /** 动态塑料实体使用的不可变凸碰撞体，保留源 Cube 的连续斜面和棱边。 */
@@ -56,6 +57,29 @@ public final class PlasticConvexShape {
             .toList();
         List<Face> faces = indexedFaces(vertices, hull.faces());
         List<Edge> edges = indexedEdges(vertices, hull.faces());
+        return new PlasticConvexShape(vertices, faces, edges);
+    }
+
+    /** 为零厚度制品面沿真实法线生成窄棱柱，倾斜面保留原有边界。 */
+    public static PlasticConvexShape thinFace(Face face, double thickness) {
+        List<Vec3> polygon = face.vertices().stream().distinct().toList();
+        Vec3 offset = face.normal().scale(thickness / 2);
+        List<Vec3> lower = polygon.stream().map(point -> point.subtract(offset)).toList();
+        List<Vec3> upper = polygon.stream().map(point -> point.add(offset)).toList();
+        List<Vec3> vertices = new ArrayList<>(lower);
+        vertices.addAll(upper);
+        List<Face> faces = new ArrayList<>();
+        faces.add(new Face(lower, face.normal().scale(-1)));
+        faces.add(new Face(upper, face.normal()));
+        List<Edge> edges = new ArrayList<>();
+        for (int index = 0; index < polygon.size(); index++) {
+            int next = (index + 1) % polygon.size();
+            Vec3 side = polygon.get(next).subtract(polygon.get(index)).cross(face.normal());
+            faces.add(new Face(List.of(lower.get(index), lower.get(next), upper.get(next), upper.get(index)), side));
+            edges.add(new Edge(lower.get(index), lower.get(next)));
+            edges.add(new Edge(upper.get(index), upper.get(next)));
+            edges.add(new Edge(lower.get(index), upper.get(index)));
+        }
         return new PlasticConvexShape(vertices, faces, edges);
     }
 
@@ -156,6 +180,29 @@ public final class PlasticConvexShape {
             if (face.signedDistance(point) > epsilon) return false;
         }
         return true;
+    }
+
+    /** 按各面的半空间裁剪线段，起点已在实体内部时立即命中。 */
+    public Optional<Vec3> clip(Vec3 start, Vec3 end) {
+        Vec3 movement = end.subtract(start);
+        double enter = 0.0D;
+        double exit = 1.0D;
+        for (Face face : this.faces()) {
+            double distance = face.signedDistance(start);
+            double speed = face.normal().dot(movement);
+            if (Math.abs(speed) <= AXIS_EPSILON) {
+                if (distance > AXIS_EPSILON) return Optional.empty();
+                continue;
+            }
+            double fraction = -distance / speed;
+            if (speed < 0.0D) {
+                enter = Math.max(enter, fraction);
+            } else {
+                exit = Math.min(exit, fraction);
+            }
+            if (enter > exit) return Optional.empty();
+        }
+        return Optional.of(start.add(movement.scale(enter)));
     }
 
     List<Vec3> separatingAxes(PlasticConvexShape other) {

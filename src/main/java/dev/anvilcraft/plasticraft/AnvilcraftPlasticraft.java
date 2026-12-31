@@ -1,38 +1,37 @@
 package dev.anvilcraft.plasticraft;
 
 import com.mojang.logging.LogUtils;
-import dev.anvilcraft.lib.v2.network.register.NetworkRegistrar;
 import dev.anvilcraft.lib.v2.config.ConfigManager;
+import dev.anvilcraft.lib.v2.network.register.NetworkRegistrar;
 import dev.anvilcraft.lib.v2.registrum.Registrum;
 import dev.anvilcraft.plasticraft.api.tooltip.PlasticItemTooltipManager;
-import dev.anvilcraft.plasticraft.allay.AllayHardHatTraits;
-import dev.anvilcraft.plasticraft.allay.AllayHardHatTraits.AllayMaterialTrait;
-import dev.anvilcraft.plasticraft.allay.observation.ObservationChunkLoader;
 import dev.anvilcraft.plasticraft.block.entity.CondenserTowerBlockEntity;
-import dev.anvilcraft.plasticraft.data.PlasticraftDatagen;
-import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveInvisibilityService;
 import dev.anvilcraft.plasticraft.config.PlasticraftClientConfig;
-import dev.anvilcraft.plasticraft.event.AllayHardHatEvents;
+import dev.anvilcraft.plasticraft.data.PlasticraftDatagen;
+import dev.anvilcraft.plasticraft.entity.MoldedLargeCauldronInteraction;
+import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveInvisibilityService;
 import dev.anvilcraft.plasticraft.event.AnvilCraftApiBootstrap;
 import dev.anvilcraft.plasticraft.event.HighViscosityResinEvents;
-import dev.anvilcraft.plasticraft.event.PlasticVillagerTrades;
+import dev.anvilcraft.plasticraft.fluid.LayeredCauldronFluids;
+import dev.anvilcraft.plasticraft.fluid.ResinBucketWrapper;
 import dev.anvilcraft.plasticraft.fluid.UniversalPlasticMeltBucketWrapper;
-import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
-import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticFluidHandler;
-import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticItemHandler;
-import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.PlasticraftMenuTypes;
 import dev.anvilcraft.plasticraft.init.PlasticraftParticles;
 import dev.anvilcraft.plasticraft.init.PlasticraftRecipeTypes;
+import dev.anvilcraft.plasticraft.init.PlasticraftTriggers;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
-import dev.anvilcraft.plasticraft.init.PlasticraftEntityBuildAdapters;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItemGroups;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
+import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticFluidHandler;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticItemHandler;
+import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.recipe.CondenserTowerProcess;
 import dev.anvilcraft.plasticraft.recipe.EscapingVaporEffects;
 import dev.anvilcraft.plasticraft.recipe.PlasmaJetVaporizationSource;
@@ -40,22 +39,22 @@ import dev.anvilcraft.plasticraft.recipe.PlasticOilCatalysis;
 import dev.anvilcraft.plasticraft.vapor.VaporCapabilities;
 import dev.anvilcraft.plasticraft.vapor.VaporizationSources;
 import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.animal.allay.Allay;
 import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.Item;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
-import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
+import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import org.slf4j.Logger;
 
-import java.util.Set;
+import java.util.Arrays;
 
 @Mod(AnvilcraftPlasticraft.MOD_ID)
 public final class AnvilcraftPlasticraft {
@@ -74,155 +73,92 @@ public final class AnvilcraftPlasticraft {
         PlasticraftDataComponents.register(modEventBus);
         PlasticraftItemGroups.register(modEventBus);
         PlasticraftFluids.register(modEventBus);
-        PlasticraftBlocks.register();
+        PlasticraftBlocks.register(modEventBus);
         PlasticraftBlockEntities.register();
         PlasticraftItems.register();
         PlasticItemTooltipManager.init();
         PlasticraftEntities.register();
-        AllayHardHatTraits.registerMaterial(
-            PlasticraftFluids.ENGINEERING_PLASTIC_MELT.getId(),
-            Set.of(AllayMaterialTrait.SILK_TOUCH)
-        );
-        AllayHardHatTraits.registerMaterial(
-            PlasticraftFluids.HEAT_RESISTANT_PLASTIC_MELT.getId(),
-            Set.of(AllayMaterialTrait.FIRE_RESISTANT)
-        );
-        PlasticraftEntityBuildAdapters.register();
         PlasticraftMenuTypes.register();
         PlasticraftParticles.register(modEventBus);
         PlasticraftRecipeTypes.register(modEventBus);
+        PlasticraftTriggers.register(modEventBus);
         PlasticraftDatagen.init();
         VaporizationSources.register(PlasmaJetVaporizationSource.INSTANCE);
         AnvilCraftApiBootstrap.register();
-        NeoForge.EVENT_BUS.addListener(AnvilcraftPlasticraft::addItemTooltips);
-        NeoForge.EVENT_BUS.addListener(AllayHardHatEvents::entityInteract);
         NeoForge.EVENT_BUS.addListener(HighViscosityResinEvents::useEntity);
+        NeoForge.EVENT_BUS.addListener(HighViscosityResinEvents::useItem);
+        NeoForge.EVENT_BUS.addListener(HighViscosityResinEvents::projectileImpact);
         NeoForge.EVENT_BUS.addListener(AdhesiveInvisibilityService::projectileImpact);
         NeoForge.EVENT_BUS.addListener(CondenserTowerProcess::onLargeCauldronProcess);
         NeoForge.EVENT_BUS.addListener(EscapingVaporEffects::rightClickBlock);
         NeoForge.EVENT_BUS.addListener(PlasticOilCatalysis::onChunkSent);
-        NeoForge.EVENT_BUS.addListener(PlasticVillagerTrades::addTrades);
+        NeoForge.EVENT_BUS.addListener(AnvilcraftPlasticraft::syncCustomRecipes);
         modEventBus.addListener(HighViscosityResinEvents::registerCauldronFluidContent);
-        modEventBus.addListener(PlasticraftBlocks::registerDispenserBehavior);
+        // 通用锅接口只按液位读写，会覆盖塑料熔体色值并把已耗尽的燃料识别成一层。
+        modEventBus.addListener(EventPriority.HIGH, LayeredCauldronFluids::register);
         modEventBus.addListener(AnvilcraftPlasticraft::registerCapabilities);
         modEventBus.addListener(AnvilcraftPlasticraft::registerPayloads);
-        modEventBus.addListener(AnvilcraftPlasticraft::registerEntityAttributes);
-        modEventBus.addListener(ObservationChunkLoader::registerTicketController);
         LOGGER.info("Loading {}", MOD_NAME);
     }
 
-    public static ResourceLocation of(String path) {
-        return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
+    public static Identifier of(String path) {
+        return Identifier.fromNamespaceAndPath(MOD_ID, path);
     }
 
-    private static void addItemTooltips(ItemTooltipEvent event) {
-        PlasticItemTooltipManager.addTooltip(event.getItemStack(), event.getContext(), event.getToolTip());
-    }
-
-    private static void registerEntityAttributes(EntityAttributeCreationEvent event) {
-        event.put(PlasticraftEntities.WORKING_ALLAY.get(), Allay.createAttributes().build());
+    private static void syncCustomRecipes(OnDatapackSyncEvent event) {
+        event.sendRecipes(
+            PlasticraftRecipeTypes.PLASMA_JET_BLASTING_TYPE.get(),
+            PlasticraftRecipeTypes.CONDENSER_TYPE.get()
+        );
     }
 
     private static void registerCapabilities(RegisterCapabilitiesEvent event) {
+        MoldedLargeCauldronInteraction.registerCapabilities(event);
         event.registerEntity(
-            Capabilities.ItemHandler.ENTITY,
+            Capabilities.Item.ENTITY,
             PlasticraftEntities.HARDEND_RESIN_CAULDRON.get(),
-            (cauldron, side) -> cauldron.getItemHandler()
+            (cauldron, side) -> cauldron.isAlive() ? cauldron.getItemHandler() : null
         );
         event.registerEntity(
-            Capabilities.ItemHandler.ENTITY_AUTOMATION,
+            Capabilities.Item.ENTITY_AUTOMATION,
             PlasticraftEntities.HARDEND_RESIN_CAULDRON.get(),
-            (cauldron, side) -> cauldron.getItemHandler()
+            (cauldron, side) -> cauldron.isAlive() ? cauldron.getItemHandler() : null
         );
         event.registerEntity(
-            Capabilities.FluidHandler.ENTITY,
+            Capabilities.Fluid.ENTITY,
             PlasticraftEntities.HARDEND_RESIN_CAULDRON.get(),
-            (cauldron, side) -> cauldron.getFluidHandler()
+            (cauldron, side) -> cauldron.isAlive() ? cauldron.getFluidHandler() : null
         );
-        event.registerEntity(
-            Capabilities.ItemHandler.ENTITY,
-            PlasticraftEntities.UNIVERSAL_PLASTIC.get(),
-            (plastic, side) -> plastic.getMoldedItemHandler().getSlots() > 0
-                ? plastic.getMoldedItemHandler() : null
-        );
-        event.registerEntity(
-            Capabilities.ItemHandler.ENTITY_AUTOMATION,
-            PlasticraftEntities.UNIVERSAL_PLASTIC.get(),
-            (plastic, side) -> plastic.getMoldedItemHandler().getSlots() > 0
-                ? plastic.getMoldedItemHandler() : null
-        );
-        event.registerEntity(
-            Capabilities.FluidHandler.ENTITY,
-            PlasticraftEntities.UNIVERSAL_PLASTIC.get(),
-            (plastic, side) -> plastic.getMoldedFluidHandler().getTanks() > 0
-                ? plastic.getMoldedFluidHandler() : null
-        );
-        event.registerEntity(
-            Capabilities.ItemHandler.ENTITY,
-            PlasticraftEntities.ENGINEERING_PLASTIC.get(),
-            (plastic, side) -> plastic.getMoldedItemHandler().getSlots() > 0
-                ? plastic.getMoldedItemHandler() : null
-        );
-        event.registerEntity(
-            Capabilities.ItemHandler.ENTITY_AUTOMATION,
-            PlasticraftEntities.ENGINEERING_PLASTIC.get(),
-            (plastic, side) -> plastic.getMoldedItemHandler().getSlots() > 0
-                ? plastic.getMoldedItemHandler() : null
-        );
-        event.registerEntity(
-            Capabilities.FluidHandler.ENTITY,
-            PlasticraftEntities.ENGINEERING_PLASTIC.get(),
-            (plastic, side) -> plastic.getMoldedFluidHandler().getTanks() > 0
-                ? plastic.getMoldedFluidHandler() : null
-        );
-        event.registerEntity(
-            Capabilities.ItemHandler.ENTITY,
-            PlasticraftEntities.HEAT_RESISTANT_PLASTIC.get(),
-            (plastic, side) -> plastic.getMoldedItemHandler().getSlots() > 0
-                ? plastic.getMoldedItemHandler() : null
-        );
-        event.registerEntity(
-            Capabilities.ItemHandler.ENTITY_AUTOMATION,
-            PlasticraftEntities.HEAT_RESISTANT_PLASTIC.get(),
-            (plastic, side) -> plastic.getMoldedItemHandler().getSlots() > 0
-                ? plastic.getMoldedItemHandler() : null
-        );
-        event.registerEntity(
-            Capabilities.FluidHandler.ENTITY,
-            PlasticraftEntities.HEAT_RESISTANT_PLASTIC.get(),
-            (plastic, side) -> plastic.getMoldedFluidHandler().getTanks() > 0
-                ? plastic.getMoldedFluidHandler() : null
-        );
-        event.registerEntity(
-            Capabilities.ItemHandler.ENTITY,
-            PlasticraftEntities.CLEAR_PLASTIC.get(),
-            (plastic, side) -> plastic.getMoldedItemHandler().getSlots() > 0
-                ? plastic.getMoldedItemHandler() : null
-        );
-        event.registerEntity(
-            Capabilities.ItemHandler.ENTITY_AUTOMATION,
-            PlasticraftEntities.CLEAR_PLASTIC.get(),
-            (plastic, side) -> plastic.getMoldedItemHandler().getSlots() > 0
-                ? plastic.getMoldedItemHandler() : null
-        );
-        event.registerEntity(
-            Capabilities.FluidHandler.ENTITY,
-            PlasticraftEntities.CLEAR_PLASTIC.get(),
-            (plastic, side) -> plastic.getMoldedFluidHandler().getTanks() > 0
-                ? plastic.getMoldedFluidHandler() : null
+        for (PlasticMaterial material : PlasticMaterial.values()) {
+            event.registerEntity(
+                Capabilities.Item.ENTITY,
+                material.entityType(),
+                (plastic, side) -> plastic.isAlive() && plastic.getMoldedItemHandler().getSlots() > 0
+                    ? plastic.getMoldedItemHandler() : null
+            );
+            event.registerEntity(
+                Capabilities.Item.ENTITY_AUTOMATION,
+                material.entityType(),
+                (plastic, side) -> plastic.isAlive() ? plastic.getAutomationItemHandler(side) : null
+            );
+            event.registerEntity(
+                Capabilities.Fluid.ENTITY,
+                material.entityType(),
+                (plastic, side) -> plastic.isAlive() ? plastic.getAutomationFluidHandler(side) : null
+            );
+        }
+        event.registerBlockEntity(
+            Capabilities.Fluid.BLOCK,
+            PlasticraftBlockEntities.BONDED_ENTITY.get(),
+            (bonded, side) -> bonded.getCapabilityFluidHandler(side)
         );
         event.registerBlockEntity(
-            Capabilities.FluidHandler.BLOCK,
+            Capabilities.Item.BLOCK,
             PlasticraftBlockEntities.BONDED_ENTITY.get(),
-            (bonded, side) -> bonded.getCapabilityFluidHandler()
-        );
-        event.registerBlockEntity(
-            Capabilities.ItemHandler.BLOCK,
-            PlasticraftBlockEntities.BONDED_ENTITY.get(),
-            (bonded, side) -> bonded.getItemHandler()
+            (bonded, side) -> bonded.getAutomationItemHandler(side)
         );
         event.registerBlock(
-            Capabilities.FluidHandler.BLOCK,
+            Capabilities.Fluid.BLOCK,
             CondenserTowerBlockEntity::capability,
             PlasticraftBlocks.CONDENSER_TOWER.get()
         );
@@ -232,92 +168,58 @@ public final class AnvilcraftPlasticraft {
             PlasticraftBlocks.CONDENSER_TOWER.get()
         );
         event.registerBlockEntity(
-            Capabilities.ItemHandler.BLOCK,
+            Capabilities.Item.BLOCK,
             PlasticraftBlockEntities.PLASTIC_MOLDING_CHAMBER.get(),
-            (chamber, side) -> side == Direction.UP || side == Direction.DOWN ? null : chamber.clayItemHandler()
+            (chamber, side) -> side == Direction.UP || side == Direction.DOWN ? null : chamber.itemHandler()
         );
         event.registerBlockEntity(
-            Capabilities.FluidHandler.BLOCK,
+            Capabilities.Fluid.BLOCK,
             PlasticraftBlockEntities.PLASTIC_MOLDING_CHAMBER.get(),
             (chamber, side) -> side == null || side == Direction.UP || side == Direction.DOWN
                 ? chamber.fluidHandler()
                 : null
         );
         event.registerBlockEntity(
-            Capabilities.EnergyStorage.BLOCK,
+            Capabilities.Energy.BLOCK,
             PlasticraftBlockEntities.PLASTIC_MOLDING_CHAMBER.get(),
             (chamber, side) -> chamber.energyStorage()
         );
         event.registerItem(
-            Capabilities.FluidHandler.ITEM,
-            (stack, ignored) -> new UniversalPlasticMeltBucketWrapper(
-                stack,
-                PlasticraftItems.UNIVERSAL_PLASTIC_MELT_BUCKET,
-                PlasticraftFluids.UNIVERSAL_PLASTIC_MELT
-            ),
-            PlasticraftItems.UNIVERSAL_PLASTIC_MELT_BUCKET.get()
+            Capabilities.Fluid.ITEM,
+            (stack, access) -> new ResinBucketWrapper(access),
+            PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get()
         );
+        for (PlasticMaterial material : PlasticMaterial.values()) {
+            event.registerItem(
+                Capabilities.Fluid.ITEM,
+                (stack, access) -> new UniversalPlasticMeltBucketWrapper(access, material::bucket, material::melt),
+                material.bucket()
+            );
+        }
+        Item[] plasticProducts = Arrays.stream(PlasticMaterial.values())
+            .map(material -> material.productBlock().asItem())
+            .toArray(Item[]::new);
         event.registerItem(
-            Capabilities.FluidHandler.ITEM,
-            (stack, ignored) -> new UniversalPlasticMeltBucketWrapper(
-                stack,
-                PlasticraftItems.ENGINEERING_PLASTIC_MELT_BUCKET,
-                PlasticraftFluids.ENGINEERING_PLASTIC_MELT
-            ),
-            PlasticraftItems.ENGINEERING_PLASTIC_MELT_BUCKET.get()
-        );
-        event.registerItem(
-            Capabilities.FluidHandler.ITEM,
-            (stack, ignored) -> new UniversalPlasticMeltBucketWrapper(
-                stack,
-                PlasticraftItems.CLEAR_PLASTIC_MELT_BUCKET,
-                PlasticraftFluids.CLEAR_PLASTIC_MELT
-            ),
-            PlasticraftItems.CLEAR_PLASTIC_MELT_BUCKET.get()
-        );
-        event.registerItem(
-            Capabilities.FluidHandler.ITEM,
-            (stack, ignored) -> new UniversalPlasticMeltBucketWrapper(
-                stack,
-                PlasticraftItems.HEAT_RESISTANT_PLASTIC_MELT_BUCKET,
-                PlasticraftFluids.HEAT_RESISTANT_PLASTIC_MELT
-            ),
-            PlasticraftItems.HEAT_RESISTANT_PLASTIC_MELT_BUCKET.get()
-        );
-        event.registerItem(
-            Capabilities.ItemHandler.ITEM,
-            (stack, ignored) -> MoldedPlasticData.get(stack)
-                .filter(data -> stack.getCount() == 1
-                    && (MoldingProductTypes.isChest(data.finalType())
+            Capabilities.Item.ITEM,
+            (stack, access) -> MoldedPlasticData.get(stack)
+                .filter(data -> access.getAmount() == 1
+                    && (MoldingProductTypes.isCrate(data.finalType())
                         || MoldingProductTypes.isCauldron(data.finalType())))
-                .map(data -> new MoldedPlasticItemHandler(
-                    () -> MoldedPlasticData.get(stack),
-                    replacement -> MoldedPlasticData.set(stack, replacement)
-                ))
+                .map(data -> new MoldedPlasticItemHandler(access))
                 .orElse(null),
-            PlasticraftBlocks.UNIVERSAL_PLASTIC.asItem(),
-            PlasticraftBlocks.ENGINEERING_PLASTIC.asItem(),
-            PlasticraftBlocks.CLEAR_PLASTIC.asItem(),
-            PlasticraftBlocks.HEAT_RESISTANT_PLASTIC.asItem()
+            plasticProducts
         );
         event.registerItem(
-            Capabilities.FluidHandler.ITEM,
-            (stack, ignored) -> MoldedPlasticData.get(stack)
-                .filter(data -> stack.getCount() == 1 && MoldingProductTypes.holdsFluids(data.finalType()))
-                .map(data -> new MoldedPlasticFluidHandler(
-                    () -> MoldedPlasticData.get(stack),
-                    replacement -> MoldedPlasticData.set(stack, replacement),
-                    () -> stack
-                ))
+            Capabilities.Fluid.ITEM,
+            (stack, access) -> MoldedPlasticData.get(stack)
+                .filter(data -> access.getAmount() == 1 && MoldingProductTypes.holdsFluids(data.finalType()))
+                .map(data -> new MoldedPlasticFluidHandler(access))
                 .orElse(null),
-            PlasticraftBlocks.UNIVERSAL_PLASTIC.asItem(),
-            PlasticraftBlocks.ENGINEERING_PLASTIC.asItem(),
-            PlasticraftBlocks.CLEAR_PLASTIC.asItem(),
-            PlasticraftBlocks.HEAT_RESISTANT_PLASTIC.asItem()
+            plasticProducts
         );
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        NetworkRegistrar.register(event.registrar("1"), MOD_ID);
+        NetworkRegistrar.register(event.registrar("20"), MOD_ID);
     }
 }

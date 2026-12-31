@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.mixin;
 
 import dev.anvilcraft.plasticraft.block.BondedFallingBlockInfo;
 import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
+import dev.anvilcraft.plasticraft.entity.physics.PlasticFaceSupport;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticFallingBlockSupport;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -40,8 +41,12 @@ abstract class FallingBlockAdhesionMixin {
             BondedFallingBlocks.remove(level, pos);
         }
         BondedFallingBlocks.validate(level, pos);
-        if (BondedFallingBlocks.isBonded(level, pos)
-            || PlasticFallingBlockSupport.hasSupport(level, pos, null)
+        boolean bonded = BondedFallingBlocks.isBonded(level, pos);
+        if (!bonded && PlasticFaceSupport.hasBelow(level, pos)) {
+            callback.cancel();
+            return;
+        }
+        if (bonded || PlasticFallingBlockSupport.hasSupport(level, pos, null)
             || PlasticFallingBlockSupport.occupiesCellBelow(level, pos)) {
             level.scheduleTick(pos, state.getBlock(), SUPPORT_CHECK_INTERVAL);
             callback.cancel();

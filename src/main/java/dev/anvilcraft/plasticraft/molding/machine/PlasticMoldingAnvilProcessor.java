@@ -30,7 +30,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.Tags;
 import net.neoforged.neoforge.fluids.FluidStack;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -80,14 +80,14 @@ public final class PlasticMoldingAnvilProcessor {
                 if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)) return null;
                 if (x == 0 && z == 0) continue;
                 if (!level.getBlockState(pos)
-                    .is(Tags.Blocks.PLAYER_WORKSTATIONS_CRAFTING_TABLES)) {
+                    .is(Tags.BlockItems.PLAYER_WORKSTATIONS_CRAFTING_TABLES.block())) {
                     return null;
                 }
             }
         }
         BlockState centerState = level.getBlockState(topCenter);
         if (centerState.is(ModBlocks.SPACE_OVERCOMPRESSOR)) return OutputMode.ITEM;
-        return centerState.is(Tags.Blocks.PLAYER_WORKSTATIONS_CRAFTING_TABLES)
+        return centerState.is(Tags.BlockItems.PLAYER_WORKSTATIONS_CRAFTING_TABLES.block())
             ? OutputMode.ENTITY
             : null;
     }
@@ -116,12 +116,14 @@ public final class PlasticMoldingAnvilProcessor {
 
     private static void process(ServerLevel level, ChamberMatch match, OutputMode outputMode) {
         PlasticMoldingChamberBlockEntity chamber = match.chamber;
-        if (chamber.cycleFormingMode() == MoldingFormingMode.PRINTING) return;
+        if (chamber.cycleFormingMode() != MoldingFormingMode.CASTING || chamber.formingMode() != MoldingFormingMode.CASTING) {
+            return;
+        }
         MoldingProcessSnapshot preview = new MoldingProcessSnapshot(
             chamber.revision(),
             chamber.model(),
             chamber.bakedModel(),
-            chamber.batchFluid(),
+            chamber.batchLayers(),
             chamber.moldedClayBalls(),
             chamber.cycleMode(),
             chamber.cycleFormingMode(),
@@ -177,11 +179,17 @@ public final class PlasticMoldingAnvilProcessor {
     ) {
         Direction front = chamber.getBlockState().getValue(PlasticMoldingChamberBlock.FACING);
         ChamberMatch match = new ChamberMatch(chamber.getBlockPos(), front, chamber);
+        if (!PlasticMoldingChamberStructure.isComplete(level, match.controller, front)) {
+            chamber.waitForPrintingOutput();
+            return;
+        }
         PreparedOutput prepared;
         try {
-            prepared = prepare(level, match, OutputMode.ENTITY, snapshot);
+            prepared = prepare(level, match, chamber.printsAsItem() ? OutputMode.ITEM : OutputMode.ENTITY, snapshot);
         } catch (RuntimeException exception) {
-            chamber.waitForPrintingOutput();
+            AnvilcraftPlasticraft.LOGGER.error("打印制品构造失败，成型舱 {}，模型 {}", match.controller,
+                snapshot.bakedModel().modelHash(), exception);
+            chamber.rejectPrintingOutput(snapshot);
             return;
         }
         if (!canOccupyPreparedOutput(prepared, snapshot.creativeOverride(), match)) {
@@ -198,18 +206,20 @@ public final class PlasticMoldingAnvilProcessor {
             }
             spawned.add(entity);
         }
-        UniversalPlasticEntity product = spawned.stream()
-            .filter(UniversalPlasticEntity.class::isInstance)
-            .map(UniversalPlasticEntity.class::cast)
-            .findFirst()
-            .orElse(null);
-        if (product == null) {
+        Entity product = spawned.getFirst();
+        if (!product.isAlive()) {
+            spawned.forEach(Entity::discard);
+            chamber.rejectPrintingOutput(snapshot);
+            return;
+        }
+        if (!PlasticMoldingChamberStructure.isComplete(level, match.controller, front)) {
             spawned.forEach(Entity::discard);
             chamber.waitForPrintingOutput();
             return;
         }
         if (!chamber.finishProcessing(snapshot, true)) {
             spawned.forEach(Entity::discard);
+            chamber.rejectPrintingOutput(snapshot);
             AnvilcraftPlasticraft.LOGGER.error(
                 "Unable to commit completed plastic printing transaction at {}",
                 chamber.getBlockPos()
@@ -260,7 +270,7 @@ public final class PlasticMoldingAnvilProcessor {
             ? snapshot.bakedModel().analysis().minimumMeltMillibuckets()
             : PlasticMoldingChamberBlockEntity.MINIMUM_PROCESS_MELT;
         if (!snapshot.creativeOverride()
-            && snapshot.batchFluid().getAmount() < requiredMelt) {
+            && snapshot.batchLayers().amount() < requiredMelt) {
             throw new IllegalArgumentException("Molding snapshot is not processable");
         }
         AABB bounds = PlasticMoldingChamberStructure.regionBounds(match.controller, match.front);
@@ -272,19 +282,12 @@ public final class PlasticMoldingAnvilProcessor {
         ).isEmpty()) {
             throw new IllegalArgumentException("Molding output region is occupied");
         }
-        FluidStack material = snapshot.batchFluid();
+        FluidStack material = snapshot.batchLayers().get(0);
         if (material.isEmpty()) material = match.chamber.stagingFluid();
         if (material.isEmpty()) material = new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 1);
         PlasticMaterial plasticMaterial = PlasticMaterial.fromMelt(material)
             .orElseThrow(() -> new IllegalArgumentException("Unsupported molding material"));
-        MoldedPlasticData data = MoldedPlasticData.manufacture(
-            snapshot.model(),
-            snapshot.bakedModel(),
-            material,
-            snapshot.batchFluid().getAmount(),
-            snapshot.typeOverride(),
-            snapshot.creativeOverride()
-        );
+        MoldedPlasticData data = MoldedPlasticData.manufacture(snapshot, material);
         ItemStack product = plasticMaterial.productStack(PlasticMeltColor.get(material));
         MoldedPlasticData.set(product, data);
         BlockState displayState = plasticMaterial.displayState(PlasticMeltColor.get(material));
@@ -293,6 +296,11 @@ public final class PlasticMoldingAnvilProcessor {
         if (outputMode == OutputMode.ITEM) {
             Vec3 center = bounds.getCenter();
             ItemEntity item = new ItemEntity(level, center.x, center.y, center.z, product);
+            if (snapshot.formingMode() == MoldingFormingMode.PRINTING) {
+                // 从舱顶下落，舱门打开时正好到达出口，消除掉落物默认的随机水平速度。
+                item.setPos(center.x, bounds.maxY - 0.5, center.z);
+                item.setDeltaMovement(Vec3.ZERO);
+            }
             item.setDefaultPickUpDelay();
             entities.add(item);
         } else {
@@ -305,6 +313,9 @@ public final class PlasticMoldingAnvilProcessor {
                 product,
                 orientation
             );
+            if (snapshot.formingMode() == MoldingFormingMode.PRINTING && match.chamber.compressedPrint()) {
+                entity.setExpansionDoor(match.controller);
+            }
             entity.setStartPos(entity.blockPosition());
             entities.add(entity);
         }
@@ -374,7 +385,7 @@ public final class PlasticMoldingAnvilProcessor {
             && first.creativeOverride() == second.creativeOverride()
             && first.printingProgress() == second.printingProgress()
             && first.printingTotal() == second.printingTotal()
-            && FluidStack.matches(first.batchFluid(), second.batchFluid());
+            && first.batchLayers().equals(second.batchLayers());
     }
 
     private static void rollback(
@@ -425,7 +436,7 @@ public final class PlasticMoldingAnvilProcessor {
         level.playSound(
             null,
             BlockPos.containing(center),
-            SoundEvents.STONE_BREAK,
+            SoundEvents.STONE.breakSound().orElseThrow(),
             SoundSource.BLOCKS,
             1.0F,
             0.75F

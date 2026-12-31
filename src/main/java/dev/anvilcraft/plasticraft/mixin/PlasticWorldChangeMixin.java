@@ -1,12 +1,17 @@
 package dev.anvilcraft.plasticraft.mixin;
 
 import dev.anvilcraft.plasticraft.entity.physics.PlasticBlockEpoch;
+import dev.anvilcraft.plasticraft.entity.physics.PlasticFaceSupport;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticRestIndex;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
+import dev.anvilcraft.plasticraft.recipe.PlasticOilCatalysis;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -18,7 +23,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * 精确命中即可。注入在 HEAD 只负责清除休眠标记，真正的支撑判定发生在下一刻，那时方块已落地。</p>
  */
 @Mixin(Level.class)
-abstract class PlasticWorldChangeMixin {
+abstract class PlasticWorldChangeMixin implements PlasticFaceSupport.Access {
+    @Unique
+    private final PlasticFaceSupport plasticraft$faceSupport = new PlasticFaceSupport();
+
+    @Override
+    public PlasticFaceSupport plasticraft$faceSupport() {
+        return this.plasticraft$faceSupport;
+    }
+
     @Inject(method = "markAndNotifyBlock", at = @At("HEAD"))
     private void plasticraft$bumpBlockEpoch(
         BlockPos pos,
@@ -31,5 +44,11 @@ abstract class PlasticWorldChangeMixin {
     ) {
         PlasticBlockEpoch.bump();
         PlasticRestIndex.wakeAt((Level) (Object) this, pos);
+        if (chunk != null && previous != current && chunk.getBlockState(pos) == current) {
+            ImprintedSurfaces.hostChanged(chunk, pos, previous, current);
+            if (chunk.getLevel() instanceof ServerLevel server) {
+                PlasticOilCatalysis.hostChanged(server, pos, previous, current);
+            }
+        }
     }
 }

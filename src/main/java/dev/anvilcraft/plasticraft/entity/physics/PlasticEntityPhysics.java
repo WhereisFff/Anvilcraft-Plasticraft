@@ -3,12 +3,12 @@ package dev.anvilcraft.plasticraft.entity.physics;
 import dev.anvilcraft.plasticraft.api.entity.CarrierMovableEntity;
 import dev.anvilcraft.plasticraft.api.entity.ShapedCollisionEntity;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
+import dev.anvilcraft.plasticraft.entity.MoldedLargeCauldronEnvironment;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondManager;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticConvexCollisionResolver;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticConvexShape;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityContactResolver;
 import dev.dubhe.anvilcraft.util.GravityManager;
-import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
@@ -17,6 +17,7 @@ import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -26,9 +27,11 @@ import java.util.UUID;
 /** 可移动塑料实体共用的重力、支撑、承载和侧推几何逻辑。 */
 public final class PlasticEntityPhysics {
     public static final double SUPPORT_PROBE_DEPTH = 0.05D;
+    // 平底制品没有向下伸出的锅沿，允许已托起的制品在一次普通潜行的高度差内自然落回。
+    public static final double HEAD_CARRY_GAP = 0.3;
     public static final double FACE_EPSILON = 1.0E-5D;
     public static final double SIDE_PUSH_QUERY_DISTANCE = 0.20D;
-    public static final double SIDE_CONTACT_DISTANCE = 1.0E-3D;
+    public static final double SIDE_CONTACT_DISTANCE = PlasticEntityContactResolver.SIDE_CONTACT_DISTANCE;
     public static final double MAX_CARRY_DISTANCE = 0.75D;
 
     private static final double MIN_EFFECTIVE_GRAVITY_SQR = 1.0E-10D;
@@ -43,13 +46,13 @@ public final class PlasticEntityPhysics {
     /** 返回占主导的有效重力面，合力抵消时回退为向下。 */
     public static Direction effectiveDirection(FallingBlockEntity entity, double buoyancyAcceleration) {
         Vec3 gravity = effectiveGravity(entity, buoyancyAcceleration);
-        return gravity.lengthSqr() <= MIN_EFFECTIVE_GRAVITY_SQR ? Direction.DOWN : Direction.getNearest(gravity);
+        return gravity.lengthSqr() <= MIN_EFFECTIVE_GRAVITY_SQR ? Direction.DOWN : Direction.getApproximateNearest(gravity);
     }
 
     /** 合力抵消时不返回支撑方向，避免任意锁定为向下。 */
     @Nullable
     public static Direction directionOrNull(Vec3 gravity) {
-        return gravity.lengthSqr() <= MIN_EFFECTIVE_GRAVITY_SQR ? null : Direction.getNearest(gravity);
+        return gravity.lengthSqr() <= MIN_EFFECTIVE_GRAVITY_SQR ? null : Direction.getApproximateNearest(gravity);
     }
 
     /** 紧贴给定碰撞箱重力朝向面的外侧构造薄接触探针。 */
@@ -300,7 +303,7 @@ public final class PlasticEntityPhysics {
 
     /** 保留切向和朝被承载实体的法向位移，支撑者离开时不把目标一同拖走。 */
     public static Vec3 carriedMovement(Vec3 displacement, Direction gravityDirection) {
-        Vec3 normal = Vec3.atLowerCornerOf(gravityDirection.getNormal());
+        Vec3 normal = Vec3.atLowerCornerOf(gravityDirection.getUnitVec3i());
         double normalMovement = displacement.dot(normal);
         Vec3 tangentialMovement = displacement.subtract(normal.scale(normalMovement));
         return tangentialMovement.add(normal.scale(Math.min(normalMovement, 0.0D)));
@@ -427,25 +430,26 @@ public final class PlasticEntityPhysics {
     }
 
     /** 返回由真实接触法线推导出的侧推位移和反向裁剪关系。 */
-    @Nullable
-    public static PlasticEntityContactResolver.PushContact sidePushContact(
+    public static PlasticEntityContactResolver.@Nullable PushContact sidePushContact(
         FallingBlockEntity target,
         Entity pusher,
         AABB pusherBox,
         Direction gravityDirection,
         Vec3 requestedMovement
     ) {
-        if (!isContinuousSidePushCarrier(target, pusher, pusherBox)
-            || !isWithinCarryDistance(requestedMovement)) {
+        // 承载关系查询会传入零位移；先排除无侧向位移，避免逐层重做方块和实体支撑探测。
+        if (!isWithinCarryDistance(requestedMovement)
+            || tangentialMovement(requestedMovement, gravityDirection).lengthSqr() <= FACE_EPSILON * FACE_EPSILON) {
             return null;
         }
-        return PlasticEntityContactResolver.sidePush(
+        PlasticEntityContactResolver.PushContact contact = PlasticEntityContactResolver.sidePush(
             target,
             pusher,
             pusherBox,
             gravityDirection,
             requestedMovement
         );
+        return contact != null && isContinuousSidePushCarrier(target, pusher, pusherBox) ? contact : null;
     }
 
     /** 返回该实体接触是否由连续侧推负责，而不依赖某一种实体类型。 */
@@ -461,6 +465,7 @@ public final class PlasticEntityPhysics {
             || pusher.noPhysics
             || target.isPassengerOfSameVehicle(pusher)
             || EntityBondManager.areInSameComponent(target, pusher)
+            || MoldedLargeCauldronEnvironment.isInside(target, pusher, pusherBox)
             || !hasSidePushSupport(pusher, pusherBox)) {
             return false;
         }
@@ -499,7 +504,7 @@ public final class PlasticEntityPhysics {
 
     /** 移除当前重力支撑面的法向分量。 */
     public static Vec3 tangentialMovement(Vec3 movement, Direction gravityDirection) {
-        Vec3 normal = Vec3.atLowerCornerOf(gravityDirection.getNormal());
+        Vec3 normal = Vec3.atLowerCornerOf(gravityDirection.getUnitVec3i());
         return movement.subtract(normal.scale(movement.dot(normal)));
     }
 
@@ -598,17 +603,16 @@ public final class PlasticEntityPhysics {
 
     /** 仅当本刻移动前重力面已接触方块时返回 true。 */
     public static boolean hasImmediateBlockContact(FallingBlockEntity entity, Direction gravityDirection) {
-        return PlasticConvexCollisionResolver.hasBlockSupport(
-            entity,
-            entity.getBoundingBox(),
-            gravityDirection,
-            FACE_EPSILON * 4.0D
-        );
+        return hasImmediateBlockContact(entity, entity.getBoundingBox(), gravityDirection);
+    }
+
+    public static boolean hasImmediateBlockContact(FallingBlockEntity entity, AABB box, Direction gravityDirection) {
+        return PlasticConvexCollisionResolver.hasBlockSupport(entity, box, gravityDirection, FACE_EPSILON * 4.0D);
     }
 
     /** 仅丢弃指向当前支撑面的速度分量。 */
     public static Vec3 removeIntoSupportVelocity(Vec3 velocity, Direction gravityDirection) {
-        Vec3 normal = Vec3.atLowerCornerOf(gravityDirection.getNormal());
+        Vec3 normal = Vec3.atLowerCornerOf(gravityDirection.getUnitVec3i());
         double component = velocity.dot(normal);
         return component > 0.0D ? velocity.subtract(normal.scale(component)) : velocity;
     }
@@ -657,12 +661,12 @@ public final class PlasticEntityPhysics {
             case Y -> new Vec3(center.x, faceCoordinate(box, gravityDirection), center.z);
             case Z -> new Vec3(center.x, center.y, faceCoordinate(box, gravityDirection));
         };
-        Vec3 inward = Vec3.atLowerCornerOf(gravityDirection.getNormal()).scale(-FACE_EPSILON);
+        Vec3 inward = Vec3.atLowerCornerOf(gravityDirection.getUnitVec3i()).scale(-FACE_EPSILON);
         return BlockPos.containing(faceCenter.add(inward));
     }
 
     /**
-     * 返回本次落地要逐格发布落砧事件的全部位置，首个元素固定为 {@link #landingPosition} 的中心格。
+     * 返回本次落地要逐格发布落砧事件的全部位置，若中心格被覆盖，首个元素为 {@link #landingPosition} 的中心格。
      * 制品底面可以横跨多格，只要某格被底面压到就算被砸到，因此按重力面所在平面上的碰撞子盒逐格展开覆盖范围。
      * 只取抵达该平面的子盒：悬在上方的部位没有参与这次冲击，否则紧贴其下方的侧面方块会被误判为被砸。
      */
@@ -674,13 +678,38 @@ public final class PlasticEntityPhysics {
         List<AABB> components = collisionComponents(entity, entity.getBoundingBox());
         if (components.isEmpty()) return List.of(centerCell);
         double facePlane = faceCoordinate(enclosingBounds(components), gravityDirection);
-        Set<BlockPos> positions = new LinkedHashSet<>();
-        positions.add(centerCell);
+        LinkedHashSet<BlockPos> positions = new LinkedHashSet<>();
         for (AABB component : components) {
             if (Math.abs(faceCoordinate(component, gravityDirection) - facePlane) > FACE_EPSILON) continue;
             addFaceCells(positions, component, gravityDirection.getAxis(), centerCell);
         }
+        if (positions.remove(centerCell)) {
+            positions.addFirst(centerCell);
+        }
         return List.copyOf(positions);
+    }
+
+    /** 检查抵达冲击平面的子盒是否与目标在两个切向轴上都有效重叠。 */
+    public static boolean overlapsImpactFace(FallingBlockEntity anvil, Direction direction, AABB target) {
+        AABB bounds = ShapedCollisionEntity.collisionBounds(anvil);
+        double plane = faceCoordinate(bounds, direction);
+        for (AABB component : collisionComponents(anvil, anvil.getBoundingBox())) {
+            if (Math.abs(faceCoordinate(component, direction) - plane) > FACE_EPSILON) {
+                continue;
+            }
+            boolean overlaps = true;
+            for (Direction.Axis axis : Direction.Axis.values()) {
+                if (axis != direction.getAxis()
+                    && Math.min(component.max(axis), target.max(axis)) - Math.max(component.min(axis), target.min(axis)) <= FACE_EPSILON) {
+                    overlaps = false;
+                    break;
+                }
+            }
+            if (overlaps) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 重力轴固定在底面所在格，另两轴按子盒的覆盖范围展开。 */
@@ -729,6 +758,10 @@ public final class PlasticEntityPhysics {
 
     /** 当最小分离面与有效重力方向相切时返回 true。 */
     public static boolean isSideContact(Entity entity, Entity other, Direction gravityDirection) {
+        // 离开锅底后原版仍会尝试互推，水平冲量会使攀爬者脱离内壁。
+        if (MoldedLargeCauldronEnvironment.isInside(entity, other, other.getBoundingBox())) {
+            return false;
+        }
         Direction otherGravity = gravityDirection(other);
         if (hasSurfaceSupport(other, other.getBoundingBox(), entity, otherGravity)) return false;
         if (hasSurfaceSupport(entity, entity.getBoundingBox(), other, gravityDirection)) return false;
@@ -764,7 +797,7 @@ public final class PlasticEntityPhysics {
         }
     }
 
-    private static double faceCoordinate(AABB box, Direction direction) {
+    public static double faceCoordinate(AABB box, Direction direction) {
         return switch (direction) {
             case DOWN -> box.minY;
             case UP -> box.maxY;

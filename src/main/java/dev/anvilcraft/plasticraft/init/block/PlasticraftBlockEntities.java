@@ -4,26 +4,20 @@ import dev.anvilcraft.lib.v2.registrum.util.entry.BlockEntityEntry;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.CondenserTowerBlockEntity;
-import dev.anvilcraft.plasticraft.block.entity.AllayLoungeBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.HighHeatFuelCauldronBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.Plastic3DPrintingComponentBlockEntity;
+import dev.anvilcraft.plasticraft.block.entity.PlasticImprintingComponentBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.UniversalPlasticMeltBlockEntity;
-import dev.anvilcraft.plasticraft.client.renderer.blockentity.AllayLoungeRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.BondedEntityBlockEntityRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.CondenserTowerBlockEntityRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.HighHeatFuelCauldronBlockEntityRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.Plastic3DPrintingComponentRenderer;
+import dev.anvilcraft.plasticraft.client.renderer.blockentity.PlasticImprintingComponentRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.blockentity.PlasticMoldingChamberRenderer;
 
 /** Plasticraft 方块实体注册。 */
 public final class PlasticraftBlockEntities {
-    public static final BlockEntityEntry<AllayLoungeBlockEntity> ALLAY_LOUNGE = AnvilcraftPlasticraft.REGISTRUM
-        .<AllayLoungeBlockEntity>blockEntity("allay_lounge", AllayLoungeBlockEntity::new)
-        .validBlock(PlasticraftBlocks.ALLAY_LOUNGE)
-        .renderer(() -> AllayLoungeRenderer::new)
-        .register();
-
     public static final BlockEntityEntry<Plastic3DPrintingComponentBlockEntity> PLASTIC_3D_PRINTING_COMPONENT =
         AnvilcraftPlasticraft.REGISTRUM
             .<Plastic3DPrintingComponentBlockEntity>blockEntity(
@@ -32,6 +26,13 @@ public final class PlasticraftBlockEntities {
             )
             .validBlock(PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT)
             .renderer(() -> Plastic3DPrintingComponentRenderer::new)
+            .register();
+
+    public static final BlockEntityEntry<PlasticImprintingComponentBlockEntity> PLASTIC_IMPRINTING_COMPONENT =
+        AnvilcraftPlasticraft.REGISTRUM
+            .<PlasticImprintingComponentBlockEntity>blockEntity("plastic_imprinting_component", PlasticImprintingComponentBlockEntity::new)
+            .validBlock(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT)
+            .renderer(() -> PlasticImprintingComponentRenderer::new)
             .register();
 
     public static final BlockEntityEntry<PlasticMoldingChamberBlockEntity> PLASTIC_MOLDING_CHAMBER = AnvilcraftPlasticraft.REGISTRUM
@@ -47,12 +48,12 @@ public final class PlasticraftBlockEntities {
         .blockEntity("bonded_entity", BondedEntityBlockEntity::new)
         .validBlocks(
             PlasticraftBlocks.HARDEND_RESIN_CAULDRON,
-            PlasticraftBlocks.CATALYTIC_PRESS_LID,
             PlasticraftBlocks.RESIN_ANVIL,
             PlasticraftBlocks.HARDEND_RESIN_ANVIL,
             PlasticraftBlocks.UNIVERSAL_PLASTIC,
             PlasticraftBlocks.ENGINEERING_PLASTIC,
             PlasticraftBlocks.CLEAR_PLASTIC,
+            PlasticraftBlocks.ELASTIC_PLASTIC,
             PlasticraftBlocks.HEAT_RESISTANT_PLASTIC
         )
         .renderer(() -> BondedEntityBlockEntityRenderer::new)
@@ -84,6 +85,7 @@ public final class PlasticraftBlockEntities {
             PlasticraftBlocks.UNIVERSAL_PLASTIC_MELT,
             PlasticraftBlocks.ENGINEERING_PLASTIC_MELT,
             PlasticraftBlocks.CLEAR_PLASTIC_MELT,
+            PlasticraftBlocks.ELASTIC_PLASTIC_MELT,
             PlasticraftBlocks.HEAT_RESISTANT_PLASTIC_MELT
         )
         .register();

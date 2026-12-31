@@ -11,6 +11,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class AdhesiveEntityLifecycleMixin {
     @Inject(method = "remove", at = @At("TAIL"))
     private void plasticraft$clearAdhesiveLifecycle(Entity.RemovalReason reason, CallbackInfo callback) {
-        AdhesiveBondingService.onEntityRemoved((Entity) (Object) this);
+        AdhesiveBondingService.onEntityRemoved((Entity) (Object) this, reason);
     }
 }

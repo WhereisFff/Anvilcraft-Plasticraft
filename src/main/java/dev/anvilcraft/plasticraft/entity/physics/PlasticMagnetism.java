@@ -2,7 +2,7 @@ package dev.anvilcraft.plasticraft.entity.physics;
 
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.dubhe.anvilcraft.AnvilCraft;
-import dev.dubhe.anvilcraft.block.MagnetBlock;
+import dev.dubhe.anvilcraft.block.storage.MagnetBlock;
 import dev.dubhe.anvilcraft.init.block.ModBlockTags;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
@@ -19,7 +19,7 @@ public final class PlasticMagnetism {
 
     public static Vec3 calculatePointGravity(AbstractPlasticEntity entity, double baseGravity) {
         if (!entity.anvilcraft$isMagnetized()) return Vec3.ZERO;
-        int radius = Math.max(1, AnvilCraft.CONFIG.magnetAttractsDistance);
+        int radius = Math.max(1, AnvilCraft.CONFIG.equipment.magnetAttractsDistance);
         Vec3 center = entity.plasticraft$getRotationCenter();
         BlockPos origin = BlockPos.containing(center);
         Vec3 result = Vec3.ZERO;
@@ -28,7 +28,7 @@ public final class PlasticMagnetism {
             BlockState state = entity.level().getBlockState(pos);
             if (!state.is(ModBlockTags.MAGNET) && !(state.getBlock() instanceof MagnetBlock)) continue;
             if (state.hasProperty(MagnetBlock.LIT) && state.getValue(MagnetBlock.LIT)) continue;
-            Vec3 offset = pos.getCenter().subtract(center);
+            Vec3 offset = Vec3.atCenterOf(pos).subtract(center);
             double distanceSqr = offset.lengthSqr();
             if (distanceSqr > (double) radius * radius || distanceSqr <= EPSILON_SQR) continue;
             double distance = Math.sqrt(distanceSqr);

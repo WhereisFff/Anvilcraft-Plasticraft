@@ -10,16 +10,19 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Prediction;
 import net.minecraft.util.StringUtil;
-import net.minecraft.world.MenuProvider;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 import java.util.function.Supplier;
@@ -31,14 +34,14 @@ public class HardenedResinAnvilMenu extends AnvilMenu {
 
     private final MenuType<?> menuType;
     private final int entityId;
-    private final BlockPos bondedBlockPos;
+    private final @Nullable BlockPos bondedBlockPos;
     private final boolean plasticAnvilTarget;
     private String requestedItemName;
     private boolean calculatingVanillaResult;
     private boolean freeRename;
     private boolean freeResinHammerRepair;
 
-    private record Target(int entityId, BlockPos bondedBlockPos, boolean plasticAnvil) {
+    private record Target(int entityId, @Nullable BlockPos bondedBlockPos, boolean plasticAnvil) {
     }
 
     public static void configureMenuType(Supplier<? extends MenuType<?>> supplier) {
@@ -100,51 +103,67 @@ public class HardenedResinAnvilMenu extends AnvilMenu {
         this(menuType(), containerId, playerInventory, entityId);
     }
 
+    /** 背包砧与原菜单并存，来源物品的有效性由 InventoryWindowSession 逐次校验。 */
+    static HardenedResinAnvilMenu inInventory(Inventory inventory) {
+        return new HardenedResinAnvilMenu(menuType(), -1, inventory, new Target(-1, null, true));
+    }
+
+    void resetName() {
+        this.requestedItemName = null;
+        this.createResult();
+    }
+
+    /** 原版快捷转移只要合入一个物品就会结算整份结果，背包砧须先确认整组都能放下。 */
+    boolean canStoreResult() {
+        ItemStack result = this.getSlot(RESULT_SLOT).getItem();
+        int remaining = result.getCount();
+        for (int i = RESULT_SLOT + 1; i < this.slots.size(); i++) {
+            var target = this.getSlot(i);
+            var stack = target.getItem();
+            if (stack.isEmpty() && target.mayPlace(result) || result.isStackable() && ItemStack.isSameItemSameComponents(stack, result)) {
+                remaining -= Math.max(0, target.getMaxStackSize(result) - stack.getCount());
+                if (remaining <= 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    void returnInputs() {
+        // 原版菜单在断线时会直接丢出残留输入。背包砧优先把材料放回玩家背包。
+        for (int slot = 0; slot < this.inputSlots.getContainerSize(); slot++) {
+            this.player.getInventory().placeItemBackInInventory(this.inputSlots.removeItemNoUpdate(slot), false, Prediction.SERVER_ONLY);
+        }
+    }
+
     public static void open(ServerPlayer player, HardenedResinAnvilEntity entity) {
-        MenuType<?> type = menuType();
-        MenuProvider provider = new SimpleMenuProvider(
-            (containerId, inventory, ignored) ->
-                new HardenedResinAnvilMenu(type, containerId, inventory, entity.getId()),
-            TITLE
-        );
-        player.openMenu(provider, buffer -> {
-            buffer.writeBoolean(false);
-            buffer.writeVarInt(entity.getId());
-            buffer.writeBoolean(false);
-        });
+        open(player, new Target(entity.getId(), null, false));
     }
 
     public static void open(ServerPlayer player, UniversalPlasticEntity entity) {
-        MenuType<?> type = menuType();
-        MenuProvider provider = new SimpleMenuProvider(
-            (containerId, inventory, ignored) ->
-                new HardenedResinAnvilMenu(
-                    type,
-                    containerId,
-                    inventory,
-                    new Target(entity.getId(), null, true)
-                ),
-            TITLE
-        );
-        player.openMenu(provider, buffer -> {
-            buffer.writeBoolean(false);
-            buffer.writeVarInt(entity.getId());
-            buffer.writeBoolean(true);
-        });
+        open(player, new Target(entity.getId(), null, true));
     }
 
     public static void open(ServerPlayer player, BondedEntityBlockEntity bonded) {
-        BlockPos pos = bonded.getBlockPos();
-        MenuType<?> type = menuType();
-        MenuProvider provider = new SimpleMenuProvider(
-            (containerId, inventory, ignored) ->
-                new HardenedResinAnvilMenu(type, containerId, inventory, pos),
-            TITLE
-        );
-        player.openMenu(provider, buffer -> {
-            buffer.writeBoolean(true);
-            buffer.writeBlockPos(pos);
-            buffer.writeBoolean(bonded.isMoldedAnvil());
+        open(player, new Target(-1, bonded.getBlockPos().immutable(), bonded.isMoldedAnvil()));
+    }
+
+    private static void open(ServerPlayer player, Target target) {
+        player.openMenu(new SimpleMenuProvider(
+            (id, inventory, ignored) -> new HardenedResinAnvilMenu(menuType(), id, inventory, target), TITLE
+        ) {
+            @Override
+            public void writeClientSideData(ServerPlayer opener, AbstractContainerMenu menu, RegistryFriendlyByteBuf buffer) {
+                BlockPos pos = target.bondedBlockPos();
+                buffer.writeBoolean(pos != null);
+                if (pos == null) {
+                    buffer.writeVarInt(target.entityId());
+                } else {
+                    buffer.writeBlockPos(pos);
+                }
+                buffer.writeBoolean(target.plasticAnvil());
+            }
         });
     }
 
@@ -152,7 +171,7 @@ public class HardenedResinAnvilMenu extends AnvilMenu {
         return this.entityId;
     }
 
-    public BlockPos bondedBlockPos() {
+    public @Nullable BlockPos bondedBlockPos() {
         return this.bondedBlockPos;
     }
 
@@ -176,9 +195,9 @@ public class HardenedResinAnvilMenu extends AnvilMenu {
     }
 
     @Override
-    public void createResult() {
+    protected void createResultInternal() {
         if (this.calculatingVanillaResult) {
-            super.createResult();
+            super.createResultInternal();
             return;
         }
 
@@ -213,7 +232,7 @@ public class HardenedResinAnvilMenu extends AnvilMenu {
             output.set(DataComponents.REPAIR_COST, previousRepairCost);
         }
         this.freeResinHammerRepair = true;
-        this.setMaximumCost(0L);
+        this.setCost(0);
         this.broadcastChanges();
     }
 
@@ -227,7 +246,7 @@ public class HardenedResinAnvilMenu extends AnvilMenu {
         this.calculatingVanillaResult = true;
         try {
             if (!super.setItemName(unchangedName)) {
-                super.createResult();
+                super.createResultInternal();
             }
         } finally {
             this.calculatingVanillaResult = false;
@@ -245,7 +264,7 @@ public class HardenedResinAnvilMenu extends AnvilMenu {
             this.freeRename = true;
             // 原版的临时计算会包含先前工作惩罚。
             // 纯重命名明确免费，此规则也适用于曾经修复过的物品。
-            this.setMaximumCost(0L);
+            this.setCost(0);
         }
 
         if (StringUtil.isBlank(this.requestedItemName)) {
@@ -280,7 +299,7 @@ public class HardenedResinAnvilMenu extends AnvilMenu {
                 && bonded.isInitialized()
                 && bonded.isPlastic()
                 && bonded.isAnvil()
-                && player.distanceToSqr(this.bondedBlockPos.getCenter()) <= 64.0D;
+                && player.distanceToSqr(Vec3.atCenterOf(this.bondedBlockPos)) <= 64d;
         }
         Entity entity = player.level().getEntity(this.entityId);
         boolean anvil = entity instanceof HardenedResinAnvilEntity

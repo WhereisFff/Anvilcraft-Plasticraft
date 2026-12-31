@@ -1,0 +1,26 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/printing",
+  "criteria": {
+    "install": {
+      "trigger": "anvilcraftplasticraft:install_bottle_cap"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.bottle_cap.description"
+    },
+    "frame": "goal",
+    "icon": {
+      "id": "anvilcraft:big_red_button"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.bottle_cap.title"
+    }
+  },
+  "requirements": [
+    [
+      "install"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

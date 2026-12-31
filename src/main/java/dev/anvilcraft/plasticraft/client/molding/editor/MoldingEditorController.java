@@ -8,23 +8,31 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
 import dev.anvilcraft.plasticraft.molding.model.MoldingGroup;
 import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.joml.Vector3d;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.DoubleUnaryOperator;
 
 /** 客户端编辑状态只产生语义命令，服务端快照始终可以覆盖并重建它。 */
 public final class MoldingEditorController {
     private static final double PIVOT_EPSILON = 1.0E-7D;
     private final CommandSink commandSink;
+    private final MoldingHitTester hitTester = new MoldingHitTester();
+    private MoldingSelection.@Nullable Resolved cachedSelection;
+    @Nullable
+    private Vector3d cachedGizmoOrigin;
+    @Nullable
+    private MoldingGizmoBasis cachedGizmoBasis;
     private EditableMoldingModel model;
     private long authoritativeRevision;
     private boolean writable;
@@ -34,6 +42,7 @@ public final class MoldingEditorController {
     private MoldingTool tool = MoldingTool.MOVE;
     private List<MoldingElement> clipboardElements = List.of();
     private List<MoldingGroup> clipboardGroups = List.of();
+    private Set<UUID> copiedGroupIds = Set.of();
     @Nullable
     private MoldingDragTransaction dragTransaction;
     @Nullable
@@ -71,6 +80,16 @@ public final class MoldingEditorController {
         return this.invalidPreview;
     }
 
+    /** 拖拽期间使用简化预览，结束时按提交后的模型刷新完整场景。 */
+    public boolean isDragging() {
+        return this.dragTransaction != null;
+    }
+
+    /** 同一模型的悬停和点击共用世界空间包围盒和精确拾取顶点。 */
+    public Optional<MoldingHitTester.ElementHit> hitElement(ViewportRay ray) {
+        return this.hitTester.pick(this.model, ray);
+    }
+
     public MoldingSelection selection() {
         return this.selection;
     }
@@ -79,11 +98,15 @@ public final class MoldingEditorController {
         return !selectedElements().isEmpty();
     }
 
+    public boolean hasTransformableSelection() {
+        return !editableSelectedElements().isEmpty();
+    }
+
     public boolean hasClipboardElements() {
         return !this.clipboardElements.isEmpty();
     }
 
-    public boolean setRequestedType(ResourceLocation type) {
+    public boolean setRequestedType(Identifier type) {
         return this.submit(new MoldingCommand.SetRequestedType(type));
     }
 
@@ -94,6 +117,7 @@ public final class MoldingEditorController {
     public void setTool(MoldingTool tool) {
         this.cancelDrag();
         this.tool = tool;
+        this.cachedGizmoOrigin = null;
     }
 
     public void syncAuthoritative(EditableMoldingModel authoritativeModel, long revision, boolean canWrite) {
@@ -111,14 +135,54 @@ public final class MoldingEditorController {
     }
 
     public void select(UUID id, boolean additive) {
+        if (!availableIds().contains(id)) return;
+        this.cancelDrag();
         this.selection = this.selection.select(id, additive);
     }
 
+    public void setSelection(List<UUID> ids, boolean additive) {
+        this.cancelDrag();
+        Set<UUID> available = availableIds();
+        Set<UUID> next = additive ? new LinkedHashSet<>(this.selection.ids()) : new LinkedHashSet<>();
+        ids.stream().filter(available::contains).forEach(next::add);
+        this.selection = new MoldingSelection(List.copyOf(next));
+    }
+
+    public void selectViewport(UUID id, boolean additive, boolean selectGroup) {
+        MoldingElement element = this.model.elements().stream().filter(value -> value.id().equals(id)).findFirst().orElse(null);
+        if (element == null || !MoldingHitTester.selectable(element, this.model.groupMap())) {
+            return;
+        }
+        select(selectGroup ? element.groupId().orElse(id) : id, additive);
+    }
+
+    public void selectAll() {
+        Map<UUID, MoldingGroup> groups = this.model.groupMap();
+        setSelection(this.model.elements().stream().filter(element -> MoldingHitTester.selectable(element, groups))
+            .map(MoldingElement::id).toList(), false);
+    }
+
+    public void invertSelection() {
+        Set<UUID> selected = selectedElements().stream().map(MoldingElement::id).collect(HashSet::new, Set::add, Set::addAll);
+        Map<UUID, MoldingGroup> groups = resolved().groups();
+        setSelection(this.model.elements().stream().filter(element -> MoldingHitTester.selectable(element, groups))
+            .map(MoldingElement::id).filter(id -> !selected.contains(id)).toList(), false);
+    }
+
+    private Set<UUID> availableIds() {
+        Set<UUID> ids = new HashSet<>();
+        this.model.elements().forEach(element -> ids.add(element.id()));
+        this.model.groups().forEach(group -> ids.add(group.id()));
+        return ids;
+    }
+
     public void selectRange(List<UUID> orderedIds, UUID anchor, UUID target, boolean additive) {
+        this.cancelDrag();
         this.selection = this.selection.selectRange(orderedIds, anchor, target, additive);
     }
 
     public void clearSelection() {
+        this.cancelDrag();
         this.selection = MoldingSelection.EMPTY;
     }
 
@@ -142,42 +206,54 @@ public final class MoldingEditorController {
     }
 
     public Vector3d selectionCenter() {
-        List<MoldingVec3> vertices = selectedElements().stream()
-            .flatMap(element -> MoldingModelBaker.transformedVertices(this.model, element).stream())
-            .toList();
-        if (vertices.isEmpty()) return new Vector3d(24.0D, 24.0D, 24.0D);
-        double minX = Double.POSITIVE_INFINITY;
-        double minY = Double.POSITIVE_INFINITY;
-        double minZ = Double.POSITIVE_INFINITY;
-        double maxX = Double.NEGATIVE_INFINITY;
-        double maxY = Double.NEGATIVE_INFINITY;
-        double maxZ = Double.NEGATIVE_INFINITY;
-        for (MoldingVec3 vertex : vertices) {
-            minX = Math.min(minX, vertex.x());
-            minY = Math.min(minY, vertex.y());
-            minZ = Math.min(minZ, vertex.z());
-            maxX = Math.max(maxX, vertex.x());
-            maxY = Math.max(maxY, vertex.y());
-            maxZ = Math.max(maxZ, vertex.z());
+        return centerOf(selectedElements());
+    }
+
+    private Vector3d centerOf(List<MoldingElement> elements) {
+        if (elements.isEmpty()) {
+            return new Vector3d((MoldingCoordinateSystem.GRID_MIN + MoldingCoordinateSystem.GRID_MAX) / 2);
         }
-        return new Vector3d((minX + maxX) * 0.5D, (minY + maxY) * 0.5D, (minZ + maxZ) * 0.5D);
+        Map<UUID, MoldingGroup> groups = resolved().groups();
+        Vector3d min = new Vector3d(Double.POSITIVE_INFINITY);
+        Vector3d max = new Vector3d(Double.NEGATIVE_INFINITY);
+        for (MoldingElement element : elements) {
+            for (MoldingVec3 vertex : MoldingModelBaker.transformedVertices(groups, element)) {
+                Vector3d point = vector(vertex);
+                min.min(point);
+                max.max(point);
+            }
+        }
+        return min.add(max).mul(0.5);
     }
 
     public Vector3d gizmoOrigin() {
-        if (this.dragGizmoOrigin != null) return new Vector3d(this.dragGizmoOrigin);
-        List<MoldingElement> selected = selectedElements();
-        if (this.tool != MoldingTool.ROTATE && this.tool != MoldingTool.PIVOT) return selectionCenter();
-        if (selected.size() == 1) return vector(MoldingDragTransaction.worldPivot(this.model, selected.getFirst()));
-        return sharedPivot(selected).map(MoldingEditorController::vector).orElseGet(this::selectionCenter);
+        if (this.dragGizmoOrigin != null) {
+            return new Vector3d(this.dragGizmoOrigin);
+        }
+        List<MoldingElement> selected = editableSelectedElements();
+        if (this.cachedGizmoOrigin == null) {
+            this.cachedGizmoOrigin = this.tool == MoldingTool.ROTATE || this.tool == MoldingTool.PIVOT
+                ? sharedPivot(selected).map(MoldingEditorController::vector).orElseGet(() -> centerOf(selected))
+                : centerOf(selected);
+        }
+        return new Vector3d(this.cachedGizmoOrigin);
     }
 
     public MoldingGizmoBasis gizmoBasis() {
-        return MoldingGizmoBasis.forSelection(this.model, this.selection, this.tool);
+        if (this.tool != MoldingTool.SCALE) {
+            return MoldingGizmoBasis.WORLD;
+        }
+        MoldingSelection.Resolved selected = resolved();
+        if (this.cachedGizmoBasis == null) {
+            this.cachedGizmoBasis = MoldingGizmoBasis.forSelection(selected);
+        }
+        return this.cachedGizmoBasis;
     }
 
     public double selectionExtent() {
+        Map<UUID, MoldingGroup> groups = resolved().groups();
         List<MoldingVec3> vertices = selectedElements().stream()
-            .flatMap(element -> MoldingModelBaker.transformedVertices(this.model, element).stream())
+            .flatMap(element -> MoldingModelBaker.transformedVertices(groups, element).stream())
             .toList();
         Vector3d center = this.selectionCenter();
         return vertices.stream().mapToDouble(vertex -> center.distance(vertex.x(), vertex.y(), vertex.z()))
@@ -205,9 +281,26 @@ public final class MoldingEditorController {
         return true;
     }
 
+    private Set<UUID> removableGroupIds() {
+        Set<UUID> groupIds = new HashSet<>(resolved().selectedGroups());
+        Map<UUID, MoldingGroup> groups = this.model.groupMap();
+        Set<UUID> protectedGroups = new HashSet<>();
+        for (MoldingElement element : this.model.elements()) {
+            if (isEffectivelyLocked(element, groups)) addGroupAncestors(protectedGroups, element.groupId(), groups);
+        }
+        for (MoldingGroup group : this.model.groups()) {
+            if (isEffectivelyLocked(group, groups)) {
+                protectedGroups.add(group.id());
+                addGroupAncestors(protectedGroups, group.parentId(), groups);
+            }
+        }
+        groupIds.removeAll(protectedGroups);
+        return groupIds;
+    }
+
     public boolean deleteSelection() {
-        List<UUID> elementIds = selectedElements().stream().map(MoldingElement::id).toList();
-        Set<UUID> groupIds = selectedGroupClosure();
+        List<UUID> elementIds = editableSelectedElements().stream().map(MoldingElement::id).toList();
+        Set<UUID> groupIds = removableGroupIds();
         List<MoldingCommand> commands = new ArrayList<>();
         if (!elementIds.isEmpty()) commands.add(new MoldingCommand.RemoveElements(elementIds));
         this.model.groups().stream()
@@ -219,27 +312,31 @@ public final class MoldingEditorController {
         boolean submitted = this.submit(
             commands.size() == 1 ? commands.getFirst() : new MoldingCommand.Batch(commands)
         );
-        if (submitted) this.selection = MoldingSelection.EMPTY;
+        if (submitted) this.selection = this.selection.retain(availableIds());
         return submitted;
     }
 
     public boolean deleteAllElements() {
-        List<UUID> elementIds = this.model.elements().stream().map(MoldingElement::id).toList();
+        Map<UUID, MoldingGroup> groups = this.model.groupMap();
+        List<UUID> elementIds = this.model.elements().stream().filter(element -> !isEffectivelyLocked(element, groups))
+            .map(MoldingElement::id).toList();
         if (elementIds.isEmpty()) return false;
         boolean submitted = this.submit(new MoldingCommand.RemoveElements(elementIds));
-        if (submitted) this.selection = MoldingSelection.EMPTY;
+        if (submitted) this.selection = this.selection.retain(availableIds());
         return submitted;
     }
 
     public void copySelection() {
-        Set<UUID> contentGroupIds = selectedGroupClosure();
+        copyObjects(selectedElements(), resolved().selectedGroups());
+    }
+
+    private void copyObjects(List<MoldingElement> elements, Set<UUID> contentGroupIds) {
+        this.clipboardElements = elements;
+        this.copiedGroupIds = contentGroupIds;
         Set<UUID> requiredGroupIds = new HashSet<>(contentGroupIds);
         Map<UUID, MoldingGroup> groups = this.model.groupMap();
-        for (MoldingElement element : this.model.elements()) {
-            if (this.selection.contains(element.id())
-                || element.groupId().filter(contentGroupIds::contains).isPresent()) {
-                addGroupAncestors(requiredGroupIds, element.groupId(), groups);
-            }
+        for (MoldingElement element : elements) {
+            addGroupAncestors(requiredGroupIds, element.groupId(), groups);
         }
         for (UUID groupId : contentGroupIds) {
             MoldingGroup group = groups.get(groupId);
@@ -249,28 +346,76 @@ public final class MoldingEditorController {
             .filter(group -> requiredGroupIds.contains(group.id()))
             .sorted((first, second) -> Integer.compare(groupDepth(first), groupDepth(second)))
             .toList();
-        this.clipboardElements = this.model.elements().stream()
-            .filter(element -> this.selection.contains(element.id())
-                || element.groupId().filter(contentGroupIds::contains).isPresent())
-            .toList();
     }
 
     public boolean cutSelection() {
-        this.copySelection();
+        if (!canSubmit()) {
+            return false;
+        }
+        // 只剪切可删除的成员，保留的祖先组原位复用，粘贴所需配额不超过剪切释放的配额。
+        List<MoldingElement> elements = editableSelectedElements();
+        Set<UUID> groups = removableGroupIds();
+        if (elements.isEmpty() && groups.isEmpty()) {
+            return false;
+        }
+        copyObjects(elements, groups);
         return this.deleteSelection();
     }
 
+    public boolean duplicateSelection() {
+        List<MoldingElement> previousElements = this.clipboardElements;
+        List<MoldingGroup> previousGroups = this.clipboardGroups;
+        Set<UUID> previousGroupIds = this.copiedGroupIds;
+        try {
+            this.copySelection();
+            return this.paste();
+        } finally {
+            this.clipboardElements = previousElements;
+            this.clipboardGroups = previousGroups;
+            this.copiedGroupIds = previousGroupIds;
+        }
+    }
+
+    private Set<UUID> reusableAncestors() {
+        Map<UUID, MoldingGroup> groups = this.model.groupMap();
+        Set<UUID> reusable = new HashSet<>();
+        for (MoldingGroup group : this.clipboardGroups) {
+            if (!this.copiedGroupIds.contains(group.id()) && !group.locked() && group.equals(groups.get(group.id()))
+                && (group.parentId().isEmpty() || reusable.contains(group.parentId().orElseThrow()))) {
+                reusable.add(group.id());
+            }
+        }
+        return reusable;
+    }
+
+    public boolean clipboardFits() {
+        return clipboardFits(reusableAncestors().size());
+    }
+
+    private boolean clipboardFits(int reusedGroups) {
+        return this.model.elements().size() + this.clipboardElements.size() <= EditableMoldingModel.MAX_ELEMENTS
+            && this.model.groups().size() + this.clipboardGroups.size() - reusedGroups <= EditableMoldingModel.MAX_GROUPS;
+    }
+
     public boolean paste() {
-        if (this.clipboardElements.isEmpty() && this.clipboardGroups.isEmpty()) return false;
+        Set<UUID> reusable = reusableAncestors();
+        if ((this.clipboardElements.isEmpty() && this.clipboardGroups.isEmpty()) || !clipboardFits(reusable.size())) {
+            return false;
+        }
         Map<UUID, UUID> replacements = new HashMap<>();
-        this.clipboardGroups.forEach(group -> replacements.put(group.id(), UUID.randomUUID()));
+        for (MoldingGroup group : this.clipboardGroups) {
+            replacements.put(group.id(), reusable.contains(group.id()) ? group.id() : UUID.randomUUID());
+        }
         this.clipboardElements.forEach(element -> replacements.put(element.id(), UUID.randomUUID()));
         List<MoldingCommand> commands = new ArrayList<>();
         for (MoldingGroup group : this.clipboardGroups) {
+            if (reusable.contains(group.id())) {
+                continue;
+            }
             commands.add(new MoldingCommand.AddGroup(new MoldingGroup(
                 replacements.get(group.id()),
                 group.name(),
-                group.parentId().map(replacements::get).map(Optional::of).orElse(Optional.empty()),
+                group.parentId().map(replacements::get),
                 group.transform(),
                 group.visible(),
                 false
@@ -283,12 +428,12 @@ public final class MoldingEditorController {
             commands.add(new MoldingCommand.AddElement(new MoldingElement(
                 id,
                 element.name(),
-                element.groupId().map(replacements::get).map(Optional::of).orElse(Optional.empty()),
+                element.groupId().map(replacements::get),
                 element.from(),
                 element.to(),
                 element.transform(),
                 element.visible(),
-                false
+                false, element.faces()
             )));
         }
         if (commands.size() > MoldingCommand.MAX_BATCH_SIZE) return false;
@@ -300,17 +445,14 @@ public final class MoldingEditorController {
 
     public boolean groupSelection() {
         Map<UUID, MoldingGroup> groups = this.model.groupMap();
-        Set<UUID> selectedGroups = this.model.groups().stream()
-            .filter(group -> this.selection.contains(group.id()))
-            .map(MoldingGroup::id)
-            .collect(HashSet::new, Set::add, Set::addAll);
+        Set<UUID> selectedIds = Set.copyOf(this.selection.ids());
         List<MoldingGroup> directGroups = this.model.groups().stream()
-            .filter(group -> selectedGroups.contains(group.id()))
-            .filter(group -> !hasSelectedAncestor(group.parentId(), selectedGroups, groups))
+            .filter(group -> selectedIds.contains(group.id()))
+            .filter(group -> !hasSelectedAncestor(group.parentId(), selectedIds, groups))
             .toList();
         List<MoldingElement> directElements = this.model.elements().stream()
-            .filter(element -> this.selection.contains(element.id()))
-            .filter(element -> !hasSelectedAncestor(element.groupId(), selectedGroups, groups))
+            .filter(element -> selectedIds.contains(element.id()))
+            .filter(element -> !hasSelectedAncestor(element.groupId(), selectedIds, groups))
             .toList();
         if (directGroups.isEmpty() && directElements.isEmpty()) return false;
         Optional<UUID> parent = directGroups.isEmpty()
@@ -349,29 +491,62 @@ public final class MoldingEditorController {
     }
 
     public boolean toggleHidden() {
+        Set<UUID> selected = selectedRootIds();
+        Map<UUID, MoldingGroup> groups = this.model.groupMap();
+        boolean visible = this.model.elements().stream().anyMatch(element -> selected.contains(element.id())
+            && !isEffectivelyLocked(element, groups) && element.visible())
+            || this.model.groups().stream().anyMatch(group -> selected.contains(group.id())
+                && !isEffectivelyLocked(group, groups) && group.visible());
         return replaceSelectedObjects(
+            selected,
             element -> new MoldingElement(
                 element.id(), element.name(), element.groupId(), element.from(), element.to(),
-                element.transform(), !element.visible(), element.locked()
+                element.transform(), !visible, element.locked(), element.faces()
             ),
             group -> new MoldingGroup(
-                group.id(), group.name(), group.parentId(), group.transform(), !group.visible(), group.locked()
+                group.id(), group.name(), group.parentId(), group.transform(), !visible, group.locked()
             ),
             false
         );
     }
 
     public boolean toggleLocked() {
+        Set<UUID> selected = selectedRootIds();
+        Map<UUID, MoldingGroup> groups = this.model.groupMap();
+        boolean locked = this.model.elements().stream().filter(element -> selected.contains(element.id())
+            && !MoldingSelection.hasLockedAncestor(element.groupId(), groups)).allMatch(MoldingElement::locked)
+            && this.model.groups().stream().filter(group -> selected.contains(group.id())
+                && !MoldingSelection.hasLockedAncestor(group.parentId(), groups)).allMatch(MoldingGroup::locked);
         return replaceSelectedObjects(
+            selected,
             element -> new MoldingElement(
                 element.id(), element.name(), element.groupId(), element.from(), element.to(),
-                element.transform(), element.visible(), !element.locked()
+                element.transform(), element.visible(), !locked, element.faces()
             ),
             group -> new MoldingGroup(
-                group.id(), group.name(), group.parentId(), group.transform(), group.visible(), !group.locked()
+                group.id(), group.name(), group.parentId(), group.transform(), group.visible(), !locked
             ),
             true
         );
+    }
+
+    public boolean toggleHidden(UUID id) {
+        return toggleObject(id, false);
+    }
+
+    public boolean toggleLocked(UUID id) {
+        return toggleObject(id, true);
+    }
+
+    private boolean toggleObject(UUID id, boolean lock) {
+        if (!availableIds().contains(id)) return false;
+        MoldingSelection previous = this.selection;
+        try {
+            this.selection = new MoldingSelection(List.of(id));
+            return lock ? toggleLocked() : toggleHidden();
+        } finally {
+            this.selection = previous;
+        }
     }
 
     public boolean renamePrimary(String name) {
@@ -386,7 +561,7 @@ public final class MoldingEditorController {
             if (isEffectivelyLocked(element, this.model.groupMap())) return false;
             return this.submit(new MoldingCommand.ReplaceElement(new MoldingElement(
                 element.id(), name, element.groupId(), element.from(), element.to(),
-                element.transform(), element.visible(), element.locked()
+                element.transform(), element.visible(), element.locked(), element.faces()
             )));
         }
         Optional<MoldingGroup> primaryGroup = this.model.groups().stream()
@@ -400,56 +575,67 @@ public final class MoldingEditorController {
     }
 
     public boolean centerPivot() {
-        Vector3d center = this.selectionCenter();
+        Vector3d center = centerOf(editableSelectedElements());
         MoldingVec3 pivot = new MoldingVec3(center.x(), center.y(), center.z());
         return replaceSelected(
-            element -> MoldingDragTransaction.withWorldPivot(this.model, element, pivot),
+            element -> MoldingElementTransforms.pivot(resolved().groups(), element, pivot),
             false
         );
     }
 
     public boolean align(MoldingAxis axis) {
-        Optional<MoldingElement> primary = this.primaryElement();
+        Optional<MoldingElement> primary = this.primaryElement().or(() -> editableSelectedElements().stream().findFirst());
         if (primary.isEmpty()) return false;
-        double target = position(primary.get(), axis);
-        return replaceSelected(element -> {
-            MoldingTransform old = element.transform();
-            double delta = target - position(element, axis);
-            return MoldingDragTransaction.replaceTransform(element, new MoldingTransform(
-                MoldingDragTransaction.add(old.translation(), axis, delta),
-                old.rotation(), old.scale(), old.pivot()
-            ));
-        }, false);
+        double target = position(resolved().groups(), primary.get(), axis);
+        return replaceSelected(element -> MoldingElementTransforms.move(resolved().groups(), element,
+            MoldingDragTransaction.add(MoldingVec3.ZERO, axis, target - position(resolved().groups(), element, axis))), false);
     }
 
     public boolean mirror(MoldingAxis axis) {
-        return replaceSelected(element -> {
-            MoldingTransform old = element.transform();
-            MoldingVec3 scale = MoldingDragTransaction.withComponent(
-                old.scale(), axis, -MoldingDragTransaction.component(old.scale(), axis)
-            );
-            return MoldingDragTransaction.replaceTransform(element, new MoldingTransform(
-                old.translation(), old.rotation(), scale, old.pivot()
-            ));
-        }, false);
+        Vector3d center = centerOf(editableSelectedElements());
+        MoldingVec3 origin = new MoldingVec3(center.x, center.y, center.z);
+        return replaceSelected(element -> MoldingElementTransforms.mirror(resolved().groups(), element, origin, axis), false);
     }
 
     public boolean setNumeric(MoldingNumericProperty property, MoldingAxis axis, double value) {
         if (!Double.isFinite(value)) return false;
+        return replaceSelected(element -> setNumeric(resolved().groups(), element, property, axis, value), false, true);
+    }
+
+    public boolean setNumeric(MoldingNumericProperty property, MoldingAxis axis, String expression) {
         try {
-            return replaceSelected(element -> setNumeric(element, property, axis, value), false);
+            DoubleUnaryOperator operation = MoldingNumericExpression.parse(expression);
+            return replaceSelected(element -> setNumeric(resolved().groups(), element, property, axis,
+                operation.applyAsDouble(numericValue(resolved().groups(), element, property, axis))), false, true);
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+    }
+
+    public boolean adjustNumeric(MoldingNumericProperty property, MoldingAxis axis, String draft, double delta) {
+        if (!Double.isFinite(delta)) return false;
+        try {
+            DoubleUnaryOperator operation = draft.isBlank() ? value -> value : MoldingNumericExpression.parse(draft);
+            return replaceSelected(element -> setNumeric(resolved().groups(), element, property, axis,
+                operation.applyAsDouble(numericValue(resolved().groups(), element, property, axis)) + delta), false, true);
         } catch (IllegalArgumentException exception) {
             return false;
         }
     }
 
     public Optional<Double> numericValue(MoldingNumericProperty property, MoldingAxis axis) {
-        List<MoldingElement> selected = selectedElements();
-        if (selected.isEmpty()) return Optional.empty();
-        double value = numericValue(selected.getFirst(), property, axis);
-        return selected.stream().allMatch(element -> Math.abs(numericValue(element, property, axis) - value) < 1.0E-8D)
-            ? Optional.of(value)
-            : Optional.empty();
+        MoldingSelection.Resolved selection = resolved();
+        List<MoldingElement> selected = selection.editable();
+        if (selected.isEmpty()) {
+            return Optional.empty();
+        }
+        double value = numericValue(selection.groups(), selected.getFirst(), property, axis);
+        for (int i = 1; i < selected.size(); i++) {
+            if (Math.abs(numericValue(selection.groups(), selected.get(i), property, axis) - value) >= 1.0E-8D) {
+                return Optional.empty();
+            }
+        }
+        return Optional.of(value);
     }
 
     public boolean beginDrag(MoldingAxis axis) {
@@ -458,31 +644,40 @@ public final class MoldingEditorController {
 
     public boolean beginDrag(MoldingAxis axis, double axisDirection) {
         if (!canSubmit()
-            || selectedElements().isEmpty()
+            || !hasTransformableSelection()
+            || this.tool == MoldingTool.SCALE && !MoldingGizmoBasis.supportsScale(resolved())
             || this.tool == MoldingTool.NONE
             || this.tool == MoldingTool.MIRROR) {
             return false;
         }
         Vector3d gizmoOrigin = this.gizmoOrigin();
         this.dragTransaction = new MoldingDragTransaction(
-            this.model,
-            this.selection,
+            resolved(),
             this.tool,
             axis,
-            axisDirection
+            axisDirection,
+            new MoldingVec3(gizmoOrigin.x, gizmoOrigin.y, gizmoOrigin.z)
         );
         this.dragGizmoOrigin = this.tool == MoldingTool.ROTATE ? gizmoOrigin : null;
         return true;
     }
 
     public void updateDrag(double amount) {
-        if (this.dragTransaction == null) return;
-        this.model = this.dragTransaction.preview(amount);
+        this.updateDrag(amount, this.tool == MoldingTool.ROTATE ? 15.0D : 1.0D);
+    }
+
+    public boolean updateDrag(double amount, double step) {
+        if (this.dragTransaction == null) return false;
         try {
-            MoldingModelBaker.bake(this.model);
-            this.invalidPreview = false;
+            EditableMoldingModel preview = this.dragTransaction.preview(amount, step);
+            if (this.model != preview || this.invalidPreview) {
+                this.model = preview;
+                this.invalidPreview = !MoldingModelBaker.fitsWorkspaceBudget(preview);
+            }
+            return !this.invalidPreview;
         } catch (IllegalArgumentException exception) {
             this.invalidPreview = true;
+            return false;
         }
     }
 
@@ -523,18 +718,30 @@ public final class MoldingEditorController {
     }
 
     private boolean replaceSelected(ElementReplacement replacement, boolean includeLocked) {
+        return replaceSelected(replacement, includeLocked, false);
+    }
+
+    private boolean replaceSelected(ElementReplacement replacement, boolean includeLocked, boolean acceptUnchanged) {
+        if (!canSubmit()) return false;
         List<MoldingCommand> commands = new ArrayList<>();
         Map<UUID, MoldingGroup> groups = this.model.groupMap();
         for (MoldingElement element : selectedElements()) {
             if (isEffectivelyLocked(element, groups) && !includeLocked) continue;
-            MoldingElement replaced = replacement.replace(element);
+            MoldingElement replaced;
+            try {
+                replaced = replacement.replace(element);
+            } catch (IllegalArgumentException exception) {
+                return false;
+            }
             if (!replaced.equals(element)) commands.add(new MoldingCommand.ReplaceElement(replaced));
         }
-        if (commands.isEmpty() || commands.size() > MoldingCommand.MAX_BATCH_SIZE) return false;
+        if (commands.isEmpty()) return acceptUnchanged && hasTransformableSelection();
+        if (commands.size() > MoldingCommand.MAX_BATCH_SIZE) return false;
         return this.submit(commands.size() == 1 ? commands.getFirst() : new MoldingCommand.Batch(commands));
     }
 
     private boolean replaceSelectedObjects(
+        Set<UUID> selected,
         ElementReplacement elementReplacement,
         GroupReplacement groupReplacement,
         boolean includeLocked
@@ -542,15 +749,23 @@ public final class MoldingEditorController {
         Map<UUID, MoldingGroup> groups = this.model.groupMap();
         List<MoldingCommand> commands = new ArrayList<>();
         for (MoldingGroup group : this.model.groups()) {
-            if (!this.selection.contains(group.id())) continue;
-            if (hasLockedAncestor(group.parentId(), groups)) continue;
+            if (!selected.contains(group.id())) {
+                continue;
+            }
+            if (MoldingSelection.hasLockedAncestor(group.parentId(), groups)) {
+                continue;
+            }
             if (group.locked() && !includeLocked) continue;
             MoldingGroup replaced = groupReplacement.replace(group);
             if (!replaced.equals(group)) commands.add(new MoldingCommand.ReplaceGroup(replaced));
         }
         for (MoldingElement element : this.model.elements()) {
-            if (!this.selection.contains(element.id())) continue;
-            if (hasLockedAncestor(element.groupId(), groups)) continue;
+            if (!selected.contains(element.id())) {
+                continue;
+            }
+            if (MoldingSelection.hasLockedAncestor(element.groupId(), groups)) {
+                continue;
+            }
             if (element.locked() && !includeLocked) continue;
             MoldingElement replaced = elementReplacement.replace(element);
             if (!replaced.equals(element)) commands.add(new MoldingCommand.ReplaceElement(replaced));
@@ -563,7 +778,7 @@ public final class MoldingEditorController {
         if (!canSubmit()) return false;
         try {
             EditableMoldingModel next = command.apply(this.model);
-            MoldingModelBaker.bake(next);
+            MoldingModelBaker.validateWorkspaceBudget(next);
             this.model = next;
             this.pending = true;
             this.commandSink.send(this.authoritativeRevision, command);
@@ -577,34 +792,40 @@ public final class MoldingEditorController {
         return this.writable && !this.pending && this.dragTransaction == null;
     }
 
-    private List<MoldingElement> selectedElements() {
+    private Set<UUID> selectedRootIds() {
+        Map<UUID, MoldingGroup> groups = this.model.groupMap();
         Set<UUID> selected = Set.copyOf(this.selection.ids());
-        Set<UUID> groups = selectedGroupClosure();
-        return this.model.elements().stream()
-            .filter(element -> selected.contains(element.id()) || element.groupId().filter(groups::contains).isPresent())
-            .toList();
+        Set<UUID> roots = new HashSet<>();
+        this.model.groups().stream().filter(group -> selected.contains(group.id())
+            && !hasSelectedAncestor(group.parentId(), selected, groups)).forEach(group -> roots.add(group.id()));
+        this.model.elements().stream().filter(element -> selected.contains(element.id())
+            && !hasSelectedAncestor(element.groupId(), selected, groups)).forEach(element -> roots.add(element.id()));
+        return roots;
     }
 
-    private Set<UUID> selectedGroupClosure() {
-        Set<UUID> result = new HashSet<>();
-        for (MoldingGroup group : this.model.groups()) {
-            if (this.selection.contains(group.id())) result.add(group.id());
+    private List<MoldingElement> editableSelectedElements() {
+        return resolved().editable();
+    }
+
+    private List<MoldingElement> selectedElements() {
+        return resolved().elements();
+    }
+
+    private MoldingSelection.Resolved resolved() {
+        if (this.cachedSelection == null || this.cachedSelection.model() != this.model
+            || this.cachedSelection.selection() != this.selection) {
+            this.cachedSelection = this.selection.resolve(this.model);
+            this.cachedGizmoOrigin = null;
+            this.cachedGizmoBasis = null;
         }
-        boolean changed;
-        do {
-            changed = false;
-            for (MoldingGroup group : this.model.groups()) {
-                if (group.parentId().filter(result::contains).isPresent()) changed |= result.add(group.id());
-            }
-        } while (changed);
-        return result;
+        return this.cachedSelection;
     }
 
     private Optional<MoldingVec3> sharedPivot(List<MoldingElement> selected) {
         if (selected.isEmpty()) return Optional.empty();
-        MoldingVec3 pivot = MoldingDragTransaction.worldPivot(this.model, selected.getFirst());
+        MoldingVec3 pivot = MoldingElementTransforms.worldPivot(resolved().groups(), selected.getFirst());
         for (int index = 1; index < selected.size(); index++) {
-            MoldingVec3 candidate = MoldingDragTransaction.worldPivot(this.model, selected.get(index));
+            MoldingVec3 candidate = MoldingElementTransforms.worldPivot(resolved().groups(), selected.get(index));
             if (!close(pivot, candidate)) return Optional.empty();
         }
         return Optional.of(pivot);
@@ -646,24 +867,15 @@ public final class MoldingEditorController {
     }
 
     private static boolean isEffectivelyLocked(MoldingElement element, Map<UUID, MoldingGroup> groups) {
-        return element.locked() || hasLockedAncestor(element.groupId(), groups);
+        return element.locked() || MoldingSelection.hasLockedAncestor(element.groupId(), groups);
     }
 
     private static boolean isEffectivelyLocked(MoldingGroup group, Map<UUID, MoldingGroup> groups) {
-        return group.locked() || hasLockedAncestor(group.parentId(), groups);
-    }
-
-    private static boolean hasLockedAncestor(Optional<UUID> start, Map<UUID, MoldingGroup> groups) {
-        MoldingGroup current = start.map(groups::get).orElse(null);
-        while (current != null) {
-            if (current.locked()) return true;
-            current = current.parentId().map(groups::get).orElse(null);
-        }
-        return false;
+        return group.locked() || MoldingSelection.hasLockedAncestor(group.parentId(), groups);
     }
 
     private int groupDepth(MoldingGroup group) {
-        Map<UUID, MoldingGroup> groups = this.model.groupMap();
+        Map<UUID, MoldingGroup> groups = resolved().groups();
         int depth = 0;
         MoldingGroup current = group;
         while (current.parentId().isPresent()) {
@@ -683,77 +895,38 @@ public final class MoldingEditorController {
     }
 
     private static MoldingElement setNumeric(
-        MoldingElement element,
-        MoldingNumericProperty property,
-        MoldingAxis axis,
-        double value
+        Map<UUID, MoldingGroup> groups, MoldingElement element, MoldingNumericProperty property, MoldingAxis axis, double value
     ) {
         MoldingTransform old = element.transform();
         return switch (property) {
-            case POSITION -> {
-                double rounded = Math.rint(value);
-                double delta = rounded - position(element, axis);
-                yield MoldingDragTransaction.replaceTransform(element, new MoldingTransform(
-                    MoldingDragTransaction.add(old.translation(), axis, delta),
-                    old.rotation(),
-                    old.scale(),
-                    MoldingDragTransaction.add(old.pivot(), axis, -delta)
-                ));
-            }
-            case PIVOT -> MoldingDragTransaction.replaceTransform(element, new MoldingTransform(
-                old.translation(), old.rotation(), old.scale(),
-                MoldingDragTransaction.withComponent(
-                    old.pivot(),
-                    axis,
-                    MoldingDragTransaction.component(MoldingCoordinateSystem.ORIGIN, axis)
-                        + Math.rint(value)
-                        - MoldingDragTransaction.component(old.translation(), axis)
-                )
-            ));
+            case POSITION -> MoldingElementTransforms.move(groups, element,
+                MoldingDragTransaction.add(MoldingVec3.ZERO, axis, value - position(groups, element, axis)));
+            case PIVOT -> MoldingElementTransforms.pivot(groups, element, MoldingDragTransaction.withComponent(
+                MoldingElementTransforms.worldPivot(groups, element), axis,
+                value + MoldingDragTransaction.component(MoldingCoordinateSystem.ORIGIN, axis)));
             case ROTATION -> MoldingDragTransaction.replaceTransform(element, new MoldingTransform(
-                old.translation(), MoldingDragTransaction.withComponent(old.rotation(), axis, value),
-                old.scale(), old.pivot()
-            ));
-            case SIZE -> resizeTo(element, axis, value);
+                old.translation(), MoldingDragTransaction.withComponent(old.rotation(), axis, value), old.scale(), old.pivot()));
+            case SIZE -> new MoldingElement(element.id(), element.name(), element.groupId(), element.from(),
+                MoldingDragTransaction.withComponent(element.to(), axis, MoldingDragTransaction.component(element.from(), axis) + value),
+                old, element.visible(), element.locked(), element.faces());
         };
     }
 
-    private static MoldingElement resizeTo(MoldingElement element, MoldingAxis axis, double rawValue) {
-        double size = Math.rint(rawValue);
-        MoldingVec3 to = MoldingDragTransaction.withComponent(
-            element.to(),
-            axis,
-            MoldingDragTransaction.component(element.from(), axis) + size
-        );
-        return new MoldingElement(
-            element.id(), element.name(), element.groupId(), element.from(), to,
-            element.transform(), element.visible(), element.locked()
-        );
-    }
-
     private static double numericValue(
-        MoldingElement element,
-        MoldingNumericProperty property,
-        MoldingAxis axis
+        Map<UUID, MoldingGroup> groups, MoldingElement element, MoldingNumericProperty property, MoldingAxis axis
     ) {
         return switch (property) {
-            case POSITION -> position(element, axis);
-            case SIZE -> MoldingDragTransaction.component(element.to(), axis)
-                - MoldingDragTransaction.component(element.from(), axis);
-            case PIVOT -> MoldingDragTransaction.component(
-                element.transform().pivot()
-                    .add(element.transform().translation())
-                    .subtract(MoldingCoordinateSystem.ORIGIN),
-                axis
-            );
+            case POSITION -> position(groups, element, axis);
+            case SIZE -> MoldingDragTransaction.component(element.to(), axis) - MoldingDragTransaction.component(element.from(), axis);
+            case PIVOT -> MoldingDragTransaction.component(MoldingElementTransforms.worldPivot(groups, element)
+                .subtract(MoldingCoordinateSystem.ORIGIN), axis);
             case ROTATION -> MoldingDragTransaction.component(element.transform().rotation(), axis);
         };
     }
 
-    private static double position(MoldingElement element, MoldingAxis axis) {
-        return MoldingDragTransaction.component(element.from(), axis)
-            + MoldingDragTransaction.component(element.transform().translation(), axis)
-            - MoldingDragTransaction.component(MoldingCoordinateSystem.ORIGIN, axis);
+    private static double position(Map<UUID, MoldingGroup> groups, MoldingElement element, MoldingAxis axis) {
+        return MoldingDragTransaction.component(MoldingModelBaker.transformedPoint(groups, element, element.from())
+            .subtract(MoldingCoordinateSystem.ORIGIN), axis);
     }
 
     @FunctionalInterface

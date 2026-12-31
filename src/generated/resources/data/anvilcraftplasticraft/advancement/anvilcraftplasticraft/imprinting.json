@@ -1,0 +1,31 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/molding_chamber",
+  "criteria": {
+    "install": {
+      "conditions": {
+        "location": {
+          "type": "minecraft:match_block",
+          "blocks": "anvilcraftplasticraft:plastic_imprinting_component"
+        }
+      },
+      "trigger": "minecraft:placed_block"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.imprinting.description"
+    },
+    "icon": {
+      "id": "anvilcraftplasticraft:plastic_imprinting_component"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.imprinting.title"
+    }
+  },
+  "requirements": [
+    [
+      "install"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

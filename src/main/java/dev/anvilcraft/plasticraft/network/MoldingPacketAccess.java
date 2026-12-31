@@ -4,7 +4,7 @@ import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
 import dev.anvilcraft.plasticraft.inventory.PlasticMoldingChamberMenu;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.UUID;
 
@@ -21,8 +21,8 @@ final class MoldingPacketAccess {
         if (!(player.containerMenu instanceof PlasticMoldingChamberMenu menu)
             || !menu.chamberPos().equals(pos)
             || !menu.sessionId().equals(sessionId)
-            || player.distanceToSqr(pos.getCenter()) > 64.0D
-            || !player.level().isLoaded(pos)) {
+            || !player.level().isLoaded(pos)
+            || !menu.stillValid(player)) {
             return null;
         }
         return player.level().getBlockEntity(pos) instanceof PlasticMoldingChamberBlockEntity chamber

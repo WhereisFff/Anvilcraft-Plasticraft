@@ -1,0 +1,211 @@
+package dev.anvilcraft.plasticraft.integration.jade.provider;
+
+import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.block.CondenserTowerBlock;
+import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
+import dev.anvilcraft.plasticraft.block.entity.CondenserTowerBlockEntity;
+import dev.anvilcraft.plasticraft.block.entity.PlasticMoldingChamberBlockEntity;
+import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronEntity;
+import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.product.PlasticCauldronLayout;
+import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.material.Fluids;
+import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import net.neoforged.neoforge.transfer.fluid.FluidUtil;
+import org.jspecify.annotations.Nullable;
+import snownee.jade.api.Accessor;
+import snownee.jade.api.BlockAccessor;
+import snownee.jade.api.EntityAccessor;
+import snownee.jade.api.fluid.JadeFluidObject;
+import snownee.jade.api.ui.IDisplayHelper;
+import snownee.jade.api.view.ClientViewGroup;
+import snownee.jade.api.view.FluidView;
+import snownee.jade.api.view.IClientExtensionProvider;
+import snownee.jade.api.view.IServerExtensionProvider;
+import snownee.jade.api.view.ViewGroup;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** 统一塑料容器的总存量标题与流体行，共享容量只统计一次。 */
+public enum PlasticFluidStorageProvider implements IServerExtensionProvider<FluidView.Data>,
+    IClientExtensionProvider<FluidView.Data, FluidView> {
+    INSTANCE;
+
+    private static final int MAX_VISIBLE_FLUIDS = 8;
+    private static final String TOTAL = "Total";
+    private static final String CAPACITY = "Capacity";
+    private static final String SHARED = "Shared";
+    private static final String GAS = "Gas";
+    private static final String BATCH = "Batch";
+    private static final Identifier UID = AnvilcraftPlasticraft.of("fluid_storage");
+
+    @Override
+    public @Nullable List<ViewGroup<FluidView.Data>> getGroups(Accessor<?> accessor) {
+        if (accessor instanceof EntityAccessor entityAccessor) {
+            return this.entityGroups(accessor, entityAccessor.getEntity());
+        }
+        if (!(accessor instanceof BlockAccessor block)) {
+            return null;
+        }
+        if (block.getBlockEntity() instanceof BondedEntityBlockEntity bonded) {
+            return this.entityGroups(accessor, bonded.getOrCreateRenderEntity());
+        }
+        if (block.getBlockEntity() instanceof PlasticMoldingChamberBlockEntity chamber) {
+            ResourceHandler<FluidResource> handler = chamber.fluidHandler();
+            List<ViewGroup<FluidView.Data>> groups = new ArrayList<>();
+            for (int tank = 0; tank < handler.size(); tank++) {
+                int capacity = handler.getCapacityAsInt(tank, handler.getResource(tank));
+                if (capacity > 0) {
+                    FluidStack fluid = FluidUtil.getStack(handler, tank);
+                    ViewGroup<FluidView.Data> group = new ViewGroup<>(List.of(fluidData(fluid, capacity)));
+                    group.getExtraData().putLong(TOTAL, fluid.getAmount());
+                    group.getExtraData().putLong(CAPACITY, capacity);
+                    group.getExtraData().putBoolean(BATCH, tank == 1);
+                    groups.add(group);
+                }
+            }
+            return groups;
+        }
+        if (block.getBlock() instanceof CondenserTowerBlock) {
+            return this.towerGroups(block);
+        }
+        ResourceHandler<FluidResource> handler = block.getLevel().getCapability(
+            Capabilities.Fluid.BLOCK, block.getPosition(), Direction.UP
+        );
+        return handler == null ? null : List.of(this.group(accessor, handler, handler.getCapacityAsInt(0, handler.getResource(0)), false));
+    }
+
+    private @Nullable List<ViewGroup<FluidView.Data>> entityGroups(Accessor<?> accessor, @Nullable Entity entity) {
+        if (entity instanceof UniversalPlasticEntity plastic) {
+            MoldedPlasticData data = plastic.getMoldedData().orElse(null);
+            if (data == null || !MoldingProductTypes.holdsFluids(data.finalType())) {
+                return null;
+            }
+            ResourceHandler<FluidResource> handler = plastic.getMoldedFluidHandler();
+            PlasticCauldronLayout layout = PlasticCauldronLayout.of(data.finalType());
+            int capacity = layout == null ? handler.getCapacityAsInt(0, handler.getResource(0)) : layout.fluidCapacity(data.capacity());
+            return List.of(this.group(accessor, handler, capacity, layout != PlasticCauldronLayout.NORMAL));
+        }
+        if (entity instanceof HardenedResinCauldronEntity cauldron) {
+            return List.of(this.group(accessor, cauldron.getFluidHandler(), HardenedResinCauldronEntity.CAPACITY, false));
+        }
+        return null;
+    }
+
+    private List<ViewGroup<FluidView.Data>> towerGroups(BlockAccessor accessor) {
+        CondenserTowerBlockEntity tower = CondenserTowerBlockEntity.getMain(
+            accessor.getLevel(), accessor.getPosition(), accessor.getBlockState()
+        );
+        if (tower == null) {
+            return List.of();
+        }
+        List<ViewGroup<FluidView.Data>> groups = new ArrayList<>();
+        if (!tower.getStoredFluids().isEmpty() || tower.getGasAmount() == 0) {
+            groups.add(this.group(accessor, tower.getFluidHandler(), CondenserTowerBlockEntity.CAPACITY, true));
+        }
+        for (var gas : tower.getStoredGases()) {
+            FluidView.Data view = fluidData(FluidStack.EMPTY, CondenserTowerBlockEntity.CAPACITY);
+            ViewGroup<FluidView.Data> group = new ViewGroup<>(List.of(view));
+            group.getExtraData().putString(GAS, "jei.anvilcraftplasticraft.gas." + gas.type().getPath());
+            group.getExtraData().putLong(TOTAL, gas.amount());
+            group.getExtraData().putLong(CAPACITY, CondenserTowerBlockEntity.CAPACITY);
+            groups.add(group);
+        }
+        return groups;
+    }
+
+    private ViewGroup<FluidView.Data> group(Accessor<?> accessor, ResourceHandler<FluidResource> handler, long capacity, boolean shared) {
+        List<FluidView.Data> fluids = new ArrayList<>();
+        long total = 0;
+        int omitted = 0;
+        for (int tank = 0; tank < handler.size(); tank++) {
+            FluidStack fluid = FluidUtil.getStack(handler, tank);
+            if (fluid.isEmpty()) {
+                continue;
+            }
+            total += fluid.getAmount();
+            if (fluids.size() < MAX_VISIBLE_FLUIDS) {
+                fluids.add(fluidData(fluid, capacity));
+            } else {
+                omitted++;
+            }
+        }
+        if (fluids.isEmpty()) {
+            fluids.add(fluidData(FluidStack.EMPTY, capacity));
+        }
+        ViewGroup<FluidView.Data> group = new ViewGroup<>(fluids);
+        group.getExtraData().putLong(TOTAL, total);
+        group.getExtraData().putLong(CAPACITY, capacity);
+        group.getExtraData().putBoolean(SHARED, shared);
+        if (omitted > 0) {
+            group.getExtraData().putInt("+", omitted);
+        }
+        return group;
+    }
+
+    private static FluidView.Data fluidData(FluidStack fluid, long capacity) {
+        return new FluidView.Data(JadeFluidObject.of(fluid.getFluid(), fluid.getAmount(), fluid.getComponentsPatch()), capacity);
+    }
+
+    @Override
+    public List<ClientViewGroup<FluidView>> getClientGroups(Accessor<?> accessor, List<ViewGroup<FluidView.Data>> groups) {
+        List<ClientViewGroup<FluidView>> result = ClientViewGroup.map(groups, FluidView::readDefault, (group, client) -> {
+            CompoundTag extra = group.getExtraData();
+            long total = extra.getLongOr(TOTAL, 0);
+            long capacity = extra.getLongOr(CAPACITY, 0);
+            client.title = Component.translatable(
+                extra.getBooleanOr(BATCH, false) ? "tooltip.anvilcraftplasticraft.jade.current_batch"
+                    : "tooltip.anvilcraft.large_fluid_tank.total",
+                formatAmount(total), formatAmount(capacity), percent(total, capacity)
+            ).withStyle(ChatFormatting.GRAY);
+            for (int index = 0; index < client.views.size(); index++) {
+                FluidView view = client.views.get(index);
+                JadeFluidObject fluid = group.views.get(index).fluids().getFirst();
+                if (extra.contains(GAS)) {
+                    view.ratio = ratio(total, capacity);
+                    view.current = Component.literal(formatAmount(total));
+                    view.overrideText = Component.translatable(extra.getStringOr(GAS, "")).withStyle(ChatFormatting.WHITE)
+                        .append(" ").append(Component.literal(formatAmount(total)));
+                } else if (!fluid.is(Fluids.EMPTY) && view.fluidName != null) {
+                    view.overrideText = view.fluidName.copy().withStyle(ChatFormatting.WHITE)
+                        .append(" ").append(Component.literal(formatAmount(fluid.getAmount())));
+                    if (extra.getBooleanOr(SHARED, false)) {
+                        view.overrideText = view.overrideText.copy().append(" ").append(Component.translatable(
+                            "tooltip.anvilcraft.large_fluid_tank.share", percent(fluid.getAmount(), capacity)
+                        ).withStyle(ChatFormatting.GRAY));
+                    }
+                }
+            }
+        });
+        return result.stream().filter(group -> !group.views.isEmpty()).toList();
+    }
+
+    private static String formatAmount(long amount) {
+        return IDisplayHelper.get().humanReadableNumber(amount, "B", true);
+    }
+
+    private static float ratio(long amount, long capacity) {
+        return capacity <= 0 ? 0 : (float) Math.clamp((double) amount / capacity, 0, 1);
+    }
+
+    private static String percent(long amount, long capacity) {
+        return String.format(Locale.ROOT, "%.1f%%", capacity <= 0 ? 0 : Math.clamp(amount * 100d / capacity, 0, 100));
+    }
+
+    @Override
+    public Identifier getUid() {
+        return UID;
+    }
+}

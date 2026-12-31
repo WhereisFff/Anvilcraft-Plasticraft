@@ -3,9 +3,10 @@ package dev.anvilcraft.plasticraft.entity.collision;
 import dev.anvilcraft.plasticraft.api.entity.CarrierMovableEntity;
 import dev.anvilcraft.plasticraft.api.entity.ElasticCollisionEntity;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondManager;
+import dev.anvilcraft.plasticraft.button.MountedBottleCap;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,6 +17,7 @@ public final class CarrierMoveContext {
     private final CarrierMoveContext parent;
     private final Vec3 startPosition;
     private final Vec3 requestedMovement;
+    private final Vec3 incomingVelocity;
     @Nullable
     private List<CarrierMovableEntity> targets;
     @Nullable
@@ -23,15 +25,18 @@ public final class CarrierMoveContext {
     @Nullable
     private List<CarrierMovableEntity> retryCollisionTargets;
     private boolean retryingCollision;
+    private @Nullable List<MountedBottleCap> bottleCaps;
 
     public CarrierMoveContext(
         @Nullable CarrierMoveContext parent,
         Vec3 startPosition,
-        Vec3 requestedMovement
+        Vec3 requestedMovement,
+        Vec3 incomingVelocity
     ) {
         this.parent = parent;
         this.startPosition = startPosition;
         this.requestedMovement = requestedMovement;
+        this.incomingVelocity = incomingVelocity;
     }
 
     @Nullable
@@ -45,6 +50,10 @@ public final class CarrierMoveContext {
 
     public Vec3 requestedMovement() {
         return this.requestedMovement;
+    }
+
+    public Vec3 incomingVelocity() {
+        return this.incomingVelocity;
     }
 
     @Nullable
@@ -75,6 +84,21 @@ public final class CarrierMoveContext {
 
     public boolean isRetryingCollision() {
         return this.retryingCollision;
+    }
+
+    public void addBottleCap(MountedBottleCap cap) {
+        if (this.bottleCaps == null) {
+            this.bottleCaps = new ArrayList<>(1);
+        }
+        if (!this.bottleCaps.contains(cap)) {
+            this.bottleCaps.add(cap);
+        }
+    }
+
+    public void pressBottleCaps(Entity entity) {
+        if (this.bottleCaps != null) {
+            this.bottleCaps.forEach(cap -> cap.contact(entity));
+        }
     }
 
     public boolean collidesDuringRetry(CarrierMovableEntity target) {

@@ -4,6 +4,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.renderer.MoldedTrayComponentRenderer;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticPreviewRenderTypes;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticVertexSource;
 import dev.anvilcraft.plasticraft.client.renderer.ThickLineRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderHelper;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderTransforms;
@@ -24,26 +27,21 @@ import dev.anvilcraft.plasticraft.network.AdhesiveClearSelectionPacket;
 import dev.anvilcraft.plasticraft.network.AdhesivePlacePatchPacket;
 import dev.anvilcraft.plasticraft.network.AdhesivePreviewRequestPacket;
 import dev.anvilcraft.plasticraft.network.AdhesiveSelectEntityPacket;
-import javax.annotation.Nullable;
 import net.minecraft.ChatFormatting;
-import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Util;
+import net.minecraft.util.context.ContextKey;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.state.BlockBehaviour;
-import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
@@ -54,10 +52,11 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.ExtractLevelRenderStateEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
-import org.lwjgl.glfw.GLFW;
+import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -88,22 +87,16 @@ public final class AdhesiveSelectionClientHandler {
         "message.anvilcraftplasticraft.adhesive.out_of_range";
     private static final String TOO_FAR_MESSAGE =
         "message.anvilcraftplasticraft.adhesive.too_far_disconnected";
-    private static final long BLOCK_USE_HOLD_MILLIS = 500L;
-    private static final ClassValue<Boolean> INTERACTIVE_BLOCK_CLASSES = new ClassValue<>() {
-        @Override
-        protected Boolean computeValue(Class<?> type) {
-            return overridesBlockInteraction(type);
-        }
-    };
+    private static boolean patchPressed;
     private static @Nullable UUID animatedUuid;
     private static @Nullable Entity animatedEntity;
     private static @Nullable AABB animatedBox;
     private static long boxEnterStarted;
     private static long boxExitStarted = -1L;
     private static @Nullable PreviewKey cachedPreviewKey;
-    private static @Nullable AdhesivePathPlanner.Plan cachedPreview;
+    private static AdhesivePathPlanner.@Nullable Plan cachedPreview;
     private static @Nullable PreviewKey previewTaskKey;
-    private static @Nullable AdhesivePathPlanner.Plan pendingPreview;
+    private static AdhesivePathPlanner.@Nullable Plan pendingPreview;
     private static int nextPreviewRequestId;
     private static int activePreviewRequestId = -1;
     private static long previewRequestStartedAt;
@@ -113,17 +106,16 @@ public final class AdhesiveSelectionClientHandler {
     private static Vec3 cachedPreviewSupportStart = Vec3.ZERO;
     private static @Nullable List<Vec3> sampledPreviewInput;
     private static List<Vec3> sampledPreviewPath = List.of();
-    private static @Nullable AdhesivePathPlanner.Plan cachedRenderPlan;
+    private static AdhesivePathPlanner.@Nullable Plan cachedRenderPlan;
     private static @Nullable Entity cachedRenderEntity;
     private static @Nullable Entity cachedRenderSupportEntity;
     private static @Nullable BlockPos cachedRenderSupportPos;
     private static @Nullable Direction cachedRenderFace;
     private static Vec3 cachedRenderSupportPosition = Vec3.ZERO;
     private static List<Vec3> cachedRenderPath = List.of();
-    private static @Nullable AdhesivePathPlanner.Plan cachedPreviewProjectionPlan;
+    private static AdhesivePathPlanner.@Nullable Plan cachedPreviewProjectionPlan;
     private static @Nullable Entity cachedPreviewProjectionRoot;
-    private static @Nullable AdhesiveGroupTransform.Projection cachedPreviewProjection;
-    private static @Nullable PendingBlockUse pendingBlockUse;
+    private static AdhesiveGroupTransform.@Nullable Projection cachedPreviewProjection;
 
     private AdhesiveSelectionClientHandler() {
     }
@@ -133,23 +125,25 @@ public final class AdhesiveSelectionClientHandler {
         if (!event.isUseItem()) return;
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
-        InteractionHand hand = event.getHand();
-        if (player == null
-            || minecraft.getConnection() == null
-            || !player.getItemInHand(hand).is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get())) {
+        if (player == null || player.isSpectator() || player.isShiftKeyDown() || minecraft.getConnection() == null) {
             return;
         }
-        if (player.isShiftKeyDown()) {
-            pendingBlockUse = null;
+        InteractionHand hand = event.getHand();
+        // 主手交互会先打开箱子，按住 Alt 时让副手树脂桶先涂胶。
+        if (minecraft.hasAltDown() && minecraft.hitResult instanceof BlockHitResult
+            && !player.getMainHandItem().is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get())) {
+            hand = InteractionHand.OFF_HAND;
+        }
+        if (!player.getItemInHand(hand).is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get())) {
+            return;
+        }
+        if (patchPressed) {
+            cancel(event);
             return;
         }
 
         HitResult hitResult = minecraft.hitResult;
         Entity selected = getSelectedEntity(minecraft);
-        if (pendingBlockUse != null) {
-            cancel(event);
-            return;
-        }
         AdhesivePathPlanner.Plan interactionPreview = selected == null
             ? null
             : previewAtHit(minecraft, selected, player);
@@ -171,12 +165,12 @@ public final class AdhesiveSelectionClientHandler {
                 AdhesiveSelectionManager.clear(player);
                 clearPreviewTask();
                 startExitAnimation();
-                PacketDistributor.sendToServer(new AdhesiveSelectEntityPacket(target.getId(), hand, hitFace));
+                ClientPacketDistributor.sendToServer(new AdhesiveSelectEntityPacket(target.getId(), hand, hitFace));
                 cancel(event);
                 return;
             }
             if (selected != null && selected != target) {
-                PacketDistributor.sendToServer(new AdhesiveBondEntitiesPacket(
+                ClientPacketDistributor.sendToServer(new AdhesiveBondEntitiesPacket(
                     selected.getId(),
                     target.getId(),
                     hand,
@@ -189,7 +183,7 @@ public final class AdhesiveSelectionClientHandler {
                 && !target.hasData(PlasticraftAttachments.ADHESIVE_TRANSIT)) {
                 AdhesiveSelectionManager.select(player, target, hitFace);
                 beginSelectionAnimation(target);
-                PacketDistributor.sendToServer(new AdhesiveSelectEntityPacket(target.getId(), hand, hitFace));
+                ClientPacketDistributor.sendToServer(new AdhesiveSelectEntityPacket(target.getId(), hand, hitFace));
             }
             cancel(event);
             return;
@@ -198,7 +192,7 @@ public final class AdhesiveSelectionClientHandler {
         if (selected != null
             && hitResult instanceof BlockHitResult blockHit
             && blockHit.getType() != HitResult.Type.MISS) {
-            PacketDistributor.sendToServer(new AdhesiveBondEntityPacket(
+            ClientPacketDistributor.sendToServer(new AdhesiveBondEntityPacket(
                 selected.getId(),
                 hand,
                 blockHit.getBlockPos(),
@@ -208,17 +202,11 @@ public final class AdhesiveSelectionClientHandler {
             return;
         }
 
-        if (selected == null
-            && hitResult instanceof BlockHitResult blockHit
-            && blockHit.getType() != HitResult.Type.MISS) {
-            PendingBlockUse pending = new PendingBlockUse(
-                hand,
-                copy(blockHit),
-                Util.getMillis(),
-                !canInteractWithBlock(minecraft, player, blockHit)
-            );
-            pendingBlockUse = pending;
-            if (pending.patchPlaced()) placePatch(pending, player);
+        if (selected == null && minecraft.hasAltDown() && hitResult instanceof BlockHitResult blockHit
+            && blockHit.getType() == HitResult.Type.BLOCK) {
+            patchPressed = true;
+            ClientPacketDistributor.sendToServer(new AdhesivePlacePatchPacket(hand, blockHit, minecraft.hasControlDown()));
+            player.swing(hand, SwingAnimation.DEFAULT, false);
             cancel(event);
         }
     }
@@ -228,17 +216,12 @@ public final class AdhesiveSelectionClientHandler {
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
         if (player == null) {
-            pendingBlockUse = null;
+            patchPressed = false;
             resetAnimation();
             return;
         }
-        if (pendingBlockUse != null
-            && (minecraft.screen != null
-                || minecraft.getConnection() == null
-                || player.isShiftKeyDown()
-                || !player.getItemInHand(pendingBlockUse.hand())
-                    .is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get()))) {
-            pendingBlockUse = null;
+        if (!minecraft.options.keyUse.isDown()) {
+            patchPressed = false;
         }
         boolean holdingBucket = player.getMainHandItem().is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get())
             || player.getOffhandItem().is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get());
@@ -255,11 +238,12 @@ public final class AdhesiveSelectionClientHandler {
             startExitAnimation();
             return;
         }
-        updatePreview(minecraft, minecraft.level, player, selected);
-        if (previewBreakDistanceExceeded(minecraft, selected, player)) {
+        if (AdhesivePathPlanner.exceedsBreakDistance(player.distanceTo(selected))) {
             clearSelection(minecraft, player);
             displayRangeMessage(player, TOO_FAR_MESSAGE, "Too far away; selection disconnected");
+            return;
         }
+        updatePreview(minecraft, minecraft.level, player, selected);
     }
 
     private static void updatePreview(
@@ -408,7 +392,7 @@ public final class AdhesiveSelectionClientHandler {
             selectedStart
         ).displayPlan();
         startPreviewRequest(key, selectedStart, Vec3.ZERO, direct);
-        PacketDistributor.sendToServer(new AdhesivePreviewRequestPacket(
+        ClientPacketDistributor.sendToServer(new AdhesivePreviewRequestPacket(
             nextPreviewRequestId(),
             AdhesivePreviewRequestPacket.Mode.BLOCK,
             selected.getId(),
@@ -445,7 +429,7 @@ public final class AdhesiveSelectionClientHandler {
             anchorStart
         ).displayPlan();
         startPreviewRequest(key, selectedStart, supportStart, direct);
-        PacketDistributor.sendToServer(new AdhesivePreviewRequestPacket(
+        ClientPacketDistributor.sendToServer(new AdhesivePreviewRequestPacket(
             nextPreviewRequestId(),
             AdhesivePreviewRequestPacket.Mode.ENTITY,
             selected.getId(),
@@ -483,7 +467,7 @@ public final class AdhesiveSelectionClientHandler {
         if (sendCancel
             && activePreviewRequestId >= 0
             && Minecraft.getInstance().getConnection() != null) {
-            PacketDistributor.sendToServer(new AdhesivePreviewRequestPacket(
+            ClientPacketDistributor.sendToServer(new AdhesivePreviewRequestPacket(
                 activePreviewRequestId,
                 AdhesivePreviewRequestPacket.Mode.CANCEL,
                 -1,
@@ -529,122 +513,18 @@ public final class AdhesiveSelectionClientHandler {
     }
 
     @SubscribeEvent
-    public static void onKeyReleased(InputEvent.Key event) {
-        if (event.getAction() != GLFW.GLFW_RELEASE) return;
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.options.keyUse.matches(event.getKey(), event.getScanCode())) releasePendingBlockUse();
+    public static void submit(SubmitCustomGeometryEvent event) {
+        var state = event.getLevelRenderState();
+        var geometry = state.getRenderData(GEOMETRY);
+        if (geometry != null) {
+            geometry.submit(event.getPoseStack(), event.getSubmitNodeCollector(), state.cameraRenderState);
+        }
     }
+
+    private static final ContextKey<PlasticRenderGeometry> GEOMETRY = new ContextKey<>(AnvilcraftPlasticraft.of("adhesive_selection"));
 
     @SubscribeEvent
-    public static void onMouseReleased(InputEvent.MouseButton.Post event) {
-        if (event.getAction() != GLFW.GLFW_RELEASE) return;
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.options.keyUse.matchesMouse(event.getButton())) releasePendingBlockUse();
-    }
-
-    private static void releasePendingBlockUse() {
-        PendingBlockUse pending = pendingBlockUse;
-        pendingBlockUse = null;
-        if (pending == null) return;
-        Minecraft minecraft = Minecraft.getInstance();
-        LocalPlayer player = minecraft.player;
-        if (player == null
-            || minecraft.gameMode == null
-            || minecraft.getConnection() == null
-            || minecraft.screen != null
-            || player.isShiftKeyDown()
-            || !player.getItemInHand(pending.hand()).is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get())) {
-            return;
-        }
-
-        if (pending.patchPlaced()) return;
-        if (Util.getMillis() - pending.startedAtMillis() > BLOCK_USE_HOLD_MILLIS) {
-            placePatch(pending, player);
-            return;
-        }
-        InteractionResult result = minecraft.gameMode.useItemOn(
-            player,
-            pending.hand(),
-            pending.hit()
-        );
-        if (result == InteractionResult.PASS) {
-            placePatch(pending, player);
-        } else if (result.consumesAction()) {
-            player.swing(pending.hand());
-        }
-    }
-
-    private static void placePatch(PendingBlockUse pending, LocalPlayer player) {
-        PacketDistributor.sendToServer(new AdhesivePlacePatchPacket(
-            pending.hand(),
-            pending.hit().getBlockPos(),
-            pending.hit().getDirection()
-        ));
-        player.swing(pending.hand());
-    }
-
-    private static BlockHitResult copy(BlockHitResult hit) {
-        return new BlockHitResult(hit.getLocation(), hit.getDirection(), hit.getBlockPos(), hit.isInside());
-    }
-
-    private static boolean canInteractWithBlock(
-        Minecraft minecraft,
-        LocalPlayer player,
-        BlockHitResult hit
-    ) {
-        ClientLevel level = minecraft.level;
-        if (level == null) return false;
-        BlockPos pos = hit.getBlockPos();
-        boolean heldItemSuppressesBlock = player.isSecondaryUseActive()
-            && (!player.getMainHandItem().doesSneakBypassUse(level, pos, player)
-                || !player.getOffhandItem().doesSneakBypassUse(level, pos, player));
-        if (heldItemSuppressesBlock) return false;
-        return INTERACTIVE_BLOCK_CLASSES.get(level.getBlockState(pos).getBlock().getClass());
-    }
-
-    private static boolean overridesBlockInteraction(Class<?> blockClass) {
-        return declaresBeforeBlockBehaviour(
-            blockClass,
-            "useItemOn",
-            ItemStack.class,
-            BlockState.class,
-            Level.class,
-            BlockPos.class,
-            Player.class,
-            InteractionHand.class,
-            BlockHitResult.class
-        ) || declaresBeforeBlockBehaviour(
-            blockClass,
-            "useWithoutItem",
-            BlockState.class,
-            Level.class,
-            BlockPos.class,
-            Player.class,
-            BlockHitResult.class
-        );
-    }
-
-    private static boolean declaresBeforeBlockBehaviour(
-        Class<?> blockClass,
-        String methodName,
-        Class<?>... parameterTypes
-    ) {
-        for (Class<?> type = blockClass;
-             type != null && type != BlockBehaviour.class;
-             type = type.getSuperclass()) {
-            try {
-                type.getDeclaredMethod(methodName, parameterTypes);
-                return true;
-            } catch (NoSuchMethodException ignored) {
-                // 继续检查方块父类是否提供了实际交互。
-            }
-        }
-        return false;
-    }
-
-    @SubscribeEvent
-    public static void renderSelection(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) return;
+    public static void renderSelection(ExtractLevelRenderStateEvent event) {
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
         ClientLevel level = minecraft.level;
@@ -672,7 +552,7 @@ public final class AdhesiveSelectionClientHandler {
         Entity transitSupport = transit == null ? null : resolveTransitSupport(level, transit);
         List<Vec3> path = List.of();
         int pathColor = WHITE;
-        @Nullable AdhesivePathPlanner.Plan preview = null;
+        AdhesivePathPlanner.@Nullable Plan preview = null;
         @Nullable Entity previewSupport = null;
         @Nullable Entity previewMovingEntity = selected;
         @Nullable BlockPos previewSupportPos = null;
@@ -727,9 +607,10 @@ public final class AdhesiveSelectionClientHandler {
             && preview != null
             && preview.valid()
             && cachedPreviewGroupClear;
-        PoseStack pose = event.getPoseStack();
-        Vec3 camera = event.getCamera().getPosition();
-        MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
+        PoseStack pose = new PoseStack();
+        Vec3 camera = event.getCamera().position();
+        PlasticRenderGeometry buffers = new PlasticRenderGeometry();
+        event.getRenderState().setRenderData(GEOMETRY, buffers);
         pose.pushPose();
         pose.translate(-camera.x, -camera.y, -camera.z);
         if (animatedBox != null && boxProgress > 0.0F) {
@@ -785,7 +666,7 @@ public final class AdhesiveSelectionClientHandler {
         if (selected == null && transit == null && boxProgress <= 0.0F) resetAnimation();
     }
 
-    private static @Nullable AdhesivePathPlanner.Plan previewPath(
+    private static AdhesivePathPlanner.@Nullable Plan previewPath(
         ClientLevel level,
         Entity selected,
         LocalPlayer player,
@@ -804,7 +685,7 @@ public final class AdhesiveSelectionClientHandler {
         return previewForKey(key);
     }
 
-    private static @Nullable AdhesivePathPlanner.Plan previewAtHit(
+    private static AdhesivePathPlanner.@Nullable Plan previewAtHit(
         Minecraft minecraft,
         Entity selected,
         LocalPlayer player
@@ -825,28 +706,18 @@ public final class AdhesiveSelectionClientHandler {
         return null;
     }
 
-    private static boolean previewBreakDistanceExceeded(
-        Minecraft minecraft,
-        Entity selected,
-        LocalPlayer player
-    ) {
-        AdhesivePathPlanner.Plan preview = previewAtHit(minecraft, selected, player);
-        return preview != null && AdhesivePathPlanner.exceedsBreakDistance(preview.directDistance());
-    }
-
     private static void clearSelection(Minecraft minecraft, LocalPlayer player) {
         AdhesiveSelectionManager.clear(player);
         clearPreviewTask();
         if (minecraft.getConnection() != null) {
-            PacketDistributor.sendToServer(new AdhesiveClearSelectionPacket());
+            ClientPacketDistributor.sendToServer(new AdhesiveClearSelectionPacket());
         }
         startExitAnimation();
     }
 
     private static void displayRangeMessage(LocalPlayer player, String translationKey, String fallback) {
-        player.displayClientMessage(
-            Component.translatableWithFallback(translationKey, fallback).withStyle(ChatFormatting.RED),
-            true
+        player.sendOverlayMessage(
+            Component.translatableWithFallback(translationKey, fallback).withStyle(ChatFormatting.RED)
         );
     }
 
@@ -859,7 +730,7 @@ public final class AdhesiveSelectionClientHandler {
             : WARNING_YELLOW;
     }
 
-    private static @Nullable AdhesivePathPlanner.Plan previewPath(
+    private static AdhesivePathPlanner.@Nullable Plan previewPath(
         ClientLevel level,
         Entity selected,
         LocalPlayer player,
@@ -879,7 +750,7 @@ public final class AdhesiveSelectionClientHandler {
         return previewForKey(key);
     }
 
-    private static @Nullable AdhesivePathPlanner.Plan previewForKey(PreviewKey key) {
+    private static AdhesivePathPlanner.@Nullable Plan previewForKey(PreviewKey key) {
         if (key.equals(cachedPreviewKey)) return cachedPreview;
         return key.equals(previewTaskKey)
             ? pendingPreview
@@ -1120,7 +991,7 @@ public final class AdhesiveSelectionClientHandler {
 
     private static void renderAnimatedBox(
         PoseStack pose,
-        MultiBufferSource.BufferSource buffers,
+        PlasticVertexSource buffers,
         AABB box,
         float progress
     ) {
@@ -1158,7 +1029,7 @@ public final class AdhesiveSelectionClientHandler {
 
     private static void renderPath(
         PoseStack pose,
-        MultiBufferSource.BufferSource buffers,
+        PlasticVertexSource buffers,
         List<Vec3> points,
         int color
     ) {
@@ -1198,7 +1069,7 @@ public final class AdhesiveSelectionClientHandler {
 
     private static void renderPreviewEndpoint(
         PoseStack pose,
-        MultiBufferSource.BufferSource buffers,
+        PlasticVertexSource buffers,
         Entity selected,
         AdhesivePathPlanner.Plan preview,
         boolean previewReady,
@@ -1245,7 +1116,7 @@ public final class AdhesiveSelectionClientHandler {
 
     private static void renderTransitEndpoint(
         PoseStack pose,
-        MultiBufferSource.BufferSource buffers,
+        PlasticVertexSource buffers,
         Entity movingEntity,
         AdhesiveTransit transit,
         @Nullable Entity supportEntity
@@ -1279,7 +1150,7 @@ public final class AdhesiveSelectionClientHandler {
 
     private static void renderPreviewGroup(
         PoseStack pose,
-        MultiBufferSource.BufferSource buffers,
+        PlasticVertexSource buffers,
         AdhesiveGroupTransform.Projection projection,
         boolean valid
     ) {
@@ -1296,7 +1167,7 @@ public final class AdhesiveSelectionClientHandler {
 
     private static void renderTargetGhost(
         PoseStack pose,
-        MultiBufferSource.BufferSource buffers,
+        PlasticVertexSource buffers,
         FallingBlockEntity entity,
         Vec3 targetPosition,
         @Nullable PlasticEntityOrientation orientation,
@@ -1308,7 +1179,6 @@ public final class AdhesiveSelectionClientHandler {
             PlasticEntityRenderTransforms.applyPreview(pose, plastic, orientation);
             PlasticEntityRenderHelper.renderHammerPreviewModel(
                 plastic,
-                Minecraft.getInstance().getBlockRenderer(),
                 pose,
                 buffers,
                 valid
@@ -1316,7 +1186,6 @@ public final class AdhesiveSelectionClientHandler {
             if (plastic instanceof UniversalPlasticEntity universal) {
                 universal.getMoldedData().ifPresent(data -> MoldedTrayComponentRenderer.renderPreview(
                     data,
-                    Minecraft.getInstance().getBlockRenderer(),
                     pose,
                     buffers,
                     valid
@@ -1326,7 +1195,6 @@ public final class AdhesiveSelectionClientHandler {
             pose.translate(-0.5D, 0.0D, -0.5D);
             PlasticEntityRenderHelper.renderFallingPreviewModel(
                 entity,
-                Minecraft.getInstance().getBlockRenderer(),
                 pose,
                 buffers,
                 valid
@@ -1337,7 +1205,7 @@ public final class AdhesiveSelectionClientHandler {
 
     private static void renderFaceGrid(
         PoseStack pose,
-        MultiBufferSource.BufferSource buffers,
+        PlasticVertexSource buffers,
         AABB box,
         Direction face
     ) {
@@ -1346,12 +1214,12 @@ public final class AdhesiveSelectionClientHandler {
 
     private static void renderFaceGrid(
         PoseStack pose,
-        MultiBufferSource.BufferSource buffers,
+        PlasticVertexSource buffers,
         AABB box,
         Direction face,
         double normalOffset
     ) {
-        RenderType renderType = RenderType.debugQuads();
+        RenderType renderType = PlasticPreviewRenderTypes.coloredQuads();
         VertexConsumer consumer = buffers.getBuffer(renderType);
         double firstLength = switch (face.getAxis()) {
             case X -> box.getYsize();
@@ -1379,7 +1247,6 @@ public final class AdhesiveSelectionClientHandler {
                 );
             }
         }
-        buffers.endBatch(renderType);
     }
 
     private static int gridCellCount(double length) {
@@ -1541,13 +1408,5 @@ public final class AdhesiveSelectionClientHandler {
         private PreviewKey {
             supportPos = supportPos.immutable();
         }
-    }
-
-    private record PendingBlockUse(
-        InteractionHand hand,
-        BlockHitResult hit,
-        long startedAtMillis,
-        boolean patchPlaced
-    ) {
     }
 }

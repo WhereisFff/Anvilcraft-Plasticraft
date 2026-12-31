@@ -1,0 +1,65 @@
+{
+	"format_version": "1.9.0",
+	"credit": "Made with Blockbench",
+	"parent": "minecraft:block/block",
+	"ambientocclusion": false,
+	"textures": {
+		"particle": "anvilcraftplasticraft:block/imprint_warehouse",
+		"ink": "anvilcraftplasticraft:block/imprint_warehouse"
+	},
+	"elements": [
+		{
+			"name": "drum",
+			"from": [-10.5, -10.735, 6.165],
+			"to": [26.5, -7.065, 9.835],
+			"faces": {
+				"north": {"uv": [6.375, 5.145625, 11, 5.604375], "texture": "#ink"},
+				"east": {"uv": [10.395625, 8.895625, 10.854375, 9.354375], "texture": "#ink"},
+				"south": {"uv": [11.25, 5.395625, 15.875, 5.854375], "texture": "#ink"},
+				"west": {"uv": [11.895625, 8.395625, 12.354375, 8.854375], "texture": "#ink"},
+				"up": {"uv": [6.375, 5.895625, 11, 6.354375], "texture": "#ink"},
+				"down": {"uv": [11.25, 6.145625, 15.875, 6.604375], "texture": "#ink"}
+			}
+		},
+		{
+			"name": "drum_lobes",
+			"from": [-10, -10.735, 6.165],
+			"to": [26, -7.065, 9.835],
+			"rotation": {"angle": 45, "axis": "x", "origin": [8, -8.9, 8]},
+			"faces": {
+				"north": {"uv": [6.375, 6.645625, 10.875, 7.104375], "texture": "#ink"},
+				"east": {"uv": [12.645625, 8.395625, 13.104375, 8.854375], "texture": "#ink"},
+				"south": {"uv": [11.125, 6.895625, 15.625, 7.354375], "texture": "#ink"},
+				"west": {"uv": [13.395625, 8.395625, 13.854375, 8.854375], "texture": "#ink"},
+				"up": {"uv": [6.375, 7.395625, 10.875, 7.854375], "texture": "#ink"},
+				"down": {"uv": [11.125, 7.645625, 15.625, 8.104375], "texture": "#ink"}
+			}
+		},
+		{
+			"name": "left_journal",
+			"from": [-11, -9.9, 7],
+			"to": [-10.5, -7.9, 9],
+			"faces": {
+				"north": {"uv": [6.90625, 11.875, 6.96875, 12.125], "texture": "#ink"},
+				"east": {"uv": [10.375, 10.875, 10.625, 11.125], "texture": "#ink"},
+				"south": {"uv": [7.28125, 11.875, 7.34375, 12.125], "texture": "#ink"},
+				"west": {"uv": [10.875, 11, 11.125, 11.25], "texture": "#ink"},
+				"up": {"uv": [6.15625, 12.125, 6.21875, 12.375], "texture": "#ink"},
+				"down": {"uv": [6.53125, 12.125, 6.59375, 12.375], "texture": "#ink"}
+			}
+		},
+		{
+			"name": "right_journal",
+			"from": [26.5, -9.9, 7],
+			"to": [27, -7.9, 9],
+			"faces": {
+				"north": {"uv": [9.40625, 11.375, 9.46875, 11.625], "texture": "#ink"},
+				"east": {"uv": [8.875, 11.375, 9.125, 11.625], "texture": "#ink"},
+				"south": {"uv": [9.78125, 11.375, 9.84375, 11.625], "texture": "#ink"},
+				"west": {"uv": [8.375, 11.5, 8.625, 11.75], "texture": "#ink"},
+				"up": {"uv": [10.15625, 11.375, 10.21875, 11.625], "texture": "#ink"},
+				"down": {"uv": [10.53125, 11.375, 10.59375, 11.625], "texture": "#ink"}
+			}
+		}
+	]
+}

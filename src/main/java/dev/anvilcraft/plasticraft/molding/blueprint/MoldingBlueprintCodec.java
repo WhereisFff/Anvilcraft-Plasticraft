@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.molding.blueprint;
 
+import com.google.common.base.Utf8;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -10,19 +11,38 @@ import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /** 规范蓝图 JSON 的稳定字段顺序与输入边界。 */
 public final class MoldingBlueprintCodec {
     public static final int MAX_TEXT_BYTES = 1024 * 1024;
     public static final int MAX_JSON_DEPTH = 64;
+    static final int MAX_JSON_ENTRIES = 256 * 1024;
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create();
 
     private MoldingBlueprintCodec() {
     }
 
     public static String encode(MoldingBlueprint blueprint) {
+        try {
+            return format(encodeObject(blueprint));
+        } catch (BlueprintException exception) {
+            throw new IllegalArgumentException(exception.getMessage(), exception);
+        }
+    }
+
+    static String format(JsonObject root) throws BlueprintException {
+        String text = GSON.toJson(root) + "\n";
+        if (Utf8.encodedLength(text) <= MAX_TEXT_BYTES) {
+            return text;
+        }
+        // 缩进也占用共享文件和导出包的字节配额，超出时保留全部模型字段并去掉缩进。
+        String compact = root + "\n";
+        validateSize(Utf8.encodedLength(compact));
+        return compact;
+    }
+
+    static JsonObject encodeObject(MoldingBlueprint blueprint) {
         JsonObject root = new JsonObject();
         root.addProperty("blueprint_format", blueprint.formatVersion());
         root.addProperty("file_revision", blueprint.fileRevision());
@@ -48,32 +68,39 @@ public final class MoldingBlueprintCodec {
         root.addProperty("updated_at", blueprint.updatedAt());
         root.addProperty("bake_version", blueprint.bakeVersion());
         root.addProperty("model_hash", blueprint.modelHash());
-        root.add("model", EditableMoldingModel.CODEC.encodeStart(JsonOps.INSTANCE, blueprint.model())
-            .getOrThrow(message -> new IllegalArgumentException("Unable to encode blueprint model: " + message)));
-        return GSON.toJson(root) + "\n";
+        root.add("model", encodeModel(blueprint.model()));
+        return root;
+    }
+
+    static JsonElement encodeModel(EditableMoldingModel model) {
+        return EditableMoldingModel.CODEC.encodeStart(JsonOps.INSTANCE, model)
+            .getOrThrow(message -> new IllegalArgumentException("Unable to encode blueprint model: " + message));
     }
 
     public static MoldingBlueprint decode(String text) throws BlueprintException {
-        JsonObject root = parseObject(text);
+        return decode(parseObject(text));
+    }
+
+    static MoldingBlueprint decode(JsonObject root) throws BlueprintException {
         try {
-            int format = required(root, "blueprint_format").getAsInt();
-            long revision = required(root, "file_revision").getAsLong();
-            String name = required(root, "name").getAsString();
+            int format = number(root, "blueprint_format").getAsInt();
+            long revision = number(root, "file_revision").getAsLong();
+            String name = string(root, "name").getAsString();
             JsonObject owner = required(root, "owner").getAsJsonObject();
-            UUID ownerId = UUID.fromString(required(owner, "uuid").getAsString());
-            String ownerName = required(owner, "name").getAsString();
+            UUID ownerId = UUID.fromString(string(owner, "uuid").getAsString());
+            String ownerName = string(owner, "name").getAsString();
             JsonObject workspace = required(root, "workspace").getAsJsonObject();
-            String coordinates = required(workspace, "coordinate_system").getAsString();
-            if (required(workspace, "units_per_block").getAsInt() != 16) {
+            String coordinates = string(workspace, "coordinate_system").getAsString();
+            if (number(workspace, "units_per_block").getAsInt() != 16) {
                 throw new IllegalArgumentException("Unsupported blueprint unit scale");
             }
             validateWorkspaceSize(required(workspace, "size").getAsJsonArray());
-            long created = required(root, "created_at").getAsLong();
-            long updated = required(root, "updated_at").getAsLong();
-            int bakeVersion = required(root, "bake_version").getAsInt();
-            String hash = required(root, "model_hash").getAsString();
+            long created = number(root, "created_at").getAsLong();
+            long updated = number(root, "updated_at").getAsLong();
+            int bakeVersion = number(root, "bake_version").getAsInt();
+            String hash = string(root, "model_hash").getAsString();
             EditableMoldingModel model = decodeModel(required(root, "model"));
-            String typeSuggestion = required(root, "type_suggestion").getAsString();
+            String typeSuggestion = string(root, "type_suggestion").getAsString();
             if (!model.requestedType().toString().equals(typeSuggestion)) {
                 throw new IllegalArgumentException("Blueprint type suggestion does not match its model");
             }
@@ -90,7 +117,7 @@ public final class MoldingBlueprintCodec {
                 bakeVersion,
                 hash
             );
-        } catch (IllegalArgumentException | IllegalStateException exception) {
+        } catch (RuntimeException exception) {
             throw new BlueprintException("invalid_blueprint", exception.getMessage(), exception);
         }
     }
@@ -110,38 +137,87 @@ public final class MoldingBlueprintCodec {
         try {
             return EditableMoldingModel.CODEC.parse(JsonOps.INSTANCE, element)
                 .getOrThrow(message -> new IllegalArgumentException("Unable to decode blueprint model: " + message));
-        } catch (IllegalArgumentException exception) {
+        } catch (RuntimeException exception) {
             throw new BlueprintException("invalid_model", exception.getMessage(), exception);
         }
     }
 
     public static void validateText(String text) throws BlueprintException {
-        if (text.getBytes(StandardCharsets.UTF_8).length > MAX_TEXT_BYTES) {
+        validateSize(Utf8.encodedLength(text));
+        var structure = new JsonStructure();
+        for (int index = 0; index < text.length(); index++) {
+            structure.accept(text.charAt(index));
+        }
+        structure.finish();
+    }
+
+    static void validateSize(long bytes) throws BlueprintException {
+        if (bytes > MAX_TEXT_BYTES) {
             throw new BlueprintException("file_too_large", "Blueprint text exceeds 1 MiB");
         }
-        int depth = 0;
-        boolean quoted = false;
-        boolean escaped = false;
-        for (int index = 0; index < text.length(); index++) {
-            char character = text.charAt(index);
-            if (quoted) {
-                if (escaped) escaped = false;
-                else if (character == '\\') escaped = true;
-                else if (character == '"') quoted = false;
-                continue;
-            }
-            if (character == '"') quoted = true;
-            else if (character == '{' || character == '[') {
-                if (++depth > MAX_JSON_DEPTH) {
+    }
+
+    static final class JsonStructure {
+        private int depth;
+        private int entries;
+        private boolean quoted;
+        private boolean escaped;
+
+        void accept(char character) throws BlueprintException {
+            if (this.quoted) {
+                if (this.escaped) {
+                    this.escaped = false;
+                } else if (character == '\\') {
+                    this.escaped = true;
+                } else if (character == '"') {
+                    this.quoted = false;
+                }
+            } else if (character == '"') {
+                this.quoted = true;
+            } else if (character == ',') {
+                this.countEntry();
+            } else if (character == '{' || character == '[') {
+                // 每个容器的起始符计入首项，后续条目由逗号计数，空容器也占一项。
+                this.countEntry();
+                if (++this.depth > MAX_JSON_DEPTH) {
                     throw new BlueprintException("json_too_deep", "Blueprint JSON exceeds depth 64");
                 }
             } else if (character == '}' || character == ']') {
-                if (--depth < 0) throw new BlueprintException("invalid_json", "Unbalanced JSON delimiters");
+                if (--this.depth < 0) {
+                    throw new BlueprintException("invalid_json", "Unbalanced JSON delimiters");
+                }
             } else if (character == 0) {
                 throw new BlueprintException("invalid_json", "Blueprint JSON contains a NUL character");
             }
         }
-        if (quoted || depth != 0) throw new BlueprintException("invalid_json", "Incomplete JSON text");
+
+        private void countEntry() throws BlueprintException {
+            if (++this.entries > MAX_JSON_ENTRIES) {
+                throw new BlueprintException("json_too_large", "Model JSON exceeds the entry limit");
+            }
+        }
+
+        void finish() throws BlueprintException {
+            if (this.quoted || this.depth != 0) {
+                throw new BlueprintException("invalid_json", "Incomplete JSON text");
+            }
+        }
+    }
+
+    private static JsonElement number(JsonObject object, String key) {
+        var value = required(object, key);
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+            throw new IllegalArgumentException("Expected a number for " + key);
+        }
+        return value;
+    }
+
+    static JsonElement string(JsonObject object, String key) {
+        var value = required(object, key);
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+            throw new IllegalArgumentException("Expected a string for " + key);
+        }
+        return value;
     }
 
     private static JsonElement required(JsonObject object, String key) {
@@ -152,6 +228,7 @@ public final class MoldingBlueprintCodec {
 
     private static void validateWorkspaceSize(JsonArray size) {
         if (size.size() != 3
+            || !size.get(0).isJsonPrimitive() || !size.get(1).isJsonPrimitive() || !size.get(2).isJsonPrimitive()
             || size.get(0).getAsInt() != 48
             || size.get(1).getAsInt() != 48
             || size.get(2).getAsInt() != 48) {

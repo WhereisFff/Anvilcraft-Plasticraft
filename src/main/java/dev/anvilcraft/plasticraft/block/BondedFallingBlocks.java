@@ -1,7 +1,7 @@
 package dev.anvilcraft.plasticraft.block;
 
+import dev.anvilcraft.plasticraft.block.piston.PistonAdhesionController;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
-import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -9,6 +9,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -77,12 +79,16 @@ public final class BondedFallingBlocks {
     }
 
     public static boolean putPatch(ServerLevel level, BlockPos pos, Direction face) {
+        return putPatch(level, pos, face, Vec3.ZERO);
+    }
+
+    public static boolean putPatch(ServerLevel level, BlockPos pos, Direction face, Vec3 offset) {
         if (!level.hasChunkAt(pos)) return false;
         BlockState blockState = level.getBlockState(pos);
         if (blockState.isAir()) return false;
         BlockAdhesionState state = currentAdhesion(level, pos, blockState);
         if (state.hasPatch(face) || state.hasBlockBond(face)) return false;
-        putAdhesion(level, pos, state.withPatch(face));
+        putAdhesion(level, pos, state.withPatch(face, offset));
         return true;
     }
 
@@ -104,8 +110,9 @@ public final class BondedFallingBlocks {
         BlockAdhesionState firstState = currentAdhesion(level, first, firstBlock);
         BlockAdhesionState secondState = currentAdhesion(level, second, secondBlock);
         boolean invisible = firstState.isInvisible(direction) || secondState.isInvisible(opposite);
-        BlockAdhesionState firstBond = firstState.withBlockBond(direction);
-        BlockAdhesionState secondBond = secondState.withBlockBond(opposite);
+        Vec3 offset = firstState.hasPatch(direction) ? firstState.offset(direction) : secondState.offset(opposite);
+        BlockAdhesionState firstBond = firstState.withBlockBond(direction, offset);
+        BlockAdhesionState secondBond = secondState.withBlockBond(opposite, offset);
         putAdhesion(level, first, invisible ? firstBond.withInvisible(direction) : firstBond);
         putAdhesion(level, second, invisible ? secondBond.withInvisible(opposite) : secondBond);
         return true;
@@ -161,7 +168,7 @@ public final class BondedFallingBlocks {
         BondedFallingChunkData data = chunk.getExistingDataOrNull(PlasticraftAttachments.BONDED_FALLING_BLOCKS.get());
         if (data == null) data = BondedFallingChunkData.empty();
         chunk.setData(PlasticraftAttachments.BONDED_FALLING_BLOCKS, data.with(pos, info));
-        chunk.setUnsaved(true);
+        chunk.markUnsaved();
     }
 
     public static @Nullable BondedFallingBlockInfo remove(ServerLevel level, BlockPos pos) {
@@ -216,6 +223,9 @@ public final class BondedFallingBlocks {
             if (adhesion != null) adhesions.put(oldPos.immutable(), adhesion);
         }
 
+        if (!adhesions.isEmpty()) {
+            PistonAdhesionController.recordAdhesionMove(level, oldPositions, movementDirection);
+        }
         Map<LevelChunk, BondedFallingChunkData> changedChunks = new LinkedHashMap<>();
         for (BlockPos oldPos : oldPositions) {
             LevelChunk chunk = level.getChunkAt(oldPos);
@@ -336,7 +346,7 @@ public final class BondedFallingBlocks {
         } else {
             chunk.setData(PlasticraftAttachments.BONDED_FALLING_BLOCKS, data);
         }
-        chunk.setUnsaved(true);
+        chunk.markUnsaved();
     }
 
     private static void migrateLegacyBond(ServerLevel level, BlockPos pos, BondedFallingBlockInfo info) {
@@ -369,11 +379,11 @@ public final class BondedFallingBlocks {
     }
 
     private static @Nullable Direction directionBetween(BlockPos first, BlockPos second) {
-        return Direction.fromDelta(
+        return Direction.getNearest(
             second.getX() - first.getX(),
             second.getY() - first.getY(),
             second.getZ() - first.getZ()
-        );
+        , null);
     }
 
     public record MovementSnapshot(

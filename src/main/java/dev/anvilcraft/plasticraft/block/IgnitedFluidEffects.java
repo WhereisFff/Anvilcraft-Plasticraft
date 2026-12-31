@@ -35,7 +35,6 @@ public final class IgnitedFluidEffects {
     }
 
     public static boolean isHighHeatFuel(FluidStack fluid) {
-        return fluid.is(PlasticraftFluids.HIGH_HEAT_FUEL.get())
-            || fluid.is(PlasticraftFluids.FLOWING_HIGH_HEAT_FUEL.get());
+        return fluid.is(PlasticraftFluids.HIGH_HEAT_FUEL.get());
     }
 }

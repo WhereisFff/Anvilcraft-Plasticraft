@@ -1,7 +1,9 @@
 package dev.anvilcraft.plasticraft.item;
 
+import net.minecraft.core.component.DataComponentGetter;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.util.CommonColors;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
@@ -12,6 +14,10 @@ public final class PlasticMeltColor {
     public static final String COLOR_KEY = "PlasticMeltColor";
 
     private PlasticMeltColor() {
+    }
+
+    public static DyeColor get(DataComponentGetter components) {
+        return get(components.get(DataComponents.CUSTOM_DATA));
     }
 
     public static DyeColor get(ItemStack stack) {
@@ -54,7 +60,7 @@ public final class PlasticMeltColor {
     }
 
     public static int tint(DyeColor color) {
-        return color.getTextureDiffuseColor();
+        return CommonColors.TEXTURE_TINT_COLORS.pick(color);
     }
 
     /**
@@ -70,7 +76,7 @@ public final class PlasticMeltColor {
 
     private static DyeColor get(CustomData data) {
         if (data == null) return DyeColor.WHITE;
-        return DyeColor.byName(data.copyTag().getString(COLOR_KEY), DyeColor.WHITE);
+        return DyeColor.byName(data.copyTag().getStringOr(COLOR_KEY, ""), DyeColor.WHITE);
     }
 
     private static void write(CompoundTag tag, DyeColor color) {

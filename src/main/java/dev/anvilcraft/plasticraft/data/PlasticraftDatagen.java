@@ -7,6 +7,7 @@ public final class PlasticraftDatagen {
 
     public static void init() {
         PlasticraftLanguageData.register();
+        PlasticraftAdvancementData.register();
         PlasticraftRecipeData.register();
         PlasticraftTagData.register();
     }

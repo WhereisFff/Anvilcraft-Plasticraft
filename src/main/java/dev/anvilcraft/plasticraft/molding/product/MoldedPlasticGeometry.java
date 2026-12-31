@@ -17,7 +17,7 @@ import java.util.Map;
 /** 从持久化制造形状创建真实物理轮廓和独立交互轮廓。 */
 public final class MoldedPlasticGeometry {
     private static final double PIXELS_PER_BLOCK = 16.0D;
-    private static final double INTERACTION_EPSILON_PIXELS = 1.0D / 64.0D;
+    public static final double INTERACTION_EPSILON_PIXELS = 1.0D / 64.0D;
     private static final int CACHE_LIMIT = 128;
     private static final Map<MoldedPlasticData.ShapeKey, PlasticEntityGeometry> CACHE = new LinkedHashMap<>(
         CACHE_LIMIT,
@@ -58,10 +58,11 @@ public final class MoldedPlasticGeometry {
                 box.maximum().z() / PIXELS_PER_BLOCK
             ), BooleanOp.OR);
         }
-        VoxelShape interaction = collision;
+        VoxelShape additionalSelection = Shapes.empty();
         for (MoldingQuad quad : data.zeroThicknessQuads()) {
-            interaction = Shapes.joinUnoptimized(interaction, interactionShape(quad), BooleanOp.OR);
+            additionalSelection = Shapes.joinUnoptimized(additionalSelection, interactionShape(quad), BooleanOp.OR);
         }
+        VoxelShape interaction = Shapes.joinUnoptimized(collision, additionalSelection, BooleanOp.OR);
         List<PlasticConvexShape> convexShapes = data.collisionHulls().stream()
             .map(hull -> PlasticConvexShape.fromMolding(hull, 1.0D / PIXELS_PER_BLOCK))
             .toList();
@@ -70,7 +71,12 @@ public final class MoldedPlasticGeometry {
             interaction.optimize(),
             convexShapes,
             toBlocks(data.rotationPivot()),
-            toBlocks(data.entityOrigin())
+            toBlocks(data.entityOrigin()),
+            additionalSelection,
+            data.zeroThicknessQuads().stream().map(quad -> new PlasticConvexShape.Face(
+                List.of(toBlocks(quad.first()), toBlocks(quad.second()), toBlocks(quad.third()), toBlocks(quad.fourth())),
+                new Vec3(quad.normal().x(), quad.normal().y(), quad.normal().z())
+            )).toList()
         );
     }
 

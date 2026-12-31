@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:solid_liquid/dye_heat_resistant_plastic_melt_pink"
+        "recipes": "anvilcraftplasticraft:solid_liquid/dye_heat_resistant_plastic_melt_pink"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

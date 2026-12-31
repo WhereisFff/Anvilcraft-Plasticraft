@@ -1,5 +1,7 @@
 package dev.anvilcraft.plasticraft.client.molding.editor;
 
+import net.minecraft.client.renderer.Rect2i;
+
 /** GUI 逻辑坐标、屏幕坐标和实际 framebuffer 像素之间的统一换算。 */
 public record MoldingGuiTransform(double scale, double originX, double originY) {
     public MoldingGuiTransform {
@@ -26,14 +28,25 @@ public record MoldingGuiTransform(double scale, double originX, double originY) 
             1.0D,
             Math.min((double) availableWidth / visibleWidth, (double) availableHeight / logicalHeight)
         );
-        // 每个逻辑像素必须覆盖整数个 framebuffer 像素，避免不同绘制路径各自取整后错位
-        int framebufferScale = Math.max(1, (int) Math.floor(maximumScale * guiScale + 1.0E-9D));
-        double scale = Math.min(1.0D, framebufferScale / guiScale);
+        // 优先让逻辑像素对应整数个 framebuffer 像素；极窄窗口无法容纳一倍时按可用空间缩放。
+        int framebufferScale = (int) Math.floor(maximumScale * guiScale + 1.0E-9D);
+        double scale = framebufferScale >= 1 ? Math.min(1.0D, framebufferScale / guiScale) : maximumScale;
         return new MoldingGuiTransform(
             scale,
             Math.floor((screenWidth - visibleWidth * scale) * 0.5D),
             Math.floor((screenHeight - logicalHeight * scale) * 0.5D)
         );
+    }
+
+    public static int availableWidth(int screenWidth, boolean ingredientList) {
+        return ingredientList ? screenWidth - Math.min(94, screenWidth / 4) : screenWidth;
+    }
+
+    public Rect2i screenBounds(int x, int y, int width, int height) {
+        int left = (int) Math.floor(this.toScreenX(x));
+        int top = (int) Math.floor(this.toScreenY(y));
+        return new Rect2i(left, top, (int) Math.ceil(this.toScreenX(x + width)) - left,
+            (int) Math.ceil(this.toScreenY(y + height)) - top);
     }
 
     public double toLogicalX(double screenX) {

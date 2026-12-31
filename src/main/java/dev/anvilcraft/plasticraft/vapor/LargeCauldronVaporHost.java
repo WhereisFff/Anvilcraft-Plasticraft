@@ -1,10 +1,12 @@
 package dev.anvilcraft.plasticraft.vapor;
 
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import org.jetbrains.annotations.Nullable;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import net.neoforged.neoforge.transfer.transaction.Transaction;
+import org.jspecify.annotations.Nullable;
 
 /** 把铁砧工艺大型炼药锅适配到塑料工艺气化运行时。 */
 public record LargeCauldronVaporHost(LargeCauldronBlockEntity cauldron) implements VaporizationCauldron {
@@ -24,8 +26,49 @@ public record LargeCauldronVaporHost(LargeCauldronBlockEntity cauldron) implemen
     }
 
     @Override
-    public FluidStack drainVaporizationFluid(FluidStack resource, IFluidHandler.FluidAction action) {
-        return this.cauldron.getFluids().drainStoredFluid(resource, action);
+    public FluidStack drainVaporizationFluid(FluidStack resource, FluidTransfer action) {
+        try (var tx = Transaction.openRoot()) {
+            int amount = this.cauldron.getFluids().extract(FluidResource.of(resource), resource.getAmount(), tx);
+            if (action == FluidTransfer.EXECUTE) {
+                tx.commit();
+            }
+            return resource.copyWithAmount(amount);
+        }
+    }
+
+    @Override
+    public boolean vaporize(VaporizationOffer offer, FluidTransfer action) {
+        var outputs = offer.liquids();
+        if (outputs.isEmpty()) {
+            return VaporizationCauldron.super.vaporize(offer, action);
+        }
+        var input = offer.input();
+        var original = this.getTopVaporizationFluid();
+        if (!FluidStack.isSameFluidSameComponents(original, input) || original.getAmount() < input.getAmount()) {
+            return false;
+        }
+        // 先整层取出再放回余量，避免新液体覆盖顶层原料并阻塞下一刻的气化。
+        int remaining = original.getAmount() - input.getAmount();
+        var fluids = this.cauldron.getFluids();
+        try (var tx = Transaction.openRoot()) {
+            int top = fluids.getLayerCount() - 1;
+            var resource = FluidResource.of(original);
+            if (top < 0 || fluids.extract(top, resource, original.getAmount(), tx) != original.getAmount()) {
+                return false;
+            }
+            for (FluidStack output : outputs) {
+                if (fluids.insert(FluidResource.of(output), output.getAmount(), tx) != output.getAmount()) {
+                    return false;
+                }
+            }
+            if (remaining > 0 && fluids.insert(resource, remaining, tx) != remaining) {
+                return false;
+            }
+            if (action == FluidTransfer.EXECUTE) {
+                tx.commit();
+            }
+            return true;
+        }
     }
 
     public static @Nullable LargeCauldronBlockEntity unwrap(VaporizationCauldron cauldron) {

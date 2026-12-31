@@ -1,12 +1,16 @@
 package dev.anvilcraft.plasticraft.item;
 
+import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.util.CommonColors;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.component.CustomModelData;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
+
+import java.util.List;
 
 /**
  * 可提供调色板的材料共用的小型纯数据能力。
@@ -24,7 +28,7 @@ public final class DyeableMaterial {
     public static DyeColor getColor(ItemStack stack) {
         CustomData data = stack.get(DataComponents.CUSTOM_DATA);
         if (data == null || !data.contains(COLOR_KEY)) return DyeColor.WHITE;
-        return DyeColor.byName(data.copyTag().getString(COLOR_KEY), DyeColor.WHITE);
+        return DyeColor.byName(data.copyTag().getStringOr(COLOR_KEY, ""), DyeColor.WHITE);
     }
 
     public static void setColor(ItemStack stack, DyeColor color) {
@@ -43,10 +47,7 @@ public final class DyeableMaterial {
     /** 明确标记物品堆是否属于支持调色板的材料。 */
     public static boolean supportsDyeing(String materialKey) {
         return "hdpe".equals(materialKey)
-            || "universal_plastic".equals(materialKey)
-            || "engineering_plastic".equals(materialKey)
-            || "heat_resistant_plastic".equals(materialKey)
-            || "clear_plastic".equals(materialKey);
+            || PlasticMaterial.fromKey(materialKey).map(PlasticMaterial::supportsDyeing).orElse(false);
     }
 
     /** 调色板材料按需启用的共用方块状态属性和着色计算。 */
@@ -59,7 +60,7 @@ public final class DyeableMaterial {
     }
 
     public static int tint(DyeColor color) {
-        int rgb = color.getTextureDiffuseColor();
+        int rgb = CommonColors.TEXTURE_TINT_COLORS.pick(color);
         int red = 192 + ((rgb >> 16) & 0xFF) / 4;
         int green = 192 + ((rgb >> 8) & 0xFF) / 4;
         int blue = 192 + (rgb & 0xFF) / 4;
@@ -72,6 +73,6 @@ public final class DyeableMaterial {
      * 零表示普通变体，一表示磁性变体。
      */
     public static void setModelVariant(ItemStack stack, int variant) {
-        stack.set(DataComponents.CUSTOM_MODEL_DATA, new CustomModelData(variant));
+        stack.set(DataComponents.CUSTOM_MODEL_DATA, new CustomModelData(List.of((float) variant), List.of(), List.of(), List.of()));
     }
 }

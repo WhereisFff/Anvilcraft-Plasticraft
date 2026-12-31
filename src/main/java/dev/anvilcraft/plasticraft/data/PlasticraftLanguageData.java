@@ -19,6 +19,29 @@ public final class PlasticraftLanguageData {
 
     private static void generate(RegistrumLangProvider provider) {
         ConfigData.readConfigClass(provider, PlasticraftClientConfig.class);
+        advancements(provider);
+        provider.add("screen.anvilcraft.big_red_button.flowing", "Flowing Rainbow");
+        provider.add("screen.anvilcraft.big_red_button.gradient", "Color Cycle");
+        provider.add("block.anvilcraft.big_red_button.base", "Big Button Base");
+        provider.add("block.anvilcraft.big_red_button.black", "Big Black Button");
+        provider.add("block.anvilcraft.big_red_button.blue", "Big Blue Button");
+        provider.add("block.anvilcraft.big_red_button.brown", "Big Brown Button");
+        provider.add("block.anvilcraft.big_red_button.cyan", "Big Cyan Button");
+        provider.add("block.anvilcraft.big_red_button.gray", "Big Gray Button");
+        provider.add("block.anvilcraft.big_red_button.green", "Big Green Button");
+        provider.add("block.anvilcraft.big_red_button.large", "Large %s Button");
+        provider.add("block.anvilcraft.big_red_button.light_blue", "Big Light Blue Button");
+        provider.add("block.anvilcraft.big_red_button.light_gray", "Big Light Gray Button");
+        provider.add("block.anvilcraft.big_red_button.lime", "Big Lime Button");
+        provider.add("block.anvilcraft.big_red_button.magenta", "Big Magenta Button");
+        provider.add("block.anvilcraft.big_red_button.mounted", "%s Button");
+        provider.add("block.anvilcraft.big_red_button.orange", "Big Orange Button");
+        provider.add("block.anvilcraft.big_red_button.pink", "Big Pink Button");
+        provider.add("block.anvilcraft.big_red_button.purple", "Big Purple Button");
+        provider.add("block.anvilcraft.big_red_button.rgb", "Rainbow RGB Button");
+        provider.add("block.anvilcraft.big_red_button.small", "Small %s Button");
+        provider.add("block.anvilcraft.big_red_button.white", "Big White Button");
+        provider.add("block.anvilcraft.big_red_button.yellow", "Big Yellow Button");
         // 静态物品提示的翻译键与运行时 manager 共用同一份声明，避免两边漏改。
         PlasticItemTooltipManager.getNormalMap().forEach(
             (itemId, description) -> provider.add(
@@ -58,57 +81,76 @@ public final class PlasticraftLanguageData {
             PlasticraftItemGroups.SECTION_TITLE_KEY_PREFIX + "heat_resistant_plastic.tooltip",
             "Heat-resistant plastic melt, granules and molded products; click the banner to expand or fold all 16 colors"
         );
-        provider.add("item.anvilcraftplasticraft.hardend_resin_anvil", "Hardened Resin Anvil");
-        provider.add("item.anvilcraftplasticraft.hardend_resin_cauldron", "Hardened Resin Cauldron");
-        provider.add("item.anvilcraftplasticraft.resin_anvil", "Resin Anvil");
-        provider.add("item.anvilcraftplasticraft.universal_plastic", "Universal Plastic Block");
         provider.add("material.anvilcraftplasticraft.universal_plastic", "Universal Plastic");
-        provider.add("item.anvilcraftplasticraft.engineering_plastic", "Engineering Plastic Block");
         provider.add("material.anvilcraftplasticraft.engineering_plastic", "Engineering Plastic");
-        provider.add("item.anvilcraftplasticraft.heat_resistant_plastic", "Heat-Resistant Plastic Block");
         provider.add("material.anvilcraftplasticraft.heat_resistant_plastic", "Heat-Resistant Plastic");
-        provider.add("item.anvilcraftplasticraft.clear_plastic", "Clear Plastic Block");
         provider.add("material.anvilcraftplasticraft.clear_plastic", "Clear Plastic");
+        provider.add(PlasticraftItemGroups.SECTION_TITLE_KEY_PREFIX + "elastic_plastic", "Elastic Plastic");
+        provider.add(
+            PlasticraftItemGroups.SECTION_TITLE_KEY_PREFIX + "elastic_plastic.tooltip",
+            "Elastic plastic melt, granules and bouncy molded products; click the banner to expand or fold all 16 colors"
+        );
+        provider.add("material.anvilcraftplasticraft.elastic_plastic", "Elastic Plastic");
+        provider.add("tooltip.anvilcraftplasticraft.molded_feature.elastic", ", elastic");
+        provider.add(
+            "jei.anvilcraftplasticraft.plastic_melt_catalysis.resin_priority",
+            "Cold resin catalysts take priority for elastic melt; hardened resin cauldrons also act as catalysts"
+        );
         provider.add("item.anvilcraftplasticraft.molded_product_name", "%1$s %2$s");
         provider.add("item.anvilcraftplasticraft.molded_product_suffix.block", "Block");
-
-        // 休息室按钮提示与卡片工种名。施工悦灵本身没有设置界面,已删除的工人面板文案不要再生成。
-        provider.add("screen.anvilcraftplasticraft.allay.tool.none", "None");
-        provider.add("screen.anvilcraftplasticraft.allay.strategy.pause", "Pause and wait");
-        provider.add("screen.anvilcraftplasticraft.allay.strategy.skip", "Skip");
-        provider.add("screen.anvilcraftplasticraft.allay.clearance.clear_area", "Demolish the whole blueprint area");
-        provider.add(
-            "screen.anvilcraftplasticraft.allay.clearance.keep_blank",
-            "Keep blocks on cells the blueprint leaves blank"
-        );
-
-        // 悦灵休息室界面。
-        provider.add("container.anvilcraftplasticraft.allay_lounge", "Allay Lounge");
-        provider.add("screen.anvilcraftplasticraft.allay_lounge.recall", "Recall nearby working allays");
-        provider.add("screen.anvilcraftplasticraft.allay_lounge.strategy", "Shortage strategy for hosted allays");
-        provider.add(
-            "screen.anvilcraftplasticraft.allay_lounge.clearance",
-            "Blank-cell clearance for the claimed blueprint"
-        );
-        provider.add(
-            "tooltip.anvilcraftplasticraft.item.allay_lounge.permissions",
-            "Only the owner or a current teammate can manage it; without FTB Teams, only the owner"
-        );
+        provider.add("item.anvilcraftplasticraft.molded_product_suffix.bottle_cap", "Bottle Cap");
 
         // 塑料成型舱物品说明、容器标题和建模器界面语言文件生成。
         provider.add(
             "tooltip.anvilcraftplasticraft.plastic_molding_chamber",
             "Models and produces all kinds of plastic products"
         );
+        provider.add("hud.anvilcraftplasticraft.imprint.wheel", "Scroll");
+        provider.add("hud.anvilcraftplasticraft.resin.full",
+            "%s + %s Apply or remove glue   %s Free placement\n%s Select or fill   %s mB   %s + %s Pour");
+        provider.add("hud.anvilcraftplasticraft.resin.partial",
+            "%s + %s Apply or remove glue   %s Free placement\n%s Select or fill   %s mB   Full bucket required to pour");
+        provider.add("hud.anvilcraftplasticraft.imprint.controls", "%s Place   %s Free placement   %s Pin preview\n%s + %s Rotate (%s°)");
+        provider.add("tooltip.anvilcraftplasticraft.plastic_sticker", "Sticks to blocks and plastic entities. Remove with an axe.");
+        provider.add("tooltip.anvilcraftplasticraft.plastic_wallpaper", "Rigid sheet, attaches wherever it fits; remove with an axe");
         provider.add(
             "container.anvilcraftplasticraft.plastic_molding_chamber",
             "Plastic Molding Chamber"
         );
         provider.add("screen.anvilcraftplasticraft.molding.search_type", "Search type");
         provider.add("screen.anvilcraftplasticraft.molding.search_json", "Search model");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.search", "Search textures");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.failed", "Could not read %1$s (%2$s)");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.missing", "This item has no available texture");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.single", "No other textures available");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.oversized", "%1$s × %2$s preview. Select up to 48 × 48 px to import.");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.locked", "Add all 16 dye colors to import textures");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.apply", "Copy the selected texture to the canvas");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.clear", "Clear the texture preview");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.import_selection", "Import the selected pixels");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.load_disk", "Load the drawing from the structure disk");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.export_png", "Export the canvas as a PNG to the texture folder");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.export_disk",
+            "Save the canvas to the structure disk. Shift: export a PNG to the texture folder");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.exported", "Exported %s to the texture folder");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.export_failed", "Could not export the PNG: %s");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_confirm_load",
+            "Click again to replace the current canvas with the disk drawing");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_disk_invalid", "The structure disk does not contain a drawing");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_disk_loaded", "Loaded the drawing from the structure disk");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_disk_saved", "Saved the drawing to the structure disk");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.folder", "Refresh textures. Shift-click to open the texture folder.");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.pin", "Pin or unpin the selected texture");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.copy", "Duplicate the selected texture file");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.delete", "Delete the selected texture file");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.delete_confirm", "Shift-click to delete the selected texture file");
+        provider.add("screen.anvilcraftplasticraft.molding.texture.action_failed", "Could not update %1$s (%2$s)");
         provider.add("screen.anvilcraftplasticraft.molding.rename", "Rename");
         provider.add("screen.anvilcraftplasticraft.molding.numeric", "Numeric property");
-        provider.add("screen.anvilcraftplasticraft.molding.numeric.tooltip", "%1$s %2$s");
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.numeric.tooltip",
+            "%1$s %2$s\nExpressions: 8/2, +1, -=1, *2\nScroll: 1 px / 15° · Shift: 0.1 px / 1° · Ctrl: 10 px / 45°\nEnter: apply · Esc: cancel · Tab: next field"
+        );
         provider.add("screen.anvilcraftplasticraft.molding.numeric.position", "Position");
         provider.add("screen.anvilcraftplasticraft.molding.numeric.size", "Size");
         provider.add("screen.anvilcraftplasticraft.molding.numeric.pivot", "Pivot");
@@ -120,29 +162,32 @@ public final class PlasticraftLanguageData {
             "%1$s px / %2$s mB / %3$s clay"
         );
         provider.add("screen.anvilcraftplasticraft.molding.out_of_bounds", "Outside workspace");
-        provider.add("screen.anvilcraftplasticraft.molding.tool.move", "Move");
-        provider.add("screen.anvilcraftplasticraft.molding.tool.scale", "Resize");
-        provider.add("screen.anvilcraftplasticraft.molding.tool.rotate", "Rotate");
-        provider.add("screen.anvilcraftplasticraft.molding.tool.pivot", "Pivot");
-        provider.add("screen.anvilcraftplasticraft.molding.tool.mirror", "Mirror");
+        provider.add("screen.anvilcraftplasticraft.molding.tool.move", "Move (V)");
+        provider.add("screen.anvilcraftplasticraft.molding.tool.scale", "Resize (S)");
+        provider.add("screen.anvilcraftplasticraft.molding.tool.rotate", "Rotate (R)");
+        provider.add("screen.anvilcraftplasticraft.molding.tool.pivot", "Pivot (P)");
+        provider.add("screen.anvilcraftplasticraft.molding.tool.mirror", "Mirror (M)");
         provider.add("screen.anvilcraftplasticraft.molding.type", "Assign type");
         provider.add("screen.anvilcraftplasticraft.molding.type.normal", "Normal");
-        provider.add("screen.anvilcraftplasticraft.molding.type.chest", "Chest");
+        provider.add("screen.anvilcraftplasticraft.molding.type.crate", "Crate");
         provider.add("screen.anvilcraftplasticraft.molding.type.tank", "Tank");
         provider.add("screen.anvilcraftplasticraft.molding.type.anvil", "Anvil");
         provider.add("screen.anvilcraftplasticraft.molding.type.cauldron", "Cauldron");
         // 大型炼药锅不在类型面板中显示，该名称只用于成品后缀。
         provider.add("screen.anvilcraftplasticraft.molding.type.large_cauldron", "Large Cauldron");
         provider.add("screen.anvilcraftplasticraft.molding.type.tray", "Tray");
-        provider.add("screen.anvilcraftplasticraft.molding.type.allay_hard_hat", "Allay Hard Hat");
+        provider.add("screen.anvilcraftplasticraft.molding.type.seat", "Seat");
+        provider.add("tooltip.anvilcraftplasticraft.molded_seat",
+            "Use to sit. Nearby mobs board automatically if they fit. Water ejects riders.");
+        provider.add("screen.anvilcraftplasticraft.molding.type.bottle_cap", "Bottle Cap");
         provider.add("screen.anvilcraftplasticraft.molding.type_invalid", "This shape does not seem able to do that");
         provider.add("screen.anvilcraftplasticraft.molding.model_too_large", "Model is too large to process");
         provider.add("screen.anvilcraftplasticraft.molding.type_override_active", "Type limit bypass active");
         provider.add("screen.anvilcraftplasticraft.molding.creative_override_active", "Debug override active");
-        provider.add("screen.anvilcraftplasticraft.molding.undo", "Undo");
-        provider.add("screen.anvilcraftplasticraft.molding.copy", "Copy");
-        provider.add("screen.anvilcraftplasticraft.molding.cut", "Cut");
-        provider.add("screen.anvilcraftplasticraft.molding.paste", "Paste");
+        provider.add("screen.anvilcraftplasticraft.molding.undo", "Undo (Ctrl+Z)");
+        provider.add("screen.anvilcraftplasticraft.molding.copy", "Copy (Ctrl+C)");
+        provider.add("screen.anvilcraftplasticraft.molding.cut", "Cut (Ctrl+X)");
+        provider.add("screen.anvilcraftplasticraft.molding.paste", "Paste (Ctrl+V)");
         provider.add("screen.anvilcraftplasticraft.molding.json", "Model management");
         provider.add("screen.anvilcraftplasticraft.molding.takeover", "Take over editing");
         provider.add("screen.anvilcraftplasticraft.molding.element.tooltip", "%1$s - %2$s");
@@ -162,6 +207,79 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.molding.context.center_pivot", "Center pivot");
         provider.add("screen.anvilcraftplasticraft.molding.context.focus", "Focus selection");
         provider.add("screen.anvilcraftplasticraft.molding.context.reset_camera", "Frame workspace");
+
+        // 大建模工作区的工具栏、大纲、视角与操作反馈语言文件生成。
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.new_cube", "New");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.new_cube.tooltip", "Create a Cube (N)");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.duplicate", "Duplicate");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.duplicate.tooltip", "Duplicate the selection (Ctrl+D)");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.group", "Group");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.group.tooltip", "Group the selection (Ctrl+G)");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.undo", "Undo");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.undo.tooltip", "Undo the last edit (Ctrl+Z)");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.redo", "Redo");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.redo.tooltip", "Redo the last undone edit (Ctrl+Shift+Z / Ctrl+Y)");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.focus", "Focus");
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.workspace.focus.tooltip",
+            "Focus the selection (F) or frame the whole model (Home)"
+        );
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.done", "Back");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.done.tooltip", "Return to the machine panel (Ctrl+Space)");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.search", "Find elements");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.outliner", "Outliner");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.status", "%s selected");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.pending", "Applying edit…");
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.workspace.read_only",
+            "Read-only · Another player is editing or the chamber is locked"
+        );
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.empty", "No matching elements");
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.workspace.outliner_lock",
+            "Toggle locking for this element or group (L for the selection)"
+        );
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.workspace.outliner_visibility",
+            "Toggle visibility for this element or group (H for the selection)"
+        );
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.workspace.outliner_selection",
+            "Click to select · Ctrl: add or remove · Shift: select a range · Right-click: actions"
+        );
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.workspace.navigation",
+            "Left-drag: orbit · Right/middle-drag: pan · Scroll: zoom · Shift-drag: box select"
+        );
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.workspace.precision",
+            "Snap: 1 px / 15° · Shift: 0.1 px / 1° · Ctrl: 10 px / 45° · Alt: free movement"
+        );
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.perspective.tooltip", "Perspective view (5 / Numpad 5)");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.front.tooltip", "Front view (1) · Ctrl+1 or right-click: back");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.right.tooltip", "Right view (3) · Ctrl+3 or right-click: left");
+        provider.add("screen.anvilcraftplasticraft.molding.workspace.top.tooltip", "Top view (7) · Ctrl+7 or right-click: bottom");
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.workspace.expand.tooltip",
+            "Expand or restore the modeling workspace (Ctrl+Space)"
+        );
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.workspace.numeric_invalid",
+            "Invalid number or expression · Keep editing or press Esc to cancel"
+        );
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.workspace.transform_rejected",
+            "This transform cannot be applied to the current selection"
+        );
+
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.workspace.rename_invalid",
+            "The name cannot be applied · Keep editing or press Esc to cancel"
+        );
+        provider.add(
+            "screen.anvilcraftplasticraft.molding.workspace.put_down_item",
+            "Place the carried item in a slot before expanding the editor"
+        );
 
         // 塑料成型舱磁盘控件和共享蓝图库叠加层语言文件生成。
         provider.add("screen.anvilcraftplasticraft.molding.disk.missing", "Place a Structure Disk in the disk slot");
@@ -194,6 +312,21 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.molding.state.processing", "Processing");
         provider.add("screen.anvilcraftplasticraft.molding.state.waiting_next_cycle", "Waiting for next cycle");
         provider.add("screen.anvilcraftplasticraft.molding.clay_status", "Clay: %1$s / %2$s / %3$s");
+        provider.add("item.anvilcraftplasticraft.mixed_product_name",
+            "Mixed-Color %1$s %2$s");
+        provider.add("color.anvilcraftplasticraft.mixed",
+            "Mixed");
+        provider.add("screen.anvilcraftplasticraft.molding.melt_layer",
+            "%1$s %2$s Melt: %3$s mB");
+        provider.add("screen.anvilcraftplasticraft.molding.melt_limit", "Limit: %s mB");
+        provider.add("screen.anvilcraftplasticraft.molding.melt_locked",
+            "Limit: %s mB. Click twice to unlock");
+        provider.add("screen.anvilcraftplasticraft.molding.melt_lock",
+            "Click to lock this melt");
+        provider.add("message.anvilcraftplasticraft.molding.confirm_melt_unlock",
+            "Click again to unlock");
+        provider.add("screen.anvilcraftplasticraft.molding.clay_balls", "Clay balls: %1$s / %2$s");
+        provider.add("screen.anvilcraftplasticraft.molding.molded_clay", "Molded: %1$s / %2$s required");
         provider.add("screen.anvilcraftplasticraft.molding.clay_lock_status", "Clay: %1$s / %2$s");
         provider.add("screen.anvilcraftplasticraft.molding.lock", "Lock and start");
         provider.add("screen.anvilcraftplasticraft.molding.lock_confirm", "Confirm and start processing");
@@ -201,39 +334,45 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.molding.mode.continuous", "Continuous processing");
         provider.add("screen.anvilcraftplasticraft.molding.mode.redstone", "Redstone control");
         provider.add("screen.anvilcraftplasticraft.molding.mode.single", "Single processing");
+        provider.add("screen.anvilcraftplasticraft.molding.mode_roller_hint", "Scroll or drag horizontally to switch mode");
         provider.add("screen.anvilcraftplasticraft.molding.forming", "Forming method: %s");
         provider.add("screen.anvilcraftplasticraft.molding.forming.casting", "Casting");
         provider.add("screen.anvilcraftplasticraft.molding.forming.printing", "3D printing");
+        provider.add("screen.anvilcraftplasticraft.molding.forming.imprinting", "Imprinting");
+        provider.add("screen.anvilcraftplasticraft.molding.type.wallpaper", "Wallpaper");
+        provider.add("screen.anvilcraftplasticraft.molding.type.sticker", "Sticker");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.brush", "Brush (B)");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.eraser", "Eraser (E)");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.selection", "Rectangular selection (M)");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.place_selection", "Place selection");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.picker", "Color picker (Alt)");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.fill", "Flood fill");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.gradient", "Gradient from primary to secondary color");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.lasso", "Lasso selection (M)");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.wand", "Magic wand (M)");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.same_color", "Select matching colors (M)");
+        provider.add("screen.anvilcraftplasticraft.molding.imprint.radius", "Eraser radius: %s px");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.primary", "Edit primary color");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.secondary", "Edit secondary color");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.swap", "Swap primary and secondary colors (X)");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.hex", "Hex color (#RRGGBB)");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.hue", "Hue (H)");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.saturation", "Saturation (S)");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.value", "Value (V)");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.history", "Recent color %s");
+        provider.add("screen.anvilcraftplasticraft.molding.palette.insert_dye", "Insert %s");
+        provider.add("message.anvilcraftplasticraft.molding.type_requires_imprinting", "This type requires an imprinting component");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_palette_locked", "This melt and its dyes cannot produce that color yet");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_missing_dye", "Click the pigment bar with a vanilla dye");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_duplicate_dye", "The imprinting component already has this dye");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_incomplete", "Complete the molding chamber before imprinting");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_empty", "Draw at least one pixel before imprinting");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_missing_melt", "There is not enough plastic melt for this drawing");
+        provider.add("message.anvilcraftplasticraft.molding.imprint_output_failed", "The chamber could not release the sheet");
         provider.add("screen.anvilcraftplasticraft.molding.printing_progress", "Printing: %1$s / %2$s voxels");
         provider.add(
             "screen.anvilcraftplasticraft.molding.high_precision_requires_component",
-            "High-precision types require a 3D Printing Component"
-        );
-        provider.add(
-            "jei.anvilcraftplasticraft.plastic_molding_chamber.structure",
-            "Casting uses a 3x3 platform directly above the forming region: nine Crafting Tables produce an "
-                + "entity, while a center Space Overcompressor produces an item. Printing only needs a 3D "
-                + "Printing Component directly above the chamber; it uses neither that platform nor a Giant Anvil."
-        );
-        provider.add(
-            "jei.anvilcraftplasticraft.plastic_molding_chamber.forming",
-            "Casting fills a clay mold and pumps at 250 mB/gt. For 3D printing, the chamber pumps the complete "
-                + "model batch into the component above it at 250 mB/gt. Once full, the component automatically "
-                + "consumes 1 mB/gt and reveals source-cube faces with construction caps in Y layers with eastward X rows and "
-                + "alternating north-south Z travel, including every positive-volume slope intersection."
-        );
-        provider.add(
-            "jei.anvilcraftplasticraft.plastic_molding_chamber.outputs",
-            "Only the forming batch is consumed. Casting returns every clay ball used by its mold. Printing "
-                + "reserves no clay and directly creates a plastic entity in the forming region when complete."
-        );
-        provider.add(
-            "jei.anvilcraftplasticraft.plastic_molding_chamber.modes",
-            "Continuous starts another cycle after the region clears; Redstone starts one cycle per rising edge; "
-                + "Single returns to editing after one cycle and ignores redstone. These production modes are "
-                + "independent of the forming method: casting still needs a Giant Anvil strike, while printing "
-                + "starts automatically when its batch is full. A changed mode immediately controls the current "
-                + "cycle's completion and any pending next cycle."
+            "This type requires a 3D Printing Component"
         );
         provider.add("screen.anvilcraftplasticraft.molding.fluid_staging", "Staging: %1$s / %2$s mB");
         provider.add("screen.anvilcraftplasticraft.molding.fluid_batch", "Batch: %1$s / %2$s mB");
@@ -253,9 +392,19 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.molding.partial_downgrade", "This result will downgrade to a normal product");
         provider.add("screen.anvilcraftplasticraft.molding.energy", "Energy: %1$s / %2$s FE");
         provider.add("screen.anvilcraftplasticraft.molding.rated_power", "Charging power: %s kW");
-        provider.add("screen.anvilcraftplasticraft.molding.resource_slot", "Insert a capacitor to charge");
-        provider.add("screen.anvilcraftplasticraft.molding.resource_slot.fluid", "Insert a bucket of plastic melt to fill");
-        provider.add("screen.anvilcraftplasticraft.molding.resource_slot.type_override", "Insert Multiphase Transcendium to bypass type limits");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_slot.menu_hint", "Right-click to open menu");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.clear", "Clear filter");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.none", "Accepts all resource items");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.capacitor", "Charges the molding chamber");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.super_capacitor", "Charges the molding chamber");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.plastic_melt", "Supplies plastic melt");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.multiphase_transcendium", "Bypasses product type restrictions");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.creative_generator", "Waives material costs and model limits");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.plastic_melt.name", "Plastic Melt");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.spacetime_supercomputer", "Reduces processing time");
+        provider.add("screen.anvilcraftplasticraft.molding.resource_filter.space_overcompressor",
+            "Expands the print area or outputs an item");
+        provider.add("screen.anvilcraftplasticraft.molding.wait.missing_overcompressor", "Waiting for a Space Overcompressor");
         provider.add("screen.anvilcraftplasticraft.molding.wait.none", "Standing by");
         provider.add("screen.anvilcraftplasticraft.molding.wait.invalid_model", "Invalid or empty model");
         provider.add("screen.anvilcraftplasticraft.molding.wait.structure_incomplete", "Chamber structure incomplete");
@@ -295,7 +444,14 @@ public final class PlasticraftLanguageData {
         );
         provider.add("tooltip.anvilcraftplasticraft.molding.clay", "Clay slot %1$s, molded %2$s / %3$s");
         provider.add("tooltip.anvilcraftplasticraft.molding.partial_downgrade", "This result will downgrade to a normal product");
-        provider.add("tooltip.anvilcraftplasticraft.molded_chest", "A plastic chest that stores %1$s stacks of items%2$s");
+        provider.add("tooltip.anvilcraftplasticraft.molded_crate", "A plastic crate that stores %1$s items%2$s");
+        provider.add("tooltip.anvilcraftplasticraft.crate_window",
+            "Right-click to open or deposit items. Equip a terminal in the side slot to access linked storage.");
+        provider.add("tooltip.anvilcraftplasticraft.terminal_slot", "Terminal slot");
+        provider.add("tooltip.anvilcraftplasticraft.inventory_window", "Right-click in your inventory to open or close");
+        provider.add("tooltip.anvilcraftplasticraft.tray_filter",
+            "Click with an item to set the filter. Right-click empty-handed to clear");
+        provider.add("message.anvilcraftplasticraft.crate_needs_slot", "Free an inventory slot to separate one crate from the stack");
         provider.add(
             "tooltip.anvilcraftplasticraft.molded_tank",
             "A plastic tank that stores %1$s B of fluid%2$s"
@@ -307,17 +463,13 @@ public final class PlasticraftLanguageData {
         );
         provider.add(
             "tooltip.anvilcraftplasticraft.molded_large_cauldron",
-            "A large plastic cauldron, little different from an iron one"
+            "Processes batches on impact and keeps differently colored melts in separate layers"
         );
         provider.add("tooltip.anvilcraftplasticraft.molded_anvil", "Does not break when falling%1$s");
         provider.add(
             PlasticItemTooltipManager.DEMONSTRATION_TOOLTIP_KEY,
             "This is only a demonstration model\n"
                 + "You can still model or import any model you want in the Plastic Molding Chamber"
-        );
-        provider.add(
-            "tooltip.anvilcraftplasticraft.molded_allay_hard_hat",
-            "Can be worn on an allay's head%1$s"
         );
         provider.add(
             "tooltip.anvilcraftplasticraft.molded_giant_anvil",
@@ -327,7 +479,9 @@ public final class PlasticraftLanguageData {
             "tooltip.anvilcraftplasticraft.molded_tray",
             "A plastic tray that carries up to nine compatible redstone components with their native behavior and lighting"
         );
-        provider.add("tooltip.anvilcraftplasticraft.molded_chest_contents", "Occupied slots: %1$s/%2$s");
+        provider.add("tooltip.anvilcraftplasticraft.molded_tray_output",
+            "Output skips fluid and prefers blocks straight ahead within one block");
+        provider.add("tooltip.anvilcraftplasticraft.molded_crate_contents", "Used capacity: %1$s/%2$s");
         provider.add("tooltip.anvilcraftplasticraft.molded_tank_contents", "Stored fluid: %1$s mB/%2$s B");
         provider.add("tooltip.anvilcraftplasticraft.molded_more_contents", "%s more content types");
         provider.add("tooltip.anvilcraftplasticraft.molded_feature.heat_resistant", ", fireproof");
@@ -365,6 +519,8 @@ public final class PlasticraftLanguageData {
         provider.add("message.anvilcraftplasticraft.molding.type_cauldron_too_shallow", "A cauldron needs at least 8 px of cavity depth");
         provider.add("message.anvilcraftplasticraft.molding.type_cauldron_not_large", "A large cauldron needs more than 1600 px squared of top opening");
         provider.add("message.anvilcraftplasticraft.molding.type_tray_empty", "A tray model needs a solid bottom and top");
+        provider.add("message.anvilcraftplasticraft.molding.type_bottle_cap_footprint",
+            "The cap's bottom must be less than 12 px wide and less than 12 px deep");
         provider.add("message.anvilcraftplasticraft.molding.type_tray_outside_center", "A tray must fit inside the 48 x 48 px modeling area");
         provider.add("message.anvilcraftplasticraft.molding.type_tray_too_tall", "A tray may be at most 4 px tall");
         provider.add("message.anvilcraftplasticraft.molding.type_tray_surface_outside_bounds", "A tray surface may not extend below its bottom or above its top");
@@ -372,16 +528,12 @@ public final class PlasticraftLanguageData {
         provider.add("message.anvilcraftplasticraft.molding.type_tray_top_not_flat", "A tray needs a completely flat top face");
         provider.add("message.anvilcraftplasticraft.molding.type_tray_center_missing", "A tray needs a volumetric cube in its 3 x 3 modeling area");
         provider.add("message.anvilcraftplasticraft.molding.type_tray_shape_unavailable", "The tray shape analysis is unavailable");
-        provider.add("message.anvilcraftplasticraft.molding.type_allay_hard_hat_model_required", "Hard hat validation requires the complete editable model");
-        provider.add("message.anvilcraftplasticraft.molding.type_allay_hard_hat_empty", "A hard hat model cannot be empty");
-        provider.add("message.anvilcraftplasticraft.molding.type_allay_hard_hat_too_wide", "A hard hat may be at most 11 x 11 px across");
-        provider.add("message.anvilcraftplasticraft.molding.type_allay_hard_hat_too_tall", "A hard hat may be at most 16 px tall");
         provider.add("message.anvilcraftplasticraft.molding.type_unknown_type", "The selected type is unavailable");
         provider.add("message.anvilcraftplasticraft.molding.missing_printing_component", "Install a 3D Printing Component directly above the chamber");
         provider.add("message.anvilcraftplasticraft.molding.not_locked", "Model is not locked");
         provider.add("message.anvilcraftplasticraft.molding.processing", "Processing transaction is active");
         provider.add("message.anvilcraftplasticraft.molding.drain_batch_first", "Drain the forming batch first");
-        provider.add("message.anvilcraftplasticraft.molding.invalid_clay_limit", "Clay limit must be 1 to 256");
+        provider.add("message.anvilcraftplasticraft.molding.invalid_clay_limit", "Clay limit must be 1 to 250");
         provider.add("message.anvilcraftplasticraft.molding.fluid_interaction_failed", "Fluid container interaction failed");
         provider.add("message.anvilcraftplasticraft.molding.invalid_machine_action", "Invalid machine action");
         provider.add("message.anvilcraftplasticraft.molding.reserved_clay", "Return reserved clay first");
@@ -413,13 +565,21 @@ public final class PlasticraftLanguageData {
         );
         provider.add("message.anvilcraftplasticraft.molding.open_folder_failed", "Unable to open the model folder; path copied");
         provider.add("message.anvilcraftplasticraft.molding.import_failed", "Unable to import %s");
+        provider.add("message.anvilcraftplasticraft.molding.import_confirm", "Import these models?");
         provider.add(
-            "message.anvilcraftplasticraft.molding.delete_imported_source_failed",
-            "Imported %s, but could not delete its source file"
+            "message.anvilcraftplasticraft.molding.import_destination",
+            "Share models and their textures with %s? Source files stay on this device."
+        );
+        provider.add("message.anvilcraftplasticraft.molding.import_translation_prompt", "%1$s (move %2$s, %3$s, %4$s)");
+        provider.add("message.anvilcraftplasticraft.molding.import_more", "Refresh again to import more files.");
+        provider.add("message.anvilcraftplasticraft.molding.paste_limit", "Pasting exceeds the model's element or group limit");
+        provider.add(
+            "message.anvilcraftplasticraft.molding.imprint_rejected_copy",
+            "Imprint draft not saved. A copy was kept in the texture folder as %s"
         );
         provider.add(
-            "message.anvilcraftplasticraft.molding.import_translation_prompt",
-            "%1$s needs translation (%2$s, %3$s, %4$s); refresh again to confirm import"
+            "message.anvilcraftplasticraft.molding.imprint_rejected_clipboard",
+            "Failed to save the draft. Press Ctrl+V to paste the copy from the imprint clipboard."
         );
         provider.add("message.anvilcraftplasticraft.molding.missing_disk", "Place a Structure Disk in the disk slot");
         provider.add("message.anvilcraftplasticraft.molding.stale_disk", "The Structure Disk changed before the operation completed");
@@ -462,7 +622,8 @@ public final class PlasticraftLanguageData {
         provider.add("message.anvilcraftplasticraft.molding.unsafe_path", "Model path escapes its safe directory");
         provider.add("message.anvilcraftplasticraft.molding.unsafe_symlink", "Symbolic links are not allowed in model storage");
         provider.add("message.anvilcraftplasticraft.molding.unsupported_extension", "Only .json and .bbmodel files are supported");
-        provider.add("message.anvilcraftplasticraft.molding.file_too_large", "Model file exceeds 1 MiB");
+        provider.add("message.anvilcraftplasticraft.molding.file_too_large",
+            "File size limit exceeded (8 MiB for models, 1 MiB for blueprints)");
         provider.add("message.anvilcraftplasticraft.molding.json_too_deep", "Model JSON exceeds 64 nesting levels");
         provider.add("message.anvilcraftplasticraft.molding.invalid_json", "Invalid model JSON");
         provider.add("message.anvilcraftplasticraft.molding.invalid_blueprint", "Invalid Plasticraft blueprint");
@@ -471,8 +632,8 @@ public final class PlasticraftLanguageData {
         provider.add("message.anvilcraftplasticraft.molding.empty_import", "Imported file contains no supported geometry");
         provider.add("message.anvilcraftplasticraft.molding.unsupported_parent", "External parent model is not supported");
         provider.add("message.anvilcraftplasticraft.molding.unsupported_element", "Model contains an unsupported element");
-        provider.add("message.anvilcraftplasticraft.molding.too_many_elements", "Model exceeds 256 elements");
-        provider.add("message.anvilcraftplasticraft.molding.too_many_groups", "Model exceeds 128 groups");
+        provider.add("message.anvilcraftplasticraft.molding.too_many_elements", "Model exceeds 1024 elements");
+        provider.add("message.anvilcraftplasticraft.molding.too_many_groups", "Model exceeds 256 groups");
         provider.add("message.anvilcraftplasticraft.molding.import_too_large", "Imported bounds exceed 48 units on an axis");
         provider.add("message.anvilcraftplasticraft.molding.import_translation_required", "Model translation requires confirmation");
         provider.add("message.anvilcraftplasticraft.molding.import_translation_invalid", "Confirmed model translation is invalid");
@@ -486,6 +647,7 @@ public final class PlasticraftLanguageData {
 
         // 物品、实体和 HUD 共用的动态状态提示。
         provider.add("tooltip.anvilcraftplasticraft.magnetized", "Magnetized");
+        provider.add("tooltip.anvilcraftplasticraft.toggle_magnetization", "Sneak-use a Magnet to magnetize or demagnetize this product");
         provider.add("tooltip.anvilcraftplasticraft.resin_anvil.captured", "Contains: %s");
         provider.add("tooltip.anvilcraftplasticraft.color", "Color: %s");
         provider.add("tooltip.anvilcraftplasticraft.size", "Size: %1$s x %2$s x %3$s blocks");
@@ -497,11 +659,11 @@ public final class PlasticraftLanguageData {
             "tooltip.anvilcraftplasticraft.molding.structure_disk.too_large_for_chamber",
             "✗ Model is too large to process"
         );
-        provider.add("tooltip.anvilcraftplasticraft.bonded", "Bonded in place");
+        provider.add("tooltip.anvilcraftplasticraft.bonded", "Bonded");
 
         // Jade 插件配置项及其方块、实体状态文本。
         provider.add("tooltip.anvilcraftplasticraft.jade.color", "Material colour: %s");
-        provider.add("tooltip.anvilcraftplasticraft.jade.pushable", "Can be pushed");
+        provider.add("tooltip.anvilcraftplasticraft.jade.pushable", "Pushable");
         provider.add("tooltip.anvilcraftplasticraft.jade.item_count", "%1$s x %2$s");
         provider.add("tooltip.anvilcraftplasticraft.jade.fluid_count", "%1$s: %2$s mB");
         provider.add("tooltip.anvilcraftplasticraft.jade.empty", "Empty");
@@ -510,7 +672,11 @@ public final class PlasticraftLanguageData {
         provider.add("config.jade.plugin_anvilcraftplasticraft.bonded_entity", "Bonded entities");
         provider.add("config.jade.plugin_anvilcraftplasticraft.bonded_block", "Bonded blocks");
         provider.add("config.jade.plugin_anvilcraftplasticraft.hardend_resin_anvil", "Hardened Resin Anvil");
-        provider.add("config.jade.plugin_anvilcraftplasticraft.condenser_tower", "Condenser Tower");
+        provider.add("config.jade.plugin_anvilcraftplasticraft.fluid_storage", "Fluid Storage");
+        provider.add("config.jade.plugin_anvilcraftplasticraft.item_storage", "Item Storage");
+        provider.add("tooltip.anvilcraftplasticraft.jade.storage", "Storage: %1$s/%2$s");
+        provider.add("tooltip.anvilcraftplasticraft.jade.grid_power", "— Grid power: %s kW —");
+        provider.add("tooltip.anvilcraftplasticraft.jade.current_batch", "Current batch: %s / %s (%s)");
         provider.add(
             "config.jade.plugin_anvilcraftplasticraft.plastic_molding_chamber",
             "Plastic Molding Chamber"
@@ -520,158 +686,135 @@ public final class PlasticraftLanguageData {
         // JEI 配方分类、虚拟气体名称和蒸发速率说明。
         provider.add("gui.anvilcraftplasticraft.category.plasma_jet_blasting", "Plasma Jet Blasting");
         provider.add("gui.anvilcraftplasticraft.category.condenser", "Condensation");
+        // JEI 开放催化页面：四种塑料熔体的催化剂、环境要求与非消耗说明。
+        provider.add("gui.anvilcraftplasticraft.category.plastic_melt_catalysis", "Plastic Melt Catalysis");
+        provider.add("jei.anvilcraftplasticraft.plastic_melt_catalysis.catalyst", "Catalyst efficiency:\n%s%%");
+        provider.add("jei.anvilcraftplasticraft.plastic_melt_catalysis.not_consumed", "Catalysts are not consumed");
+        provider.add("jei.anvilcraftplasticraft.plastic_melt_catalysis.heat", "Requires heat directly below");
+        provider.add("jei.anvilcraftplasticraft.plastic_melt_catalysis.heat_power", "Heat: %s");
+        provider.add("jei.anvilcraftplasticraft.plastic_melt_catalysis.cold", "Requires cold directly below");
+        provider.add("jei.anvilcraftplasticraft.plastic_melt_catalysis.none", "No heat or cold required");
+        provider.add("jei.anvilcraftplasticraft.plastic_melt_catalysis.details", "Open catalysis (hover for details)");
+        provider.add(
+            "jei.anvilcraftplasticraft.plastic_melt_catalysis.containers",
+            "Drop catalysts into a fluid source, cauldron, fish tank, large cauldron or upward-facing plastic cauldron"
+        );
+        provider.add(
+            "jei.anvilcraftplasticraft.plastic_melt_catalysis.preserved",
+            "Converts the stored fluid or a whole large-cauldron layer, preserving amount and color; 1000 mB is an example"
+        );
+        provider.add(
+            "jei.anvilcraftplasticraft.plastic_melt_catalysis.variety",
+            "More distinct catalyst items increase speed with diminishing returns; larger stacks do not"
+        );
+        provider.add(
+            "jei.anvilcraftplasticraft.plastic_melt_catalysis.glass_priority",
+            "Royal or frost glass takes priority over metal catalysts, producing clear plastic melt"
+        );
+        provider.add(
+            "jei.anvilcraftplasticraft.plastic_melt_catalysis.ember_priority",
+            "Ember metal with heat takes priority over engineering plastic, producing heat-resistant plastic melt"
+        );
         provider.add("jei.anvilcraftplasticraft.gas.gaseous_oil", "Gaseous oil");
         provider.add("jei.anvilcraftplasticraft.gas.gaseous_water", "Gaseous water");
         provider.add("jei.anvilcraftplasticraft.gas.gaseous_experience", "Gaseous experience");
+        provider.add("jei.anvilcraftplasticraft.gas.gaseous_high_heat_fuel", "High-heat fuel vapor");
+        provider.add("jei.anvilcraftplasticraft.gas.gaseous_plastic_oil", "Plastic oil vapor");
+        provider.add("jei.anvilcraftplasticraft.condenser.rate",
+            "Layer 1 condenses up to %s mB/t. Excess vents at the open top.");
+        provider.add("jei.anvilcraftplasticraft.environment.water",
+            "Steam puts out fires, campfires, candles and burning entities.");
+        provider.add("jei.anvilcraftplasticraft.environment.oil",
+            "Oil vapor accelerates fire spread, doubles blast power and raises the jet height limit by 50%.");
+        provider.add("jei.anvilcraftplasticraft.environment.experience",
+            "Experience vapor multiplies XP gains by 1–2, trains villagers and enables lapis ore time warping.");
+        provider.add("jei.anvilcraftplasticraft.environment.range",
+            "At 5 mB/t the cloud covers 3×3×3 blocks. Each doubling adds one block of radius.");
+        provider.add("jei.anvilcraftplasticraft.experience_step",
+            "Step %s needs XP vapor");
+        provider.add("jei.anvilcraftplasticraft.high_heat_nozzle",
+            "Fit a PigeonPlus nozzle to a large cauldron and ignite high-heat fuel with liquid oxygen."
+                + " The white hydrogen plume uses 800 mB of fuel and 500 mB of oxygen every 20 ticks.");
         provider.add("jei.anvilcraftplasticraft.vaporization_rate", "Vaporization rate: %s mB/gt");
+        provider.add("jei.anvilcraftplasticraft.condenser.layer", "Layer %s");
+        provider.add(
+            "jei.anvilcraftplasticraft.condenser.layer_tooltip",
+            "Condenses in condenser tower layer %s from bottom"
+        );
+        provider.add("jei.anvilcraftplasticraft.plasma_jet.normal", "Plasma Jet");
+        provider.add("jei.anvilcraftplasticraft.plasma_jet.enhanced", "Enhanced Plasma Jet");
 
         // 树脂砧锤方向选择界面的六个方向名称。
+        provider.add("screen.anvilcraftplasticraft.placement_orientation", "%s, %s°");
+        provider.add("screen.anvilcraftplasticraft.unlock_orientation", "Unlock placement orientation");
         provider.add("screen.anvilcraftplasticraft.hammer_direction.up", "Up");
         provider.add("screen.anvilcraftplasticraft.hammer_direction.down", "Down");
         provider.add("screen.anvilcraftplasticraft.hammer_direction.north", "North");
         provider.add("screen.anvilcraftplasticraft.hammer_direction.east", "East");
         provider.add("screen.anvilcraftplasticraft.hammer_direction.south", "South");
         provider.add("screen.anvilcraftplasticraft.hammer_direction.west", "West");
+    }
 
-        // 结构蓝图磁盘 Tooltip:名称和尺寸走本体「结构：」行,这里只追加部署状态;Shift 展开来源与内容标记。
-        provider.add("tooltip.anvilcraftplasticraft.blueprint.summary", "Construction blueprint: %s");
-        provider.add("tooltip.anvilcraftplasticraft.blueprint.state_imported", "Not placed, right-click to place a projection");
-        provider.add("tooltip.anvilcraftplasticraft.blueprint.state_placed", "Paused, yellow slot, right-click this slot to start");
-        provider.add("tooltip.anvilcraftplasticraft.blueprint.state_active", "Building, green slot");
-        provider.add(
-            "tooltip.anvilcraftplasticraft.blueprint.permissions",
-            "Only the owner or a current teammate can manage it; without FTB Teams, only the owner"
-        );
-        provider.add(
-            "tooltip.anvilcraftplasticraft.blueprint.cancel_commits",
-            "Cancel quietly commits delivered blocks, contents, fluids and entities and returns in-transit items"
-        );
-        provider.add("tooltip.anvilcraftplasticraft.blueprint.size", "Size: %1$s x %2$s x %3$s");
-        provider.add("tooltip.anvilcraftplasticraft.blueprint.source.vanilla_template", "Source: structure block template");
-        provider.add("tooltip.anvilcraftplasticraft.blueprint.source.scanner_disk", "Source: structure scanner");
-        provider.add("tooltip.anvilcraftplasticraft.blueprint.source.vanilla_file", "Source: vanilla .nbt file");
-        provider.add("tooltip.anvilcraftplasticraft.blueprint.source.create_file", "Source: Create .nbt file");
-        provider.add("tooltip.anvilcraftplasticraft.blueprint.source.litematica_file", "Source: Litematica file");
-        provider.add("tooltip.anvilcraftplasticraft.blueprint.has_block_entities", "Contains block entity data");
-        provider.add("tooltip.anvilcraftplasticraft.blueprint.has_entities", "Contains entities");
-        provider.add(
-            "tooltip.anvilcraftplasticraft.blueprint.controls",
-            "Ctrl+scroll switches tools, Alt+scroll adjusts the current tool, plain scroll still changes the hotbar"
-        );
+    private static void advancements(RegistrumLangProvider provider) {
+        advancement(provider, "root", "Plasticraft",
+            "From a bouncing anvil to a workshop of your own");
+        advancement(provider, "resin_anvil", "Spring Loaded",
+            "Obtain a Resin Anvil and see what happens when it lands");
+        advancement(provider, "hardened_anvil", "A Tough Nut to Crack",
+            "Obtain a Hardened Resin Anvil. Try fast cooking a Resin Anvil in an empty cauldron");
+        advancement(provider, "capture_spawner", "Eviction Notice",
+            "Use a Resin Anvil to capture the mob inside a spawner");
+        advancement(provider, "resin_hammer", "Handle with Care",
+            "Obtain a Resin Anvil Hammer");
+        advancement(provider, "recoil", "Equal and Opposite",
+            "Strike a block with a Resin Anvil Hammer and bounce back");
+        advancement(provider, "resin_cauldron", "Cold Brew",
+            "Obtain a Hardened Resin Cauldron and try chilling Plastic Oil in it");
+        advancement(provider, "sticky_resin", "Stuck on You",
+            "Obtain a bucket of Liquid High-Viscosity Resin or a High-Viscosity Resin Block");
+        advancement(provider, "condenser_tower", "Going Up",
+            "See a Giant Anvil form a Condenser Tower or obtain a tower module");
+        advancement(provider, "experience_vapor", "A Breath of 2027",
+            "Reach level 2027 while surrounded by experience vapor");
+        advancement(provider, "plastic_oil", "Second Story",
+            "Obtain a bucket of Plastic Oil, the second fraction of crude oil");
+        advancement(provider, "all_fractions", "Every Last Drop",
+            "Collect a bucket each of High-Heat Fuel, Plastic Oil and Crude Oil Essence");
+        advancement(provider, "universal_plastic", "All-Purpose",
+            "Obtain Universal Plastic as a melt bucket, granule or product. Try heating Plastic Oil with Royal Steel");
+        advancement(provider, "clear_plastic", "Crystal Clear",
+            "Obtain Clear Plastic as a melt bucket, granule or product. Try heating Plastic Oil with Royal Glass");
+        advancement(provider, "elastic_plastic", "Bounce Back",
+            "Obtain Elastic Plastic as a melt bucket, granule or product. Try chilling Plastic Oil with resin");
+        advancement(provider, "engineering_plastic", "Built to Last",
+            "Obtain Engineering Plastic as a melt bucket, granule or product. Try adding Frost Metal to Universal Plastic Melt");
+        advancement(provider, "heat_resistant_plastic", "Some Like It Hot",
+            "Obtain Heat-Resistant Plastic as a melt bucket, granule or product. Try heating Universal Plastic Melt with Ember Metal");
+        advancement(provider, "all_granules", "Mixed Bag",
+            "Collect Universal, Clear, Elastic, Engineering and Heat-Resistant Plastic Granules");
+        advancement(provider, "molding_chamber", "Breaking the Mold",
+            "Place a Plastic Molding Chamber");
+        advancement(provider, "printing", "Layer by Layer",
+            "Install a 3D Printing Component on a Plastic Molding Chamber");
+        advancement(provider, "bottle_cap", "Put a Lid on It",
+            "Fit a printed bottle cap onto a Big Red Button base");
+        advancement(provider, "imprinting", "Hot off the Press",
+            "Install a Plastic Imprinting Component on a Plastic Molding Chamber");
+        advancement(provider, "decorate", "Finishing Touches",
+            "Apply both Plastic Wallpaper and a Plastic Sticker");
+        advancement(provider, "molded_product", "Off the Drawing Board",
+            "Place a cast or printed plastic product");
+        advancement(provider, "storage", "Room to Spare",
+            "Place both a plastic crate and a plastic tank");
+        advancement(provider, "redstone_tray", "Circuit Board",
+            "Place a plastic redstone tray");
+        advancement(provider, "workshop", "Anvilcraft in Plastic",
+            "Place a plastic anvil, a plastic cauldron and a large plastic cauldron");
+    }
 
-        // 蓝图文件导入界面。
-        provider.add("screen.anvilcraftplasticraft.blueprint_import.title", "Import Blueprint File");
-        provider.add("screen.anvilcraftplasticraft.blueprint_import.refresh", "Refresh");
-        provider.add("screen.anvilcraftplasticraft.blueprint_import.open_folder", "Open Folder");
-        provider.add(
-            "screen.anvilcraftplasticraft.blueprint_import.empty",
-            "Put .nbt or .litematic files into anvilcraftplasticraft/structures and refresh"
-        );
-
-        // 部署会话工具条与状态行。
-        provider.add("screen.anvilcraftplasticraft.blueprint_session.tool.move", "Move anchor");
-        provider.add("screen.anvilcraftplasticraft.blueprint_session.tool.rotate", "Rotate");
-        provider.add("screen.anvilcraftplasticraft.blueprint_session.tool.flip", "Mirror");
-        provider.add("screen.anvilcraftplasticraft.blueprint_session.tool.layer_down", "Layer down");
-        provider.add("screen.anvilcraftplasticraft.blueprint_session.tool.layer_up", "Layer up");
-        provider.add("screen.anvilcraftplasticraft.blueprint_session.tool.confirm", "Confirm placement");
-        provider.add("screen.anvilcraftplasticraft.blueprint_session.tool.cancel", "Cancel placement");
-        provider.add("screen.anvilcraftplasticraft.blueprint_session.layer_all", "All");
-        provider.add("screen.anvilcraftplasticraft.blueprint_session.anchor_locked", "Anchor locked");
-        provider.add("screen.anvilcraftplasticraft.blueprint_session.anchor_following", "Following crosshair");
-        provider.add(
-            "screen.anvilcraftplasticraft.blueprint_session.status",
-            "%1$s | %2$s | Rotation %3$s | Mirror %4$s | Layer %5$s | %6$s"
-        );
-        provider.add(
-            "screen.anvilcraftplasticraft.blueprint_session.hint",
-            "Ctrl+scroll: tools  Alt+scroll: adjust  Right-click: execute  Scroll: hotbar"
-        );
-        provider.add("screen.anvilcraftplasticraft.blueprint_session.cancel_target", "Right-click to delete: %s");
-
-        // 蓝图操作结果与导入错误消息;detail 由客户端原样追加在冒号后。
-        provider.add("message.anvilcraftplasticraft.blueprint.imported", "Blueprint imported");
-        provider.add("message.anvilcraftplasticraft.blueprint.deployed", "Projection placed");
-        provider.add("message.anvilcraftplasticraft.blueprint.cancelled", "Projection cancelled");
-        provider.add("message.anvilcraftplasticraft.blueprint.started", "Construction task started");
-        provider.add("message.anvilcraftplasticraft.blueprint.stopped", "Construction task stopped");
-        provider.add(
-            "message.anvilcraftplasticraft.blueprint.placement_locked",
-            "Cannot move a blueprint that already has construction progress"
-        );
-        provider.add(
-            "message.anvilcraftplasticraft.blueprint.placement_out_of_world",
-            "The blueprint must stay inside the world's buildable area"
-        );
-        provider.add(
-            "message.anvilcraftplasticraft.blueprint.placement_overlaps_job",
-            "The blueprint overlaps another deployed construction task"
-        );
-        provider.add("message.anvilcraftplasticraft.construction.completed", "Construction finished");
-        provider.add(
-            "message.anvilcraftplasticraft.construction.completed_incomplete",
-            "Construction finished with skipped blocks"
-        );
-        provider.add("message.anvilcraftplasticraft.construction.wait.material", "Construction is waiting for materials");
-        provider.add("message.anvilcraftplasticraft.construction.wait.occupied", "A construction position is occupied");
-        provider.add("message.anvilcraftplasticraft.construction.wait.world", "A construction position is blocked by the world");
-        provider.add("message.anvilcraftplasticraft.construction.wait.source", "Construction is waiting for the owner to return");
-        provider.add(
-            "message.anvilcraftplasticraft.construction.wait.source_lounge",
-            "Construction is waiting for the container below the lounge"
-        );
-        provider.add("message.anvilcraftplasticraft.construction.wait.energy", "Construction is waiting");
-        provider.add("message.anvilcraftplasticraft.construction.wait.demolition", "Construction is waiting for a demolition allay");
-        provider.add("message.anvilcraftplasticraft.construction.wait.permission", "Construction is waiting for world permission");
-        provider.add(
-            "message.anvilcraftplasticraft.construction.wait.unreachable",
-            "Allays cannot reach a construction position and will retry later"
-        );
-        provider.add(
-            "message.anvilcraftplasticraft.construction.wait.observer",
-            "Construction is waiting for a spyglass allay to keep the work area ticking"
-        );
-        provider.add("message.anvilcraftplasticraft.blueprint.not_structure_disk", "Hold a structure disk to import");
-        provider.add(
-            "message.anvilcraftplasticraft.blueprint.disk_in_molding_use",
-            "This disk stores a molding chamber blueprint"
-        );
-        provider.add("message.anvilcraftplasticraft.blueprint.disk_not_imported", "This disk has no blueprint yet");
-        provider.add("message.anvilcraftplasticraft.blueprint.structure_missing", "Structure data is missing from this world");
-        provider.add("message.anvilcraftplasticraft.blueprint.job_missing", "This deployment no longer exists");
-        provider.add(
-            "message.anvilcraftplasticraft.blueprint.not_owner",
-            "Only the owner or a current teammate can manage this blueprint"
-        );
-        provider.add("message.anvilcraftplasticraft.blueprint.template_missing", "Structure block has no saved template");
-        provider.add("message.anvilcraftplasticraft.blueprint.scanner_data_missing", "This disk has no scanner data");
-        provider.add("message.anvilcraftplasticraft.blueprint.scanner_file_missing", "Scanner structure file is missing");
-        provider.add("message.anvilcraftplasticraft.blueprint.unsafe_filename", "Rejected unsafe file name");
-        provider.add("message.anvilcraftplasticraft.blueprint.unsafe_path", "Rejected unsafe file path");
-        provider.add("message.anvilcraftplasticraft.blueprint.unsafe_symlink", "Rejected symbolic link in structure library");
-        provider.add("message.anvilcraftplasticraft.blueprint.library_directory_failed", "Cannot prepare structure library");
-        provider.add("message.anvilcraftplasticraft.blueprint.structure_write_failed", "Failed to write structure file");
-        provider.add("message.anvilcraftplasticraft.blueprint.structure_read_failed", "Failed to read structure file");
-        provider.add(
-            "message.anvilcraftplasticraft.blueprint.atomic_write_unsupported",
-            "Filesystem does not support atomic writes"
-        );
-        provider.add("message.anvilcraftplasticraft.blueprint.corrupt_size", "Corrupted structure size");
-        provider.add("message.anvilcraftplasticraft.blueprint.corrupt_palette", "Corrupted structure palette");
-        provider.add("message.anvilcraftplasticraft.blueprint.corrupt_blocks", "Corrupted structure blocks");
-        provider.add("message.anvilcraftplasticraft.blueprint.corrupt_entities", "Corrupted structure entities");
-        provider.add("message.anvilcraftplasticraft.blueprint.position_out_of_bounds", "Block position outside declared size");
-        provider.add("message.anvilcraftplasticraft.blueprint.oversized", "Structure exceeds size limits");
-        provider.add("message.anvilcraftplasticraft.blueprint.unknown_block", "Unknown blocks, likely missing mods");
-        provider.add("message.anvilcraftplasticraft.blueprint.unknown_entity", "Unknown entities, likely missing mods");
-        provider.add("message.anvilcraftplasticraft.blueprint.unsupported_format", "Unsupported file format");
-        provider.add("message.anvilcraftplasticraft.blueprint.corrupt_file", "File is not readable compressed NBT");
-        provider.add("message.anvilcraftplasticraft.blueprint.corrupt_litematic", "Corrupted Litematica file");
-        provider.add("message.anvilcraftplasticraft.blueprint.upload_rejected", "Upload rejected");
-        provider.add("message.anvilcraftplasticraft.blueprint.warning.multiple_palettes", "File has multiple palettes, used the first");
-        provider.add("message.anvilcraftplasticraft.blueprint.warning.duplicate_block_position", "Duplicate block positions, kept the last");
-        provider.add("message.anvilcraftplasticraft.blueprint.warning.entity_missing_id", "Entities without id kept as data only");
-        provider.add("message.anvilcraftplasticraft.blueprint.warning.overlapping_regions", "Overlapping regions, later regions override earlier ones");
-        provider.add("message.anvilcraftplasticraft.blueprint.warning.unmapped_fields", "Ignored unmapped extra fields");
+    private static void advancement(RegistrumLangProvider provider, String id, String title, String description) {
+        String prefix = "advancements.anvilcraftplasticraft." + id;
+        provider.add(prefix + ".title", title);
+        provider.add(prefix + ".description", description);
     }
 }

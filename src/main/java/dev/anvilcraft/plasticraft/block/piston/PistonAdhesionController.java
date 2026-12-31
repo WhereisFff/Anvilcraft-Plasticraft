@@ -6,15 +6,15 @@ import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.piston.PistonMovingBlockEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
-import javax.annotation.Nullable;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,7 +50,7 @@ public final class PistonAdhesionController {
         }
 
         // 客户端在原版活塞事件前已经收到服务端迁移后的区块和实体附件。
-        if (level.isClientSide) return;
+        if (level.isClientSide()) return;
 
         BondedFallingBlocks.moveAll(level, positions, movementDirection);
         AABB searchBounds = structureBounds(positions).inflate(ENTITY_SEARCH_MARGIN);
@@ -66,6 +66,23 @@ public final class PistonAdhesionController {
             entity.setData(PlasticraftAttachments.ENTITY_ADHESION, adhesion.moved(movement.direction()));
             index.byEntity.put(entity.getUUID(), movement);
         }
+    }
+
+    /** 附件先于方块写入时，按本刻的源位置区分外观完全相同的相邻方块。 */
+    public static void recordAdhesionMove(Level level, List<BlockPos> sources, Direction direction) {
+        MovementIndex index = MOVEMENTS.computeIfAbsent(level, ignored -> new MovementIndex());
+        if (index.shiftTick != level.getGameTime()) {
+            index.shiftTick = level.getGameTime();
+            index.shifted.clear();
+        }
+        for (BlockPos pos : sources) {
+            index.shifted.put(pos.immutable(), direction);
+        }
+    }
+
+    static boolean hasShiftedAdhesion(Level level, BlockPos source, Direction direction) {
+        MovementIndex index = MOVEMENTS.get(level);
+        return index != null && index.shiftTick == level.getGameTime() && index.shifted.get(source) == direction;
     }
 
     public static boolean isMovingPosition(Level level, BlockPos pos) {
@@ -141,7 +158,7 @@ public final class PistonAdhesionController {
     private static @Nullable PistonMovement findMovement(
         Level level,
         BlockPos supportPos,
-        ResourceLocation supportBlockId
+        Identifier supportBlockId
     ) {
         PistonMovement atDestination = movementFromPiston(level, supportPos, supportBlockId);
         if (atDestination != null) return atDestination;
@@ -156,7 +173,7 @@ public final class PistonAdhesionController {
     private static @Nullable PistonMovement movementFromPiston(
         Level level,
         BlockPos destination,
-        ResourceLocation supportBlockId
+        Identifier supportBlockId
     ) {
         if (!level.hasChunkAt(destination)) return null;
         BlockEntity blockEntity = level.getBlockEntity(destination);
@@ -177,7 +194,7 @@ public final class PistonAdhesionController {
     private static @Nullable Vec3 movingOffset(
         Level level,
         PistonMovement movement,
-        ResourceLocation supportBlockId,
+        Identifier supportBlockId,
         float partialTick,
         boolean advanceToNextTick
     ) {
@@ -208,7 +225,7 @@ public final class PistonAdhesionController {
 
     private static boolean isCompletedSupport(Level level, PistonMovement movement, EntityAdhesion adhesion) {
         if (!level.hasChunkAt(movement.destination())) return false;
-        ResourceLocation blockId = BuiltInRegistries.BLOCK.getKey(
+        Identifier blockId = BuiltInRegistries.BLOCK.getKey(
             level.getBlockState(movement.destination()).getBlock()
         );
         return adhesion.supportBlockId().equals(blockId)
@@ -249,6 +266,8 @@ public final class PistonAdhesionController {
     private static final class MovementIndex {
         private final Map<UUID, PistonMovement> byEntity = new HashMap<>();
         private final Map<BlockPos, Long> movingBlocks = new HashMap<>();
+        private final Map<BlockPos, Direction> shifted = new HashMap<>();
+        private long shiftTick = Long.MIN_VALUE;
 
         private void cleanup(long gameTime) {
             this.byEntity.values().removeIf(movement -> movement.expiresAt() < gameTime);

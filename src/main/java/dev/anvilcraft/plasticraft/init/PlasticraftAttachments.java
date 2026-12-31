@@ -2,14 +2,16 @@ package dev.anvilcraft.plasticraft.init;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.BondedFallingChunkData;
+import dev.anvilcraft.plasticraft.entity.CauldronCover;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveElasticMotion;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveTransit;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityAdhesion;
 import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondState;
 import dev.anvilcraft.plasticraft.entity.adhesive.SlidingAdhesionData;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.attachment.AttachmentType;
@@ -24,8 +26,13 @@ import java.util.function.Supplier;
 /** Plasticraft 的 NeoForge 数据附件注册入口。 */
 public final class PlasticraftAttachments {
     private static final DeferredRegister<AttachmentType<?>> ATTACHMENTS = DeferredRegister.create(
-        NeoForgeRegistries.ATTACHMENT_TYPES,
+        NeoForgeRegistries.Keys.ATTACHMENT_TYPES,
         AnvilcraftPlasticraft.MOD_ID
+    );
+
+    public static final Supplier<AttachmentType<CauldronCover>> CAULDRON_COVER = ATTACHMENTS.register(
+        "cauldron_cover",
+        () -> AttachmentType.builder(() -> new CauldronCover(0, false)).sync(CauldronCover.STREAM_CODEC).build()
     );
 
     public static final Supplier<AttachmentType<EntityAdhesion>> ENTITY_ADHESION = ATTACHMENTS.register(
@@ -33,12 +40,12 @@ public final class PlasticraftAttachments {
         () -> AttachmentType.builder(() -> new EntityAdhesion(
                 BlockPos.ZERO,
                 Direction.UP,
-                ResourceLocation.fromNamespaceAndPath("minecraft", "air"),
+                Identifier.fromNamespaceAndPath("minecraft", "air"),
                 Vec3.ZERO,
                 false,
                 false
             ))
-            .serialize(EntityAdhesion.CODEC)
+            .serialize(EntityAdhesion.CODEC.fieldOf("value"))
             .sync(EntityAdhesion.STREAM_CODEC)
             .build()
     );
@@ -48,7 +55,7 @@ public final class PlasticraftAttachments {
         () -> AttachmentType.builder(() -> new AdhesiveTransit(
                 BlockPos.ZERO,
                 Direction.UP,
-                ResourceLocation.fromNamespaceAndPath("minecraft", "air"),
+                Identifier.fromNamespaceAndPath("minecraft", "air"),
                 Direction.DOWN,
                 Optional.empty(),
                 -1,
@@ -61,7 +68,7 @@ public final class PlasticraftAttachments {
                 (byte) 0,
                 (byte) 0
             ))
-            .serialize(AdhesiveTransit.CODEC)
+            .serialize(AdhesiveTransit.CODEC.fieldOf("value"))
             .sync(AdhesiveTransit.STREAM_CODEC)
             .build()
     );
@@ -69,7 +76,7 @@ public final class PlasticraftAttachments {
     public static final Supplier<AttachmentType<AdhesiveElasticMotion>> ADHESIVE_ELASTIC_MOTION = ATTACHMENTS.register(
         "adhesive_elastic_motion",
         () -> AttachmentType.builder(() -> new AdhesiveElasticMotion(Vec3.ZERO, 0L, 10, false))
-            .serialize(AdhesiveElasticMotion.CODEC)
+            .serialize(AdhesiveElasticMotion.CODEC.fieldOf("value"))
             .sync(AdhesiveElasticMotion.STREAM_CODEC)
             .build()
     );
@@ -83,7 +90,7 @@ public final class PlasticraftAttachments {
                 false,
                 List.of()
             ))
-            .serialize(EntityBondState.CODEC)
+            .serialize(EntityBondState.CODEC.fieldOf("value"))
             .sync(EntityBondState.STREAM_CODEC)
             .build()
     );
@@ -100,6 +107,17 @@ public final class PlasticraftAttachments {
         "sliding_block_adhesion",
         () -> AttachmentType.builder(SlidingAdhesionData::empty)
             .sync(SlidingAdhesionData.STREAM_CODEC)
+            .build()
+    );
+
+    public static final Supplier<AttachmentType<Integer>> IMPRINT_ROTATION = ATTACHMENTS.register(
+        "imprint_rotation", () -> AttachmentType.builder(() -> 0).build()
+    );
+
+    public static final Supplier<AttachmentType<ImprintedSurfaces>> IMPRINTED_SURFACES = ATTACHMENTS.register(
+        "imprinted_surfaces", () -> AttachmentType.builder(() -> ImprintedSurfaces.EMPTY)
+            .serialize(ImprintedSurfaces.CODEC.fieldOf("tiles"))
+            .sync(ImprintedSurfaces.SYNC)
             .build()
     );
 

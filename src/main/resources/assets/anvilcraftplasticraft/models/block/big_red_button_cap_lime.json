@@ -1,0 +1,6 @@
+{
+  "parent": "anvilcraftplasticraft:block/big_red_button_cap",
+  "textures": {
+    "0": "anvilcraftplasticraft:block/big_red_button_lime"
+  }
+}

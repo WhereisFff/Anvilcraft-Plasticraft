@@ -1,20 +1,21 @@
 package dev.anvilcraft.plasticraft.client.renderer.entity;
 
+import com.google.common.collect.MapMaker;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.client.renderer.ClearPlasticRenderTypes;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
-import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
-import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexHull;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.util.FastColor;
+import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -24,7 +25,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.WeakHashMap;
 
 /** 将相同颜色透明塑料的真实接触区域从表面网格中裁掉，避免保留内部重叠面。 */
 public final class TransparentPlasticFaceCullingVertexConsumer implements VertexConsumer {
@@ -39,7 +39,7 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
      * <p>表面变换与矩形化只依赖插值后的位置、朝向和显示状态，静止实体因此在整段静止期间
      * 复用同一套遮挡面。仅在渲染线程的延迟透明阶段访问，不需要额外同步。</p>
      */
-    private static final Map<UniversalPlasticEntity, CachedOccluders> OCCLUDER_CACHE = new WeakHashMap<>();
+    private static final Map<UniversalPlasticEntity, CachedOccluders> OCCLUDER_CACHE = new MapMaker().weakKeys().makeMap();
 
     private final UniversalPlasticEntity entity;
     private final VertexConsumer delegate;
@@ -90,6 +90,12 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
         if (!ClearPlasticRenderTypes.isDeferredPassActive() || !isTransparent(entity)) return delegate;
         Vec3 camera = ClearPlasticRenderTypes.deferredCamera();
         float partialTick = ClearPlasticRenderTypes.deferredPartialTick();
+        // 受击旋转只改变渲染姿态，静态遮挡面会裁掉已经露出的表面。
+        if (isWobbling(entity, partialTick)) {
+            return shadeBlockFaces
+                ? new TransparentPlasticFaceCullingVertexConsumer(entity, delegate, OccluderBuckets.EMPTY, List.of(), camera, true)
+                : delegate;
+        }
         // 成型网格按源 Cube 保留表面，自身内部相接的实体面同样参与遮挡。
         CachedOccluders self = cached(entity, partialTick);
         List<PlanarOccluder> neighbours = new ArrayList<>();
@@ -99,7 +105,9 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
             UniversalPlasticEntity.class,
             entity.getBoundingBox().inflate(CONTACT_EPSILON)
         )) {
-            if (other == entity || !other.isAlive() || !matches(entity, other)) continue;
+            if (other == entity || !other.isAlive() || !matches(entity, other) || isWobbling(other, partialTick)) {
+                continue;
+            }
             CachedOccluders neighbour = cached(other, partialTick);
             neighbours.addAll(neighbour.shared());
             if (!neighbour.volumes().isEmpty()) {
@@ -138,16 +146,18 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
     }
 
     private static boolean matches(UniversalPlasticEntity source, UniversalPlasticEntity other) {
-        return isTransparent(other) && source.getDisplayTint() == other.getDisplayTint();
+        return isTransparent(other)
+            && source.getDisplayState().getBlock() == other.getDisplayState().getBlock()
+            && source.getDisplayTint() == other.getDisplayTint();
     }
 
-    private static boolean isLiveWorldEntity(UniversalPlasticEntity entity) {
-        return entity.level().getEntity(entity.getId()) == entity;
+    private static boolean isWobbling(UniversalPlasticEntity entity, float partialTick) {
+        return entity.isAddedToLevel() && PlasticEntityRenderer.hitWobbleAngle(entity, partialTick) != 0;
     }
 
     /** 方块渲染代理没有上一刻位置作为插值基准，必须直接取目标位置。 */
     private static float sourcePartialTick(UniversalPlasticEntity entity, float partialTick) {
-        return isLiveWorldEntity(entity) ? partialTick : 1.0F;
+        return entity.isAddedToLevel() ? partialTick : 1f;
     }
 
     /**
@@ -226,7 +236,7 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
                     cursor.set(x, y, z);
                     BlockState state = entity.level().getBlockState(cursor);
                     if (!matches(entity, state)) continue;
-                    if (!isLiveWorldEntity(entity)
+                    if (!entity.isAddedToLevel()
                         && !state.getValue(AbstractPlasticEntityBlock.BONDED)
                         && cursor.equals(entity.blockPosition())) {
                         continue;
@@ -247,7 +257,8 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
     }
 
     private static boolean matches(UniversalPlasticEntity entity, BlockState state) {
-        return state.is(PlasticraftBlocks.CLEAR_PLASTIC.get())
+        return PlasticEntityRenderHelper.isTransparent(state)
+            && entity.getDisplayState().getBlock() == state.getBlock()
             && entity.getDisplayTint() == DyeableMaterial.tint(state);
     }
 
@@ -420,11 +431,28 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
     }
 
     @Override
+    public VertexConsumer setUv3(float u, float v) {
+        // 透明塑料的方块和实体材质不读取附魔纹理坐标。
+        return this;
+    }
+
+    @Override
     public VertexConsumer setNormal(float x, float y, float z) {
         Vertex vertex = this.requireCurrent();
         vertex.normalX = x;
         vertex.normalY = y;
         vertex.normalZ = z;
+        return this;
+    }
+
+    @Override
+    public VertexConsumer setColor(int color) {
+        return setColor(color >> 16 & 255, color >> 8 & 255, color & 255, color >>> 24);
+    }
+
+    @Override
+    public VertexConsumer setLineWidth(float width) {
+        // 此顶点流只接收四边形，线宽不属于其顶点格式。
         return this;
     }
 
@@ -528,7 +556,13 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
         int green = vertex.green;
         int blue = vertex.blue;
         if (this.shadeBlockFaces && (vertex.normalX != 0.0F || vertex.normalY != 0.0F || vertex.normalZ != 0.0F)) {
-            float shade = this.entity.level().getShade(vertex.normalX, vertex.normalY, vertex.normalZ, true);
+            var lighting = ((ClientLevel) this.entity.level()).cardinalLighting();
+            float x = vertex.normalX;
+            float y = vertex.normalY;
+            float z = vertex.normalZ;
+            float vertical = lighting.down() + (lighting.up() - lighting.down()) * (y + 1) * 0.5f;
+            float shade = Math.min(1, x * x * (x < 0 ? lighting.west() : lighting.east())
+                + y * y * vertical + z * z * (z < 0 ? lighting.north() : lighting.south()));
             red = shade(red, shade);
             green = shade(green, shade);
             blue = shade(blue, shade);
@@ -537,7 +571,7 @@ public final class TransparentPlasticFaceCullingVertexConsumer implements Vertex
             (float) vertex.x,
             (float) vertex.y,
             (float) vertex.z,
-            FastColor.ARGB32.color(
+            ARGB.color(
                 Math.clamp(vertex.alpha, 0, 255),
                 Math.clamp(red, 0, 255),
                 Math.clamp(green, 0, 255),

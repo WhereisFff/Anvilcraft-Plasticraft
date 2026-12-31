@@ -1,0 +1,7 @@
+{
+  "type": "anvilcraftplasticraft:condenser",
+  "consume": 1,
+  "fluid": "anvilcraftplasticraft:high_heat_fuel",
+  "gas": "anvilcraftplasticraft:gaseous_high_heat_fuel",
+  "produce": 1
+}

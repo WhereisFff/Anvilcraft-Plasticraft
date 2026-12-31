@@ -24,6 +24,11 @@ repositories {
         }
     }
     maven {
+        name = 'CaffeineMC'
+        url = 'https://maven.caffeinemc.net/releases'
+        content { includeGroup 'net.caffeinemc' }
+    }
+    maven {
         name = 'Modrinth Maven'
         url = 'https://api.modrinth.com/maven'
         content { includeGroup 'maven.modrinth' }
@@ -31,12 +36,9 @@ repositories {
     maven {
         name = "Jared's Maven"
         url = 'https://maven.blamejared.com/'
-        content { includeGroup 'mezz.jei' }
+        content {
+            includeGroup 'mezz.jei'
+            includeGroup 'net.mezzdev.config'
+        }
     }
-    maven {
-        name = 'FTB Maven'
-        url = 'https://maven.ftb.dev/releases'
-        content { includeGroup 'dev.ftb.mods' }
-    }
-
 }

@@ -9,6 +9,7 @@ import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.CommonColors;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.LevelReader;
@@ -34,7 +35,7 @@ public final class ClearPlasticBlock extends UniversalPlasticBlock {
 
     @Override
     public Integer getBeaconColorMultiplier(BlockState state, LevelReader level, BlockPos pos, BlockPos beaconPos) {
-        return state.getValue(DyeableMaterial.COLOR).getTextureDiffuseColor();
+        return CommonColors.TEXTURE_TINT_COLORS.pick(state.getValue(DyeableMaterial.COLOR));
     }
 
     @Override

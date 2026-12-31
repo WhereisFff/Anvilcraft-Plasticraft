@@ -2,25 +2,27 @@ package dev.anvilcraft.plasticraft.molding.type;
 
 import dev.anvilcraft.plasticraft.molding.bake.BakedMoldingModel;
 import dev.anvilcraft.plasticraft.molding.bake.ManufacturedMoldingGeometry;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingAnvilShapeAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingBarrierFace;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingCauldronShapeAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingFunctionalAnalysis;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingNegativeCavityAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingShellAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingTrayShapeAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingVolumeMask;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 import java.util.List;
 import java.util.Set;
 
 /** 以指定熔体数量预演实际制品类型，制造、GUI 和状态提示共用此结果。 */
 public record MoldingProductPreview(
-    ResourceLocation requestedType,
-    ResourceLocation finalType,
+    Identifier requestedType,
+    Identifier finalType,
     int capacity,
     MoldingVolumeMask formedVolume,
     MoldingFunctionalAnalysis analysis
@@ -76,37 +78,48 @@ public record MoldingProductPreview(
             bakedVolume.cellCount(),
             Math.max(0L, (long) meltMillibuckets * 4L)
         );
-        MoldingVolumeMask formedVolume = creativeOverride
-            ? bakedVolume
-            : MoldingModelBaker.createPaidVolumeMask(bakedVolume, baked.fillOrder(), maximumCells);
         int requiredCells = baked.analysis().volume();
-        double formedProportion = requiredCells == 0
-            ? 1.0D
-            : Math.min(1.0D, formedVolume.volume() / (double) requiredCells);
-        ManufacturedMoldingGeometry geometry = MoldingModelBaker.createManufacturedGeometry(
-            model,
-            formedProportion
-        );
-        Set<MoldingBarrierFace> barriers =
-            MoldingModelBaker.barrierFacesFromZeroThickness(
-                geometry.surfaceMesh().stream().filter(MoldingQuad::doubleSided).toList()
-        );
-        MoldingFunctionalAnalysis analysis = typeOverride || creativeOverride
-            ? maximumCaseAnalysis(baked, bakedVolume, geometry)
-            : MoldingShellAnalyzer.analyze(formedVolume, barriers).withTrayShape(
-                MoldingTrayShapeAnalyzer.analyze(formedVolume, geometry.surfaceMesh())
-            );
-        boolean fullyFormed = formedProportion >= 1.0D - 1.0E-7D;
-        if (fullyFormed && !typeOverride && !creativeOverride) {
+        boolean fullyFormed = creativeOverride || maximumCells >= requiredCells;
+        MoldingVolumeMask formedVolume = fullyFormed
+            ? bakedVolume
+            : MoldingModelBaker.createPaidVolumeMask(baked, maximumCells);
+        boolean forced = typeOverride || creativeOverride;
+        MoldingFunctionalAnalysis analysis;
+        if (forced) {
+            analysis = maximumCaseAnalysis(baked, bakedVolume, MoldingModelBaker.createManufacturedGeometry(model, 1d));
+        } else if (fullyFormed) {
             analysis = MoldingProductTypes.functionalAnalysis(model.requestedType(), model, baked);
+        } else {
+            double proportion = maximumCells / (double) requiredCells;
+            ManufacturedMoldingGeometry geometry = MoldingModelBaker.createManufacturedGeometry(model, proportion);
+            double cutY = geometry.collisionHulls().stream()
+                .mapToDouble(hull -> hull.bounds().maximum().y())
+                .max()
+                .orElse(0);
+            MoldingVolumeMask clipped = bakedVolume.below(cutY);
+            Set<MoldingBarrierFace> barriers = MoldingModelBaker.barrierFacesFromZeroThickness(
+                geometry.surfaceMesh().stream().filter(MoldingQuad::doubleSided).toList(), clipped
+            );
+            analysis = MoldingProductTypes.usesNegativeCavitySemantics(model.requestedType())
+                ? MoldingNegativeCavityAnalyzer.analyzeClipped(
+                    model, clipped, barriers, MoldingProductTypes.isCauldron(model.requestedType())
+                )
+                : MoldingShellAnalyzer.analyze(clipped, barriers);
+            analysis = analysis.withSurfaceShapes(
+                MoldingTrayShapeAnalyzer.analyze(clipped, geometry.surfaceMesh()),
+                !geometry.surfaceMesh().isEmpty() && baked.functionalAnalysis().bottleCapFits()
+            );
+            if (MoldingProductTypes.isAnvil(model.requestedType())) {
+                analysis = analysis.withAnvilShape(MoldingAnvilShapeAnalyzer.analyze(model, clipped));
+            }
         }
-        MoldingTypeValidation validation = fullyFormed
+        MoldingTypeValidation validation = !forced && fullyFormed
+            && !MoldingProductTypes.usesNegativeCavitySemantics(model.requestedType())
             ? MoldingProductTypes.validate(model.requestedType(), model, baked)
             : MoldingProductTypes.validate(model.requestedType(), analysis);
-        boolean forced = typeOverride || creativeOverride;
         boolean retainsFunction = validation.valid()
             && (fullyFormed || !MoldingProductTypes.isTray(model.requestedType()));
-        ResourceLocation resolvedType = forced || retainsFunction
+        Identifier resolvedType = forced || retainsFunction
             ? upgradedType(model.requestedType(), analysis)
             : EditableMoldingModel.NORMAL_TYPE;
         int capacity = forced
@@ -126,7 +139,7 @@ public record MoldingProductPreview(
      * 其余类型沿用类型校验返回的容量。
      */
     private static int capacityFor(
-        ResourceLocation resolvedType,
+        Identifier resolvedType,
         MoldingFunctionalAnalysis analysis,
         MoldingTypeValidation validation
     ) {
@@ -136,8 +149,8 @@ public record MoldingProductPreview(
     }
 
     /** 请求炼药锅且开口超过阈值时升级为大型塑料炼药锅，其余类型原样返回。 */
-    private static ResourceLocation upgradedType(
-        ResourceLocation requestedType,
+    private static Identifier upgradedType(
+        Identifier requestedType,
         MoldingFunctionalAnalysis analysis
     ) {
         return MoldingProductTypes.CAULDRON_ID.equals(requestedType) && analysis.cauldronShape().large()
@@ -172,9 +185,18 @@ public record MoldingProductPreview(
         maxX = Math.clamp(maxX, minX, dimensions.sizeX());
         maxY = Math.clamp(maxY, minY, dimensions.sizeY());
         maxZ = Math.clamp(maxZ, minZ, dimensions.sizeZ());
-        if (maxX == minX) maxX = Math.min(dimensions.sizeX(), minX + 1);
-        if (maxY == minY) maxY = Math.min(dimensions.sizeY(), minY + 1);
-        if (maxZ == minZ) maxZ = Math.min(dimensions.sizeZ(), minZ + 1);
+        if (maxX == minX) {
+            minX = Math.min(minX, dimensions.sizeX() - 1);
+            maxX = minX + 1;
+        }
+        if (maxY == minY) {
+            minY = Math.min(minY, dimensions.sizeY() - 1);
+            maxY = minY + 1;
+        }
+        if (maxZ == minZ) {
+            minZ = Math.min(minZ, dimensions.sizeZ() - 1);
+            maxZ = minZ + 1;
+        }
         MoldingVolumeMask maximumCavity = MoldingVolumeMask.filledBox(
             dimensions.sizeX(),
             dimensions.sizeY(),
@@ -194,7 +216,8 @@ public record MoldingProductPreview(
             false,
             baked.functionalAnalysis().anvilShape(),
             MoldingTrayShapeAnalyzer.analyze(dimensions, geometry.surfaceMesh()),
-            MoldingCauldronShapeAnalyzer.maximumCase(maximumCavity)
+            MoldingCauldronShapeAnalyzer.maximumCase(maximumCavity),
+            baked.functionalAnalysis().bottleCapFits()
         );
     }
 }

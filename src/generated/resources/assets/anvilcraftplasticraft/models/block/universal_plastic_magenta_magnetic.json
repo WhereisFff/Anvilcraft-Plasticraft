@@ -1,0 +1,7 @@
+{
+  "parent": "anvilcraftplasticraft:block/universal_plastic_magenta",
+  "textures": {
+    "particle": "anvilcraftplasticraft:block/universal_plastic/magenta_magnetic",
+    "plastic": "anvilcraftplasticraft:block/universal_plastic/magenta_magnetic"
+  }
+}

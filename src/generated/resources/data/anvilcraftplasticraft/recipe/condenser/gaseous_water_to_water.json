@@ -1,7 +1,7 @@
 {
   "type": "anvilcraftplasticraft:condenser",
-  "consume": 50,
+  "consume": 1,
   "fluid": "minecraft:water",
   "gas": "yukkuri:gaseous_water",
-  "produce": 50
+  "produce": 1
 }

@@ -23,7 +23,7 @@
     },
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:resin_anvil"
+        "recipes": "anvilcraftplasticraft:resin_anvil"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

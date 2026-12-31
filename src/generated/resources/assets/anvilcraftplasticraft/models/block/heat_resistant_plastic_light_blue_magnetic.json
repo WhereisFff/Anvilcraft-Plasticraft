@@ -1,0 +1,7 @@
+{
+  "parent": "anvilcraftplasticraft:block/heat_resistant_plastic_light_blue",
+  "textures": {
+    "particle": "anvilcraftplasticraft:block/heat_resistant_plastic/light_blue_magnetic",
+    "plastic": "anvilcraftplasticraft:block/heat_resistant_plastic/light_blue_magnetic"
+  }
+}

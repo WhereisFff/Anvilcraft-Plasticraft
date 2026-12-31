@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": {
+      "force_translucent": true,
+      "sprite": "anvilcraftplasticraft:item/elastic_plastic_granule"
+    }
+  }
+}

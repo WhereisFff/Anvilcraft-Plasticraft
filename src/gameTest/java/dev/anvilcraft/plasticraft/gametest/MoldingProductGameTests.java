@@ -1,18 +1,28 @@
 package dev.anvilcraft.plasticraft.gametest;
 
+import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
+import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
+import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
+import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
-import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
+import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveBondingService;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
+import dev.anvilcraft.plasticraft.inventory.InventoryWindowSession;
+import dev.anvilcraft.plasticraft.item.AbstractPlasticEntityItem;
+import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
-import dev.anvilcraft.plasticraft.molding.bake.MoldingBarrierFace;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingAnvilShapeAnalysis;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingAnvilShapeAnalyzer;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingBarrierFace;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingCauldronShapeAnalysis;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingCauldronShapeAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingFaceDirection;
@@ -21,9 +31,15 @@ import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingShellAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingVolumeMask;
+import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
+import dev.anvilcraft.plasticraft.molding.imprint.EntityStickerTarget;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
+import dev.anvilcraft.plasticraft.molding.model.MoldingCommand;
 import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
-import dev.anvilcraft.plasticraft.molding.model.MoldingModelBounds;
+import dev.anvilcraft.plasticraft.molding.model.MoldingTransform;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContentSummary;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContents;
@@ -32,48 +48,93 @@ import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticFluidHandler;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticItemHandler;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTankFluidGeometry;
 import dev.anvilcraft.plasticraft.molding.product.PlasticCauldronLayout;
-import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticStorage;
+import dev.anvilcraft.plasticraft.molding.product.storage.CrateTerminals;
+import dev.anvilcraft.plasticraft.molding.product.storage.InventoryCrateAccess;
+import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticCrateAccess;
+import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticCrateStorage;
 import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticStorageHandle;
 import dev.anvilcraft.plasticraft.molding.product.storage.PlasticraftStorages;
-import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
+import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductPreview;
-import dev.anvilcraft.plasticraft.molding.type.MoldingHardHatIconModel;
+import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.molding.type.MoldingTypeValidation;
+import dev.anvilcraft.plasticraft.network.EntityStickerPacket;
+import dev.anvilcraft.plasticraft.network.ImprintRotationPacket;
+import dev.dubhe.anvilcraft.AnvilCraft;
+import dev.dubhe.anvilcraft.api.TerminalSessions;
+import dev.dubhe.anvilcraft.block.entity.storage.CrateBlockEntity;
+import dev.dubhe.anvilcraft.block.logistics.chute.ChuteBlock;
+import dev.dubhe.anvilcraft.block.logistics.chute.SimpleChuteBlock;
+import dev.dubhe.anvilcraft.init.ModAttributes;
+import dev.dubhe.anvilcraft.init.block.ModBlocks;
+import dev.dubhe.anvilcraft.init.block.ModFluids;
+import dev.dubhe.anvilcraft.init.item.ModComponents;
+import dev.dubhe.anvilcraft.init.item.ModItems;
+import dev.dubhe.anvilcraft.inventory.PocketSlot;
+import dev.dubhe.anvilcraft.item.property.component.TerminalBinding;
+import dev.dubhe.anvilcraft.rpc.StorageInput;
+import dev.dubhe.anvilcraft.rpc.StorageServerStub;
+import dev.dubhe.anvilcraft.saved.setting.PlayerSettings;
+import dev.dubhe.anvilcraft.saved.storage.BaseStorage;
+import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
+import dev.dubhe.anvilcraft.saved.storage.ShulkerContainerStorage;
+import dev.dubhe.anvilcraft.saved.storage.Storages;
+import io.netty.buffer.Unpooled;
+import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.level.material.Fluid;
-import net.minecraft.world.level.material.Fluids;
+import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.network.connection.ConnectionType;
+import net.neoforged.neoforge.network.handling.ServerPayloadContext;
+import net.neoforged.neoforge.transfer.ResourceHandlerUtil;
+import net.neoforged.neoforge.transfer.access.ItemAccess;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import net.neoforged.neoforge.transfer.fluid.FluidStacksResourceHandler;
+import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.item.ItemStacksResourceHandler;
+import net.neoforged.neoforge.transfer.item.ItemUtil;
+import net.neoforged.neoforge.transfer.transaction.Transaction;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
+import net.neoforged.testframework.gametest.GameTest;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -83,13 +144,699 @@ public final class MoldingProductGameTests {
     private MoldingProductGameTests() {
     }
 
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "6x5x5", floor = true)
+    @TestHolder(description = "完整墙纸跨过凹面后支撑红石粉，破坏宿主会移除延伸部分")
+    static void wallpaperSupportsDust(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        level.setBlockAndUpdate(pos, Blocks.CAULDRON.defaultBlockState());
+        var wire = Blocks.REDSTONE_WIRE.defaultBlockState();
+        var hit = new BlockHitResult(Vec3.atLowerCornerOf(pos).add(0.95, 1, 0.5), Direction.UP, pos, false);
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        int[] pixels = new int[40 * 16];
+        Arrays.fill(pixels, -1);
+        pixels[8 * 40 + 8] = 0;
+        helper.assertTrue(useSheet(player, hit, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 40, 16, pixels), "带孔墙纸未能铺在锅沿");
+        helper.assertTrue(!wire.canSurvive(level, pos.above()), "有孔的墙纸错误地支撑了红石粉");
+        level.removeBlock(pos, false);
+        level.setBlockAndUpdate(pos, Blocks.CAULDRON.defaultBlockState());
+        pixels[8 * 40 + 8] = -1;
+        ItemStack blueSheet = PlasticraftItems.PLASTIC_WALLPAPER.asStack();
+        PlasticItemData.setMaterial(blueSheet, PlasticMaterial.ENGINEERING.key());
+        PlasticMeltColor.set(blueSheet, DyeColor.BLUE);
+        helper.assertTrue(useSheet(player, hit, blueSheet, 40, 16, pixels), "完整墙纸未能跨格铺在锅沿");
+        var attached = ImprintedSurfaces.get(level, pos);
+        if (attached == null) {
+            throw helper.assertionException("完整墙纸未写入宿主");
+        }
+        var reloaded = ImprintedSurfaces.CODEC.encodeStart(NbtOps.INSTANCE, attached)
+            .flatMap(tag -> ImprintedSurfaces.CODEC.parse(NbtOps.INSTANCE, tag)).getOrThrow();
+        helper.assertTrue(reloaded.tilesAt(pos).stream().anyMatch(tile -> tile.material() == PlasticMaterial.ENGINEERING
+            && tile.color() == DyeColor.BLUE && tile.contains(0.25, 0.25)), "墙纸保存后丢失蓝色工程塑料或亚像素位置");
+        helper.assertTrue(level.getBlockState(pos).is(Blocks.CAULDRON), "墙纸替换了宿主炼药锅");
+        helper.assertTrue(wire.canSurvive(level, pos.above()) && wire.canSurvive(level, pos.east().above()), "跨格墙纸未提供完整上表面");
+        helper.assertTrue(!level.noCollision(new AABB(pos).deflate(0.45, 0, 0.45).move(0, 0.99, 0)), "墙纸未封住锅口的碰撞");
+        var dust = new ItemStack(Items.REDSTONE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, dust);
+        var outerHit = new BlockHitResult(Vec3.atCenterOf(pos.east()).add(0, 0.5, 0), Direction.UP, pos.east(), false);
+        helper.assertTrue(dust.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, outerHit)).consumesAction()
+            && level.getBlockState(pos.east().above()).is(Blocks.REDSTONE_WIRE), "红石粉未放置在墙纸延伸格上方");
+        level.removeBlock(pos, false);
+        helper.assertTrue(level.isEmptyBlock(pos.east().above()), "拆除锚点后延伸格上的红石粉仍留在空中");
+        helper.assertTrue(!useSheet(player, hit, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 1, 1, new int[]{-1}),
+            "已经拆除的锚点仍允许墙纸悬空放置");
+        level.setBlockAndUpdate(pos, Blocks.OAK_FENCE.defaultBlockState());
+        level.setBlockAndUpdate(pos.east(), Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(pos.above(), Blocks.CHEST.defaultBlockState());
+        Vec3 chestCenter = Vec3.atLowerCornerOf(pos.above()).add(0.5, 0.7, 0.5);
+        var chestSide = level.clip(new ClipContext(chestCenter.add(1, 0, 0), chestCenter,
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        int[] square = new int[16 * 16];
+        Arrays.fill(square, -1);
+        helper.assertTrue(chestSide.getBlockPos().equals(pos.above()) && chestSide.getDirection() == Direction.EAST
+            && !useSheet(player, chestSide, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 16, 16, square),
+            "竖直墙纸穿过了从下方斜邻格伸出的栅栏连接臂");
+        level.removeBlock(pos.east(), false);
+        helper.assertTrue(useSheet(player, chestSide, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 16, 16, square),
+            "移除横向连接臂后不相交的栅栏柱仍阻挡墙纸");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "6x5x5", floor = true)
+    @TestHolder(description = "贴纸沿溜槽可见的同高面裁切，墙纸在空间足够时保留准星居中的完整图案")
+    static void stickerFollowsCollisionPlane(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(pos.east(), Blocks.OAK_SLAB.defaultBlockState());
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        int[] pixels = new int[32 * 16];
+        Arrays.fill(pixels, -1);
+        var hit = new BlockHitResult(Vec3.atLowerCornerOf(pos).add(0.95, 1, 0.5), Direction.UP, pos, false);
+        helper.assertTrue(useSheet(player, hit, PlasticraftItems.PLASTIC_STICKER.asStack(), 32, 16, pixels), "贴纸未能跳过凹面");
+        level.setBlockAndUpdate(pos.east(), Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
+        var raised = new BlockHitResult(Vec3.atCenterOf(pos.east()).add(0, 0.5, 0), Direction.UP, pos.east(), false);
+        helper.assertTrue(useSheet(player, raised, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "凹面上方留下了悬空的贴纸");
+        level.setBlockAndUpdate(pos, Blocks.OAK_SLAB.defaultBlockState());
+        var lower = new BlockHitResult(Vec3.atLowerCornerOf(pos).add(0.95, 0.5, 0.5), Direction.UP, pos, false);
+        ItemStack blocked = PlasticraftItems.PLASTIC_WALLPAPER.asStack();
+        helper.assertTrue(!useSheet(player, lower, blocked, 32, 16, pixels) && blocked.getCount() == 1, "实体障碍未阻止整张墙纸或物品被提前消耗");
+        level.setBlockAndUpdate(pos.above(), Blocks.STONE.defaultBlockState());
+        helper.assertTrue(useSheet(player, lower, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "上方方块遮挡了半砖间隙中的贴面");
+        level.setBlockAndUpdate(pos, Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
+        level.setBlockAndUpdate(pos, Blocks.OAK_SLAB.defaultBlockState());
+        helper.assertTrue(useSheet(player, lower, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "宿主变形后仍保留旧贴面");
+        BlockPos chute = helper.absolutePos(new BlockPos(2, 3, 3));
+        level.setBlockAndUpdate(chute, ModBlocks.CHUTE.getDefaultState());
+        Vec3 center = Vec3.atCenterOf(chute).add(1d / 32, 0, 1d / 32);
+        var underside = level.clip(new ClipContext(center.add(0, -1, 0), center.add(0, 0.4, 0),
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        helper.assertTrue(underside.getBlockPos().equals(chute) && underside.getDirection() == Direction.DOWN, "下方视线未命中溜槽底面");
+        int[] sheet = new int[16 * 16];
+        Arrays.fill(sheet, -1);
+        helper.assertTrue(useSheet(player, underside, PlasticraftItems.PLASTIC_STICKER.asStack(), 16, 16, sheet), "整格贴纸未附着到溜槽底面");
+        helper.assertTrue(useSheet(player, underside, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}),
+            "新贴纸无法覆盖溜槽底面的旧贴纸");
+        Vec3 sideCenter = Vec3.atCenterOf(chute).add(0, 0.036, 0.027);
+        var side = level.clip(new ClipContext(sideCenter.add(1, 0, 0), sideCenter,
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        helper.assertTrue(side.getBlockPos().equals(chute) && side.getDirection() == Direction.EAST
+            && useSheet(player, side, PlasticraftItems.PLASTIC_STICKER.asStack(), 16, 16, sheet), "溜槽上沿挡住了下部侧面的整张贴纸");
+        var installed = ImprintedSurfaces.get(level, chute);
+        helper.assertTrue(installed != null && installed.tilesAt(chute).stream().filter(tile -> tile.face() == Direction.EAST)
+            .anyMatch(tile -> tile.contains(8, 8) && !tile.contains(8, 3) && !tile.contains(1, 8)), "贴纸跨过了溜槽下部侧面的凸缘或凹陷");
+        level.removeBlock(chute, false);
+        level.setBlockAndUpdate(chute, ModBlocks.CHUTE.getDefaultState());
+        helper.assertTrue(useSheet(player, underside, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 16, 16, sheet), "普通溜槽下方的整格墙纸未能铺开");
+
+        BlockPos torch = helper.absolutePos(new BlockPos(1, 3, 1));
+        level.setBlockAndUpdate(torch.below(), Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(torch, Blocks.TORCH.defaultBlockState());
+        Vec3 torchCenter = Vec3.atCenterOf(torch).add(0, -0.18, 0);
+        var flameSide = level.clip(new ClipContext(torchCenter.add(0.7, 0, 0), torchCenter,
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        helper.assertTrue(level.getBlockState(torch).getCollisionShape(level, torch).isEmpty() && flameSide.getBlockPos().equals(torch)
+            && useSheet(player, flameSide, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}),
+            "可点选但没有实体碰撞的火把侧面无法粘贴");
+
+        BlockPos tube = helper.absolutePos(new BlockPos(4, 3, 3));
+        level.setBlockAndUpdate(tube.south(), ModBlocks.CHUTE.getDefaultState().setValue(ChuteBlock.FACING, Direction.NORTH));
+        level.setBlockAndUpdate(tube, ModBlocks.SIMPLE_CHUTE.getDefaultState().setValue(SimpleChuteBlock.FACING, Direction.NORTH));
+        Vec3 crosshair = Vec3.atLowerCornerOf(tube).add(0.5613, 3.975 / 16, 0.5719);
+        var tubeHit = new BlockHitResult(crosshair, Direction.DOWN, tube, false);
+        int[] corners = new int[16 * 16];
+        corners[0] = -1;
+        corners[15 * 16 + 15] = -1;
+        helper.assertTrue(useSheet(player, tubeHit, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 16, 16, corners),
+            "横向简易溜槽下方有空间，中心透明的墙纸仍无法放置");
+        helper.assertTrue(level.getBlockState(tube).is(ModBlocks.SIMPLE_CHUTE.get()), "邻居更新后测试用横向简易溜槽失去送料连接");
+        Vec3 firstEdge = crosshair.add(-0.5, 0, 0.5);
+        Vec3 on = firstEdge.add(0.002, 0, -0.002);
+        Vec3 off = firstEdge.add(-0.002, 0, -0.002);
+        helper.assertTrue(ImprintedSurfaces.hitWallpaper(level, new BlockHitResult(on, Direction.DOWN, BlockPos.containing(on), false))
+            && !ImprintedSurfaces.hitWallpaper(level, new BlockHitResult(off, Direction.DOWN, BlockPos.containing(off), false)),
+            "墙纸边缘未准确跟随亚像素准星中心或越过了跨格裁切边界");
+        level.removeBlock(tube, false);
+        var horizontal = ModBlocks.SIMPLE_CHUTE.getDefaultState().setValue(SimpleChuteBlock.FACING, Direction.NORTH);
+        level.setBlockAndUpdate(tube, horizontal);
+        Vec3 pipeCenter = Vec3.atLowerCornerOf(tube).add(0.5, 0.46, 0.29);
+        var pipeSide = level.clip(new ClipContext(pipeCenter.add(1, 0, 0), pipeCenter,
+            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        helper.assertTrue(pipeSide.getBlockPos().equals(tube) && pipeSide.getDirection() == Direction.EAST
+            && useSheet(player, pipeSide, PlasticraftItems.PLASTIC_STICKER.asStack(), 16, 16, sheet), "横向简易溜槽侧面未能附着整格贴纸");
+        level.removeBlock(tube, false);
+        level.setBlockAndUpdate(tube, horizontal);
+        var modelSide = new BlockHitResult(pipeSide.getLocation().add(0.025 / 16, 0, 0), Direction.EAST, tube, false);
+        helper.assertTrue(useSheet(player, modelSide, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 16, 16, sheet), "横向简易溜槽侧面未能铺开整格墙纸");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "斧头从背面或宿主表面揭下整张印品，保留同一宿主上的另一张贴纸")
+    static void axeRemovesHitSheet(ExtendedGameTestHelper helper) {
+        helper.catchException(() -> verifyAxeRemoval(helper));
+    }
+
+    private static void verifyAxeRemoval(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos anchor = helper.absolutePos(new BlockPos(3, 4, 3));
+        level.setBlockAndUpdate(anchor, Blocks.OAK_LOG.defaultBlockState());
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(Vec3.atCenterOf(anchor).add(0, -1, -2));
+        var top = new BlockHitResult(Vec3.atCenterOf(anchor).add(0, 0.5, 0), Direction.UP, anchor, false);
+        int[] paper = new int[48 * 16];
+        Arrays.fill(paper, -1);
+        check(useSheet(player, top, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 48, 16, paper), "跨格墙纸铺设失败");
+        check(!PlasticraftAdvancementGameTests.done(player, "decorate"), "只贴墙纸就完成了装饰进度");
+        var north = new BlockHitResult(Vec3.atCenterOf(anchor).add(0, 0, -0.5), Direction.NORTH, anchor, false);
+        check(useSheet(player, north, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}), "同一原木的侧面贴纸放置失败");
+        check(PlasticraftAdvancementGameTests.done(player, "decorate"), "墙纸和贴纸都贴好后未完成装饰进度");
+        var wirePos = anchor.west().above();
+        var wire = Blocks.REDSTONE_WIRE.defaultBlockState();
+        check(wire.canSurvive(level, wirePos), "跨格墙纸没有提供红石支撑");
+        level.setBlockAndUpdate(wirePos, wire);
+        var extension = anchor.east();
+        var paperFace = new BlockHitResult(Vec3.atCenterOf(extension).add(0, 0.5, 0), Direction.UP, extension, false);
+        var paperTile = ImprintedSurfaces.tileAtHit(level, paperFace);
+        check(paperTile != null && paperTile.wallpaper(), "墙纸悬空部分未建立可命中的正面");
+        check(!useSheet(player, paperFace, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 1, 1, new int[]{-1}),
+            "第二张墙纸覆盖了原墙纸");
+        check(useSheet(player, paperFace, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}),
+            "贴纸无法附在墙纸悬空的正面");
+        var first = ImprintedSurfaces.tileAtHit(level, paperFace);
+        check(first != null && !first.wallpaper()
+            && useSheet(player, paperFace, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{0x80ABBCCD}),
+            "墙纸上的旧贴纸阻挡了新贴纸");
+        var replacement = ImprintedSurfaces.tileAtHit(level, paperFace);
+        var present = ImprintedSurfaces.get(level, extension);
+        check(replacement != null && !replacement.wallpaper() && !replacement.sheetId().equals(first.sheetId())
+            && present != null && present.tilesAt(extension).stream().noneMatch(tile -> tile.sheetId().equals(first.sheetId())),
+            "墙纸上的旧贴纸完全覆盖后仍能命中或留有空锚");
+        var axe = new ItemStack(Items.IRON_AXE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, axe);
+        check(player.gameMode.useItemOn(player, level, axe, InteractionHand.MAIN_HAND, paperFace).consumesAction()
+            && ImprintedSurfaces.tileAtHit(level, paperFace) == paperTile && wire.canSurvive(level, wirePos),
+            "揭掉最上面的贴纸后应直接命中原墙纸，并保留墙纸的红石支撑");
+        var paperJoin = new BlockHitResult(top.getLocation().add(0.5d, 0, 0), Direction.UP, anchor, false);
+        check(useSheet(player, paperJoin, PlasticraftItems.PLASTIC_STICKER.asStack(), 4, 1, new int[]{-1, -1, -1, -1}),
+            "贴纸无法同时附着在墙纸的空中延伸部分和方块上方");
+        var onPaper = new BlockHitResult(paperJoin.getLocation().add(1d / 16, 0, 0), Direction.UP, extension, false);
+        var attached = ImprintedSurfaces.tileAtHit(level, onPaper);
+        check(attached != null && !attached.wallpaper(), "横跨宿主与墙纸的贴纸未覆盖延伸部分");
+        Vec3 extensionOrigin = Vec3.atLowerCornerOf(extension);
+        var underside = new BlockHitResult(extensionOrigin.add(0.75d, 1 - ImprintTile.THICKNESS, 0.5d),
+            Direction.DOWN, extension, false);
+        var edge = new BlockHitResult(extensionOrigin.add(0.75d, 1 - ImprintTile.THICKNESS / 2, 1),
+            Direction.SOUTH, extension, false);
+        check(!useSheet(player, underside, PlasticraftItems.PLASTIC_WALLPAPER.asStack(), 1, 1, new int[]{-1}),
+            "墙纸延伸部分的背面允许重叠铺设第二张墙纸");
+        check(useSheet(player, underside, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1})
+            && useSheet(player, edge, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{-1}),
+            "墙纸的背面或薄边未承托裁切后的贴纸");
+        player.setItemInHand(InteractionHand.MAIN_HAND, axe);
+        var from = Vec3.atCenterOf(extension).add(0, -1.75, 0);
+        var ray = new ClipContext(from, from.add(0, 3, 0), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player);
+        var up = new Vec3(0, 1, 0);
+        level.setBlockAndUpdate(extension.below(), Blocks.STONE.defaultBlockState());
+        var obstacle = level.clip(ray);
+        check(obstacle.getBlockPos().equals(extension.below())
+            && ImprintedSurfaces.pickForAxe(level, from, up, 3, obstacle) == obstacle, "斧头穿过遮挡方块选中了墙纸");
+        level.removeBlock(extension.below(), false);
+        var back = level.clip(ray);
+        check(back.getBlockPos().equals(extension) && back.getDirection() == Direction.DOWN, "未能从下方瞄准墙纸的延伸部分");
+        var miss = BlockHitResult.miss(ray.getTo(), Direction.DOWN, BlockPos.containing(ray.getTo()));
+        check(ImprintedSurfaces.pickForAxe(level, from, up, 3, miss) instanceof BlockHitResult picked
+            && picked.getBlockPos().equals(extension), "宿主模型留空的位置无法用斧头选中墙纸");
+        check(player.gameMode.useItemOn(player, level, axe, InteractionHand.MAIN_HAND, back).consumesAction(),
+            "斧头未从背面命中墙纸");
+        check(level.isEmptyBlock(wirePos) && !wire.canSurvive(level, wirePos), "揭下墙纸后远端仍留下碰撞或红石支撑");
+        var onHost = new BlockHitResult(paperJoin.getLocation().add(-1d / 16, 0, 0), Direction.UP, anchor, false);
+        var remaining = ImprintedSurfaces.tileAtHit(level, onHost);
+        check(remaining != null && remaining.sheetId().equals(attached.sheetId()) && ImprintedSurfaces.tileAtHit(level, onPaper) == null,
+            "揭下墙纸后未正确删除失去承托的贴纸，或误删方块承托的部分");
+        check(ImprintedSurfaces.tileAtHit(level, underside) == null && ImprintedSurfaces.tileAtHit(level, edge) == null,
+            "墙纸背面或薄边的贴纸失去承托后仍留在空中");
+        check(player.gameMode.useItemOn(player, level, axe, InteractionHand.MAIN_HAND, north).consumesAction()
+            && level.getBlockState(anchor).is(Blocks.OAK_LOG), "揭墙纸破坏了同一宿主的贴纸，或揭贴纸时误剥了树皮");
+        check(player.gameMode.useItemOn(player, level, axe, InteractionHand.MAIN_HAND, north).consumesAction()
+            && level.getBlockState(anchor).is(Blocks.STRIPPED_OAK_LOG), "贴纸移除后原木未恢复正常的斧头交互");
+        assertBlockStickerCoverage(player, anchor, axe);
+        player.discard();
+        helper.succeed();
+    }
+
+    private static void assertBlockStickerCoverage(ServerPlayer player, BlockPos pos, ItemStack axe) {
+        var level = player.level();
+        var points = new ArrayList<BlockHitResult>();
+        for (int index = 6; index <= 10; index++) {
+            Vec3 point = Vec3.atLowerCornerOf(pos).add((index + 0.5d) / 16, 1, 0.5d);
+            points.add(new BlockHitResult(point, Direction.UP, pos, false));
+        }
+        var left = points.getFirst();
+        var firstCut = points.get(1);
+        var hole = points.get(2);
+        var right = points.getLast();
+        var rightCenter = new BlockHitResult(right.getLocation().add(-1d / 32, 0, 0), Direction.UP, pos, false);
+        check(useSheet(player, firstCut, PlasticraftItems.PLASTIC_STICKER.asStack(), 3, 1, new int[]{-1, -1, 0})
+            && useSheet(player, rightCenter, PlasticraftItems.PLASTIC_STICKER.asStack(), 2, 1, new int[]{-1, -1}),
+            "无法准备同一方块上的两张旧贴纸");
+        var oldLeft = ImprintedSurfaces.tileAtHit(level, left);
+        var oldRight = ImprintedSurfaces.tileAtHit(level, right);
+        check(oldLeft != null && oldRight != null && !oldLeft.sheetId().equals(oldRight.sheetId()), "两张旧贴纸未分别记录");
+        check(useSheet(player, hole, PlasticraftItems.PLASTIC_STICKER.asStack(), 5, 1, new int[]{0, 0x80886644, 0, -1, 0}),
+            "新贴纸无法覆盖两张旧贴纸的局部");
+        var cover = ImprintedSurfaces.tileAtHit(level, firstCut);
+        var data = ImprintedSurfaces.get(level, pos);
+        var secondCut = points.get(3);
+        check(cover != null && data != null && ImprintedSurfaces.tileAtHit(level, secondCut) == cover
+            && ImprintedSurfaces.tileAtHit(level, hole) == null, "覆盖区域或透明孔的命中错误");
+        check(data.tilesAt(pos).stream().anyMatch(tile -> tile.sheetId().equals(oldLeft.sheetId())
+            && tile.contains(6.5d, 8) && !tile.contains(7.5d, 8))
+            && data.tilesAt(pos).stream().anyMatch(tile -> tile.sheetId().equals(oldRight.sheetId())
+            && tile.contains(10.5d, 8) && !tile.contains(9.5d, 8)), "覆盖后的两张旧贴纸未保留各自标识与精确边界");
+        player.setItemInHand(InteractionHand.MAIN_HAND, axe);
+        check(player.gameMode.useItemOn(player, level, axe, InteractionHand.MAIN_HAND, firstCut).consumesAction()
+            && ImprintedSurfaces.tileAtHit(level, firstCut) == null && ImprintedSurfaces.tileAtHit(level, secondCut) == null
+            && ImprintedSurfaces.tileAtHit(level, left) != null && ImprintedSurfaces.tileAtHit(level, right) != null,
+            "斧头未一起揭下新贴纸的两个裁片，或被覆盖的旧像素重新出现");
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "5x5x5", floor = true)
+    @TestHolder(description = "旋转放置的贴纸和墙纸保留透明孔，物品堆中的剩余印品保持原图")
+    static void rotatedSheetsKeepTheirOriginalPrint(ExtendedGameTestHelper helper) {
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var level = helper.getLevel();
+        var source = new ImprintPattern(3, 1, new int[]{-1, 0, 0x80884422});
+        var pos = helper.absolutePos(new BlockPos(2, 2, 2));
+        for (var item : List.of(PlasticraftItems.PLASTIC_STICKER, PlasticraftItems.PLASTIC_WALLPAPER)) {
+            level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+            var hit = new BlockHitResult(Vec3.atCenterOf(pos).add(0, 0.5, 0), Direction.UP, pos, false);
+            var stack = item.asStack(2);
+            stack.set(PlasticraftDataComponents.IMPRINT_PATTERN.get(), source);
+            player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+            new ImprintRotationPacket(1).handleOnServer(player);
+            check(stack.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit)).consumesAction()
+                && stack.getCount() == 1 && source.equals(stack.get(PlasticraftDataComponents.IMPRINT_PATTERN.get())),
+                "旋转放置后剩余印品的数据或数量错误");
+            var data = ImprintedSurfaces.get(level, pos);
+            check(data != null && data.tilesAt(pos).stream().anyMatch(tile -> tile.contains(8, 7)
+                && tile.contains(8, 9) && !tile.contains(8, 8) && !tile.contains(7, 8)),
+                "旋转后未按竖向保留两端着色像素和透明孔");
+            pos = pos.east();
+        }
+        helper.succeed();
+    }
+
+    private static boolean useSheet(Player player, BlockHitResult hit, ItemStack sheet, int width, int height, int[] pixels) {
+        sheet.set(PlasticraftDataComponents.IMPRINT_PATTERN.get(), new ImprintPattern(width, height, pixels));
+        player.setItemInHand(InteractionHand.MAIN_HAND, sheet);
+        return sheet.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit)).consumesAction();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "21x5x5", floor = true)
+    @TestHolder(description = "跨区块贴纸的空锚保留到最后一个有色裁片被覆盖")
+    static void stickerCoverageKeepsCrossChunkAnchor(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var start = helper.absolutePos(new BlockPos(2, 2, 2));
+        var anchor = start.east(15 - Math.floorMod(start.getX(), 16));
+        var west = anchor.west();
+        var east = anchor.east();
+        for (var pos : List.of(west, anchor, east)) {
+            level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+        }
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        var center = new BlockHitResult(Vec3.atCenterOf(anchor).add(0, 0.5, 0), Direction.UP, anchor, false);
+        int[] pixels = new int[48];
+        pixels[7] = -1;
+        pixels[39] = -1;
+        check(useSheet(player, center, PlasticraftItems.PLASTIC_STICKER.asStack(), 48, 1, pixels), "无法贴放两端着色的跨区块贴纸");
+        var anchorData = ImprintedSurfaces.get(level, anchor);
+        check(anchorData != null && anchorData.tilesAt(anchor).size() == 1 && anchorData.tilesAt(anchor).getFirst().areas().isEmpty(),
+            "透明中心未留下空锚");
+        var sheet = anchorData.tilesAt(anchor).getFirst().sheetId();
+        var westernPixel = new BlockHitResult(Vec3.atCenterOf(west).add(-1d / 32, 0.5, 0), Direction.UP, west, false);
+        var easternPixel = new BlockHitResult(Vec3.atCenterOf(east).add(-1d / 32, 0.5, 0), Direction.UP, east, false);
+        check(useSheet(player, westernPixel, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{0x804488CC}),
+            "西端裁片未被新贴纸覆盖");
+        var partialAnchor = ImprintedSurfaces.get(level, anchor);
+        var easternFragment = ImprintedSurfaces.tileAtHit(level, easternPixel);
+        check(partialAnchor != null && partialAnchor.tilesAt(anchor).stream().anyMatch(tile -> tile.sheetId().equals(sheet))
+            && easternFragment != null && easternFragment.sheetId().equals(sheet), "覆盖西端时误删了跨区块残片或空锚");
+        check(useSheet(player, easternPixel, PlasticraftItems.PLASTIC_STICKER.asStack(), 1, 1, new int[]{0x804488CC}),
+            "东端裁片未被新贴纸覆盖");
+        var finishedAnchor = ImprintedSurfaces.get(level, anchor);
+        check(finishedAnchor != null && finishedAnchor.tilesAt(anchor).stream().noneMatch(tile -> tile.sheetId().equals(sheet)),
+            "最后一个裁片被覆盖后仍保留旧贴纸的空锚");
+        check(useSheet(player, center, PlasticraftItems.PLASTIC_STICKER.asStack(), 48, 1, pixels), "无法建立第二张跨区块贴纸");
+        level.removeBlock(west, false);
+        var partlyRemoved = ImprintedSurfaces.get(level, anchor);
+        check(partlyRemoved != null && !partlyRemoved.tilesAt(anchor).isEmpty(), "拆除西端宿主时误删了仍有裁片的空锚");
+        level.removeBlock(east, false);
+        var fullyRemoved = ImprintedSurfaces.get(level, anchor);
+        check(fullyRemoved == null || fullyRemoved.tilesAt(anchor).isEmpty(), "拆除最后一个裁片的宿主后留下了空锚");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "贴纸沿成型制品的正交面、斜面和零厚度面裁切，保持墙纸与重叠贴放行为")
+    static void stickersClipToMoldedFaces(ExtendedGameTestHelper helper) {
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        MoldingElement cube = MoldingElement.cube("Cube", vec(0, 0, 0), vec(16, 8, 16));
+        MoldingElement slope = new MoldingElement(cube.id(), "Slope", cube.groupId(), cube.from(), cube.to(),
+            new MoldingTransform(MoldingVec3.ZERO, vec(0, 0, 25), MoldingVec3.ONE, cube.transform().pivot()), true, false);
+        MoldingElement plane = MoldingElement.cube("Plane", vec(0, 12, 0), vec(16, 12, 16));
+        UniversalPlasticEntity regular = stickerProduct(helper, new BlockPos(2, 2, 2), List.of(cube));
+        final UniversalPlasticEntity adjacent = stickerProduct(helper, new BlockPos(3, 2, 2), List.of(cube));
+        final UniversalPlasticEntity angled = stickerProduct(helper, new BlockPos(4, 2, 2), List.of(slope));
+        final UniversalPlasticEntity thin = stickerProduct(helper, new BlockPos(2, 2, 4), List.of(cube, plane));
+        aimStickerDown(player, regular.getBoundingBox().getCenter());
+        var blockedSheet = stickerStack(1, 1);
+        var blockedPacket = new EntityStickerPacket(regular.getId(), null, InteractionHand.MAIN_HAND,
+            stickerContact(helper, player).plane(), 0, 0, false, false);
+        BlockPos obstacle = new BlockPos(2, 3, 2);
+        helper.setBlock(obstacle, Blocks.STONE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, blockedSheet);
+        blockedPacket.handleOnServer(player);
+        helper.assertTrue(blockedSheet.getCount() == 1 && regular.stickers().isEmpty(), "贴纸交互包穿过了挡在实体前的方块");
+        helper.setBlock(obstacle, Blocks.AIR);
+
+        for (UniversalPlasticEntity entity : List.of(regular, angled, thin)) {
+            Vec3 center = entity.getBoundingBox().getCenter();
+            aimStickerDown(player, center);
+            var target = new EntityStickerTarget(entity, null);
+            var wallpaper = PlasticraftItems.PLASTIC_WALLPAPER.asStack();
+            wallpaper.set(PlasticraftDataComponents.IMPRINT_PATTERN.get(), new ImprintPattern(1, 1, new int[]{-1}));
+            player.setItemInHand(InteractionHand.MAIN_HAND, wallpaper);
+            helper.assertTrue(!target.use(player, InteractionHand.MAIN_HAND, 0, 0, false)
+                && wallpaper.getCount() == 1 && entity.stickers().isEmpty(),
+                "成型制品接受或消耗了墙纸");
+            ItemStack sheet = stickerStack(32, 32);
+            player.setItemInHand(InteractionHand.MAIN_HAND, sheet);
+            helper.assertTrue(target.use(player, InteractionHand.MAIN_HAND, 0, 0, false), "成型制品的表面无法贴放图案");
+            helper.assertTrue(sheet.isEmpty() && entity.stickers().size() == 1, "贴放后没有消耗物品并记录一张贴纸");
+            var original = entity.stickers().getFirst();
+            ItemStack duplicate = stickerStack(1, 1);
+            player.setItemInHand(InteractionHand.MAIN_HAND, duplicate);
+            helper.assertTrue(target.use(player, InteractionHand.MAIN_HAND, 0, 0, false)
+                && duplicate.isEmpty() && entity.stickers().size() == 2,
+                "新贴纸无法覆盖同一面上的旧贴纸");
+            var remaining = entity.stickers().getFirst();
+            helper.assertTrue(remaining.sheetId().equals(original.sheetId())
+                && Math.abs(stickerArea(remaining) + stickerArea(entity.stickers().getLast()) - stickerArea(original)) < 1e-8,
+                "实体旧贴纸未按新贴纸的裁切面积扣除覆盖，或丢失了整张贴纸的标识");
+        }
+        helper.assertTrue(Math.abs(angled.stickers().getFirst().plane().normal().x) > 0.3d, "斜面贴纸被投影到正交面");
+        helper.assertTrue(Math.abs(regular.stickers().stream().mapToDouble(MoldingProductGameTests::stickerArea).sum() - 1) < 0.001d
+            && adjacent.stickers().isEmpty(),
+            "超出一格表面的图案没有沿边界裁切，或延伸到了相邻实体");
+        helper.assertTrue(!thin.stickers().getFirst().plane().matches(regular.stickers().getFirst().plane()),
+            "贴纸穿过零厚度表面贴到了下方实体面");
+
+        var front = thin.stickers().getFirst();
+        var geometry = thin.plasticraft$getGeometry();
+        Vec3 point = geometry.worldPointAt(thin.position(), thin.getOrientation(), front.plane().point(0, 0));
+        Vec3 center = thin.getBoundingBox().getCenter();
+        Vec3 reverseEye = new Vec3(center.x, point.y - 0.125d, center.z);
+        player.setPos(reverseEye.subtract(0, player.getEyeHeight(), 0));
+        player.setXRot(-90);
+        var back = stickerContact(helper, player);
+        helper.assertTrue(front.plane().normal().dot(back.plane().normal()) < -0.99d, "零厚度面的背面未被单独选取");
+        ItemStack backSheet = stickerStack(3, 1);
+        player.setItemInHand(InteractionHand.MAIN_HAND, backSheet);
+        new ImprintRotationPacket(3).handleOnServer(player);
+        new EntityStickerPacket(thin.getId(), null, InteractionHand.MAIN_HAND, back.plane(), 0, 0, true, false).handleOnServer(player);
+        helper.assertTrue(backSheet.isEmpty() && thin.stickers().size() == 3 && thin.stickers().contains(front),
+            "两侧的图案共用同一重叠检查或背面贴放包未生效");
+        var rotated = thin.stickers().getLast().patches().getFirst().vertices();
+        var width = rotated.stream().mapToDouble(p -> p.u()).summaryStatistics();
+        var height = rotated.stream().mapToDouble(p -> p.v()).summaryStatistics();
+        helper.assertTrue(height.getMax() - height.getMin() > width.getMax() - width.getMin(),
+            "实体表面未按旋转后的宽高贴放");
+        new ImprintRotationPacket(0).handleOnServer(player);
+        assertStickerSurfaceBoundaries(helper, player, adjacent);
+        player.discard();
+        helper.succeed();
+    }
+
+    private static void assertStickerSurfaceBoundaries(
+        ExtendedGameTestHelper helper,
+        ServerPlayer player,
+        UniversalPlasticEntity flat
+    ) {
+        var plane = MoldingElement.cube("Plane", vec(0, 12, 0), vec(16, 12, 16));
+        var diagonal = new MoldingElement(plane.id(), "Diagonal", plane.groupId(), plane.from(), plane.to(),
+            new MoldingTransform(MoldingVec3.ZERO, vec(12, 45, 0), MoldingVec3.ONE, plane.transform().pivot()), true, false);
+        var pedestal = MoldingElement.cube("Pedestal", vec(6, 0, 6), vec(10, 4, 10));
+        var thin = stickerProduct(helper, new BlockPos(5, 2, 5), List.of(pedestal, diagonal));
+        var bounds = thin.getBoundingBox();
+        Vec3 corner = new Vec3(bounds.maxX - 0.1d, bounds.getCenter().y, bounds.maxZ - 0.1d);
+        aimStickerDown(player, corner);
+        ItemStack sheet = stickerStack(1, 1);
+        player.setItemInHand(InteractionHand.MAIN_HAND, sheet);
+        var thinTarget = new EntityStickerTarget(thin, null);
+        helper.assertTrue(!thinTarget.use(player, InteractionHand.MAIN_HAND, 0, 0, false) && sheet.getCount() == 1,
+            "射线经过零厚度斜四边形外接盒的空角时仍贴上了贴纸");
+        aimStickerDown(player, bounds.getCenter());
+        helper.assertTrue(thinTarget.use(player, InteractionHand.MAIN_HAND, 0, 0, false)
+                && Math.abs(thin.stickers().getFirst().plane().normal().y) < 0.99d,
+            "同一斜四边形的实际表面无法贴放");
+
+        var base = MoldingElement.cube("Base", vec(0, 0, 0), vec(16, 8, 16));
+        var raised = MoldingElement.cube("Raised", vec(12, 8, 0), vec(16, 12, 8));
+        var stepped = stickerProduct(helper, new BlockPos(5, 2, 3), List.of(base, raised));
+        var steppedBounds = stepped.getBoundingBox();
+        aimStickerDown(player, steppedBounds.getCenter().add(-0.25d, 0, 0));
+        player.setItemInHand(InteractionHand.MAIN_HAND, stickerStack(32, 32));
+        helper.assertTrue(new EntityStickerTarget(stepped, null).use(player, InteractionHand.MAIN_HAND, 0, 0, false), "凸台旁的底面无法贴放");
+        helper.assertTrue(Math.abs(stickerArea(stepped.stickers().getFirst()) - 0.875d) < 0.001d, "贴纸没有裁掉同一实体凸台覆盖的八分之一格");
+
+        aimStickerDown(player, flat.getBoundingBox().getCenter());
+        ItemStack ring = PlasticraftItems.PLASTIC_STICKER.asStack();
+        ring.set(PlasticraftDataComponents.IMPRINT_PATTERN.get(), new ImprintPattern(3, 3, new int[]{-1, -1, -1, -1, 0, -1, -1, -1, -1}));
+        var flatTarget = new EntityStickerTarget(flat, null);
+        player.setItemInHand(InteractionHand.MAIN_HAND, ring);
+        helper.assertTrue(flatTarget.use(player, InteractionHand.MAIN_HAND, 0, 0, true), "带孔色块无法贴放");
+        ItemStack hole = stickerStack(1, 1);
+        player.setItemInHand(InteractionHand.MAIN_HAND, hole);
+        helper.assertTrue(flatTarget.use(player, InteractionHand.MAIN_HAND, 0, 0, true) && hole.isEmpty(), "透明孔洞拒绝另一张贴纸填入");
+        ItemStack edge = stickerStack(1, 1);
+        player.setItemInHand(InteractionHand.MAIN_HAND, edge);
+        helper.assertTrue(flatTarget.use(player, InteractionHand.MAIN_HAND, 0.125d, 0, true)
+            && edge.isEmpty() && flat.stickers().size() == 3,
+            "色块边缘相接时被视为重叠");
+        var cover = PlasticraftItems.PLASTIC_STICKER.asStack();
+        cover.set(PlasticraftDataComponents.IMPRINT_PATTERN.get(), new ImprintPattern(3, 1, new int[]{0x804488CC, 0, -1}));
+        player.setItemInHand(InteractionHand.MAIN_HAND, cover);
+        var oldRing = flat.stickers().getFirst();
+        var oldHole = flat.stickers().get(1);
+        helper.assertTrue(flatTarget.use(player, InteractionHand.MAIN_HAND, 0, 0, true) && cover.isEmpty(), "带透明孔的新贴纸无法覆盖旧贴纸");
+        helper.assertTrue(flat.stickers().getFirst().sheetId().equals(oldRing.sheetId())
+            && Math.abs(stickerArea(flat.stickers().getFirst()) - 6d / 256) < 1e-8, "新贴纸未扣除带孔旧贴纸的两个着色像素");
+        helper.assertTrue(flat.stickers().contains(oldHole), "透明孔改变了下方贴纸的数据");
+        var pixel = oldHole.patches().getFirst().vertices();
+        double middleU = pixel.stream().mapToDouble(EntitySticker.Point::u).average().orElseThrow();
+        double middleV = pixel.stream().mapToDouble(EntitySticker.Point::v).average().orElseThrow();
+        var contact = stickerContact(helper, player);
+        aimStickerDown(player, contact.pose().world(oldHole.plane().point(middleU, middleV)));
+        var axe = new ItemStack(Items.IRON_AXE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, axe);
+        helper.assertTrue(oldHole.equals(stickerContact(helper, player).sticker()), "透明孔处未命中下方贴纸");
+        aimStickerDown(player, flat.getBoundingBox().getCenter());
+        player.setItemInHand(InteractionHand.MAIN_HAND, stickerStack(5, 3));
+        helper.assertTrue(flatTarget.use(player, InteractionHand.MAIN_HAND, 0, 0, true) && flat.stickers().size() == 1,
+            "一张贴纸完全覆盖多张时仍保留旧贴纸");
+        player.setItemInHand(InteractionHand.MAIN_HAND, axe);
+        helper.assertTrue(flatTarget.use(player, InteractionHand.MAIN_HAND, 0, 0, false)
+            && axe.getDamageValue() == 1 && flat.stickers().isEmpty(),
+            "揭掉新贴纸后旧贴纸重新出现");
+    }
+
+    private static double stickerArea(EntitySticker sticker) {
+        double sum = 0;
+        for (var patch : sticker.patches()) {
+            double twiceArea = 0;
+            var vertices = patch.vertices();
+            var previous = vertices.getLast();
+            for (var point : vertices) {
+                twiceArea += previous.u() * point.v() - point.u() * previous.v();
+                previous = point;
+            }
+            sum += Math.abs(twiceArea) / 2;
+        }
+        return sum;
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "贴纸随塑料制品移动和旋转，胶合状态可继续贴放和单独揭除")
+    static void stickersTravelThroughBonding(ExtendedGameTestHelper helper) {
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        BlockPos start = new BlockPos(2, 2, 2);
+        final BlockPos bondedPos = new BlockPos(4, 2, 4);
+        UniversalPlasticEntity entity = stickerProduct(helper, start, List.of(MoldingElement.cube("Wide", vec(0, 0, 0), vec(32, 8, 16))));
+        aimStickerDown(player, entity.getBoundingBox().getCenter());
+        player.setItemInHand(InteractionHand.MAIN_HAND, stickerStack(3, 3));
+        check(new EntityStickerTarget(entity, null).use(player, InteractionHand.MAIN_HAND, 0, 0, false), "自由实体贴放失败");
+        var original = entity.stickers().getFirst();
+        entity.setPos(entity.position().add(2, 0, 2));
+        var orientation = new PlasticEntityOrientation(Direction.UP, 1);
+        check(entity.startHammerDeflection(orientation) && entity.getOrientation().equals(orientation), "制品未进入锤击旋转姿态");
+        check(entity.stickers().equals(List.of(original)), "移动或锤击旋转改变了局部贴纸");
+
+        var level = helper.getLevel();
+        var absolute = helper.absolutePos(bondedPos);
+        check(BondedFallingBlocks.putPatch(level, absolute.below(), Direction.UP), "胶合测试未能准备支撑面的树脂贴片");
+        check(AdhesiveBondingService.bondEntityFromPatch(level, entity, absolute.below(), Direction.UP), "带贴纸的实体无法胶合");
+        var state = level.getBlockState(absolute);
+        check(state.getValue(AbstractPlasticEntityBlock.BONDED), "树脂胶合未建立方块状态");
+        var bonded = (BondedEntityBlockEntity) level.getBlockEntity(absolute);
+        var fixed = (UniversalPlasticEntity) bonded.getOrCreateRenderEntity();
+        check(fixed.stickers().equals(List.of(original)), "胶合后遗失了原贴纸");
+        var bounds = fixed.getBoundingBox();
+        Vec3 center = bounds.getCenter();
+        Vec3 second = bounds.getXsize() > bounds.getZsize() ? center.add(0.75d, 0, 0) : center.add(0, 0, 0.75d);
+        BlockPos through = BlockPos.containing(second);
+        check(through.getX() != absolute.getX() || through.getZ() != absolute.getZ(), "竖直射线未离开胶合锚点所在列");
+        aimStickerDown(player, second);
+        var secondPlane = stickerContact(helper, player).plane();
+        var sheet = stickerStack(3, 3);
+        player.setItemInHand(InteractionHand.MAIN_HAND, sheet);
+        new EntityStickerPacket(-1, absolute, InteractionHand.MAIN_HAND, secondPlane, 0, 0, false, false).handleOnServer(player);
+        check(sheet.isEmpty() && fixed.stickers().size() == 2, "胶合制品的贴放包未添加贴纸");
+        var secondSticker = fixed.stickers().getLast();
+        var covering = stickerStack(3, 3);
+        player.setItemInHand(InteractionHand.MAIN_HAND, covering);
+        new EntityStickerPacket(-1, absolute, InteractionHand.MAIN_HAND, secondPlane, 0, 0, false, false).handleOnServer(player);
+        check(covering.isEmpty() && fixed.stickers().size() == 2 && !fixed.stickers().contains(secondSticker),
+            "胶合制品保留了完全覆盖的贴纸");
+        ItemStack axe = new ItemStack(Items.IRON_AXE);
+        player.setItemInHand(InteractionHand.MAIN_HAND, axe);
+        new EntityStickerPacket(-1, absolute, InteractionHand.MAIN_HAND, secondPlane, 0, 0, false, true).handleOnServer(player);
+        check(axe.getDamageValue() == 1, "胶合制品的揭除包未扣除一点斧头耐久");
+        check(fixed.stickers().equals(List.of(original)), "揭除第二张贴纸时改变了第一张");
+        check(!new EntityStickerTarget(fixed, bonded).use(player, InteractionHand.MAIN_HAND, 0, 0, false) && axe.getDamageValue() == 1,
+            "斧头未命中时仍拦截交互或扣除耐久");
+
+        var component = PlasticraftDataComponents.ENTITY_STICKERS.get();
+        for (boolean includeData : new boolean[]{false, true}) {
+            var picked = state.getBlock().getCloneItemStack(level, absolute, state, includeData, player);
+            check(List.of(original).equals(picked.get(component)), "胶合制品的创造拾取丢失了贴纸，完整数据模式为 " + includeData);
+        }
+        var released = (UniversalPlasticEntity) bonded.releaseEntity(null);
+        check(released != null && released.stickers().equals(List.of(original)), "拆胶后遗失了原贴纸");
+        helper.setBlock(bondedPos, state);
+        var rebound = (BondedEntityBlockEntity) level.getBlockEntity(absolute);
+        check(rebound.initialize(released, released.getBlockState(), Direction.UP, orientation, true), "制品再次胶合失败");
+        released.discard();
+        check(level.destroyBlock(absolute, true, player) && level.getEntitiesOfClass(ItemEntity.class, new AABB(absolute).inflate(1))
+            .stream().anyMatch(drop -> List.of(original).equals(drop.getItem().get(component))), "胶合制品被破坏后掉落物丢失了贴纸");
+        player.discard();
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x6x7", floor = true)
+    @TestHolder(description = "贴纸随制品收起、掉落、两种创造拾取和存档往返，空白制品仍可堆叠")
+    static void stickersSurviveProductItemRoundTrips(ExtendedGameTestHelper helper) {
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        BlockPos start = new BlockPos(2, 2, 2);
+        UniversalPlasticEntity entity = stickerProduct(helper, start, List.of(MoldingElement.cube("Cube", vec(0, 0, 0), vec(16, 8, 16))));
+        var component = PlasticraftDataComponents.ENTITY_STICKERS.get();
+        ItemStack blank = entity.getPickResult();
+        check(!blank.has(component) && blank.getMaxStackSize() > 1, "无贴纸的制品失去了原有的堆叠能力");
+        aimStickerDown(player, entity.getBoundingBox().getCenter());
+        player.setItemInHand(InteractionHand.MAIN_HAND, stickerStack(5, 5));
+        check(new EntityStickerTarget(entity, null).use(player, InteractionHand.MAIN_HAND, 0, 0, false), "制品贴放失败");
+        var sticker = PlasticraftAdvancementGameTests.progress(player, "decorate").getCriterion("sticker");
+        check(sticker != null && sticker.isDone(), "贴在制品上的贴纸未计入装饰进度");
+        var stickers = List.copyOf(entity.stickers());
+        ItemStack initial = entity.getPickResult();
+        ItemStack complete = entity.getCompletePickResult();
+        check(stickers.equals(initial.get(component)), "普通中键未保留原贴纸");
+        check(stickers.equals(complete.get(component)), "Ctrl 中键未保留原贴纸");
+
+        CompoundTag saved = PlasticraftTestData.save(entity);
+        var loaded = new UniversalPlasticEntity(PlasticraftEntities.UNIVERSAL_PLASTIC.get(), helper.getLevel());
+        PlasticraftTestData.read(loaded.registryAccess(), saved, loaded::load);
+        check(loaded.stickers().equals(stickers), "实体 NBT 往返后丢失贴纸");
+
+        player.setShiftKeyDown(true);
+        player.setItemInHand(InteractionHand.MAIN_HAND, PlasticraftItems.RESIN_ANVIL_HAMMER.asStack());
+        check(entity.interact(player, InteractionHand.MAIN_HAND).consumesAction(), "铁砧锤无法收起带贴纸的制品");
+        ItemStack recovered = ItemStack.EMPTY;
+        for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+            ItemStack candidate = player.getInventory().getItem(slot);
+            if (stickers.equals(candidate.get(component))) {
+                recovered = candidate;
+                break;
+            }
+        }
+        check(!recovered.isEmpty(), "铁砧锤收起后的物品丢失贴纸");
+        player.setShiftKeyDown(false);
+        player.setItemInHand(InteractionHand.MAIN_HAND, recovered);
+        BlockPos support = helper.absolutePos(new BlockPos(5, 1, 3));
+        BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(support).add(0, 0.5d, 0), Direction.UP, support, false);
+        check(recovered.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit)).consumesAction(), "带贴纸的物品无法再次放置");
+        var level = helper.getLevel();
+        var placed = level.getEntitiesOfClass(UniversalPlasticEntity.class, new AABB(support.above())).stream().findFirst()
+            .orElseThrow(() -> helper.assertionException("再次放置后无塑料制品实体"));
+        check(placed.stickers().equals(stickers), "重新放置后的实体丢失贴纸");
+
+        var bounds = placed.getBoundingBox().inflate(1);
+        var damage = level.damageSources().playerAttack(player);
+        placed.hurtServer(level, damage, 1);
+        placed.hurtServer(level, damage, 1);
+        check(placed.isRemoved() && level.getEntitiesOfClass(ItemEntity.class, bounds).stream()
+            .anyMatch(drop -> stickers.equals(drop.getItem().get(component))), "打碎带贴纸的制品后没有掉落保留贴纸的物品");
+        player.discard();
+        helper.succeed();
+    }
+
+    private static UniversalPlasticEntity stickerProduct(
+        ExtendedGameTestHelper helper,
+        BlockPos pos,
+        List<MoldingElement> elements
+    ) {
+        var model = new EditableMoldingModel(EditableMoldingModel.CURRENT_FORMAT_VERSION, "Sticker test",
+            MoldingProductTypes.NORMAL_ID, elements, List.of());
+        return createProduct(helper, pos, completeData(model), PlasticMaterial.UNIVERSAL, DyeColor.CYAN);
+    }
+
+    private static ItemStack stickerStack(int width, int height) {
+        int[] pixels = new int[width * height];
+        Arrays.fill(pixels, -1);
+        ItemStack stack = PlasticraftItems.PLASTIC_STICKER.asStack();
+        stack.set(PlasticraftDataComponents.IMPRINT_PATTERN.get(), new ImprintPattern(width, height, pixels));
+        return stack;
+    }
+
+    private static void aimStickerDown(Player player, Vec3 target) {
+        player.setPos(target.add(0, 0.5d, 0));
+        player.setYRot(0);
+        player.setXRot(90);
+    }
+
+    private static EntityStickerTarget.Contact stickerContact(ExtendedGameTestHelper helper, Player player) {
+        var contact = EntityStickerTarget.pick(player, player.getEyePosition(), player.getLookAngle(), 1).contact();
+        if (contact == null) {
+            throw helper.assertionException("准星未选中任何实体贴纸面");
+        }
+        return contact;
+    }
+
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "3x3x3", floor = true)
     @TestHolder(description = "Chest, tank and cauldron capacity boundaries remain exact")
     static void capacityBoundaries(ExtendedGameTestHelper helper) {
-        checkCapacity(helper, MoldingProductTypes.CHEST_ID, 1728, 27, true);
-        checkCapacity(helper, MoldingProductTypes.CHEST_ID, 64, 1, true);
-        checkCapacity(helper, MoldingProductTypes.CHEST_ID, 63, 0, false);
+        checkCapacity(helper, MoldingProductTypes.CRATE_ID, 1728, 3456, true);
+        checkCapacity(helper, MoldingProductTypes.CRATE_ID, 1, 2, true);
+        checkCapacity(helper, MoldingProductTypes.CRATE_ID, 0, 0, false);
         checkCapacity(helper, MoldingProductTypes.TANK_ID, 2744, 16, true);
         checkCapacity(helper, MoldingProductTypes.TANK_ID, 171, 1, true);
         checkCapacity(helper, MoldingProductTypes.TANK_ID, 170, 0, false);
@@ -107,6 +854,19 @@ public final class MoldingProductGameTests {
     @EmptyTemplate(value = "3x3x3", floor = true)
     @TestHolder(description = "Cauldrons need a 144 square pixel opening and 8 pixel deep walls, and upgrade past 1600 square pixels")
     static void cauldronShapeBoundaries(ExtendedGameTestHelper helper) {
+        MoldingVolumeMask leakingFloor = squareCauldron(13, 8);
+        var cells = leakingFloor.copyBits();
+        cells.clear(leakingFloor.indexOf(CAULDRON_ORIGIN + 6, 0, CAULDRON_ORIGIN + 6));
+        check(!analyzeCauldron(MoldingVolumeMask.fromLongArray(cells.toLongArray())).valid(),
+            "底面中央漏一格的炼药锅仍能存放流体");
+        MoldingVolumeMask shallow = squareCauldron(12, 3);
+        fillBox(shallow, 32, 0, 32, 37, 12, 37);
+        var sealed = shallow.copyBits();
+        for (int y = 1; y < 11; y++) {
+            sealed.clear(shallow.indexOf(34, y, 34));
+        }
+        check(!analyzeCauldron(MoldingVolumeMask.fromLongArray(sealed.toLongArray())).valid(),
+            "无关密闭腔补足了浅锅的壁高");
         // 原版炼药锅内腔 12×12×12：开口 144 px²、深 12 px，正好压在开口与深度两条阈值上
         MoldingCauldronShapeAnalysis vanilla = analyzeCauldron(squareCauldron(12, 12));
         check(vanilla.valid(), "vanilla-shaped cauldron cavity was rejected: " + vanilla.reason());
@@ -190,14 +950,78 @@ public final class MoldingProductGameTests {
         MoldedPlasticData data = completeData(largeCauldron);
         check(MoldingProductTypes.LARGE_CAULDRON_ID.equals(data.finalType()) && data.capacity() == 512,
             "manufacturing dropped the large cauldron upgrade: " + data.finalType() + " " + data.capacity());
+        assertLargeCauldronConfiguredStorage(helper, data);
         helper.succeed();
+    }
+
+    private static void assertLargeCauldronConfiguredStorage(ExtendedGameTestHelper helper, MoldedPlasticData data) {
+        int originalLayerCapacity = AnvilCraft.CONFIG.machines.largeCauldronTankCapacity;
+        int originalStackMultiplier = AnvilCraft.CONFIG.machines.largeCauldronInputStackMultiplier;
+        try {
+            AnvilCraft.CONFIG.machines.largeCauldronTankCapacity = 1234;
+            AnvilCraft.CONFIG.machines.largeCauldronInputStackMultiplier = 12;
+            final MoldedPlasticData[] stored = {data};
+            MoldedPlasticFluidHandler fluids = new MoldedPlasticFluidHandler(
+                () -> Optional.of(stored[0]), replacement -> stored[0] = replacement
+            );
+            MoldedPlasticItemHandler items = new MoldedPlasticItemHandler(
+                () -> Optional.of(stored[0]), replacement -> stored[0] = replacement
+            );
+            List<Fluid> layers = List.of(
+                Fluids.WATER, Fluids.LAVA, ModFluids.OIL.get(), PlasticraftFluids.HIGH_HEAT_FUEL.get(),
+                PlasticraftFluids.PLASTIC_OIL.get(), PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(),
+                PlasticraftFluids.ENGINEERING_PLASTIC_MELT.get(), PlasticraftFluids.CLEAR_PLASTIC_MELT.get()
+            );
+            check(fluids.getTanks() == 8, "configured large cauldron lost fluid layers");
+            for (int layer = 0; layer < layers.size(); layer++) {
+                check(fluids.getTankCapacity(layer) == 1234,
+                    "configured large cauldron rounded its layer capacity at layer " + layer);
+                check(fluids.fill(new FluidStack(layers.get(layer), 2000), FluidTransfer.EXECUTE) == 1234,
+                    "configured large cauldron accepted the wrong fluid amount at layer " + layer);
+            }
+            check(fluids.copyFluids().stream().mapToInt(FluidStack::getAmount).sum() == 9872,
+                "configured large cauldron truncated its eight non-integral-bucket layers");
+            int inputSlot = PlasticCauldronLayout.LARGE.outputSlots();
+            check(items.insertItem(inputSlot, new ItemStack(Items.STONE, 800), false).getCount() == 32
+                    && items.getStackInSlot(inputSlot).getCount() == 768,
+                "configured large cauldron input did not honor the twelve-stack limit");
+            var ops = helper.getLevel().registryAccess().createSerializationContext(NbtOps.INSTANCE);
+            var encoded = MoldedPlasticData.CODEC.encodeStart(ops, stored[0]).getOrThrow();
+            stored[0] = MoldedPlasticData.CODEC.parse(ops, encoded).getOrThrow();
+            check(stored[0].capacity() == 512 && MoldingProductTypes.isLargeCauldron(stored[0].finalType()),
+                "configured capacity invalidated the manufactured large cauldron model");
+            check(items.getStackInSlot(inputSlot).getCount() == 768,
+                "configured large cauldron codec round trip lost its expanded input stack");
+            for (int layer = layers.size() - 1; layer >= 0; layer--) {
+                FluidStack beforeDrain = fluids.getFluidInTank(layer).copy();
+                FluidStack simulated = fluids.topAccess().drain(2000, FluidTransfer.SIMULATE);
+                check(simulated.is(layers.get(layer)) && simulated.getAmount() == 1234
+                        && FluidStack.matches(beforeDrain, fluids.getFluidInTank(layer)),
+                    "configured top access consumed or truncated simulated layer " + layer);
+                FluidStack drained = fluids.topAccess().drain(2000, FluidTransfer.EXECUTE);
+                check(drained.is(layers.get(layer)) && drained.getAmount() == 1234,
+                    "configured top access lost fluid from layer " + layer);
+            }
+            check(fluids.copyFluids().isEmpty(), "configured large cauldron retained drained fluid");
+            int extracted = 0;
+            while (!items.getStackInSlot(inputSlot).isEmpty()) {
+                ItemStack stack = items.extractItem(inputSlot, 800, false);
+                check(!stack.isEmpty() && stack.getCount() <= 64,
+                    "configured large cauldron could not extract a normal stack");
+                extracted += stack.getCount();
+            }
+            check(extracted == 768, "configured large cauldron lost items during extraction");
+        } finally {
+            AnvilCraft.CONFIG.machines.largeCauldronTankCapacity = originalLayerCapacity;
+            AnvilCraft.CONFIG.machines.largeCauldronInputStackMultiplier = originalStackMultiplier;
+        }
     }
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "3x3x3", floor = true)
     @TestHolder(description = "Inward-facing cubes can be contained cavities or walls for chests, tanks and cauldrons")
     static void negativeCubesFillContainerCavities(ExtendedGameTestHelper helper) {
-        for (ResourceLocation type : List.of(MoldingProductTypes.CHEST_ID, MoldingProductTypes.TANK_ID)) {
+        for (Identifier type : List.of(MoldingProductTypes.CRATE_ID, MoldingProductTypes.TANK_ID)) {
             checkNegativeSealedCavity(type, false);
             checkNegativeSealedCavity(type, true);
             checkNegativeSealedWalls(type);
@@ -213,6 +1037,12 @@ public final class MoldingProductGameTests {
     @EmptyTemplate(value = "3x3x3", floor = true)
     @TestHolder(description = "Anvil type accepts the three-section profile, minimum base, projection/giant bounds, and reversed Ember outline")
     static void anvilShapeBoundaries(ExtendedGameTestHelper helper) {
+        MoldingVolumeMask split = new MoldingVolumeMask();
+        fillBox(split, 16, 0, 16, 32, 3, 32);
+        fillBox(split, 19, 3, 19, 20, 5, 20);
+        fillBox(split, 28, 4, 28, 29, 6, 29);
+        fillBox(split, 15, 6, 15, 33, 10, 33);
+        check(!MoldingAnvilShapeAnalyzer.analyze(split).valid(), "两根互不接触的立柱连接了砧底和砧面");
         MoldingAnvilShapeAnalysis valid = MoldingAnvilShapeAnalyzer.analyze(anvilMask(
             3,
             3,
@@ -288,60 +1118,91 @@ public final class MoldingProductGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "3x3x3", floor = true)
-    @TestHolder(description = "Hard hats accept the bundled icon and reject models wider than 11 px or taller than 16 px")
-    static void hardHatSurfaceAndHeightBoundaries(ExtendedGameTestHelper helper) {
-        checkHardHatValid(MoldingHardHatIconModel.model(), "bundled hard hat icon");
-        checkHardHatValid(centerHat(8.0D), "eight-pixel-tall hat");
-        checkHardHatValid(centerHat(16.0D), "sixteen-pixel-tall hat");
-        checkHardHatValid(offCenterHat(), "off-center hat inside the 11 x 11 footprint");
-        checkHardHatReason(centerHat(16.001D), "allay_hard_hat_too_tall");
-        checkHardHatReason(tooWideHat(), "allay_hard_hat_too_wide");
-        checkHardHatReason(emptyHat(), "allay_hard_hat_empty");
-
-        EditableMoldingModel icon = MoldingHardHatIconModel.model();
-        MoldingModelBounds bounds = MoldingModelBounds.visible(icon).orElseThrow();
-        check(bounds.minimum().equals(vec(18.5, 22, 18.5)) && bounds.maximum().equals(vec(29.5, 28, 29.5)),
-            "bundled hard hat icon bounds drifted: " + bounds);
-        check(icon.elements().size() == 2, "bundled hard hat icon no longer has two cubes");
-        checkIconElement(icon, icon.elements().get(0), vec(18.5, 22, 18.5), vec(29.5, 23, 29.5));
-        checkIconElement(icon, icon.elements().get(1), vec(20, 23, 20), vec(28, 28, 28));
-        for (MoldingElement element : icon.elements()) {
-            MoldingVec3 pivot = MoldingModelBaker.transformedPoint(
-                icon,
-                element,
-                element.transform().pivot()
-            );
-            check(pivot.equals(vec(24, 22, 24)),
-                "bundled hard hat icon element has a different common pivot: " + pivot);
+    @TestHolder(description = "瓶盖允许底面以上向外延伸，底面任一边达到底座尺寸就降为普通制品")
+    static void bottleCapFootprint(ExtendedGameTestHelper helper) {
+        Identifier type = MoldingProductTypes.BOTTLE_CAP_ID;
+        var selectCap = new MoldingCommand.SetRequestedType(type);
+        var model = selectCap.apply(EditableMoldingModel.empty());
+        check(model.elements().isEmpty(), "空模型选择瓶盖后出现了额外元素");
+        check(type.equals(model.requestedType()), "空模型未记录所选的瓶盖类型");
+        check(type.equals(completeData(MoldingBottleCap.defaultModel()).finalType()), "原装尺寸的示例模型未成型为瓶盖");
+        MoldingElement top = MoldingElement.cube("外沿", vec(3, 17, 6), vec(34, 25, 23));
+        MoldingElement foot = MoldingElement.cube("底面", vec(10, 16, 11), vec(21.85, 17, 20));
+        var custom = model.withElements(List.of(foot, top));
+        check(selectCap.apply(custom).equals(custom), "选择瓶盖类型覆盖了已有自定义模型");
+        check(type.equals(completeData(custom).finalType()), "超过底座宽度的外沿导致瓶盖降级");
+        var partial = MoldedPlasticData.manufacture(custom, MoldingModelBaker.bake(custom),
+            new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 250), 250);
+        check(type.equals(partial.finalType()), "以部分熔体成型时，符合底面限制的瓶盖失去了功能");
+        for (MoldingVec3 end : List.of(vec(22, 17, 20), vec(18, 17, 23), vec(22.15, 17, 22))) {
+            var wide = custom.withElements(List.of(MoldingElement.cube("底面", vec(10, 16, 11), end), top));
+            check(MoldingProductTypes.NORMAL_ID.equals(completeData(wide).finalType()),
+                "底面延伸至 " + end + " 的模型仍然可以成型为瓶盖");
         }
         helper.succeed();
     }
 
-    private static void checkIconElement(
-        EditableMoldingModel model,
-        MoldingElement element,
-        MoldingVec3 expectedFrom,
-        MoldingVec3 expectedTo
-    ) {
-        MoldingVec3 actualFrom = MoldingModelBaker.transformedPoint(model, element, element.from());
-        MoldingVec3 actualTo = MoldingModelBaker.transformedPoint(model, element, element.to());
-        check(actualFrom.equals(expectedFrom) && actualTo.equals(expectedTo),
-            "bundled hard hat icon cube drifted from the complete model: "
-                + element.name() + " " + actualFrom + " -> " + actualTo);
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "3x3x3", floor = true)
+    @TestHolder(description = "铸造按逐层体积裁切，平移和边界旋转保留模具成本与成品形状")
+    static void castingGeometryAndCost(ExtendedGameTestHelper helper) {
+        var uneven = EditableMoldingModel.empty().withElements(List.of(
+            MoldingElement.cube("底座", vec(0, 0, 0), vec(40, 2, 40)),
+            MoldingElement.cube("立柱", vec(0, 2, 0), vec(1, 48, 1))
+        ));
+        MoldedPlasticData formed = fullData(uneven);
+        check(formed.collisionHulls().size() == 1
+            && Math.abs(formed.collisionHulls().getFirst().bounds().maximum().y() - 0.625) < 1e-7
+            && Math.abs(formed.surfaceBounds().maxY * 16 - 0.625) < 1e-7, "欠料铸造截面超过熔体支付体积");
+        var stepped = EditableMoldingModel.empty().withElements(List.of(
+            MoldingElement.cube("底脚", vec(0, 0.49, 0), vec(1, 1, 1)),
+            MoldingElement.cube("宽板", vec(0, 1, 0), vec(40, 3, 40))
+        ));
+        check(Math.abs(fullData(stepped).surfaceBounds().maxY * 16 - (1 + 999d / 1600)) < 1e-7,
+            "底脚高度偏移抬高了上层宽板的铸造截面");
+        var raised = EditableMoldingModel.empty().withElements(List.of(
+            MoldingElement.cube("垫高的底板", vec(0, 0.49, 0), vec(48, 2.49, 48))
+        ));
+        double top = fullData(raised).collisionHulls().getFirst().bounds().maximum().y();
+        check(Math.abs((top - 0.49) * 48 * 48 - 1000) < 1e-7, "非整数高度的底面使铸造截面偏移");
+        var cube = EditableMoldingModel.empty().withElements(List.of(
+            MoldingElement.cube("方块", vec(0, 0, 0), vec(16, 16, 16))
+        ));
+        var shifted = cube.withElements(List.of(MoldingElement.cube("偏移", vec(33, 0, 0), vec(49, 16, 16))));
+        check(MoldingModelBaker.bake(cube).analysis().clayBallRequirement()
+            == MoldingModelBaker.bake(shifted).analysis().clayBallRequirement(), "偏移模型改变了粘土用量");
+        var turned = cube.withElements(List.of(new MoldingElement(
+            UUID.randomUUID(), "旋转", Optional.empty(), vec(0, 0, 0), vec(16, 16, 16),
+            new MoldingTransform(MoldingVec3.ZERO, vec(0, 180, 0), MoldingVec3.ONE, vec(8, 8, 8)), true, false
+        )));
+        check(completeData(turned).surfaceBounds().equals(completeData(cube).surfaceBounds()),
+            "贴近边界的方块旋转半周后成品范围改变");
+        helper.succeed();
     }
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "3x3x3", floor = true)
     @TestHolder(description = "Partial molding revalidates functional types before manufacture")
     static void partialTypeDowngrade(ExtendedGameTestHelper helper) {
-        EditableMoldingModel model = largeModel(MoldingProductTypes.CHEST_ID);
+        var negativePot = EditableMoldingModel.empty().withRequestedType(MoldingProductTypes.CAULDRON_ID)
+            .withElements(List.of(
+                MoldingElement.cube("外壳", vec(0, 0, 0), vec(16, 16, 16)),
+                MoldingElement.cube("反向开口", vec(15, 16, 15), vec(1, 1, 1))
+            ));
+        var clippedPot = MoldedPlasticData.manufacture(negativePot, MoldingModelBaker.bake(negativePot),
+            new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 768), 768);
+        check(MoldingProductTypes.CAULDRON_ID.equals(clippedPot.finalType())
+            && clippedPot.cavityMask().volume() == 14 * 11 * 14,
+            "欠料铸造未保留反向开口炼药锅在截面下的内腔");
+
+        EditableMoldingModel model = largeModel(MoldingProductTypes.CRATE_ID);
         var baked = MoldingModelBaker.bake(model);
         MoldingProductPreview complete = MoldingProductPreview.evaluate(
             model,
             baked,
             baked.analysis().minimumMeltMillibuckets()
         );
-        check(!complete.downgraded() && complete.capacity() == 64,
+        check(!complete.downgraded() && complete.capacity() == 8192,
             "complete shell did not retain chest type: " + complete);
         MoldingProductPreview partial = MoldingProductPreview.evaluate(model, baked, 250);
         check(partial.downgraded(), "partial open shell retained chest type");
@@ -363,7 +1224,7 @@ public final class MoldingProductGameTests {
         EditableMoldingModel model = new EditableMoldingModel(
             EditableMoldingModel.CURRENT_FORMAT_VERSION,
             "Creative oversized chest",
-            MoldingProductTypes.CHEST_ID,
+            MoldingProductTypes.CRATE_ID,
             List.of(MoldingElement.cube("Solid", vec(0, 0, 0), vec(100, 100, 100))),
             List.of()
         );
@@ -372,14 +1233,14 @@ public final class MoldingProductGameTests {
                 && baked.volumeMask().sizeY() == 100
                 && baked.volumeMask().sizeZ() == 100,
             "oversized model did not preserve its 100 px manufacturing bounds");
-        check(!MoldingProductTypes.validate(MoldingProductTypes.CHEST_ID, baked.functionalAnalysis()).valid(),
+        check(!MoldingProductTypes.validate(MoldingProductTypes.CRATE_ID, baked.functionalAnalysis()).valid(),
             "solid oversized cube unexpectedly passed ordinary chest validation");
 
         MoldingProductPreview preview = MoldingProductPreview.evaluate(model, baked, 0, false, true);
-        check(MoldingProductTypes.CHEST_ID.equals(preview.finalType()),
+        check(MoldingProductTypes.CRATE_ID.equals(preview.finalType()),
             "creative override did not retain the forced chest type");
-        check(preview.capacity() == 15_625,
-            "creative override did not derive 1,000,000 / 64 chest slots: " + preview.capacity());
+        check(preview.capacity() == 2_000_000,
+            "creative override did not derive two storage units per cubic pixel: " + preview.capacity());
         check(preview.analysis().cavityVolume() == 1_000_000,
             "creative override did not treat the complete outer bounds as usable space");
         check(preview.formedVolume().volume() == 1_000_000,
@@ -393,7 +1254,7 @@ public final class MoldingProductGameTests {
             false,
             true
         );
-        check(MoldingProductTypes.CHEST_ID.equals(product.finalType()) && product.capacity() == 15_625,
+        check(MoldingProductTypes.CRATE_ID.equals(product.finalType()) && product.capacity() == 2_000_000,
             "manufactured creative chest lost its forced type or maximum capacity");
         check(product.limitOverride(), "manufactured creative chest lost its limit-override marker");
         check(product.volumeMask().sizeX() == 100
@@ -407,6 +1268,17 @@ public final class MoldingProductGameTests {
     @EmptyTemplate(value = "3x3x3", floor = true)
     @TestHolder(description = "Forced tanks retain fluid storage without rendering internal fluid geometry")
     static void forcedTankStoresFluidWithoutRendering(ExtendedGameTestHelper helper) {
+        for (int x : List.of(0, 47, 48)) {
+            var flat = EditableMoldingModel.empty().withRequestedType(MoldingProductTypes.TANK_ID)
+                .withElements(List.of(MoldingElement.cube("薄片", vec(x, 0, 0), vec(x, 16, 16))));
+            var forced = MoldingProductPreview.evaluate(flat, MoldingModelBaker.bake(flat), 250, true, false);
+            check(forced.capacity() == 1, "薄片储罐移至边界后丢失容量 " + x);
+        }
+        var solid = EditableMoldingModel.empty().withRequestedType(MoldingProductTypes.TANK_ID)
+            .withElements(List.of(MoldingElement.cube("实体", vec(0, 0, 0), vec(16, 16, 16))));
+        var partial = MoldingProductPreview.evaluate(solid, MoldingModelBaker.bake(solid), 250, true, false);
+        check(partial.capacity() == 23 && partial.formedVolume().volume() == 1000,
+            "强制储罐的完整容量或欠料制品体积错误");
         EditableMoldingModel model = new EditableMoldingModel(
             EditableMoldingModel.CURRENT_FORMAT_VERSION,
             "Forced solid tank",
@@ -433,7 +1305,7 @@ public final class MoldingProductGameTests {
             () -> Optional.of(stored[0]),
             replacement -> stored[0] = replacement
         );
-        check(fluids.fill(new FluidStack(Fluids.WATER, 1500), IFluidHandler.FluidAction.EXECUTE) == 1500,
+        check(fluids.fill(new FluidStack(Fluids.WATER, 1500), FluidTransfer.EXECUTE) == 1500,
             "forced tank did not retain its fluid capability");
         check(stored[0].limitOverride(), "updating forced tank contents cleared its limit-override marker");
         check(stored[0].storageId().isPresent(), "forced tank did not allocate an external storage id");
@@ -463,6 +1335,24 @@ public final class MoldingProductGameTests {
     @EmptyTemplate(value = "3x3x3", floor = true)
     @TestHolder(description = "Padding flood scan accepts sealed zero-thickness shells and rejects decorations")
     static void shellAndDecorationBoundaries(ExtendedGameTestHelper helper) {
+        MoldingFunctionalAnalysis thick = MoldingShellAnalyzer.analyze(hollowCube(8), Set.of());
+        MoldingVolumeMask divided = hollowCube(16);
+        fillBox(divided, 8, 1, 1, 9, 15, 15);
+        MoldingFunctionalAnalysis two = MoldingShellAnalyzer.analyze(divided, Set.of());
+        Set<MoldingBarrierFace> partition = new HashSet<>();
+        for (int y = 1; y < 15; y++) {
+            for (int z = 1; z < 15; z++) {
+                partition.add(new MoldingBarrierFace(MoldingFaceDirection.Axis.X, 8, y, z));
+            }
+        }
+        MoldingFunctionalAnalysis dividedBySheet = MoldingShellAnalyzer.analyze(hollowCube(16), partition);
+        for (var type : List.of(MoldingProductTypes.CRATE_ID, MoldingProductTypes.TANK_ID)) {
+            check(!MoldingProductTypes.validate(type, thick).valid(), "实体体积超过一半的容器仍通过校验 " + type);
+            check(MoldingProductTypes.validate(type, two).valid() && two.cavityVolume() == 2548,
+                "实心隔板分隔的两个内腔无法合计容量 " + type);
+            check(MoldingProductTypes.validate(type, dividedBySheet).valid() && dividedBySheet.cavityVolume() == 2744,
+                "零厚度隔板分隔的两个内腔无法合计容量 " + type);
+        }
         MoldingVolumeMask shell = hollowCube(10);
         MoldingFunctionalAnalysis analysis = MoldingShellAnalyzer.analyze(shell, Set.of());
         check(analysis.cavityVolume() == 512,
@@ -505,16 +1395,16 @@ public final class MoldingProductGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "3x3x3", floor = true)
-    @TestHolder(description = "Chest and tank contents survive capability round trips")
+    @TestHolder(description = "Storage contents survive capability round trips and every material exposes registered item and entity capabilities")
     static void capabilityRoundTrips(ExtendedGameTestHelper helper) {
-        EditableMoldingModel chestModel = model(MoldingProductTypes.CHEST_ID);
+        EditableMoldingModel chestModel = model(MoldingProductTypes.CRATE_ID);
         MoldedPlasticData chestData = fullData(chestModel);
         final MoldedPlasticData[] chest = {chestData};
         MoldedPlasticItemHandler items = new MoldedPlasticItemHandler(
             () -> Optional.of(chest[0]),
             replacement -> chest[0] = replacement
         );
-        check(items.getSlots() == 8,
+        check(items.getSlots() == 1,
             "chest capability did not expose derived slots: type=" + chestData.finalType()
                 + ", capacity=" + chestData.capacity());
         check(items.insertItem(0, new ItemStack(Items.DIAMOND, 3), false).isEmpty(),
@@ -522,28 +1412,47 @@ public final class MoldingProductGameTests {
         check(items.getStackInSlot(0).getCount() == 3, "chest item was not retained");
         check(chest[0].storageId().isPresent(), "chest capability did not allocate an external storage id");
         check(chest[0].contents().items().isEmpty(), "chest capability kept inline item contents");
-        check(chest[0].summary().occupiedSlots() == 1, "chest capability did not refresh its content summary");
+        check(chest[0].summary().occupiedSlots() == 3, "chest capability did not refresh its content summary");
 
         EditableMoldingModel tankModel = model(MoldingProductTypes.TANK_ID);
         MoldedPlasticData tankData = fullData(tankModel);
         check(!tankData.limitOverride(), "ordinary tank was marked as limit-overridden");
+        var layers = new ArrayList<FluidStack>();
+        for (int i = 0; i < MoldedPlasticContents.MAX_STORED_FLUIDS; i++) {
+            var layer = new FluidStack(Fluids.WATER, 1);
+            layer.set(DataComponents.CUSTOM_NAME, Component.literal("水层" + i));
+            layers.add(layer);
+        }
+        var sample = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
+        MoldedPlasticData.set(sample, tankData.withContents(new MoldedPlasticContents(List.of(), layers)));
+        var saturated = PlasticraftTestData.fluids(ItemAccess.forStack(sample).getCapability(Capabilities.Fluid.ITEM));
+        var extra = new FluidStack(Fluids.LAVA, 1);
+        check(saturated.fill(extra, FluidTransfer.SIMULATE) == 0
+            && saturated.fill(extra, FluidTransfer.EXECUTE) == 0
+            && saturated.fill(layers.getFirst(), FluidTransfer.EXECUTE) == 1
+            && saturated.getFluidInTank(0).getAmount() == 2 && saturated.getTanks() == layers.size(),
+            "流体条目达到上限后应允许追加原流体，拒绝新增流体");
         final MoldedPlasticData[] tank = {tankData};
         MoldedPlasticFluidHandler fluids = new MoldedPlasticFluidHandler(
             () -> Optional.of(tank[0]),
             replacement -> tank[0] = replacement
         );
-        check(fluids.fill(new FluidStack(Fluids.WATER, 1500), IFluidHandler.FluidAction.EXECUTE) == 1500,
+        check(fluids.fill(new FluidStack(Fluids.WATER, 1500), FluidTransfer.EXECUTE) == 1500,
             "tank did not accept the first fluid");
-        check(fluids.fill(new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 600), IFluidHandler.FluidAction.EXECUTE) == 500,
+        check(fluids.getTanks() == 2 && fluids.isFluidValid(0, new FluidStack(Fluids.LAVA, 100))
+            && fluids.isFluidValid(1, new FluidStack(Fluids.LAVA, 100))
+            && fluids.fill(new FluidStack(Fluids.LAVA, 100), FluidTransfer.SIMULATE) == 100,
+            "储罐未向管道暴露可加入新流体的空层");
+        check(fluids.fill(new FluidStack(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get(), 600), FluidTransfer.EXECUTE) == 500,
             "tank did not enforce shared capacity");
         check(tank[0].contents().fluids().size() == 2, "tank did not preserve fluid order");
         check(fluids.getTanks() == 2, "tank capability did not expose every fluid layer");
         check(fluids.getFluidInTank(0).is(Fluids.WATER)
             && fluids.getFluidInTank(1).is(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get()),
             "tank capability changed fluid layer order");
-        check(fluids.drain(250, IFluidHandler.FluidAction.SIMULATE).is(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get()),
+        check(fluids.drain(250, FluidTransfer.SIMULATE).is(PlasticraftFluids.UNIVERSAL_PLASTIC_MELT.get()),
             "tank amount drain did not start at the top layer");
-        check(fluids.drain(new FluidStack(Fluids.WATER, 500), IFluidHandler.FluidAction.EXECUTE)
+        check(fluids.drain(new FluidStack(Fluids.WATER, 500), FluidTransfer.EXECUTE)
                 .getAmount() == 500,
             "tank did not drain by fluid identity");
         MoldedPlasticData filledTank = tank[0].withContents(new MoldedPlasticContents(
@@ -575,7 +1484,580 @@ public final class MoldingProductGameTests {
         double surfaceY = freeSurface.stream().mapToDouble(Vec3::y).average().orElseThrow();
         check(Math.abs(surfaceY - 3.8D) < 1.0E-5D,
             "axis-aligned liquid volume used the wrong slice integral: " + surfaceY);
+        MoldedPlasticData cauldronData = completeData(cauldronModel(MoldingProductTypes.CAULDRON_ID, 17, 12, 12));
+        for (PlasticMaterial material : PlasticMaterial.values()) {
+            assertRegisteredBucketCapability(material);
+            for (MoldedPlasticData template : List.of(chestData, tankData, cauldronData)) {
+                assertRegisteredProductCapabilities(helper, material, template);
+            }
+        }
         helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "五种塑料板条箱通过本体仓储请求存取、解锁合成并校验移动后的距离")
+    static void crateWarehouseAccess(ExtendedGameTestHelper helper) {
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(helper.absoluteVec(new Vec3(2.5d, 2, 1.5d)));
+        ItemStack demonstration = MoldedPlasticDemoItemStacks.product(PlasticMaterial.UNIVERSAL, MoldingProductTypes.CRATE_ID)
+            .orElseThrow();
+        MoldedPlasticData template = MoldedPlasticData.get(demonstration).orElseThrow();
+        for (PlasticMaterial material : PlasticMaterial.values()) {
+            ItemStack stack = material.productStack(DyeColor.CYAN);
+            MoldedPlasticData.set(stack, template.withMaterial(new FluidStack(material.melt(), template.material().getAmount())));
+            UniversalPlasticEntity crate = createProduct(helper, new BlockPos(2, 2, 3), stack, material, DyeColor.CYAN);
+            MoldedPlasticItemHandler items = crate.getMoldedItemHandler();
+            check(items.insertItem(0, new ItemStack(Items.DIAMOND, 3201), true).getCount() == 1,
+                "默认板条箱未按实际内腔提供3200个普通物品的空间");
+            check(items.insertItem(0, new ItemStack(Items.DIAMOND, 96), false).isEmpty(), "板条箱未接受合并库存");
+            long source = MoldedPlasticCrateAccess.open(player, crate, null);
+            validateCrateRequest(player, source);
+            check(StorageServerStub.load(player.getUUID(), source).capacity().spaceSize() == template.capacity(),
+                "本体仓储界面未使用成型容量");
+            validateCrateRequest(player, source);
+            check(StorageServerStub.craftingStorageContents(player.getUUID(), source, 0).items().getFirst().count() == 96,
+                "仓储请求未读取自动化写入的库存");
+            validateCrateRequest(player, source);
+            StorageServerStub.takeStorageItem(player.getUUID(), source, 0, 0, false, new ItemStack(Items.DIAMOND));
+            check(player.containerMenu.getCarried().getCount() == 64 && items.getStackInSlot(0).getCount() == 32,
+                "界面取出与自动化库存不一致");
+            player.containerMenu.setCarried(ItemStack.EMPTY);
+            MoldedPlasticCrateStorage storage = items.crateStorage(false).orElseThrow();
+            ItemUtil.insertItemReturnRemaining(storage.getItems(), new ItemStack(Items.CRAFTING_TABLE), false, null);
+            ItemUtil.insertItemReturnRemaining(storage.getItems(), new ItemStack(Items.STONECUTTER), false, null);
+            validateCrateRequest(player, source);
+            check(StorageServerStub.craftingUnlock(player.getUUID(), source), "塑料板条箱未能解锁本体合成界面");
+            check(storage.getRecipeBases() != null, "合成解锁状态未写入本体仓储");
+            var ops = helper.getLevel().registryAccess().createSerializationContext(NbtOps.INSTANCE);
+            var encoded = BaseStorage.CODEC.codec().encodeStart(ops, storage).getOrThrow();
+            var restored = BaseStorage.CODEC.codec().parse(ops, encoded).getOrThrow();
+            check(restored instanceof MoldedPlasticCrateStorage && restored.getRecipeBases() != null
+                && restored.getItems().getAmountAsInt(0) == 32, "仓储重载丢失类型、内容或合成状态");
+            BlockPos neighborPos = new BlockPos(3, 2, 3);
+            helper.setBlock(neighborPos, ModBlocks.CRATE.getDefaultState());
+            CrateBlockEntity neighbor = (CrateBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(neighborPos));
+            neighbor.setId(UUID.randomUUID());
+            ItemUtil.insertItemReturnRemaining(Storages.get().getOrCreate(neighbor.getId(), CrateStorage.class).getItems(),
+                new ItemStack(Items.IRON_INGOT, 3), false, null);
+            var settings = PlayerSettings.getSetting(helper.getLevel().registryAccess(), player.getUUID()).storage();
+            settings.setSearchContent("iron");
+            validateCrateRequest(player, source);
+            check(StorageServerStub.craftingStorageContents(player.getUUID(), source, 0).items().stream()
+                .anyMatch(item -> item.stack().is(Items.IRON_INGOT) && item.count() == 3),
+                "塑料板条箱搜索未包含相邻本体板条箱");
+            long neighborSource = helper.absolutePos(neighborPos).asLong();
+            validateCrateRequest(player, neighborSource);
+            check(StorageServerStub.craftingStorageContents(player.getUUID(), neighborSource, 0).items().stream()
+                .anyMatch(item -> item.stack().is(Items.DIAMOND) && item.count() == 32),
+                "本体板条箱搜索未包含相邻塑料板条箱");
+            settings.setSearchContent("");
+            helper.setBlock(neighborPos, Blocks.AIR);
+            int remainingSpace = storage.getItems().getSpaceSize() - storage.getItems().getSpace();
+            check(items.insertItem(0, new ItemStack(Items.DIAMOND, remainingSpace), true).isEmpty(),
+                "板条箱模拟容量与本体仓储不一致");
+            check(items.getStackInSlot(0).getCount() == 32, "模拟插入改变了库存");
+            check(items.insertItem(0, new ItemStack(Items.DIAMOND, remainingSpace), false).isEmpty(),
+                "板条箱未能填满成型容量");
+            check(items.insertItem(0, new ItemStack(Items.DIAMOND, 7), false).getCount() == 7,
+                "满板条箱错误接收了溢出物品");
+            BlockPos voidPos = new BlockPos(1, 2, 3);
+            helper.setBlock(voidPos, ModBlocks.VOID_MATTER_BLOCK.getDefaultState());
+            check(items.insertItem(0, new ItemStack(Items.DIAMOND, 7), false).isEmpty(),
+                "相邻虚空物质未启用溢出销毁：" + material.key());
+            check(storage.getItems().getSpace() == storage.getItems().getSpaceSize(), "溢出销毁改变了容量占用");
+            helper.setBlock(voidPos, Blocks.AIR);
+            check(items.insertItem(0, new ItemStack(Items.DIAMOND), false).getCount() == 1,
+                "移除虚空物质后仍销毁溢出物品");
+            try (Transaction tx = Transaction.openRoot()) {
+                storage.getItems().extract(0, storage.getItems().getResource(0), Integer.MAX_VALUE, tx);
+                tx.commit();
+            }
+            check(items.insertItem(0, new ItemStack(Items.ENDER_PEARL, 801), false).getCount() == 1,
+                "16堆叠物品未按每个4单位空间计量");
+            check(crate.getMoldedContentSummary().occupiedSlots() == 3200, "板条箱摘要未显示实际空间占用");
+            try (Transaction tx = Transaction.openRoot()) {
+                storage.getItems().extract(0, storage.getItems().getResource(0), Integer.MAX_VALUE, tx);
+                tx.commit();
+            }
+            check(items.insertItem(0, new ItemStack(Items.DIAMOND_PICKAXE, 51), false).getCount() == 1,
+                "不可堆叠物品未按每个64单位空间计量");
+            check(items.extractItem(0, 2, false).getCount() == 1, "不可堆叠物品取出时超过自身堆叠上限");
+            check(ItemUtil.insertItemReturnRemaining(storage.getItems(), new ItemStack(Items.DIAMOND, 65), false, null).getCount() == 1,
+                "取出不可堆叠物品后未释放64单位空间");
+            long replacementSource = MoldedPlasticCrateAccess.open(player, crate, null);
+            check(!new StorageServerStub.StorageAccessValidator().validate(
+                new ServerPayloadContext(player.connection, AnvilcraftPlasticraft.of("crate_test")),
+                null, new Object[]{player.getUUID(), source}
+            ), "旧板条箱请求未失效");
+            check(MoldedPlasticCrateAccess.resolve(player, replacementSource) != null, "新板条箱来源不可访问");
+            crate.setPos(crate.position().add(12, 0, 0));
+            check(MoldedPlasticCrateAccess.open(player, crate, null) == 0, "玩家超距开启了板条箱");
+            check(MoldedPlasticCrateAccess.resolve(player, replacementSource) == null, "远离玩家的板条箱仍可访问");
+            crate.discard();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "黏合塑料板条箱共用本体仓储，方块移除后旧请求失效")
+    static void bondedCrateWarehouseAccess(ExtendedGameTestHelper helper) {
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(helper.absoluteVec(new Vec3(2.5d, 2, 1.5d)));
+        ItemStack stack = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
+        MoldedPlasticData.set(stack, fullData(model(MoldingProductTypes.CRATE_ID)));
+        BlockPos pos = new BlockPos(2, 2, 3);
+        UniversalPlasticEntity crate = createProduct(helper, pos, stack);
+        crate.getMoldedItemHandler().insertItem(0, new ItemStack(Items.DIAMOND, 12), false);
+        UUID id = crate.getMoldedData().orElseThrow().storageId().orElseThrow();
+        helper.setBlock(pos, PlasticraftBlocks.UNIVERSAL_PLASTIC.getDefaultState());
+        BondedEntityBlockEntity bonded = (BondedEntityBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(pos));
+        check(bonded.initialize(crate, crate.getBlockState(), Direction.UP, PlasticEntityOrientation.DEFAULT, true),
+            "塑料板条箱未能保存黏合实体状态");
+        crate.discard();
+        UniversalPlasticEntity fixed = (UniversalPlasticEntity) bonded.getOrCreateRenderEntity();
+        long source = MoldedPlasticCrateAccess.open(player, fixed, helper.absolutePos(pos));
+        validateCrateRequest(player, source);
+        check(StorageServerStub.craftingStorageContents(player.getUUID(), source, 0).items().getFirst().count() == 12,
+            "黏合板条箱界面丢失原库存");
+        var automation = PlasticraftTestData.items(helper.getLevel().getCapability(Capabilities.Item.BLOCK,
+            helper.absolutePos(pos), Direction.UP));
+        check(automation != null && automation.insertItem(0, new ItemStack(Items.DIAMOND, 5), false).isEmpty(),
+            "黏合板条箱自动化未接入仓储");
+        validateCrateRequest(player, source);
+        check(StorageServerStub.craftingStorageContents(player.getUUID(), source, 0).items().getFirst().count() == 17,
+            "黏合板条箱界面缓存未收到自动化更新");
+        check(fixed.getMoldedData().orElseThrow().storageId().orElseThrow().equals(id), "黏合切换改变了仓储身份");
+        helper.setBlock(pos, Blocks.AIR);
+        check(MoldedPlasticCrateAccess.resolve(player, source) == null, "方块已移除但旧仓储请求仍有效");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "5x5x5", floor = true)
+    @TestHolder(description = "背包板条箱与当前菜单共享指针，分箱、关窗、换物和换菜单后仓储来源保持隔离")
+    static void inventoryCrateAccess(ExtendedGameTestHelper helper) {
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        ItemStack crates = MoldedPlasticDemoItemStacks.product(PlasticMaterial.UNIVERSAL, MoldingProductTypes.CRATE_ID)
+            .orElseThrow().copyWithCount(3);
+        var inventory = player.getInventory();
+        inventory.setItem(9, crates);
+        check(InventoryWindowSession.open(player, 0, -1) == 0 && InventoryWindowSession.open(player, 0, 10) == 0,
+            "非法背包槽或空槽获得了仓储访问权限");
+        for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
+            if (slot != 9) {
+                inventory.setItem(slot, new ItemStack(Items.STONE, 64));
+            }
+        }
+        check(InventoryWindowSession.open(player, 0, 9) == 0 && crates.getCount() == 3
+            && MoldedPlasticData.get(crates).orElseThrow().storageId().isEmpty(), "满背包时开箱改变了空箱堆叠");
+        inventory.setItem(0, ItemStack.EMPTY);
+        long source = InventoryWindowSession.open(player, 0, 9);
+        crates = inventory.getItem(9);
+        validateCrateRequest(player, source);
+        check(StorageServerStub.load(player.getUUID(), source).capacity().spaceSize() > 0, "背包板条箱没有可用容量");
+        check(crates.getCount() == 1 && inventory.getItem(0).getCount() == 2
+            && MoldedPlasticData.get(inventory.getItem(0)).orElseThrow().storageId().isEmpty(), "空箱分离后数量或仓储身份错误");
+        check(!new StorageServerStub.StorageAccessValidator().validate(
+            new ServerPayloadContext(player.connection, AnvilcraftPlasticraft.of("crate_test")),
+            null, new Object[]{player.getUUID(), source, false, false, List.of(crates.copy())}
+        ), "合成填充允许把已打开的箱体放入自身");
+        InventoryCrateAccess.creativeCursor(player, source, new ItemStack(Items.EMERALD));
+        check(player.inventoryMenu.getCarried().isEmpty(), "生存玩家能用创造物品栏请求改写指针");
+        player.inventoryMenu.setCarried(new ItemStack(Items.DIAMOND, 27));
+        validateCrateRequest(player, source);
+        StorageServerStub.interact(player.getUUID(), source, -1, 0, StorageInput.PICKUP, FluidStack.EMPTY);
+        check(player.inventoryMenu.getCarried().isEmpty(), "背包指针物品未存入板条箱");
+        InventoryCrateAccess.close(player, source);
+        check(MoldedPlasticCrateAccess.resolve(player, source) == null, "关闭后旧来源未失效");
+
+        var chest = ChestMenu.threeRows(4, inventory);
+        player.containerMenu = chest;
+        check(InventoryWindowSession.open(player, 0, 9) == 0, "旧菜单编号仍能申请仓储来源");
+        long reopened = InventoryWindowSession.open(player, chest.containerId, chest.findSlot(inventory, 9).orElseThrow());
+        InventoryCrateAccess.close(player, source);
+        validateCrateRequest(player, reopened);
+        StorageServerStub.takeStorageItem(player.getUUID(), reopened, 0, 1, false, new ItemStack(Items.DIAMOND));
+        check(chest.getCarried().getCount() == 14 && player.inventoryMenu.getCarried().isEmpty(),
+            "从板条箱取出半组物品时写入了错误菜单的指针");
+        validateCrateRequest(player, reopened);
+        StorageServerStub.interact(player.getUUID(), reopened, 0, 1, StorageInput.PICKUP, FluidStack.EMPTY);
+        check(chest.getCarried().getCount() == 13, "容器内逐个存入未扣除当前菜单指针");
+        inventory.setItem(1, new ItemStack(Items.EMERALD, 8));
+        inventory.setItem(13, new ItemStack(Items.EMERALD, 2));
+        inventory.setItem(14, new ItemStack(Items.GOLD_INGOT, 4));
+        inventory.setItem(35, new ItemStack(Items.EMERALD, 6));
+        int locked = chest.findSlot(inventory, 15).orElseThrow();
+        inventory.setItem(15, new ItemStack(Items.EMERALD, 3));
+        chest.slots.set(locked, new Slot(inventory, 15, 0, 0, chest.getSlot(locked).getSection()) {
+            @Override
+            public boolean mayPickup(Player owner) {
+                return false;
+            }
+
+            @Override
+            public boolean mayPlace(ItemStack stack) {
+                return false;
+            }
+        });
+        validateCrateRequest(player, reopened);
+        StorageServerStub.interact(player.getUUID(), reopened, 15, 1, StorageInput.QUICK_MOVE_TO_STORAGE, FluidStack.EMPTY);
+        check(inventory.getItem(15).getCount() == 3, "单槽快捷操作绕过了原容器的禁取限制");
+        validateCrateRequest(player, reopened);
+        StorageServerStub.beginUndoGroup(player.getUUID(), reopened);
+        validateCrateRequest(player, reopened);
+        check(StorageServerStub.quickMoveToStorage(player.getUUID(), reopened, IntList.of(1, 1, 9, 15)),
+            "第一次滑动未转移快捷栏物品");
+        validateCrateRequest(player, reopened);
+        check(StorageServerStub.quickMoveToStorage(player.getUUID(), reopened, IntList.of(14))
+            && inventory.getItem(1).isEmpty() && inventory.getItem(14).isEmpty() && inventory.getItem(9) == crates
+            && inventory.getItem(15).getCount() == 3 && inventory.countItem(Items.EMERALD) == 11, "滑动存入误动来源或锁定槽");
+        validateCrateRequest(player, reopened);
+        StorageServerStub.endUndoGroup(player.getUUID(), reopened);
+        validateCrateRequest(player, reopened);
+        check(StorageServerStub.moveSameToStorage(player.getUUID(), reopened, 13, false) && inventory.countItem(Items.EMERALD) == 3
+            && inventory.getItem(15).getCount() == 3, "批量转移没有按原容器的权限收取同类物品");
+        var stored = Storages.get().get(MoldedPlasticData.get(crates).orElseThrow().storageId().orElseThrow(),
+            MoldedPlasticCrateStorage.class).orElseThrow();
+        check(stored.items().stream().filter(entry -> entry.stack().is(Items.EMERALD)).mapToInt(entry -> entry.stack().getCount()).sum() == 16
+            && chest.getCarried().getCount() == 13, "连续操作后板条箱物品总数或原菜单指针错误");
+        validateCrateRequest(player, reopened);
+        check(StorageServerStub.undo(player.getUUID(), reopened).changed() && inventory.countItem(Items.EMERALD) == 11
+            && inventory.countItem(Items.GOLD_INGOT) == 0, "撤销批量存入时错误撤销了滑动存入");
+        validateCrateRequest(player, reopened);
+        check(StorageServerStub.undo(player.getUUID(), reopened).changed() && inventory.countItem(Items.EMERALD) == 19
+            && inventory.countItem(Items.GOLD_INGOT) == 4, "一次滑动中分批发送的物品未一起撤销");
+        check(inventory.getItem(15).getCount() == 3, "撤销时把同类物品叠进了锁定槽");
+        for (int index = 1; index < Inventory.INVENTORY_SIZE; index++) {
+            if (index != 9 && index != 15) {
+                inventory.setItem(index, new ItemStack(Items.STONE, 64));
+            }
+        }
+        inventory.setItem(15, ItemStack.EMPTY);
+        validateCrateRequest(player, reopened);
+        check(!StorageServerStub.takeStorageItem(player.getUUID(), reopened, 0, 0, true, new ItemStack(Items.DIAMOND)).changed()
+            && inventory.getItem(15).isEmpty(), "唯一空槽禁止放入时仍能快捷取出");
+        inventory.setItem(15, new ItemStack(Items.DIAMOND, 3));
+        inventory.setItem(16, new ItemStack(Items.DIAMOND, 62));
+        validateCrateRequest(player, reopened);
+        check(StorageServerStub.takeStorageItem(player.getUUID(), reopened, 0, 0, true, new ItemStack(Items.DIAMOND)).changed()
+            && inventory.getItem(15).getCount() == 3 && inventory.getItem(16).getCount() == 64,
+            "快捷取出未按原容器实际可放入的数量结算");
+        validateCrateRequest(player, reopened);
+        StorageServerStub.take(player.getUUID(), reopened);
+        check(inventory.getItem(15).getCount() == 3, "补满操作改写了锁定槽");
+        inventory.setItem(9, inventory.getItem(0).copyWithCount(1));
+        check(MoldedPlasticCrateAccess.resolve(player, reopened) == null, "同槽换箱后仍能操作原库存");
+        inventory.setItem(9, crates);
+        check(MoldedPlasticCrateAccess.resolve(player, reopened) == null, "放回箱体后旧来源重新生效");
+        long current = InventoryWindowSession.open(player, chest.containerId, chest.findSlot(inventory, 9).orElseThrow());
+        check(current != 0, "放回原箱后无法重新打开");
+        player.containerMenu = player.inventoryMenu;
+        check(MoldedPlasticCrateAccess.resolve(player, current) == null, "菜单已切换但旧来源仍然有效");
+        InventoryCrateAccess.close(player, current);
+        check(chest.getCarried().getCount() == 13, "关窗改变了原菜单指针物品");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "5x5x5", floor = true)
+    @TestHolder(description = "末影箱和口袋内开箱时保留实际槽位和访问范围")
+    static void containerCrateAccess(ExtendedGameTestHelper helper) {
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var inventory = player.getInventory();
+        var chest = ChestMenu.threeRows(4, inventory, player.getEnderChestInventory());
+        player.containerMenu = chest;
+        ItemStack crate = MoldedPlasticDemoItemStacks.product(PlasticMaterial.UNIVERSAL, MoldingProductTypes.CRATE_ID).orElseThrow();
+        chest.getSlot(0).set(crate.copyWithCount(2));
+        inventory.setItem(0, new ItemStack(Items.IRON_INGOT, 2));
+        long source = InventoryWindowSession.open(player, chest.containerId, 0);
+        validateCrateRequest(player, source);
+        check(InventoryCrateAccess.mayTransfer(inventory, 0), "末影箱来源遮蔽了同号快捷栏槽");
+        ItemStack opened = player.getEnderChestInventory().getItem(0);
+        UUID id = MoldedPlasticData.get(opened).orElseThrow().storageId().orElseThrow();
+        check(opened.getCount() == 1 && inventory.getItem(1).getCount() == 1, "末影箱空箱分离未写回原槽");
+        check(TerminalSessions.findTerminal(player, id).isEmpty(), "末影箱内的箱子被当成随身终端");
+        chest.setCarried(new ItemStack(Items.DIAMOND, 4));
+        InventoryWindowSession.insert(player, chest.containerId, 0, new ItemStack(Items.EMERALD));
+        check(chest.getCarried().getCount() == 4, "过期指针请求改变了原物品");
+        InventoryWindowSession.insert(player, chest.containerId, 0, chest.getCarried().copy());
+        check(chest.getCarried().isEmpty() && Storages.get().get(id).orElseThrow().getItems().getAmountAsLong(0) == 4,
+            "末影箱物品格右键存入没有正确扣除指针物品");
+        chest.getSlot(0).set(ItemStack.EMPTY);
+        check(MoldedPlasticCrateAccess.resolve(player, source) == null, "末影箱取走箱体后仍能访问");
+        player.containerMenu = player.inventoryMenu;
+        player.getAttribute(ModAttributes.POCKET_COUNT).setBaseValue(1);
+        Slot pocket = player.inventoryMenu.slots.stream().filter(PocketSlot.class::isInstance).findFirst().orElseThrow();
+        pocket.set(opened);
+        source = InventoryWindowSession.open(player, player.inventoryMenu.containerId, pocket.index);
+        validateCrateRequest(player, source);
+        check(TerminalSessions.findTerminal(player, id).isEmpty(), "未装终端的板条箱提供了随身仓储");
+        installTerminal(player, source, ModItems.LOCAL_TERMINAL.asStack());
+        opened = pocket.getItem();
+        check(!TerminalSessions.findTerminal(player, id).isEmpty(), "口袋板条箱未参与随身终端查找");
+        long preview = TerminalSessions.open(player, id);
+        validateCrateRequest(player, preview);
+        check(!new StorageServerStub.StorageAccessValidator().validate(
+            new ServerPayloadContext(player.connection, AnvilcraftPlasticraft.of("crate_test")),
+            null, new Object[]{player.getUUID(), preview, false, false, List.of(opened.copy())}
+        ), "终端预览允许把来源板条箱用作自身合成材料");
+        player.getAttribute(ModAttributes.POCKET_COUNT).setBaseValue(0);
+        check(!new StorageServerStub.StorageAccessValidator().validate(
+            new ServerPayloadContext(player.connection, AnvilcraftPlasticraft.of("crate_test")),
+            null, new Object[]{player.getUUID(), preview}
+        ), "口袋停用后仍能访问预览来源");
+        check(MoldedPlasticCrateAccess.resolve(player, source) == null && TerminalSessions.findTerminal(player, id).isEmpty(),
+            "停用的口袋仍允许访问板条箱");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "5x5x5", floor = true)
+    @TestHolder(description = "配方转移先用背包，再依次从随身板条箱和潜影终端补齐，箱内合成优先使用当前箱")
+    static void crateTerminalTransfer(ExtendedGameTestHelper helper) {
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var inventory = player.getInventory();
+        var playerId = player.getUUID();
+        ItemStack crate = MoldedPlasticDemoItemStacks.product(PlasticMaterial.UNIVERSAL, MoldingProductTypes.CRATE_ID).orElseThrow();
+        inventory.setItem(0, new ItemStack(Items.IRON_INGOT, 2));
+        inventory.setItem(1, ModItems.SHULKER_TERMINAL.asStack());
+        inventory.setItem(2, ModBlocks.SHULKER_CONTAINER.asStack());
+        var remote = (ShulkerContainerStorage) TerminalSessions.targetStorage(player, inventory.getItem(1), true);
+        ItemUtil.insertItemReturnRemaining(remote.getItems(), new ItemStack(Items.IRON_INGOT, 100), false, null);
+        inventory.setItem(9, crate.copy());
+        inventory.setItem(10, crate.copy());
+        long source = 0;
+        for (int slot = 9; slot <= 10; slot++) {
+            source = InventoryWindowSession.open(player, 0, slot);
+            validateCrateRequest(player, source);
+            installTerminal(player, source, ModItems.LOCAL_TERMINAL.asStack());
+            var storage = TerminalSessions.targetStorage(player, inventory.getItem(slot), false);
+            ItemUtil.insertItemReturnRemaining(storage.getItems(), new ItemStack(Items.IRON_INGOT, 2), false, null);
+        }
+        var first = TerminalSessions.targetStorage(player, inventory.getItem(9), false);
+        var second = TerminalSessions.targetStorage(player, inventory.getItem(10), false);
+        var targets = CrateTerminals.targets(player, List.of(TerminalSessions.shulkerTerminalId(playerId)));
+        check(StorageServerStub.terminalSnapshot(playerId, targets).items().stream()
+            .filter(stack -> stack.is(Items.IRON_INGOT)).mapToInt(ItemStack::getCount).sum() == 104,
+            "配方预览未合并两个随身板条箱和潜影终端");
+        validateCrateRequest(player, source);
+        check(StorageServerStub.craftingStorageContents(playerId, source, 0).items().getFirst().count() == 104,
+            "板条箱合成预览错误计入了重复来源或遗漏了终端");
+        validateCrateRequest(player, source);
+        long version = StorageServerStub.load(playerId, source).version();
+        var iron = new ItemStack(Items.IRON_INGOT);
+        StorageServerStub.terminalRestock(playerId, 0, targets, List.of(iron.copyWithCount(3)));
+        validateCrateRequest(player, source);
+        check(StorageServerStub.load(playerId, source).version() > version && first.getItems().getAmountAsLong(0) == 1
+            && second.getItems().getAmountAsLong(0) == 2, "其他箱取料后合成预览未更新，或随身箱顺序错误");
+        validateCrateRequest(player, source);
+        check(StorageServerStub.craftingStorageContents(playerId, source, 0).items().getFirst().count() == 103,
+            "其他箱取料后合成预览仍包含取出的铁锭");
+        StorageServerStub.terminalRestock(playerId, 0, targets, List.of(iron.copyWithCount(9)));
+        check(inventory.countItem(Items.IRON_INGOT) == 9 && first.getItems().getAmountAsLong(0) == 0
+            && second.getItems().getAmountAsLong(0) == 0 && remote.getItems().getAmountAsLong(0) == 97,
+            "转移铁块配方没有按背包、两只板条箱、潜影集装箱的顺序补齐七个铁锭");
+        inventory.setItem(0, iron.copyWithCount(2));
+        ItemUtil.insertItemReturnRemaining(first.getItems(), iron.copyWithCount(2), false, null);
+        ItemUtil.insertItemReturnRemaining(second.getItems(), iron.copyWithCount(2), false, null);
+        ItemUtil.insertItemReturnRemaining(second.getItems(), new ItemStack(Items.CRAFTING_TABLE), false, null);
+        ItemUtil.insertItemReturnRemaining(second.getItems(), new ItemStack(Items.STONECUTTER), false, null);
+        validateCrateRequest(player, source);
+        check(StorageServerStub.craftingUnlock(playerId, source), "随身板条箱合成解锁失败");
+        validateCrateRequest(player, source);
+        check(StorageServerStub.craftingTransfer(playerId, source, false, false, List.of(iron), ItemStack.EMPTY, IntList.of(1))
+            && inventory.countItem(Items.IRON_INGOT) == 2 && second.getItems().getAmountAsLong(0) == 1,
+            "箱内合成没有优先使用当前箱的铁锭");
+        validateCrateRequest(player, source);
+        check(StorageServerStub.craftingTransfer(playerId, source, false, false, Collections.nCopies(9, iron), ItemStack.EMPTY,
+            IntList.of(1, 1, 1, 1, 1, 1, 1, 1, 1)) && inventory.countItem(Items.IRON_INGOT) == 0
+            && second.getCrafting().craftingInput().stream().allMatch(stack -> stack.is(Items.IRON_INGOT))
+            && remote.getItems().getAmountAsLong(0) == 94, "箱内合成没有从其余来源补齐九个铁锭");
+        InventoryCrateAccess.close(player, source);
+        inventory.setItem(1, ItemStack.EMPTY);
+        ItemUtil.insertItemReturnRemaining(first.getItems(), iron.copyWithCount(3), false, null);
+        ItemUtil.insertItemReturnRemaining(second.getItems(), iron.copyWithCount(4), false, null);
+        StorageServerStub.restockHand(player, iron, 0);
+        check(inventory.getItem(0).getCount() == 7, "没有普通终端时未从两只板条箱补齐手持物品");
+        source = InventoryWindowSession.open(player, 0, 10);
+        validateCrateRequest(player, source);
+        StorageServerStub.craftingClear(playerId, source, true);
+        int before = inventory.countItem(Items.IRON_INGOT);
+        validateCrateRequest(player, source);
+        var request = new StorageServerStub.RecipeCraftRequest(false, StorageServerStub.CraftDestination.CURSOR, 1,
+            List.of(iron), ItemStack.EMPTY, IntList.of(1), ItemStack.EMPTY);
+        check(StorageServerStub.craftingExecuteRecipe(playerId, source, request).changed()
+            && player.containerMenu.getCarried().is(Items.IRON_NUGGET) && inventory.countItem(Items.IRON_INGOT) == before,
+            "直接合成铁粒未优先从当前箱取用铁锭");
+        InventoryCrateAccess.close(player, source);
+        helper.succeed();
+    }
+
+    private static void installTerminal(ServerPlayer player, long source, ItemStack terminal) {
+        player.containerMenu.setCarried(terminal);
+        InventoryCrateAccess.swapTerminal(player, source, terminal, ItemStack.EMPTY);
+        check(player.containerMenu.getCarried().isEmpty(), "终端没有移入专用槽");
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "5x5x5", floor = true)
+    @TestHolder(description = "板条箱专用槽保存终端，浮窗从实际链接仓储取物，换下终端即断开")
+    static void crateLinkedStorage(ExtendedGameTestHelper helper) {
+        ServerPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var inventory = player.getInventory();
+        var id = player.getUUID();
+        var menu = player.inventoryMenu;
+        inventory.setItem(9, MoldedPlasticDemoItemStacks.product(PlasticMaterial.UNIVERSAL, MoldingProductTypes.CRATE_ID).orElseThrow());
+        long source = InventoryWindowSession.open(player, 0, 9);
+        var crate = Objects.requireNonNull(CrateTerminals.storage(inventory.getItem(9)));
+        var shulker = ModItems.SHULKER_TERMINAL.asStack();
+        inventory.setItem(2, ModBlocks.SHULKER_CONTAINER.asStack());
+        var remote = Objects.requireNonNull(TerminalSessions.targetStorage(player, shulker, true));
+        var diamond = new ItemStack(Items.DIAMOND, 80);
+        ItemUtil.insertItemReturnRemaining(remote.getItems(), diamond.copy(), false, null);
+        menu.setCarried(diamond.copyWithCount(1));
+        InventoryCrateAccess.swapTerminal(player, source, menu.getCarried(), ItemStack.EMPTY);
+        check(menu.getCarried().is(Items.DIAMOND) && CrateTerminals.id(inventory.getItem(9)) == null, "普通物品占用了终端槽");
+        check(!InventoryCrateAccess.insert(player, menu.getSlot(9), shulker).isEmpty()
+            && !ItemUtil.insertItemReturnRemaining(crate.getItems(), shulker.copy(), false, null).isEmpty(), "普通仓储接受了终端");
+        installTerminal(player, source, shulker);
+        validateCrateRequest(player, source);
+        var metadata = StorageServerStub.load(id, source);
+        var targets = CrateTerminals.targets(player, List.of());
+        var context = new ServerPayloadContext(player.connection, AnvilcraftPlasticraft.of("crate_test"));
+        var validator = new StorageServerStub.TerminalRecipeAccessValidator();
+        check(validator.validate(context, null, new Object[]{id, targets}), "配方请求未识别已安装的终端");
+        check(StorageServerStub.terminalSnapshot(id, targets).items().stream()
+            .anyMatch(stack -> stack.is(Items.DIAMOND) && stack.getCount() == 80), "槽内潜影终端未提供配方材料");
+        check(StorageServerStub.terminalContentsPage(id, List.of(TerminalSessions.shulkerTerminalId(id)), 0).items().stream()
+            .anyMatch(stack -> stack.is(Items.DIAMOND) && stack.getCount() == 80), "配方分页未读取槽内潜影终端");
+        validateCrateRequest(player, source);
+        var updates = StorageServerStub.sync(id, source, IntList.of(0)).updates();
+        check(updates.getFirst().count() == 80 && crate.getItems().getSpace() == 0, "潜影库存未展示或占用了本箱容量");
+        validateCrateRequest(player, source);
+        check(StorageServerStub.takeStorageItem(id, source, 0, 0, false, diamond.copyWithCount(1)).changed()
+            && menu.getCarried().getCount() == 64 && remote.getItems().getAmountAsLong(0) == 16
+            && crate.getItems().getSpace() == 0, "浮窗取物没有从潜影集装箱实际扣除");
+        validateCrateRequest(player, source);
+        check(StorageServerStub.load(id, source).orderVersion() > metadata.orderVersion(), "远端库存变动后浮窗未刷新");
+        var hyper = ModItems.HYPERDIMENSION_TERMINAL.asStack();
+        hyper.set(ModComponents.TERMINAL_BINDING, new TerminalBinding(Optional.of(UUID.randomUUID())));
+        var station = Objects.requireNonNull(TerminalSessions.targetStorage(player, hyper, true));
+        ItemUtil.insertItemReturnRemaining(station.getItems(), new ItemStack(Items.EMERALD, 5), false, null);
+        menu.setCarried(hyper.copy());
+        InventoryCrateAccess.swapTerminal(player, source, hyper, shulker);
+        check(ItemStack.matches(menu.getCarried(), shulker), "换装超维终端未返还潜影终端");
+        var ops = helper.getLevel().registryAccess().createSerializationContext(NbtOps.INSTANCE);
+        var data = MoldedPlasticData.get(inventory.getItem(9)).orElseThrow();
+        var saved = MoldedPlasticData.CODEC.encodeStart(ops, data).getOrThrow();
+        var loaded = MoldedPlasticData.CODEC.parse(ops, saved).getOrThrow();
+        check(ItemStack.matches(loaded.contents().terminal(), hyper), "存档往返丢失了超维终端的绑定信息");
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess(), ConnectionType.NEOFORGE);
+        try {
+            MoldedPlasticData.STREAM_CODEC.encode(buffer, loaded);
+            var synced = MoldedPlasticData.STREAM_CODEC.decode(buffer);
+            check(ItemStack.matches(synced.contents().terminal(), hyper) && buffer.readableBytes() == 0,
+                "同步箱体时未完整保留终端及其绑定");
+        } finally {
+            buffer.release();
+        }
+        menu.setCarried(ItemStack.EMPTY);
+        validateCrateRequest(player, source);
+        check(StorageServerStub.quickMoveFromStorage(id, source, IntList.of(0))
+            && inventory.countItem(Items.EMERALD) == 5 && remote.getItems().getAmountAsLong(0) == 16, "换装后没有从超维存储站取物");
+        ItemUtil.insertItemReturnRemaining(station.getItems(), new ItemStack(Items.EMERALD), false, null);
+        InventoryCrateAccess.swapTerminal(player, source, ItemStack.EMPTY, shulker);
+        check(menu.getCarried().isEmpty(), "过期终端快照改变了指针物品");
+        InventoryCrateAccess.swapTerminal(player, source, ItemStack.EMPTY, hyper);
+        validateCrateRequest(player, source);
+        check(ItemStack.matches(menu.getCarried(), hyper) && StorageServerStub.reorder(id, source).isEmpty()
+            && CrateTerminals.id(inventory.getItem(9)) == null, "取下终端后板条箱仍能访问链接仓储");
+        check(!validator.validate(context, null, new Object[]{id, targets}), "卸下终端后仍接受旧的配方请求");
+        InventoryCrateAccess.close(player, source);
+        InventoryCrateAccess.swapTerminal(player, source, hyper, ItemStack.EMPTY);
+        check(ItemStack.matches(menu.getCarried(), hyper), "已关闭浮窗仍可安装终端");
+        helper.succeed();
+    }
+
+    private static void validateCrateRequest(ServerPlayer player, long source) {
+        ServerPayloadContext context = new ServerPayloadContext(player.connection, AnvilcraftPlasticraft.of("crate_test"));
+        check(new StorageServerStub.StorageAccessValidator().validate(context, null, new Object[]{player.getUUID(), source}),
+            "本体仓储校验器拒绝合法的塑料板条箱来源");
+    }
+
+    private static void assertRegisteredBucketCapability(PlasticMaterial material) {
+        ItemStack bucket = new ItemStack(material.bucket());
+        PlasticMeltColor.set(bucket, DyeColor.CYAN);
+        var inventory = new ItemStacksResourceHandler(1);
+        inventory.set(0, ItemResource.of(bucket), 1);
+        var access = ItemAccess.forHandlerIndex(inventory, 0);
+        var fluids = PlasticraftTestData.fluids(access.getCapability(Capabilities.Fluid.ITEM));
+        check(fluids != null, material.key() + " melt bucket has no registered fluid capability");
+        FluidStack preview = fluids.drain(1_000, FluidTransfer.SIMULATE);
+        check(preview.is(material.melt()) && preview.getAmount() == 1_000
+                && PlasticMeltColor.get(preview) == DyeColor.CYAN,
+            material.key() + " melt bucket capability lost its material, 1000 mB volume or colour");
+        FluidStack drained = fluids.drain(1_000, FluidTransfer.EXECUTE);
+        check(FluidStack.isSameFluidSameComponents(preview, drained) && drained.getAmount() == 1_000,
+            material.key() + " melt bucket drain disagreed with simulation");
+        check(ItemUtil.getStack(inventory, 0).is(Items.BUCKET), material.key() + " drained melt bucket did not return an empty bucket");
+        check(fluids.fill(drained, FluidTransfer.EXECUTE) == 1_000,
+            material.key() + " melt bucket capability did not refill");
+        check(ItemUtil.getStack(inventory, 0).is(material.bucket())
+                && PlasticMeltColor.get(ItemUtil.getStack(inventory, 0)) == DyeColor.CYAN,
+            material.key() + " refilled melt bucket lost its item or colour");
+    }
+
+    private static void assertRegisteredProductCapabilities(
+        ExtendedGameTestHelper helper,
+        PlasticMaterial material,
+        MoldedPlasticData template
+    ) {
+        String carrier = material.key() + " " + template.finalType();
+        ItemStack stack = material.productStack(DyeColor.CYAN);
+        FluidStack moldedMaterial = new FluidStack(material.melt(), template.material().getAmount());
+        PlasticMeltColor.set(moldedMaterial, DyeColor.CYAN);
+        MoldedPlasticData.set(stack, template.withMaterial(moldedMaterial));
+        boolean holdsItems = MoldingProductTypes.isCrate(template.finalType())
+            || MoldingProductTypes.isCauldron(template.finalType());
+        int inputSlot = MoldingProductTypes.isCauldron(template.finalType()) ? 8 : 0;
+        if (holdsItems) {
+            var items = PlasticraftTestData.items(ItemAccess.forStack(stack).getCapability(Capabilities.Item.ITEM));
+            check(items != null, carrier + " has no registered item inventory capability");
+            check(items.insertItem(inputSlot, new ItemStack(Items.DIAMOND, 3), false).isEmpty(),
+                carrier + " registered item inventory rejected input");
+        }
+        if (MoldingProductTypes.holdsFluids(template.finalType())) {
+            var fluids = PlasticraftTestData.fluids(ItemAccess.forStack(stack).getCapability(Capabilities.Fluid.ITEM));
+            check(fluids != null, carrier + " has no registered item fluid capability");
+            check(fluids.fill(moldedMaterial.copyWithAmount(500), FluidTransfer.EXECUTE) == 500,
+                carrier + " registered item fluid capability rejected melt");
+        }
+
+        UniversalPlasticEntity entity = createProduct(helper, new BlockPos(1, 2, 1), stack, material, DyeColor.CYAN);
+        if (holdsItems) {
+            PlasticraftTestData.ItemsView items = PlasticraftTestData.items(entity.getCapability(Capabilities.Item.ENTITY));
+            var automation = PlasticraftTestData.items(entity.getCapability(Capabilities.Item.ENTITY_AUTOMATION, Direction.UP));
+            check(items != null && automation != null, carrier + " has no registered entity inventory or automation capability");
+            check(items.getStackInSlot(inputSlot).is(Items.DIAMOND) && items.getStackInSlot(inputSlot).getCount() == 3,
+                carrier + " entity capability lost the item capability contents");
+            check(automation.insertItem(inputSlot, new ItemStack(Items.DIAMOND), false).isEmpty(),
+                carrier + " registered automation rejected input");
+            check(items.extractItem(inputSlot, 4, false).getCount() == 4,
+                carrier + " inventory and automation capabilities did not share the same contents");
+        }
+        if (MoldingProductTypes.holdsFluids(template.finalType())) {
+            var fluids = PlasticraftTestData.fluids(entity.getCapability(Capabilities.Fluid.ENTITY, Direction.UP));
+            check(fluids != null, carrier + " has no registered entity fluid capability");
+            check(fluids.fill(moldedMaterial.copyWithAmount(500), FluidTransfer.EXECUTE) == 500,
+                carrier + " registered entity fluid capability rejected melt");
+            FluidStack drained = fluids.drain(1_000, FluidTransfer.EXECUTE);
+            check(drained.is(material.melt()) && drained.getAmount() == 1_000
+                    && PlasticMeltColor.get(drained) == DyeColor.CYAN,
+                carrier + " item-to-entity fluid transfer lost material, amount or colour");
+        }
+        entity.discard();
     }
 
     @GameTest(timeoutTicks = 20)
@@ -611,12 +2093,12 @@ public final class MoldingProductGameTests {
             "ordinary cauldron exposed more than one fluid layer: " + ordinaryFluids.getTanks());
         check(ordinaryFluids.getTankCapacity(0) == 1000,
             "ordinary cauldron layer did not hold its whole 1B: " + ordinaryFluids.getTankCapacity(0));
-        check(ordinaryFluids.fill(new FluidStack(Fluids.WATER, 500), IFluidHandler.FluidAction.EXECUTE) == 500,
+        check(ordinaryFluids.fill(new FluidStack(Fluids.WATER, 500), FluidTransfer.EXECUTE) == 500,
             "ordinary cauldron rejected its first fluid");
         check(ordinaryFluids.fill(new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), 500),
-            IFluidHandler.FluidAction.EXECUTE) == 0,
+            FluidTransfer.EXECUTE) == 0,
             "ordinary cauldron accepted a second fluid layer");
-        check(ordinaryFluids.fill(new FluidStack(Fluids.WATER, 700), IFluidHandler.FluidAction.EXECUTE) == 500,
+        check(ordinaryFluids.fill(new FluidStack(Fluids.WATER, 700), FluidTransfer.EXECUTE) == 500,
             "ordinary cauldron did not cap its single layer at 1B");
         check(ordinaryFluids.getBottomFluid().is(Fluids.WATER)
                 && ordinaryFluids.getBottomFluid().getAmount() == 1000,
@@ -637,6 +2119,11 @@ public final class MoldingProductGameTests {
             "large cauldron did not expose 32 output and 8 input slots: " + largeItems.getSlots());
         check(largeItems.getSlotLimit(0) == 64,
             "large cauldron output slot gained the input stack multiplier: " + largeItems.getSlotLimit(0));
+        ItemStack extended = new ItemStack(Items.DIRT, 99);
+        extended.set(DataComponents.MAX_STACK_SIZE, 99);
+        ItemStack rejected = largeItems.outputView().insertItem(0, extended, false);
+        check(largeItems.getStackInSlot(0).getCount() == 64 && rejected.getCount() == 35,
+            "定制堆叠物品突破了输出槽容量或遗失了余量");
         check(largeItems.getSlotLimit(32) == 576,
             "large cauldron input slot did not stack 9 times the vanilla limit: " + largeItems.getSlotLimit(32));
         ItemStack overflow = largeItems.insertItem(32, new ItemStack(Items.DIAMOND, 600), false);
@@ -666,27 +2153,103 @@ public final class MoldingProductGameTests {
             PlasticraftFluids.HEAT_RESISTANT_PLASTIC_MELT.get(),
             PlasticraftFluids.CLEAR_PLASTIC_MELT.get()
         );
-        check(largeFluids.fill(new FluidStack(layers.getFirst(), 70_000), IFluidHandler.FluidAction.EXECUTE) == 64_000,
+        check(largeFluids.fill(new FluidStack(layers.getFirst(), 70_000), FluidTransfer.EXECUTE) == 64_000,
             "large cauldron bottom layer did not cap at 64B");
         for (int layer = 1; layer < layers.size(); layer++) {
-            check(largeFluids.fill(new FluidStack(layers.get(layer), 1000), IFluidHandler.FluidAction.EXECUTE) == 1000,
+            check(largeFluids.fill(new FluidStack(layers.get(layer), 1000), FluidTransfer.EXECUTE) == 1000,
                 "large cauldron rejected fluid layer " + layer);
         }
         check(largeFluids.fill(new FluidStack(PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get(), 1000),
-            IFluidHandler.FluidAction.EXECUTE) == 0,
+            FluidTransfer.EXECUTE) == 0,
             "large cauldron accepted a ninth fluid layer");
+        check(!largeFluids.isFluidValid(0, new FluidStack(PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get(), 1000))
+            && largeFluids.isFluidValid(0, new FluidStack(layers.getLast(), 1000)), "已满八层时流体接口的预检与灌入行为不一致");
+        try (var tx = Transaction.openRoot()) {
+            var low = largeFluids.sideAccess(500);
+            var upper = FluidResource.of(layers.getLast());
+            check(low.insert(0, upper, 100, tx) == 100 && low.extract(0, upper, 100, tx) == 0,
+                "底层侧面未能补充上层已有流体，或越过点击高度抽取了上层流体");
+        }
+        check(largeFluids.getFluidInTank(7).getAmount() == 1000, "侧面补液事务取消后未恢复原液量");
         check(largeFluids.getBottomFluid().is(layers.getFirst()),
             "large cauldron changed its bottom layer");
-        check(largeFluids.drain(500, IFluidHandler.FluidAction.EXECUTE).is(layers.getLast()),
+        check(largeFluids.drain(500, FluidTransfer.EXECUTE).is(layers.getLast()),
             "large cauldron amount drain did not start at the top layer");
         check(largeFluids.getFluidInTank(7).getAmount() == 500,
             "large cauldron drained the wrong layer: " + largeFluids.getFluidInTank(7).getAmount());
-        check(largeFluids.bottomAccess().drain(1000, IFluidHandler.FluidAction.EXECUTE).is(layers.getFirst()),
+        check(largeFluids.bottomAccess().drain(1000, FluidTransfer.EXECUTE).is(layers.getFirst()),
             "the bottom layer view drained a different layer");
         check(largeFluids.getFluidInTank(0).getAmount() == 63_000,
             "the bottom layer view drained the wrong amount: " + largeFluids.getFluidInTank(0).getAmount());
         check(handleFluids(large).size() == 8,
             "large cauldron lost a fluid layer in external storage: " + handleFluids(large).size());
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "13x8x9", floor = true)
+    @TestHolder(description = "大型锅完整拾取后通过物品存档与网络同步保留超量堆叠，重复放置的副本相互独立")
+    static void copiedLargeCauldronOwnsItsContents(ExtendedGameTestHelper helper) {
+        var data = completeData(cauldronModel(MoldingProductTypes.CAULDRON_ID, 2, 41, 8));
+        var source = createProduct(helper, new BlockPos(3, 2, 4), data, PlasticMaterial.UNIVERSAL, DyeColor.WHITE);
+        source.getMoldedItemHandler().insertItem(32, new ItemStack(Items.STICK, 576), false);
+        source.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), FluidTransfer.EXECUTE);
+        var ops = helper.getLevel().registryAccess().createSerializationContext(NbtOps.INSTANCE);
+        var encoded = ItemStack.CODEC.encodeStart(ops, source.getCompletePickResult()).getOrThrow();
+        ItemStack saved = ItemStack.CODEC.parse(ops, encoded).getOrThrow();
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess(), ConnectionType.NEOFORGE);
+        ItemStack copied;
+        try {
+            ItemStack.STREAM_CODEC.encode(buffer, saved);
+            copied = ItemStack.STREAM_CODEC.decode(buffer);
+        } finally {
+            buffer.release();
+        }
+        var clone = createProduct(helper, new BlockPos(9, 2, 4), copied, PlasticMaterial.UNIVERSAL, DyeColor.WHITE);
+        check(clone.getMoldedItemHandler().getStackInSlot(32).getCount() == 576, "大锅完整复制后超量堆叠被截断");
+        source.getMoldedFluidHandler().drain(1000, FluidTransfer.EXECUTE);
+        clone.getMoldedItemHandler().extractItem(32, 3, false);
+        check(clone.getMoldedItemHandler().getStackInSlot(32).getCount() == 573
+            && source.getMoldedItemHandler().getStackInSlot(32).getCount() == 576, "复制的大锅与原锅共享了物品槽");
+        check(source.getMoldedFluidHandler().getBottomFluid().isEmpty()
+            && clone.getMoldedFluidHandler().getBottomFluid().getAmount() == 1000, "复制的大锅与原锅互相覆盖流体");
+        ItemAccess carrier = ItemAccess.forStack(copied);
+        var inventory = PlasticraftTestData.items(carrier.getCapability(Capabilities.Item.ITEM));
+        check(inventory != null && inventory.extractItem(32, 1, false).getCount() == 1, "无法操作手持大锅的原料槽");
+        var held = carrier.getResource().toStack();
+        var item = (AbstractPlasticEntityItem<?>) held.getItem();
+        var player = helper.makeMockPlayer(GameType.CREATIVE);
+        BlockPos pos = helper.absolutePos(new BlockPos(6, 1, 4));
+        var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
+        var first = (UniversalPlasticEntity) item.createPlacementEntity(helper.getLevel(), player, held, hit);
+        var second = (UniversalPlasticEntity) item.createPlacementEntity(helper.getLevel(), player, held, hit);
+        if (first == null || second == null) {
+            helper.fail("创造玩家未能连续放置两口大锅");
+            return;
+        }
+        first.getMoldedItemHandler().extractItem(32, 1, false);
+        check(first.getMoldedItemHandler().getStackInSlot(32).getCount() == 574
+            && second.getMoldedItemHandler().getStackInSlot(32).getCount() == 575
+            && inventory.getStackInSlot(32).getCount() == 575, "手持大锅被自动化操作后重复放置又共享了库存");
+        clone.beginRecipeProcessing();
+        try {
+            try (var tx = Transaction.openRoot()) {
+                clone.getMoldedItemHandler().extract(32, ItemResource.of(Items.STICK), 5, tx);
+                check(clone.getMoldedItemHandler().getStackInSlot(32).getCount() == 568, "加工中的暂存扣量不可见");
+            }
+            check(clone.getMoldedItemHandler().getStackInSlot(32).getCount() == 573, "取消转移后未恢复加工中的库存");
+        } finally {
+            clone.finishRecipeProcessing();
+        }
+        clone.beginRecipeProcessing();
+        try (var tx = Transaction.openRoot()) {
+            try {
+                check(clone.getMoldedItemHandler().extract(32, ItemResource.of(Items.STICK), 4, tx) == 4, "大锅暂存取物失败");
+            } finally {
+                clone.finishRecipeProcessing();
+            }
+        }
+        check(clone.getMoldedItemHandler().getStackInSlot(32).getCount() == 573, "加工先结束时外层取消未撤销物品扣量");
         helper.succeed();
     }
 
@@ -707,7 +2270,7 @@ public final class MoldingProductGameTests {
             "molded cauldron rejected a pick-state input item");
         check(source.getMoldedFluidHandler().fill(
             new FluidStack(PlasticraftFluids.HIGH_HEAT_FUEL.get(), 500),
-            IFluidHandler.FluidAction.EXECUTE
+            FluidTransfer.EXECUTE
         ) == 500, "molded cauldron rejected a pick-state fluid");
         source.anvilcraft$setIgnited(true);
         check(source.anvilcraft$isIgnited(), "molded cauldron did not retain its ignited state before pick");
@@ -715,10 +2278,10 @@ public final class MoldingProductGameTests {
         ItemStack initial = source.getPickResult();
         ItemStack complete = source.getCompletePickResult();
         MoldedPlasticData initialData = MoldedPlasticData.get(initial).orElseThrow(
-            () -> new GameTestAssertException("normal creative pick lost molded cauldron data")
+            () -> helper.assertionException("normal creative pick lost molded cauldron data")
         );
         MoldedPlasticData completeData = MoldedPlasticData.get(complete).orElseThrow(
-            () -> new GameTestAssertException("control creative pick lost molded cauldron data")
+            () -> helper.assertionException("control creative pick lost molded cauldron data")
         );
 
         check(initialData.finalType().equals(sourceData.finalType())
@@ -736,8 +2299,7 @@ public final class MoldingProductGameTests {
             "normal creative pick retained molded cauldron contents");
         check(MoldedPlasticCauldronState.get(initial).isEmpty(),
             "normal creative pick retained molded cauldron runtime state");
-        check(completeData.storageId().equals(source.getMoldedData().flatMap(MoldedPlasticData::storageId)),
-            "control creative pick did not retain molded cauldron storage");
+        check(completeData.storageId().isEmpty(), "完整复制的锅仍引用原锅仓储");
         check(MoldedPlasticCauldronState.get(complete).map(MoldedPlasticCauldronState::ignited).orElse(false),
             "control creative pick did not retain the ignited cauldron state");
 
@@ -756,6 +2318,8 @@ public final class MoldingProductGameTests {
             "control creative pick did not restore molded cauldron fluid");
         check(restoredComplete.anvilcraft$isIgnited(),
             "control creative pick did not restore molded cauldron ignition");
+        restoredComplete.getMoldedItemHandler().extractItem(8, 1, false);
+        check(source.getMoldedItemHandler().getStackInSlot(8).getCount() == 3, "从复制的锅中取物改变了原锅库存");
 
         UniversalPlasticEntity restoredInitial = createProduct(
             helper,
@@ -768,6 +2332,57 @@ public final class MoldingProductGameTests {
                 && restoredInitial.plasticraft$bottomFluid().isEmpty()
                 && !restoredInitial.anvilcraft$isIgnited(),
             "normal creative pick did not restore an empty molded cauldron");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "7x5x7", floor = true)
+    @TestHolder(description = "自由和胶合储罐的两种创造中键都复制独立的流体快照")
+    static void creativePickCopiesMoldedTankContents(ExtendedGameTestHelper helper) {
+        var data = fullData(model(MoldingProductTypes.TANK_ID));
+        var sourcePos = new BlockPos(2, 2, 2);
+        var source = createProduct(helper, sourcePos, data, PlasticMaterial.ENGINEERING, DyeColor.CYAN);
+        var fluid = source.getMoldedFluidHandler();
+        var execute = FluidTransfer.EXECUTE;
+        check(fluid.fill(new FluidStack(Fluids.WATER, 400), execute) == 400
+            && fluid.fill(new FluidStack(Fluids.LAVA, 200), execute) == 200, "源储罐无法存入两层流体");
+        var storage = source.getMoldedData().flatMap(MoldedPlasticData::storageId);
+        check(storage.isPresent(), "源储罐未建立仓储");
+        List<ItemStack> picks = new ArrayList<>(List.of(source.getPickResult(), source.getCompletePickResult()));
+        var level = helper.getLevel();
+        var absolute = helper.absolutePos(sourcePos);
+        check(BondedFallingBlocks.putPatch(level, absolute.below(), Direction.UP)
+            && AdhesiveBondingService.bondEntityFromPatch(level, source, absolute.below(), Direction.UP), "储罐无法胶合");
+        var bonded = (BondedEntityBlockEntity) level.getBlockEntity(absolute);
+        var fixed = (UniversalPlasticEntity) bonded.getOrCreateRenderEntity();
+        var state = level.getBlockState(absolute);
+        Player player = helper.makeMockPlayer(GameType.CREATIVE);
+        for (boolean complete : new boolean[]{false, true}) {
+            picks.add(state.getBlock().getCloneItemStack(level, absolute, state, complete, player));
+        }
+        for (int index = 0; index < picks.size(); index++) {
+            var picked = picks.get(index);
+            var snapshot = MoldedPlasticData.get(picked).orElseThrow();
+            String mode = switch (index) {
+                case 0 -> "自由储罐普通中键";
+                case 1 -> "自由储罐 Ctrl 中键";
+                case 2 -> "胶合储罐普通中键";
+                default -> "胶合储罐 Ctrl 中键";
+            };
+            var fluids = snapshot.contents().fluids();
+            check(snapshot.storageId().isEmpty() && fluids.size() == 2
+                && fluids.getFirst().is(Fluids.WATER) && fluids.getFirst().getAmount() == 400
+                && fluids.getLast().is(Fluids.LAVA) && fluids.getLast().getAmount() == 200, mode + "丢失流体或仍与源仓储共享 ID");
+            var duplicate = createProduct(helper, new BlockPos(4, 2, 4), picked);
+            var drained = duplicate.getMoldedFluidHandler().drain(200, execute);
+            check(drained.is(Fluids.LAVA) && drained.getAmount() == 200, mode + "放置后的储罐未恢复顶层流体");
+            var copiedStorage = duplicate.getMoldedData().flatMap(MoldedPlasticData::storageId);
+            check(copiedStorage.isPresent() && !copiedStorage.equals(storage), mode + "修改复制品时复用了源仓储 ID");
+            var original = fixed.getMoldedFluidHandler();
+            check(original.getFluidInTank(1).getAmount() == 200 && original.getFluidInTank(0).getAmount() == 400
+                && fixed.getMoldedData().flatMap(MoldedPlasticData::storageId).equals(storage), mode + "修改了源储罐");
+            duplicate.discard();
+        }
         helper.succeed();
     }
 
@@ -797,21 +2412,20 @@ public final class MoldingProductGameTests {
         final MoldedPlasticData[] holder = {template.withMaterial(new FluidStack(material.melt(), 250))};
         MoldedPlasticFluidHandler fluids = new MoldedPlasticFluidHandler(
             () -> Optional.of(holder[0]),
-            replacement -> holder[0] = replacement,
-            () -> ItemStack.EMPTY
+            replacement -> holder[0] = replacement
         );
         PlasticCauldronLayout layout = PlasticCauldronLayout.of(holder[0].finalType());
         int portion = Math.min(1000, fluids.getTankCapacity(0));
         check(portion > 0, material.key() + " " + carrier + " had no usable capacity");
         int water = layout == null || layout.fluidLayers() > 1 ? portion : 0;
         if (water > 0) {
-            check(fluids.fill(new FluidStack(Fluids.WATER, water), IFluidHandler.FluidAction.EXECUTE) == water,
+            check(fluids.fill(new FluidStack(Fluids.WATER, water), FluidTransfer.EXECUTE) == water,
                 material.key() + " " + carrier + " rejected water before the lava check");
         }
 
-        check(fluids.fill(new FluidStack(Fluids.LAVA, portion), IFluidHandler.FluidAction.SIMULATE) == portion,
+        check(fluids.fill(new FluidStack(Fluids.LAVA, portion), FluidTransfer.SIMULATE) == portion,
             material.key() + " " + carrier + " reported the wrong simulated lava transfer");
-        check(fluids.fill(new FluidStack(Fluids.LAVA, portion), IFluidHandler.FluidAction.EXECUTE) == portion,
+        check(fluids.fill(new FluidStack(Fluids.LAVA, portion), FluidTransfer.EXECUTE) == portion,
             material.key() + " " + carrier + " reported the wrong executed lava transfer");
         check(fluids.getFluidInTank(water > 0 ? 1 : 0).is(Fluids.LAVA),
             material.key() + " " + carrier + " did not retain lava");
@@ -849,22 +2463,22 @@ public final class MoldingProductGameTests {
             false
         ).isEmpty(), material.key() + " " + carrier + " rejected its storage cleanup marker");
         UUID storageId = entity.getMoldedData().flatMap(MoldedPlasticData::storageId).orElseThrow(() ->
-            new GameTestAssertException(material.key() + " " + carrier + " did not allocate external storage")
+            helper.assertionException(material.key() + " " + carrier + " did not allocate external storage")
         );
         var server = helper.getLevel().getServer();
         check(server != null, "game test level has no server");
         check(PlasticraftStorages.get(server).get(storageId).isPresent(),
             material.key() + " " + carrier + " storage marker was not persisted");
 
-        IFluidHandler fluids = entity.getFluidHandler();
+        PlasticraftTestData.FluidsView fluids = PlasticraftTestData.fluids(entity.getFluidHandler());
         int portion = Math.min(1000, fluids.getTankCapacity(0));
         check(portion > 0, material.key() + " " + carrier + " entity had no usable fluid capacity");
         FluidStack lava = new FluidStack(Fluids.LAVA, portion);
-        check(fluids.fill(lava, IFluidHandler.FluidAction.SIMULATE) == portion,
+        check(fluids.fill(lava, FluidTransfer.SIMULATE) == portion,
             material.key() + " " + carrier + " entity reported the wrong simulated lava transfer");
         check(entity.isAlive(), material.key() + " " + carrier + " entity was destroyed by simulated lava");
 
-        check(fluids.fill(lava, IFluidHandler.FluidAction.EXECUTE) == portion,
+        check(fluids.fill(lava, FluidTransfer.EXECUTE) == portion,
             material.key() + " " + carrier + " entity reported the wrong executed lava transfer");
         check(entity.isAlive(), material.key() + " " + carrier + " entity was destroyed by lava");
         check(fluids.getFluidInTank(0).is(Fluids.LAVA)
@@ -883,7 +2497,7 @@ public final class MoldingProductGameTests {
     @EmptyTemplate(value = "3x3x3", floor = true)
     @TestHolder(description = "Only empty molded storage products can stack")
     static void storageContentsPreventStacking(ExtendedGameTestHelper helper) {
-        MoldedPlasticData chestData = fullData(model(MoldingProductTypes.CHEST_ID));
+        MoldedPlasticData chestData = fullData(model(MoldingProductTypes.CRATE_ID));
         ItemStack chest = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
         MoldedPlasticData.set(chest, chestData);
         check(chest.getMaxStackSize() > 1, "empty molded chest could not stack");
@@ -901,12 +2515,154 @@ public final class MoldingProductGameTests {
         check(tank.getMaxStackSize() > 1, "empty molded tank could not stack");
         MoldedPlasticFluidHandler fluids = new MoldedPlasticFluidHandler(
             () -> MoldedPlasticData.get(tank),
-            replacement -> MoldedPlasticData.set(tank, replacement),
-            () -> tank
+            replacement -> MoldedPlasticData.set(tank, replacement)
         );
-        check(fluids.fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE) == 1000,
+        check(fluids.fill(new FluidStack(Fluids.WATER, 1000), FluidTransfer.EXECUTE) == 1000,
             "stacking tank rejected a valid fluid");
         check(tank.getMaxStackSize() == 1, "non-empty molded tank remained stackable");
+        var original = PlasticraftTestData.fluids(ItemAccess.forStack(tank).getCapability(Capabilities.Fluid.ITEM));
+        int before = original.getFluidInTank(0).getAmount();
+        var external = new FluidStacksResourceHandler(1, 2000);
+        try (var tx = Transaction.openRoot()) {
+            check(ResourceHandlerUtil.move(original.handler(), external, resource -> true, 1, tx) == 1,
+                "成型储罐无法模拟排液");
+        }
+        check(original.getFluidInTank(0).getAmount() == before && external.getAmountAsInt(0) == 0,
+            "模拟排液改变了成型储罐或目标罐");
+        external.set(0, FluidResource.of(Fluids.WATER), 100);
+        try (var tx = Transaction.openRoot()) {
+            check(ResourceHandlerUtil.move(external, original.handler(), resource -> true, 1, tx) == 1,
+                "成型储罐无法模拟灌装");
+        }
+        check(original.getFluidInTank(0).getAmount() == before && external.getAmountAsInt(0) == 100,
+            "模拟灌装改变了成型储罐或来源罐");
+        var fresh = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
+        MoldedPlasticData.set(fresh, tankData);
+        var filled = fresh.copy();
+        var container = ItemAccess.forStack(filled).getCapability(Capabilities.Fluid.ITEM);
+        check(ResourceHandlerUtil.move(external, container, resource -> true, 75, null) == 75
+            && external.getAmountAsInt(0) == 25 && MoldedPlasticData.get(filled).orElseThrow().storageId().isEmpty(),
+            "单件储罐未随物品携带实际灌入的流体");
+        check(ResourceHandlerUtil.move(container, external, resource -> true, 75, null) == 75
+            && external.getAmountAsInt(0) == 100 && ItemStack.isSameItemSameComponents(fresh, filled),
+            "排空的储罐无法重新与原始空罐合堆");
+        checkWorldStorageTransactions(helper);
+        helper.succeed();
+    }
+
+    private static void checkWorldStorageTransactions(ExtendedGameTestHelper helper) {
+        var data = completeData(cauldronModel(MoldingProductTypes.CAULDRON_ID, 17, 12, 12));
+        ItemStack product = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
+        MoldedPlasticData.set(product, data);
+        ItemAccess carrier = ItemAccess.forStack(product);
+        var items = new MoldedPlasticItemHandler(carrier);
+        var fluids = new MoldedPlasticFluidHandler(carrier);
+        var warehouses = PlasticraftStorages.get(helper.getLevel().getServer());
+        var iron = ItemResource.of(Items.IRON_INGOT);
+        var water = FluidResource.of(Fluids.WATER);
+        int slot = PlasticCauldronLayout.NORMAL.outputSlots();
+
+        UUID abandonedId;
+        try (var tx = Transaction.openRoot()) {
+            check(items.insert(slot, iron, 9, tx) == 9, "新仓储没有接受首批铁锭");
+            abandonedId = MoldedPlasticData.get(carrier.getResource().toStack()).orElseThrow().storageId().orElseThrow();
+            check(fluids.insert(water, 100, tx) == 100 && items.insert(slot, iron, 3, tx) == 3,
+                "两个能力未在同一载体内连续写入");
+            checkWorldStorage(carrier, warehouses, abandonedId, slot, 12, 100);
+        }
+        var empty = MoldedPlasticData.get(carrier.getResource().toStack()).orElseThrow();
+        check(warehouses.get(abandonedId).isEmpty() && empty.storageId().isEmpty() && empty.summary().isVacant(),
+            "首笔事务回滚后残留新仓储、载体编号或内容摘要");
+
+        try (var tx = Transaction.openRoot()) {
+            check(items.insert(slot, iron, 10, tx) == 10 && fluids.insert(water, 100, tx) == 100,
+                "成型锅没有同时接收物品与流体");
+            tx.commit();
+        }
+        UUID id = MoldedPlasticData.get(carrier.getResource().toStack()).orElseThrow().storageId().orElseThrow();
+        try (var tx = Transaction.openRoot()) {
+            check(items.extract(slot, iron, 2, tx) == 2 && items.extract(slot, iron, 3, tx) == 3,
+                "同一仓储编号在外层事务中无法连续抽取");
+            checkWorldStorage(carrier, warehouses, id, slot, 5, 100);
+        }
+        checkWorldStorage(carrier, warehouses, id, slot, 10, 100);
+
+        try (var tx = Transaction.openRoot()) {
+            check(items.extract(slot, iron, 2, tx) == 2, "外层事务未扣除铁锭");
+            try (var nested = Transaction.open(tx)) {
+                check(items.extract(slot, iron, 3, nested) == 3 && fluids.extract(water, 40, nested) == 40,
+                    "嵌套事务未同时扣除铁锭与水");
+                checkWorldStorage(carrier, warehouses, id, slot, 5, 60);
+            }
+            checkWorldStorage(carrier, warehouses, id, slot, 8, 100);
+            tx.commit();
+        }
+        checkWorldStorage(carrier, warehouses, id, slot, 8, 100);
+        try (var tx = Transaction.openRoot()) {
+            check(items.extract(slot, iron, 8, tx) == 8 && fluids.extract(water, 100, tx) == 100,
+                "已提交的成型锅库存无法取空");
+            tx.commit();
+        }
+        var cleared = MoldedPlasticData.get(carrier.getResource().toStack()).orElseThrow();
+        check(warehouses.get(id).isEmpty() && cleared.storageId().isEmpty() && cleared.summary().isVacant(),
+            "成型锅取空后残留世界仓储或载体摘要");
+    }
+
+    private static void checkWorldStorage(ItemAccess carrier, PlasticraftStorages warehouses, UUID id,
+                                          int slot, int iron, int water) {
+        var data = MoldedPlasticData.get(carrier.getResource().toStack()).orElseThrow();
+        var stored = warehouses.get(id).orElseThrow();
+        check(data.storageId().filter(id::equals).isPresent(), "事务改变了载体引用的仓储编号");
+        check(stored.itemInSlot(slot).is(Items.IRON_INGOT) && stored.itemInSlot(slot).getCount() == iron,
+            "世界仓储中的铁锭数量错误");
+        var layers = data.contents().fluids();
+        check(stored.fluids().isEmpty() && layers.size() == 1 && layers.getFirst().is(Fluids.WATER)
+            && layers.getFirst().getAmount() == water, "流体应随物品事务更新，不能重复写入世界仓储");
+        var summary = data.summary();
+        check(summary.items().size() == 1 && summary.items().getFirst().count() == iron
+            && summary.totalFluid() == water, "载体摘要与世界仓储内容不一致");
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "8x5x6", floor = true)
+    @TestHolder(description = "回收自由储罐和拆除黏合储罐时流体随物品移交，原仓储清空")
+    static void tankRecoveryTransfersFluids(ExtendedGameTestHelper helper) {
+        var data = fullData(model(MoldingProductTypes.TANK_ID));
+        var level = helper.getLevel();
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.setShiftKeyDown(true);
+        player.setItemInHand(InteractionHand.MAIN_HAND, PlasticraftItems.RESIN_ANVIL_HAMMER.asStack());
+        for (boolean bonded : List.of(false, true)) {
+            var pos = new BlockPos(bonded ? 5 : 2, 2, 2);
+            var absolute = helper.absolutePos(pos);
+            var tank = createProduct(helper, pos, data, PlasticMaterial.ENGINEERING, DyeColor.CYAN);
+            check(tank.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 350), FluidTransfer.EXECUTE) == 350,
+                "成型储罐未能灌入测试用水");
+            var storage = tank.getMoldedData().flatMap(MoldedPlasticData::storageId).orElseThrow();
+            ItemStack recovered = ItemStack.EMPTY;
+            if (bonded) {
+                check(BondedFallingBlocks.putPatch(level, absolute.below(), Direction.UP)
+                    && AdhesiveBondingService.bondEntityFromPatch(level, tank, absolute.below(), Direction.UP), "胶合储罐失败");
+                check(level.destroyBlock(absolute, true), "拆除黏合储罐失败");
+                for (var drop : level.getEntitiesOfClass(ItemEntity.class, new AABB(absolute).inflate(1))) {
+                    if (MoldedPlasticData.get(drop.getItem()).isPresent()) {
+                        recovered = drop.getItem();
+                    }
+                }
+            } else {
+                check(tank.interact(player, InteractionHand.MAIN_HAND).consumesAction(), "锤子回收储罐失败");
+                for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
+                    var stack = player.getInventory().getItem(slot);
+                    if (MoldedPlasticData.get(stack).isPresent()) {
+                        recovered = stack;
+                    }
+                }
+            }
+            check(MoldedPlasticData.get(recovered).filter(value -> value.storageId().isEmpty()).isPresent()
+                && PlasticraftTestData.fluids(ItemAccess.forStack(recovered)
+                    .getCapability(Capabilities.Fluid.ITEM)).getFluidInTank(0).getAmount() == 350
+                && PlasticraftStorages.get(level.getServer()).get(storage).isEmpty(), "回收储罐丢失流体或残留仓储，黏合 " + bonded);
+        }
         helper.succeed();
     }
 
@@ -915,7 +2671,7 @@ public final class MoldingProductGameTests {
     @TestHolder(description = "Hammer recovery and placement keep the same molded storage id")
     static void storageIdSurvivesHammerAndPlace(ExtendedGameTestHelper helper) {
         ItemStack stack = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
-        MoldedPlasticData.set(stack, fullData(model(MoldingProductTypes.CHEST_ID)));
+        MoldedPlasticData.set(stack, fullData(model(MoldingProductTypes.CRATE_ID)));
         MoldedPlasticItemHandler items = new MoldedPlasticItemHandler(
             () -> MoldedPlasticData.get(stack),
             replacement -> MoldedPlasticData.set(stack, replacement)
@@ -923,7 +2679,7 @@ public final class MoldingProductGameTests {
         check(items.insertItem(0, new ItemStack(Items.DIAMOND, 2), false).isEmpty(),
             "placed chest rejected a valid item");
         UUID storageId = MoldedPlasticData.get(stack).flatMap(MoldedPlasticData::storageId).orElseThrow(
-            () -> new GameTestAssertException("filled chest did not allocate a storage id")
+            () -> helper.assertionException("filled chest did not allocate a storage id")
         );
 
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
@@ -934,14 +2690,14 @@ public final class MoldingProductGameTests {
             player,
             InteractionHand.MAIN_HAND,
             stack,
-            new BlockHitResult(clicked.getCenter().add(0.0D, 0.5D, 0.0D), Direction.UP, clicked, false)
+            new BlockHitResult(Vec3.atCenterOf(clicked).add(0d, 0.5D, 0d), Direction.UP, clicked, false)
         ));
         check(placed.consumesAction(), "filled chest item was not placed");
         UniversalPlasticEntity entity = helper.getLevel().getEntitiesOfClass(
             UniversalPlasticEntity.class,
             new AABB(clicked.above()).inflate(0.2D)
         ).stream().findFirst().orElseThrow(() ->
-            new GameTestAssertException("placed chest entity was not created")
+            helper.assertionException("placed chest entity was not created")
         );
         check(entity.getMoldedData().flatMap(MoldedPlasticData::storageId).equals(Optional.of(storageId)),
             "placing a filled chest allocated a new storage id");
@@ -975,7 +2731,7 @@ public final class MoldingProductGameTests {
     @TestHolder(description = "Entity summary sync omits full chest slots")
     static void summarySyncOmitsFullSlots(ExtendedGameTestHelper helper) {
         ItemStack stack = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
-        EditableMoldingModel chestModel = largeModel(MoldingProductTypes.CHEST_ID);
+        EditableMoldingModel chestModel = largeModel(MoldingProductTypes.CRATE_ID);
         var baked = MoldingModelBaker.bake(chestModel);
         int melt = baked.analysis().minimumMeltMillibuckets();
         MoldedPlasticData.set(stack, MoldedPlasticData.manufacture(
@@ -1017,12 +2773,12 @@ public final class MoldingProductGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "3x3x3", floor = true)
-    @TestHolder(description = "Recursive molded containers are rejected and debug chests keep 15625 compact slots")
-    static void debugChestStorageContract(ExtendedGameTestHelper helper) {
+    @TestHolder(description = "板条箱拒绝递归容器，按物品类型合并并保存成型容量")
+    static void debugCrateStorageContract(ExtendedGameTestHelper helper) {
         EditableMoldingModel model = new EditableMoldingModel(
             EditableMoldingModel.CURRENT_FORMAT_VERSION,
             "Creative oversized chest",
-            MoldingProductTypes.CHEST_ID,
+            MoldingProductTypes.CRATE_ID,
             List.of(MoldingElement.cube("Solid", vec(0, 0, 0), vec(100, 100, 100))),
             List.of()
         );
@@ -1034,13 +2790,13 @@ public final class MoldingProductGameTests {
             false,
             true
         );
-        check(product.capacity() == 15_625, "debug chest lost its 15625 slot capacity");
+        check(product.capacity() == 2_000_000, "debug crate lost its volume-based storage capacity");
         ItemStack chest = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
         MoldedPlasticData.set(chest, product);
         var ops = helper.getLevel().registryAccess().createSerializationContext(NbtOps.INSTANCE);
         CompoundTag emptyTag = (CompoundTag) MoldedPlasticData.CODEC.encodeStart(ops, product).getOrThrow();
         check(!emptyTag.contains("storage_id"), "empty debug chest allocated a storage id");
-        check(!emptyTag.getCompound("contents").contains("items"),
+        check(!emptyTag.getCompoundOrEmpty("contents").contains("items"),
             "empty debug chest persisted an inline item list");
 
         MoldedPlasticItemHandler items = new MoldedPlasticItemHandler(
@@ -1048,31 +2804,26 @@ public final class MoldingProductGameTests {
             replacement -> MoldedPlasticData.set(chest, replacement)
         );
         ItemStack nested = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
-        MoldedPlasticData.set(nested, fullData(model(MoldingProductTypes.CHEST_ID)));
+        MoldedPlasticData.set(nested, fullData(model(MoldingProductTypes.CRATE_ID)));
         check(ItemStack.matches(items.insertItem(0, nested, false), nested),
             "debug chest accepted a recursive molded container");
-        check(items.insertItem(15_624, new ItemStack(Items.DIAMOND, 4), false).isEmpty(),
-            "debug chest truncated the highest slot");
-        check(items.getStackInSlot(15_624).getCount() == 4, "debug chest did not retain the highest slot");
-        UUID storageId = MoldedPlasticData.get(chest).flatMap(MoldedPlasticData::storageId).orElseThrow(
-            () -> new GameTestAssertException("occupied debug chest did not allocate a storage id")
-        );
-        var server = helper.getLevel().getServer();
-        check(server != null, "game test level has no server");
-        MoldedPlasticStorage storage = PlasticraftStorages.get(server)
-            .get(storageId)
-            .orElseThrow(() -> new GameTestAssertException("occupied debug chest missing SavedData"));
-        ListTag storedItems = storage.save(helper.getLevel().registryAccess())
-            .getCompound("items")
-            .getList("Items", 10);
-        check(storedItems.size() == 1, "occupied debug chest persisted every empty slot");
-        check(storedItems.getCompound(0).getInt("Slot") == 15_624,
-            "occupied debug chest persisted the wrong sparse slot");
-        check(items.extractItem(15_624, 4, false).getCount() == 4, "debug chest could not empty the highest slot");
-        check(MoldedPlasticData.get(chest).flatMap(MoldedPlasticData::storageId).isEmpty(),
-            "emptied debug chest kept its storage id");
-        check(PlasticraftStorages.get(server).get(storageId).isEmpty(),
-            "emptied debug chest leaked its SavedData record");
+        check(items.insertItem(0, new ItemStack(Items.DIAMOND, 4), false).isEmpty(),
+            "板条箱未接受物品");
+        check(items.insertItem(0, new ItemStack(Items.DIAMOND, 64), false).isEmpty(),
+            "板条箱未合并相同物品");
+        check(items.getStackInSlot(0).getCount() == 68, "板条箱未按类型合并超过一组的物品");
+        UUID storageId = MoldedPlasticData.get(chest).flatMap(MoldedPlasticData::storageId).orElseThrow();
+        MoldedPlasticCrateStorage storage = Storages.get().get(storageId, MoldedPlasticCrateStorage.class).orElseThrow();
+        check(storage.getItems().getSpaceSize() == product.capacity(), "仓储容量未使用成型容量");
+        var encoded = BaseStorage.CODEC.codec().encodeStart(ops, storage).getOrThrow();
+        var restored = (MoldedPlasticCrateStorage) BaseStorage.CODEC.codec().parse(ops, encoded).getOrThrow();
+        check(restored.getItems().getAmountAsInt(0) == 68, "仓储重载丢失合并物品");
+        check(restored.getItems().getSpaceSize() == storage.getItems().getSpaceSize(), "仓储重载丢失容量");
+        check(items.extractItem(0, 64, false).getCount() == 64, "板条箱未取出完整一组");
+        check(items.extractItem(0, 4, false).getCount() == 4, "板条箱未取出余量");
+        check(MoldedPlasticData.get(chest).flatMap(MoldedPlasticData::storageId).orElseThrow().equals(storageId),
+            "板条箱清空后改变了仓储身份");
+        check(storage.getItems().getSpace() == 0, "板条箱清空后仍占用容量");
         helper.succeed();
     }
 
@@ -1081,7 +2832,7 @@ public final class MoldingProductGameTests {
     @TestHolder(description = "Molded product names combine plastic material and final functional type")
     static void productNamesUseMaterialAndFinalType(ExtendedGameTestHelper helper) {
         checkProductName(MoldingProductTypes.NORMAL_ID, "item.anvilcraftplasticraft.molded_product_suffix.block");
-        checkProductName(MoldingProductTypes.CHEST_ID, "screen.anvilcraftplasticraft.molding.type.chest");
+        checkProductName(MoldingProductTypes.CRATE_ID, "screen.anvilcraftplasticraft.molding.type.crate");
         checkProductName(MoldingProductTypes.TANK_ID, "screen.anvilcraftplasticraft.molding.type.tank");
         checkProductName(MoldingProductTypes.ANVIL_ID, "screen.anvilcraftplasticraft.molding.type.anvil");
         checkProductName(MoldingProductTypes.CAULDRON_ID, "screen.anvilcraftplasticraft.molding.type.cauldron");
@@ -1095,7 +2846,7 @@ public final class MoldingProductGameTests {
     }
 
     private static void checkProductName(
-        ResourceLocation type,
+        Identifier type,
         String suffixKey
     ) {
         EditableMoldingModel selectedModel;
@@ -1128,7 +2879,7 @@ public final class MoldingProductGameTests {
 
     private static void checkCapacity(
         ExtendedGameTestHelper helper,
-        ResourceLocation type,
+        Identifier type,
         int cavity,
         int expectedCapacity,
         boolean expectedValid
@@ -1379,54 +3130,7 @@ public final class MoldingProductGameTests {
         }
     }
 
-    private static EditableMoldingModel centerHat(double height) {
-        return hatModel(List.of(MoldingElement.cube("Crown", vec(18.5, 20, 18.5), vec(29.5, 20 + height, 29.5))));
-    }
-
-    private static EditableMoldingModel offCenterHat() {
-        return hatModel(List.of(MoldingElement.cube("Crown", vec(0, 20, 0), vec(11, 28, 11))));
-    }
-
-    private static EditableMoldingModel tooWideHat() {
-        return hatModel(List.of(MoldingElement.cube("Brim", vec(18.5, 20, 18.5), vec(29.501, 24, 29.501))));
-    }
-
-    private static EditableMoldingModel emptyHat() {
-        return hatModel(List.of());
-    }
-
-    private static EditableMoldingModel hatModel(List<MoldingElement> elements) {
-        return new EditableMoldingModel(
-            EditableMoldingModel.CURRENT_FORMAT_VERSION,
-            "Hard hat shape test",
-            MoldingProductTypes.ALLAY_HARD_HAT_ID,
-            elements,
-            List.of()
-        );
-    }
-
-    private static void checkHardHatValid(EditableMoldingModel model, String description) {
-        var baked = MoldingModelBaker.bake(model);
-        MoldingTypeValidation validation = MoldingProductTypes.validate(
-            MoldingProductTypes.ALLAY_HARD_HAT_ID,
-            model,
-            baked
-        );
-        check(validation.valid(), description + " was rejected: " + validation.reason());
-    }
-
-    private static void checkHardHatReason(EditableMoldingModel model, String reason) {
-        var baked = MoldingModelBaker.bake(model);
-        MoldingTypeValidation validation = MoldingProductTypes.validate(
-            MoldingProductTypes.ALLAY_HARD_HAT_ID,
-            model,
-            baked
-        );
-        check(!validation.valid() && reason.equals(validation.reason()),
-            "expected " + reason + " but received " + validation);
-    }
-
-    private static EditableMoldingModel model(ResourceLocation type) {
+    private static EditableMoldingModel model(Identifier type) {
         return new EditableMoldingModel(
             EditableMoldingModel.CURRENT_FORMAT_VERSION,
             "Functional product test",
@@ -1444,7 +3148,7 @@ public final class MoldingProductGameTests {
         );
     }
 
-    private static EditableMoldingModel largeModel(ResourceLocation type) {
+    private static EditableMoldingModel largeModel(Identifier type) {
         return new EditableMoldingModel(
             EditableMoldingModel.CURRENT_FORMAT_VERSION,
             "Large functional product test",
@@ -1462,7 +3166,7 @@ public final class MoldingProductGameTests {
         );
     }
 
-    private static EditableMoldingModel anvilModel(ResourceLocation type) {
+    private static EditableMoldingModel anvilModel(Identifier type) {
         return new EditableMoldingModel(
             EditableMoldingModel.CURRENT_FORMAT_VERSION,
             "Anvil shape test",
@@ -1498,7 +3202,7 @@ public final class MoldingProductGameTests {
         );
     }
 
-    private static EditableMoldingModel trayModel(ResourceLocation type) {
+    private static EditableMoldingModel trayModel(Identifier type) {
         return new EditableMoldingModel(
             EditableMoldingModel.CURRENT_FORMAT_VERSION,
             "Tray shape test",
@@ -1512,8 +3216,8 @@ public final class MoldingProductGameTests {
      * 开顶锅模型：底板加四面等高侧壁，顶面留空，壁厚固定 1 px。
      * {@code min} 是外壁最小角，{@code interiorSize} 是内腔的水平边长。
      */
-    private static EditableMoldingModel cauldronModel(
-        ResourceLocation type,
+    static EditableMoldingModel cauldronModel(
+        Identifier type,
         int min,
         int interiorSize,
         int wallHeight
@@ -1537,7 +3241,7 @@ public final class MoldingProductGameTests {
         );
     }
 
-    private static void checkNegativeSealedCavity(ResourceLocation type, boolean partialFill) {
+    private static void checkNegativeSealedCavity(Identifier type, boolean partialFill) {
         EditableMoldingModel model = negativeSealedContainerModel(type, partialFill);
         var baked = MoldingModelBaker.bake(model);
         int expectedCavity = 14 * 14 * 14;
@@ -1563,7 +3267,7 @@ public final class MoldingProductGameTests {
             "manufactured inward-facing " + type.getPath() + " lost its cavity or capacity");
     }
 
-    private static void checkNegativeSealedWalls(ResourceLocation type) {
+    private static void checkNegativeSealedWalls(Identifier type) {
         EditableMoldingModel model = negativeSealedWallContainerModel(type);
         var baked = MoldingModelBaker.bake(model);
         MoldingTypeValidation validation = MoldingProductTypes.validate(type, model, baked);
@@ -1617,7 +3321,7 @@ public final class MoldingProductGameTests {
             "inward-facing cauldron walls did not retain their open cavity");
     }
 
-    private static EditableMoldingModel negativeSealedContainerModel(ResourceLocation type, boolean partialFill) {
+    private static EditableMoldingModel negativeSealedContainerModel(Identifier type, boolean partialFill) {
         List<MoldingElement> elements = new ArrayList<>(sealedContainerWalls());
         int top = partialFill ? 24 : 31;
         elements.add(MoldingElement.cube(
@@ -1634,7 +3338,7 @@ public final class MoldingProductGameTests {
         );
     }
 
-    private static EditableMoldingModel negativeSealedWallContainerModel(ResourceLocation type) {
+    private static EditableMoldingModel negativeSealedWallContainerModel(Identifier type) {
         return new EditableMoldingModel(
             EditableMoldingModel.CURRENT_FORMAT_VERSION,
             "Negative wall container",
@@ -1684,7 +3388,7 @@ public final class MoldingProductGameTests {
         );
     }
 
-    private static EditableMoldingModel zeroThicknessSealedModel(ResourceLocation type) {
+    private static EditableMoldingModel zeroThicknessSealedModel(Identifier type) {
         return new EditableMoldingModel(
             EditableMoldingModel.CURRENT_FORMAT_VERSION,
             "Zero thickness seal test",
@@ -1718,7 +3422,7 @@ public final class MoldingProductGameTests {
         ItemStack stack
     ) {
         MoldedPlasticData data = MoldedPlasticData.get(stack).orElseThrow(
-            () -> new GameTestAssertException("product stack lost molded data")
+            () -> helper.assertionException("product stack lost molded data")
         );
         BlockPos absolutePos = helper.absolutePos(occupiedPos);
         UniversalPlasticEntity entity = new UniversalPlasticEntity(
@@ -1754,7 +3458,7 @@ public final class MoldingProductGameTests {
         DyeColor color
     ) {
         MoldedPlasticData data = MoldedPlasticData.get(stack).orElseThrow(
-            () -> new GameTestAssertException("product stack lost molded data")
+            () -> helper.assertionException("product stack lost molded data")
         );
         BlockPos absolutePos = helper.absolutePos(occupiedPos);
         UniversalPlasticEntity entity = material.createEntity(
@@ -1813,6 +3517,6 @@ public final class MoldingProductGameTests {
     }
 
     private static void check(boolean condition, String message) {
-        if (!condition) throw new GameTestAssertException(message);
+        if (!condition) throw new PlasticraftTestFailure(message);
     }
 }

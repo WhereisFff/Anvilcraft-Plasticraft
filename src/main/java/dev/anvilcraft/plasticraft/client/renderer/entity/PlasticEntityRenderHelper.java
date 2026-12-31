@@ -3,9 +3,12 @@ package dev.anvilcraft.plasticraft.client.renderer.entity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.plasticraft.client.renderer.ClearPlasticRenderTypes;
+import dev.anvilcraft.plasticraft.client.renderer.EntityStickerRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.MoldedPlasticMeshRenderer;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticBlockModel;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticVertexSource;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
-import dev.anvilcraft.plasticraft.entity.CatalyticPressLidEntity;
 import dev.anvilcraft.plasticraft.entity.ResinAnvilEntity;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
@@ -13,21 +16,19 @@ import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.dubhe.anvilcraft.AnvilCraft;
 import dev.dubhe.anvilcraft.client.init.ModRenderTypes;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.Sheets;
-import net.minecraft.client.renderer.block.BlockRenderDispatcher;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.client.resources.model.BakedModel;
-import net.minecraft.client.resources.model.ModelResourceLocation;
-import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.entity.item.FallingBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 
 /** 实体化塑料制品共用的方块模型渲染逻辑。 */
 public final class PlasticEntityRenderHelper {
-    private static final ModelResourceLocation HAMMER_AXIS_MODEL = ModelResourceLocation.standalone(
+    public static final PlasticBlockModel HAMMER_AXIS_MODEL = new PlasticBlockModel(
         AnvilCraft.of("block/axis")
     );
 
@@ -36,18 +37,26 @@ public final class PlasticEntityRenderHelper {
 
     public static void renderBlock(
         AbstractPlasticEntity entity,
-        BlockRenderDispatcher dispatcher,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight
     ) {
         BlockState state = PlasticEntityRenderTransforms.canonicalize(entity.getDisplayState());
-        BakedModel model = dispatcher.getBlockModel(state);
-        RenderType renderType = state.is(PlasticraftBlocks.CLEAR_PLASTIC.get())
-            ? ClearPlasticRenderTypes.block()
-            : entity instanceof ResinAnvilEntity || entity instanceof CatalyticPressLidEntity
-                ? Sheets.translucentItemSheet()
-                : Sheets.cutoutBlockSheet();
+        boolean transparent = isTransparent(state);
+        var cube = transparent && ClearPlasticRenderTypes.isDeferredPassActive() && buffers instanceof PlasticRenderGeometry geometry
+            ? geometry : null;
+        final int first = cube == null ? -1 : cube.beginCube();
+        renderStickers(entity, transparent || entity instanceof ResinAnvilEntity, pose, buffers, packedLight);
+        BlockStateModel model = PlasticBlockModel.of(state);
+        RenderType renderType;
+        if (transparent) {
+            renderType = ClearPlasticRenderTypes.block();
+        } else if (entity instanceof ResinAnvilEntity) {
+            renderType = ClearPlasticRenderTypes.isDeferredPassActive()
+                ? ClearPlasticRenderTypes.molded(TextureAtlas.LOCATION_BLOCKS) : Sheets.translucentBlockItemSheet();
+        } else {
+            renderType = RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS);
+        }
         VertexConsumer consumer = buffers.getBuffer(renderType);
         if (entity instanceof UniversalPlasticEntity universal) {
             consumer = TransparentPlasticFaceCullingVertexConsumer.wrapWithBlockFaceShading(universal, consumer);
@@ -56,10 +65,9 @@ public final class PlasticEntityRenderHelper {
         float red = (float) (tint >> 16 & 0xFF) / 255.0F;
         float green = (float) (tint >> 8 & 0xFF) / 255.0F;
         float blue = (float) (tint & 0xFF) / 255.0F;
-        dispatcher.getModelRenderer().renderModel(
+        PlasticBlockModel.render(
             pose.last(),
             consumer,
-            state,
             model,
             red,
             green,
@@ -68,56 +76,90 @@ public final class PlasticEntityRenderHelper {
             OverlayTexture.NO_OVERLAY
         );
         TransparentPlasticFaceCullingVertexConsumer.finish(consumer);
+        if (cube != null) {
+            cube.endCube(first, pose);
+        }
     }
 
     /** 实体、轮盘缩略图和终点预览必须从同一份同步模型数据选择外观。 */
     public static void renderModel(
         AbstractPlasticEntity entity,
-        BlockRenderDispatcher dispatcher,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         int packedLight
     ) {
         if (entity instanceof UniversalPlasticEntity universal
             && universal.getMoldedData().isPresent()) {
+            var data = universal.getMoldedData().orElseThrow();
+            boolean transparent = isTransparent(universal);
+            var output = transparent && ClearPlasticRenderTypes.isDeferredPassActive() && buffers instanceof PlasticRenderGeometry geometry
+                ? geometry : null;
+            final int first = output != null && data.contents().isEmpty() && universal.expansionDoor() == null
+                ? output.beginCube() : -1;
+            renderStickers(entity, transparent, pose, buffers, packedLight);
             MoldedPlasticMeshRenderer.render(
-                universal.getMoldedData().orElseThrow(),
+                data,
                 pose,
                 buffers,
                 packedLight,
                 0xFFFFFFFF,
-                isTransparent(universal),
+                transparent,
+                universal.isMagnetized(),
                 universal
             );
+            if (first >= 0 && output != null) {
+                var shape = universal.plasticraft$getGeometry();
+                if (shape.convexShapes().size() == 1 && shape.sheetFaces().isEmpty() && shape.interactionVolumes().isEmpty()) {
+                    output.endConvex(first, pose, shape.convexShapes().getFirst());
+                }
+            }
             return;
         }
-        renderBlock(entity, dispatcher, pose, buffers, packedLight);
+        renderBlock(entity, pose, buffers, packedLight);
+    }
+
+    private static void renderStickers(
+        AbstractPlasticEntity entity, boolean transparent, PoseStack pose, PlasticVertexSource buffers, int light
+    ) {
+        var stickers = entity.stickers();
+        if (stickers.isEmpty()) {
+            return;
+        }
+        if (!transparent) {
+            EntityStickerRenderer.renderOpaque(stickers, entity.plasticraft$getGeometry(), pose, buffers, light, OverlayTexture.NO_OVERLAY);
+            return;
+        }
+        var pass = ClearPlasticRenderTypes.isDeferredPassActive()
+            ? EntityStickerRenderer.Pass.TRANSLUCENT_SHELL : EntityStickerRenderer.Pass.GLASS_ITEM;
+        EntityStickerRenderer.render(stickers, pose, buffers, light, OverlayTexture.NO_OVERLAY, pass);
     }
 
     /** 逐帧多次问询，因此避开熔体栈复制和 Optional 链。 */
     public static boolean isTransparent(UniversalPlasticEntity entity) {
-        if (entity.getDisplayState().is(PlasticraftBlocks.CLEAR_PLASTIC.get())) return true;
+        if (isTransparent(entity.getDisplayState())) return true;
         MoldedPlasticData data = entity.getMoldedData().orElse(null);
         if (data == null) return false;
         PlasticMaterial material = PlasticMaterial.fromMeltOrNull(data.materialView());
         return material != null && material.isTransparent();
     }
 
+    public static boolean isTransparent(BlockState state) {
+        return state.is(PlasticraftBlocks.CLEAR_PLASTIC.get()) || state.is(PlasticraftBlocks.ELASTIC_PLASTIC.get());
+    }
+
     /** 使用本体铁砧锤的蓝色半透明材质渲染方向预览。 */
     public static void renderHammerPreviewModel(
         AbstractPlasticEntity entity,
-        BlockRenderDispatcher dispatcher,
         PoseStack pose,
-        MultiBufferSource buffers
+        PlasticVertexSource buffers
     ) {
-        renderHammerPreviewModel(entity, dispatcher, pose, buffers, true);
+        renderHammerPreviewModel(entity, pose, buffers, true);
     }
 
     public static void renderHammerPreviewModel(
         AbstractPlasticEntity entity,
-        BlockRenderDispatcher dispatcher,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         boolean valid
     ) {
         if (entity instanceof UniversalPlasticEntity universal
@@ -126,22 +168,22 @@ public final class PlasticEntityRenderHelper {
                 universal.getMoldedData().orElseThrow(),
                 pose,
                 buffers,
-                valid
+                valid,
+                universal.isMagnetized()
             );
             return;
         }
         BlockState state = PlasticEntityRenderTransforms.canonicalize(entity.getDisplayState());
-        BakedModel model = dispatcher.getBlockModel(state);
-        renderHammerPreviewModel(state, model, dispatcher, pose, buffers, valid);
+        BlockStateModel model = PlasticBlockModel.of(state);
+        renderHammerPreviewModel(state, model, pose, buffers, valid);
     }
 
     /** 合法姿态沿用本体淡蓝覆盖，碰撞姿态用红色顶点色将其转为淡红覆盖。 */
     public static void renderHammerPreviewModel(
         BlockState state,
-        BakedModel model,
-        BlockRenderDispatcher dispatcher,
+        BlockStateModel model,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         boolean valid
     ) {
         int greenBlue = valid ? 255 : 26;
@@ -151,15 +193,14 @@ public final class PlasticEntityRenderHelper {
             greenBlue,
             greenBlue
         );
-        dispatcher.getModelRenderer().renderModel(
+        PlasticBlockModel.render(
             pose.last(),
             consumer,
-            state,
             model,
             1.0F,
             1.0F,
             1.0F,
-            LightTexture.FULL_BLOCK,
+            LightCoordsUtil.pack(15, 0),
             OverlayTexture.NO_OVERLAY
         );
     }
@@ -167,33 +208,30 @@ public final class PlasticEntityRenderHelper {
     /** 使用同一蓝色半透明材质渲染普通下落方块的终点虚影。 */
     public static void renderFallingPreviewModel(
         FallingBlockEntity entity,
-        BlockRenderDispatcher dispatcher,
         PoseStack pose,
-        MultiBufferSource buffers
+        PlasticVertexSource buffers
     ) {
-        renderFallingPreviewModel(entity, dispatcher, pose, buffers, true);
+        renderFallingPreviewModel(entity, pose, buffers, true);
     }
 
     public static void renderFallingPreviewModel(
         FallingBlockEntity entity,
-        BlockRenderDispatcher dispatcher,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticVertexSource buffers,
         boolean valid
     ) {
         BlockState state = entity.getBlockState();
-        BakedModel model = dispatcher.getBlockModel(state);
+        BlockStateModel model = PlasticBlockModel.of(state);
         VertexConsumer source = buffers.getBuffer(ModRenderTypes.TRANSLUCENT_COLORED_OVERLAY);
         VertexConsumer consumer = valid ? source : new PreviewColorVertexConsumer(source, 255, 26, 26);
-        dispatcher.getModelRenderer().renderModel(
+        PlasticBlockModel.render(
             pose.last(),
             consumer,
-            state,
             model,
             1.0F,
             1.0F,
             1.0F,
-            LightTexture.FULL_BLOCK,
+            LightCoordsUtil.pack(15, 0),
             OverlayTexture.NO_OVERLAY
         );
     }
@@ -201,22 +239,20 @@ public final class PlasticEntityRenderHelper {
     /** 渲染固定在世界坐标轴上的蓝色方向轴。 */
     public static void renderHammerAxis(
         AbstractPlasticEntity entity,
-        BlockRenderDispatcher dispatcher,
         PoseStack pose,
-        MultiBufferSource buffers
+        PlasticVertexSource buffers
     ) {
         BlockState state = PlasticEntityRenderTransforms.canonicalize(entity.getDisplayState());
         VertexConsumer consumer = buffers.getBuffer(ModRenderTypes.TRANSLUCENT_COLORED_OVERLAY);
-        BakedModel axis = Minecraft.getInstance().getModelManager().getModel(HAMMER_AXIS_MODEL);
-        dispatcher.getModelRenderer().renderModel(
+        BlockStateModel axis = HAMMER_AXIS_MODEL.baked();
+        PlasticBlockModel.render(
             pose.last(),
             consumer,
-            state,
             axis,
             1.0F,
             1.0F,
             1.0F,
-            LightTexture.FULL_BRIGHT,
+            LightCoordsUtil.FULL_BRIGHT,
             OverlayTexture.NO_OVERLAY
         );
     }
@@ -247,6 +283,17 @@ public final class PlasticEntityRenderHelper {
         }
 
         @Override
+        public VertexConsumer setColor(int color) {
+            return this.setColor(this.red, this.green, this.blue, color >>> 24);
+        }
+
+        @Override
+        public VertexConsumer setLineWidth(float width) {
+            this.delegate.setLineWidth(width);
+            return this;
+        }
+
+        @Override
         public VertexConsumer setUv(float u, float v) {
             this.delegate.setUv(u, v);
             return this;
@@ -261,6 +308,12 @@ public final class PlasticEntityRenderHelper {
         @Override
         public VertexConsumer setUv2(int u, int v) {
             this.delegate.setUv2(u, v);
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv3(float u, float v) {
+            this.delegate.setUv3(u, v);
             return this;
         }
 

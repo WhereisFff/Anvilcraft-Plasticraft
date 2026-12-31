@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:condenser/gaseous_oil_to_crude_oil_acid"
+        "recipes": "anvilcraftplasticraft:condenser/gaseous_oil_to_crude_oil_acid"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:solid_liquid/dye_engineering_plastic_melt_cyan"
+        "recipes": "anvilcraftplasticraft:solid_liquid/dye_engineering_plastic_melt_cyan"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

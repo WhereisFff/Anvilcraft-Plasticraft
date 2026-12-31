@@ -6,9 +6,11 @@ import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticCauldrons;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveBondingService;
+import dev.anvilcraft.plasticraft.init.PlasticraftTriggers;
 import dev.anvilcraft.plasticraft.item.ResinAnvilHammerItem;
 import dev.dubhe.anvilcraft.api.event.HammerChangeBlockEvent;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
@@ -89,7 +91,7 @@ public final class ResinAnvilHammerEvents {
 
         knockbackFromView(event.getTarget(), player);
         player.resetAttackStrengthTicker();
-        if (player.level().isClientSide) return;
+        if (player.level().isClientSide()) return;
 
         if (PlasticCauldrons.isCauldron(event.getTarget())) {
             event.getTarget().hurt(player.damageSources().playerAttack(player), 0.0F);
@@ -113,8 +115,11 @@ public final class ResinAnvilHammerEvents {
         Player player = event.getEntity();
         ResinAnvilHammerItem.triggerAnvilImpact(player, event.getLevel(), event.getPos());
         recoilBehindView(player);
+        if (player instanceof ServerPlayer serverPlayer) {
+            PlasticraftTriggers.HAMMER_RECOIL.get().trigger(serverPlayer);
+        }
         player.currentImpulseImpactPos = player.position();
-        player.setIgnoreFallDamageFromCurrentImpulse(true);
+        player.setIgnoreFallDamageFromCurrentImpulse(true, player.position());
     }
 
     /** 反冲沿完整视线的反方向，俯仰角也会影响最终的上下速度。 */
@@ -123,13 +128,13 @@ public final class ResinAnvilHammerEvents {
             .normalize()
             .scale(-ResinAnvilHammerItem.KNOCKBACK_STRENGTH);
         player.setDeltaMovement(player.getDeltaMovement().scale(0.5D).add(recoil));
-        player.hasImpulse = true;
-        player.hurtMarked = true;
+        player.needsSync = true;
+        player.syncVelocity = true;
     }
 
     /** 使用原版击退附魔的方向与强度换算：击退 V 对应 5 * 0.5。 */
     private static void knockbackFromView(Entity target, Player attacker) {
-        if (target.level().isClientSide) return;
+        if (target.level().isClientSide()) return;
         Entity knockbackTarget = AdhesiveBondingService.prepareKnockback(
             target,
             ResinAnvilHammerItem.KNOCKBACK_STRENGTH

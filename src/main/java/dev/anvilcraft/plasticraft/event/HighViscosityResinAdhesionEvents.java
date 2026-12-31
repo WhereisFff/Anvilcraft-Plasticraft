@@ -18,7 +18,6 @@ import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.common.util.TriState;
 import net.neoforged.neoforge.event.entity.EntityTeleportEvent;
 import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -28,7 +27,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
-/** 为非标准输入路径提供服务端树脂桶交互兜底。 */
+/** 处理实体选面、粘合确认和粘合状态清理。 */
 @EventBusSubscriber(modid = AnvilcraftPlasticraft.MOD_ID)
 public final class HighViscosityResinAdhesionEvents {
     private HighViscosityResinAdhesionEvents() {
@@ -36,7 +35,7 @@ public final class HighViscosityResinAdhesionEvents {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void knockbackStartsAdhesiveRebound(LivingKnockBackEvent event) {
-        if (event.getEntity().level().isClientSide || !hasAdhesive(event.getEntity())) return;
+        if (event.getEntity().level().isClientSide() || !hasAdhesive(event.getEntity())) return;
         double resistance = event.getEntity().getAttributeValue(
             Attributes.KNOCKBACK_RESISTANCE
         );
@@ -72,7 +71,7 @@ public final class HighViscosityResinAdhesionEvents {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void interactEntity(PlayerInteractEvent.EntityInteract event) {
-        if (event.getEntity().level().isClientSide
+        if (event.getEntity().level().isClientSide()
             || event.getEntity().isShiftKeyDown()
             || !event.getItemStack().is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get())) {
             return;
@@ -81,24 +80,7 @@ public final class HighViscosityResinAdhesionEvents {
             event.getEntity(),
             event.getHand(),
             event.getTarget(),
-            AdhesiveFaces.hitFace(event.getEntity(), event.getTarget())
-        );
-        event.setCancellationResult(InteractionResult.CONSUME);
-        event.setCanceled(true);
-    }
-
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void interactEntitySpecific(PlayerInteractEvent.EntityInteractSpecific event) {
-        if (event.getEntity().level().isClientSide
-            || event.getEntity().isShiftKeyDown()
-            || !event.getItemStack().is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get())) {
-            return;
-        }
-        handleEntityUse(
-            event.getEntity(),
-            event.getHand(),
-            event.getTarget(),
-            AdhesiveFaces.hitFaceFromLocal(event.getTarget(), event.getLocalPos())
+            AdhesiveFaces.hitFaceFromLocal(event.getTarget(), event.getLocation())
         );
         event.setCancellationResult(InteractionResult.CONSUME);
         event.setCanceled(true);
@@ -107,15 +89,11 @@ public final class HighViscosityResinAdhesionEvents {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void rightClickBlock(PlayerInteractEvent.RightClickBlock event) {
         if (event.getEntity().isShiftKeyDown()
-            || !event.getItemStack().is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get())) {
+            || !event.getItemStack().is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get())
+            || !AdhesiveSelectionManager.hasSelection(event.getEntity())) {
             return;
         }
-        if (!AdhesiveSelectionManager.hasSelection(event.getEntity())) {
-            // 短按重放普通交互时只允许方块处理，避免树脂桶退回流体放置。
-            event.setUseItem(TriState.FALSE);
-            return;
-        }
-        if (event.getEntity().level().isClientSide) return;
+        if (event.getEntity().level().isClientSide()) return;
         boolean bonded = AdhesivePreviewService.confirmBlock(
             event.getEntity(),
             event.getHand(),
@@ -151,7 +129,7 @@ public final class HighViscosityResinAdhesionEvents {
             AdhesiveSelectionManager.clear(event.getEntity());
             return;
         }
-        if (!event.getEntity().level().isClientSide) {
+        if (!event.getEntity().level().isClientSide()) {
             var selected = AdhesiveSelectionManager.resolveServerSelection(event.getEntity());
             if (selected == null || selected.hasData(PlasticraftAttachments.ADHESIVE_TRANSIT)) {
                 AdhesiveSelectionManager.clear(event.getEntity());

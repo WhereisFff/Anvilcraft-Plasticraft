@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:plasma_jet_blasting/water_to_gaseous_water"
+        "recipes": "anvilcraftplasticraft:plasma_jet_blasting/water_to_gaseous_water"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

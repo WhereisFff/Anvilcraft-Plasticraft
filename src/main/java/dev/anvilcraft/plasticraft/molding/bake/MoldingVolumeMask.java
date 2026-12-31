@@ -59,20 +59,26 @@ public final class MoldingVolumeMask {
         int maxY,
         int maxZ
     ) {
-        validateDimensions(sizeX, sizeY, sizeZ);
+        MoldingVolumeMask mask = new MoldingVolumeMask(sizeX, sizeY, sizeZ);
+        mask.fillBox(minX, minY, minZ, maxX, maxY, maxZ);
+        return mask;
+    }
+
+    void fillBox(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         if (minX < 0 || minY < 0 || minZ < 0
             || maxX < minX || maxY < minY || maxZ < minZ
-            || maxX > sizeX || maxY > sizeY || maxZ > sizeZ) {
+            || maxX > this.sizeX || maxY > this.sizeY || maxZ > this.sizeZ) {
             throw new IllegalArgumentException("Molding filled box is outside its dimensions");
         }
-        BitSet cells = new BitSet(cellCount(sizeX, sizeY, sizeZ));
         for (int y = minY; y < maxY; y++) {
             for (int x = minX; x < maxX; x++) {
-                int first = (y * sizeX + x) * sizeZ + minZ;
-                cells.set(first, first + maxZ - minZ);
+                int first = this.indexOf(x, y, minZ);
+                this.cells.set(first, first + maxZ - minZ);
             }
         }
-        return new MoldingVolumeMask(sizeX, sizeY, sizeZ, cells);
+        // 元素可重叠，全部按行写完后再统计并集，避免为每个元素遍历整张位图。
+        this.volume = -1;
+        this.cachedBounds = null;
     }
 
     private MoldingVolumeMask(int sizeX, int sizeY, int sizeZ, BitSet cells) {
@@ -114,7 +120,9 @@ public final class MoldingVolumeMask {
         int index = this.indexOf(x, y, z);
         if (!this.cells.get(index)) {
             this.cells.set(index);
-            this.volume++;
+            if (this.volume >= 0) {
+                this.volume++;
+            }
             this.cachedBounds = null;
         }
     }
@@ -124,6 +132,9 @@ public final class MoldingVolumeMask {
     }
 
     public int volume() {
+        if (this.volume < 0) {
+            this.volume = this.cells.cardinality();
+        }
         return this.volume;
     }
 
@@ -156,6 +167,66 @@ public final class MoldingVolumeMask {
             if (z > maxZ) maxZ = z;
         }
         return Optional.of(new Bounds(minX, minY, minZ, maxX, maxY, maxZ));
+    }
+
+    /** 格子按 Y 层连续存放，欠料计量只保留实际购买的格子。 */
+    MoldingVolumeMask firstCells(int count) {
+        if (count < 0) {
+            throw new IllegalArgumentException("Manufactured cell count must not be negative");
+        }
+        BitSet result = copyBits();
+        if (count < this.volume()) {
+            int index = result.nextSetBit(0);
+            for (int i = 0; i < count; i++) {
+                index = result.nextSetBit(index + 1);
+            }
+            result.clear(index, result.length());
+        }
+        return new MoldingVolumeMask(this.sizeX, this.sizeY, this.sizeZ, result);
+    }
+
+    /** 支付体积先填满下层，剩余量均摊到截面所在的整层。 */
+    double cutHeight(double paidCells, double minimumY) {
+        int layerSize = this.sizeX * this.sizeZ;
+        int index = this.cells.nextSetBit(0);
+        // 非整数高度的底面也应从实际底部起算，否则极薄的第一层可能完全被裁掉。
+        int firstLayer = this.yOf(index);
+        double offset = minimumY - firstLayer;
+        if (Math.abs(offset) > 0.5 + 1e-7) {
+            offset = 0;
+        }
+        while (index >= 0) {
+            int y = index / layerSize;
+            int end = (y + 1) * layerSize;
+            int area = 0;
+            do {
+                area++;
+                index = this.cells.nextSetBit(index + 1);
+            } while (index >= 0 && index < end);
+            if (paidCells <= area + 1e-7) {
+                // 首层底面偏移不应抬高后续各层，更不能让细小底脚增加上方宽板的成型量。
+                double base = y == firstLayer ? y + offset : y;
+                return Math.min(y + 1, base + Math.clamp(paidCells / area, 0d, 1d));
+            }
+            paidCells -= area;
+        }
+        return this.sizeY;
+    }
+
+    /** 与烘焙时的格心采样一致，截面内保留整层，避免按扫描顺序伪造残缺的侧壁。 */
+    public MoldingVolumeMask below(double height) {
+        int layers = Math.clamp((int) Math.floor(height + 0.5 + 1e-7), 0, this.sizeY);
+        return new MoldingVolumeMask(this.sizeX, this.sizeY, this.sizeZ, this.cells.get(0, layers * this.sizeX * this.sizeZ));
+    }
+
+    boolean intersects(MoldingVolumeMask other) {
+        return this.cells.intersects(other.cells);
+    }
+
+    MoldingVolumeMask without(MoldingVolumeMask other) {
+        BitSet result = copyBits();
+        result.andNot(other.cells);
+        return new MoldingVolumeMask(this.sizeX, this.sizeY, this.sizeZ, result);
     }
 
     public BitSet copyBits() {

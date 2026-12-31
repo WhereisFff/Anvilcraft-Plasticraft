@@ -1,8 +1,11 @@
 package dev.anvilcraft.plasticraft.molding.bake;
 
-import java.util.ArrayDeque;
+import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+
+import java.util.AbstractList;
 import java.util.BitSet;
-import java.util.Deque;
+import java.util.List;
 import java.util.Set;
 
 /** 对制造网格执行带一圈 padding 的六邻接密封与内腔分析。 */
@@ -20,38 +23,68 @@ public final class MoldingShellAnalyzer {
         BitSet exterior = new BitSet(paddedCellCount);
         floodExterior(volume, barriers, exterior);
         BitSet cavity = new BitSet(volume.cellCount());
-        int cavityCount = findCavities(volume, barriers, exterior, cavity);
-        BitSet shell = new BitSet(volume.cellCount());
-        boolean decoration = false;
-        for (int index = cavity.nextSetBit(0); index >= 0; index = cavity.nextSetBit(index + 1)) {
-            int x = volume.xOf(index);
-            int y = volume.yOf(index);
-            int z = volume.zOf(index);
-            for (MoldingFaceDirection direction : DIRECTIONS) {
-                int nextX = x + direction.stepX();
-                int nextY = y + direction.stepY();
-                int nextZ = z + direction.stepZ();
-                if (volume.get(nextX, nextY, nextZ)
-                    && !addShellRun(volume, exterior, shell, nextX, nextY, nextZ, direction)) {
-                    decoration = true;
+        for (int y = 0; y < volume.sizeY(); y++) {
+            for (int x = 0; x < volume.sizeX(); x++) {
+                for (int z = 0; z < volume.sizeZ(); z++) {
+                    if (!volume.get(x, y, z) && !isExterior(volume, x, y, z, exterior)) {
+                        cavity.set(volume.indexOf(x, y, z));
+                    }
                 }
             }
         }
-        decoration |= hasInteriorBarrierDecoration(volume, barriers, exterior, cavity);
-        // 开顶容器的内腔与外界连通，上面的密闭腔洪泛对它只会得到空腔，炼药锅另行扫描并复用这里的外界可达集
+        int count = 0;
+        boolean decoration = false;
+        if (!cavity.isEmpty()) {
+            int[] labels = new int[volume.cellCount()];
+            count = labelCavities(volume, barriers, cavity, labels);
+            decoration = hasDecoration(volume, barriers, cavity, labels);
+        }
         return new MoldingFunctionalAnalysis(
-            MoldingVolumeMask.fromLongArray(
-                volume.sizeX(),
-                volume.sizeY(),
-                volume.sizeZ(),
-                cavity.toLongArray()
-            ),
-            cavityCount,
+            MoldingVolumeMask.fromLongArray(volume.sizeX(), volume.sizeY(), volume.sizeZ(), cavity.toLongArray()),
+            count,
             cavity.cardinality(),
-            shell.cardinality(),
-            decoration,
-            MoldingAnvilShapeAnalyzer.analyze(volume)
+            volume.volume(),
+            decoration
         ).withCauldronShape(MoldingCauldronShapeAnalyzer.analyze(volume, barriers, exterior));
+    }
+
+    static List<MoldingCavity> cavities(
+        MoldingVolumeMask volume, Set<MoldingBarrierFace> barriers, MoldingFunctionalAnalysis analysis
+    ) {
+        if (analysis.cavityCount() == 0) {
+            return List.of();
+        }
+        BitSet cells = analysis.cavityMask().copyBits();
+        int[] labels = new int[volume.cellCount()];
+        int count = labelCavities(volume, barriers, cells, labels);
+        IntArrayList[] groups = new IntArrayList[count];
+        for (int index = cells.nextSetBit(0); index >= 0; index = cells.nextSetBit(index + 1)) {
+            int group = labels[index] - 1;
+            if (groups[group] == null) {
+                groups[group] = new IntArrayList(1);
+            }
+            groups[group].add(index);
+        }
+        // 单个腔室展开为全局索引位图，未访问的腔室仅占用实际格子对应的稀疏索引。
+        return new AbstractList<>() {
+            @Override
+            public int size() {
+                return groups.length;
+            }
+
+            @Override
+            public MoldingCavity get(int index) {
+                BitSet bits = new BitSet();
+                for (int cell : groups[index]) {
+                    bits.set(cell);
+                }
+                var bounds = MoldingVolumeMask.fromLongArray(
+                    volume.sizeX(), volume.sizeY(), volume.sizeZ(), bits.toLongArray()
+                ).bounds().orElseThrow();
+                return new MoldingCavity(bits, bounds.minX(), bounds.minY(), bounds.minZ(),
+                    bounds.maxX() + 1, bounds.maxY() + 1, bounds.maxZ() + 1);
+            }
+        };
     }
 
     static void floodExterior(
@@ -59,49 +92,59 @@ public final class MoldingShellAnalyzer {
         Set<MoldingBarrierFace> barriers,
         BitSet exterior
     ) {
-        Deque<Cell> queue = new ArrayDeque<>();
-        queue.add(new Cell(-1, -1, -1));
+        int sizeX = volume.sizeX() + 2;
+        int sizeZ = volume.sizeZ() + 2;
+        IntArrayFIFOQueue queue = new IntArrayFIFOQueue();
+        queue.enqueue(0);
+        exterior.set(0);
         while (!queue.isEmpty()) {
-            Cell cell = queue.removeFirst();
-            if (!inPaddedBounds(volume, cell.x, cell.y, cell.z) || volume.get(cell.x, cell.y, cell.z)) continue;
-            int index = paddedIndex(volume, cell.x, cell.y, cell.z);
-            if (exterior.get(index)) continue;
-            exterior.set(index);
+            int cell = queue.dequeueInt();
+            int x = cell / sizeZ % sizeX - 1;
+            int y = cell / (sizeX * sizeZ) - 1;
+            int z = cell % sizeZ - 1;
             for (MoldingFaceDirection direction : DIRECTIONS) {
-                if (!blocked(volume, barriers, cell, direction)) queue.addLast(cell.relative(direction));
+                int nx = x + direction.stepX();
+                int ny = y + direction.stepY();
+                int nz = z + direction.stepZ();
+                if (!inPaddedBounds(volume, nx, ny, nz)) {
+                    continue;
+                }
+                int next = paddedIndex(volume, nx, ny, nz);
+                if (!exterior.get(next) && !volume.get(nx, ny, nz) && !blocked(volume, barriers, x, y, z, direction)) {
+                    exterior.set(next);
+                    queue.enqueue(next);
+                }
             }
         }
     }
 
-    private static int findCavities(
-        MoldingVolumeMask volume,
-        Set<MoldingBarrierFace> barriers,
-        BitSet exterior,
-        BitSet cavities
+    static int labelCavities(
+        MoldingVolumeMask volume, Set<MoldingBarrierFace> barriers, BitSet cells, int[] labels
     ) {
         int count = 0;
-        for (int y = 0; y < volume.sizeY(); y++) {
-            for (int x = 0; x < volume.sizeX(); x++) {
-                for (int z = 0; z < volume.sizeZ(); z++) {
-                    int index = volume.indexOf(x, y, z);
-                    if (volume.get(x, y, z)
-                        || exterior.get(paddedIndex(volume, x, y, z))
-                        || cavities.get(index)) continue;
-                    count++;
-                    Deque<Cell> queue = new ArrayDeque<>();
-                    queue.add(new Cell(x, y, z));
-                    while (!queue.isEmpty()) {
-                        Cell cell = queue.removeFirst();
-                        if (!volume.containsCoordinate(cell.x, cell.y, cell.z)
-                            || volume.get(cell.x, cell.y, cell.z)) continue;
-                        int cavityIndex = volume.indexOf(cell.x, cell.y, cell.z);
-                        if (cavities.get(cavityIndex)) continue;
-                        cavities.set(cavityIndex);
-                        for (MoldingFaceDirection direction : DIRECTIONS) {
-                            if (!blocked(volume, barriers, cell, direction)) {
-                                queue.addLast(cell.relative(direction));
-                            }
-                        }
+        IntArrayFIFOQueue queue = new IntArrayFIFOQueue();
+        for (int start = cells.nextSetBit(0); start >= 0; start = cells.nextSetBit(start + 1)) {
+            if (labels[start] != 0) {
+                continue;
+            }
+            labels[start] = ++count;
+            queue.enqueue(start);
+            while (!queue.isEmpty()) {
+                int cell = queue.dequeueInt();
+                int x = volume.xOf(cell);
+                int y = volume.yOf(cell);
+                int z = volume.zOf(cell);
+                for (MoldingFaceDirection direction : DIRECTIONS) {
+                    int nx = x + direction.stepX();
+                    int ny = y + direction.stepY();
+                    int nz = z + direction.stepZ();
+                    if (!volume.containsCoordinate(nx, ny, nz)) {
+                        continue;
+                    }
+                    int next = volume.indexOf(nx, ny, nz);
+                    if (labels[next] == 0 && cells.get(next) && !blocked(volume, barriers, x, y, z, direction)) {
+                        labels[next] = count;
+                        queue.enqueue(next);
                     }
                 }
             }
@@ -109,93 +152,36 @@ public final class MoldingShellAnalyzer {
         return count;
     }
 
-    private static boolean addShellRun(
-        MoldingVolumeMask volume,
-        BitSet exterior,
-        BitSet shell,
-        int x,
-        int y,
-        int z,
-        MoldingFaceDirection inwardDirection
+    private static boolean hasDecoration(
+        MoldingVolumeMask volume, Set<MoldingBarrierFace> barriers, BitSet cavity, int[] labels
     ) {
-        int stepX = inwardDirection.stepX();
-        int stepY = inwardDirection.stepY();
-        int stepZ = inwardDirection.stepZ();
-        int currentX = x;
-        int currentY = y;
-        int currentZ = z;
-        BitSet run = new BitSet(volume.cellCount());
-        while (volume.containsCoordinate(currentX, currentY, currentZ)
-            && volume.get(currentX, currentY, currentZ)) {
-            run.set(volume.indexOf(currentX, currentY, currentZ));
-            currentX += stepX;
-            currentY += stepY;
-            currentZ += stepZ;
-        }
-        boolean reachesExterior = inPaddedBounds(volume, currentX, currentY, currentZ)
-            && exterior.get(paddedIndex(volume, currentX, currentY, currentZ));
-        if (reachesExterior) shell.or(run);
-        return reachesExterior;
-    }
-
-    private static boolean hasInteriorBarrierDecoration(
-        MoldingVolumeMask volume,
-        Set<MoldingBarrierFace> barriers,
-        BitSet exterior,
-        BitSet cavity
-    ) {
-        for (MoldingBarrierFace barrier : barriers) {
-            Cell first = firstSide(barrier);
-            Cell second = secondSide(barrier);
-            boolean firstCavity = isCavity(volume, first, cavity);
-            boolean secondCavity = isCavity(volume, second, cavity);
-            if (!firstCavity && !secondCavity) continue;
-            boolean firstExterior = isExterior(volume, first, exterior);
-            boolean secondExterior = isExterior(volume, second, exterior);
-            boolean firstSolid = volume.get(first.x, first.y, first.z);
-            boolean secondSolid = volume.get(second.x, second.y, second.z);
-            if (!(firstCavity && (secondExterior || secondSolid)
-                || secondCavity && (firstExterior || firstSolid))) return true;
+        // 沿法线穿过实体或薄面后回到同一腔，说明它是内饰。隔板的两侧属于不同的腔。
+        for (int index = cavity.nextSetBit(0); index >= 0; index = cavity.nextSetBit(index + 1)) {
+            int x = volume.xOf(index);
+            int y = volume.yOf(index);
+            int z = volume.zOf(index);
+            for (MoldingFaceDirection direction : DIRECTIONS) {
+                int nx = x + direction.stepX();
+                int ny = y + direction.stepY();
+                int nz = z + direction.stepZ();
+                if (!volume.get(nx, ny, nz) && !blocked(volume, barriers, x, y, z, direction)) {
+                    continue;
+                }
+                while (volume.get(nx, ny, nz)) {
+                    nx += direction.stepX();
+                    ny += direction.stepY();
+                    nz += direction.stepZ();
+                }
+                if (volume.containsCoordinate(nx, ny, nz) && labels[volume.indexOf(nx, ny, nz)] == labels[index]) {
+                    return true;
+                }
+            }
         }
         return false;
     }
 
-    private static Cell firstSide(MoldingBarrierFace face) {
-        return switch (face.axis()) {
-            case X -> new Cell(face.plane() - 1, face.u(), face.v());
-            case Y -> new Cell(face.u(), face.plane() - 1, face.v());
-            case Z -> new Cell(face.u(), face.v(), face.plane() - 1);
-        };
-    }
-
-    private static Cell secondSide(MoldingBarrierFace face) {
-        return switch (face.axis()) {
-            case X -> new Cell(face.plane(), face.u(), face.v());
-            case Y -> new Cell(face.u(), face.plane(), face.v());
-            case Z -> new Cell(face.u(), face.v(), face.plane());
-        };
-    }
-
-    private static boolean isCavity(MoldingVolumeMask volume, Cell cell, BitSet cavity) {
-        return volume.containsCoordinate(cell.x, cell.y, cell.z)
-            && cavity.get(volume.indexOf(cell.x, cell.y, cell.z));
-    }
-
-    private static boolean isExterior(MoldingVolumeMask volume, Cell cell, BitSet exterior) {
-        return isExterior(volume, cell.x, cell.y, cell.z, exterior);
-    }
-
     static boolean isExterior(MoldingVolumeMask volume, int x, int y, int z, BitSet exterior) {
         return inPaddedBounds(volume, x, y, z) && exterior.get(paddedIndex(volume, x, y, z));
-    }
-
-    private static boolean blocked(
-        MoldingVolumeMask volume,
-        Set<MoldingBarrierFace> barriers,
-        Cell cell,
-        MoldingFaceDirection direction
-    ) {
-        return blocked(volume, barriers, cell.x, cell.y, cell.z, direction);
     }
 
     static boolean blocked(
@@ -206,6 +192,9 @@ public final class MoldingShellAnalyzer {
         int z,
         MoldingFaceDirection direction
     ) {
+        if (barriers.isEmpty()) {
+            return false;
+        }
         return switch (direction.axis()) {
             case X -> transitionCoordinate(x, direction.stepX(), volume.sizeX())
                 && y >= 0 && y < volume.sizeY() && z >= 0 && z < volume.sizeZ()
@@ -235,15 +224,5 @@ public final class MoldingShellAnalyzer {
         int paddedX = volume.sizeX() + 2;
         int paddedZ = volume.sizeZ() + 2;
         return ((y + 1) * paddedX + x + 1) * paddedZ + z + 1;
-    }
-
-    private record Cell(int x, int y, int z) {
-        private Cell relative(MoldingFaceDirection direction) {
-            return new Cell(
-                this.x + direction.stepX(),
-                this.y + direction.stepY(),
-                this.z + direction.stepZ()
-            );
-        }
     }
 }

@@ -1,0 +1,43 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/hardened_anvil",
+  "criteria": {
+    "has_high_viscosity_resin_block": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:high_viscosity_resin_block"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "has_liquid_high_viscosity_resin_bucket": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:liquid_high_viscosity_resin_bucket"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.sticky_resin.description"
+    },
+    "icon": {
+      "id": "anvilcraftplasticraft:high_viscosity_resin_block"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.sticky_resin.title"
+    }
+  },
+  "requirements": [
+    [
+      "has_high_viscosity_resin_block",
+      "has_liquid_high_viscosity_resin_bucket"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

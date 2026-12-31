@@ -6,9 +6,7 @@ import java.util.Set;
 /**
  * 扫描炼药锅的开顶内腔。
  *
- * <p>开顶容器的内腔与外界连通，{@link MoldingShellAnalyzer} 的密闭腔洪泛对它只会得到空腔，
- * 因此这里改用「逐层水平封闭 + 按列自底向上堆叠」：先在每个 y 层做 2D 洪泛判断哪些格被侧壁围住，
- * 再要求内腔格的下方是实心或已属内腔。侧壁不等高、侧面漏孔、圆形与异形轮廓都由这两步自然覆盖。
+ * <p>逐层排除能横向流出或从底孔流出的整片区域。只有通向外界的开顶部分可以计入锅容量。
  */
 public final class MoldingCauldronShapeAnalyzer {
     /** 内腔顶面开口的最小像素面积；12×12 使原版炼药锅形状刚好合格。 */
@@ -51,24 +49,33 @@ public final class MoldingCauldronShapeAnalyzer {
         BitSet outside = new BitSet(layerCells);
         BitSet cavity = new BitSet(volume.cellCount());
         int[] layerStack = new int[layerCells];
-        int cavityVolume = 0;
-        int minY = Integer.MAX_VALUE;
-        int maxY = -1;
         for (int y = 0; y < volume.sizeY(); y++) {
             outside.clear();
-            floodLayerExterior(volume, barriers, y, outside, layerStack, paddedZ);
+            floodLayer(volume, barriers, y, outside, layerStack, paddedZ, 0);
             for (int x = 0; x < volume.sizeX(); x++) {
                 for (int z = 0; z < volume.sizeZ(); z++) {
-                    if (volume.get(x, y, z) || outside.get((x + 1) * paddedZ + z + 1)) continue;
-                    if (!restsOnCavityFloor(volume, barriers, cavity, x, y, z)) continue;
-                    cavity.set(volume.indexOf(x, y, z));
-                    cavityVolume++;
-                    if (y < minY) minY = y;
-                    if (y > maxY) maxY = y;
+                    int cell = (x + 1) * paddedZ + z + 1;
+                    if (outside.get(cell) || volume.get(x, y, z) || !MoldingShellAnalyzer.isExterior(volume, x, y, z, exterior)) {
+                        continue;
+                    }
+                    if (!restsOnCavityFloor(volume, barriers, cavity, x, y, z)) {
+                        floodLayer(volume, barriers, y, outside, layerStack, paddedZ, cell);
+                    }
+                }
+            }
+            for (int x = 0; x < volume.sizeX(); x++) {
+                for (int z = 0; z < volume.sizeZ(); z++) {
+                    if (!outside.get((x + 1) * paddedZ + z + 1)
+                        && !volume.get(x, y, z) && MoldingShellAnalyzer.isExterior(volume, x, y, z, exterior)) {
+                        cavity.set(volume.indexOf(x, y, z));
+                    }
                 }
             }
         }
-        if (cavityVolume == 0) return MoldingCauldronShapeAnalysis.invalid("cauldron_not_sealed");
+        int cavityVolume = cavity.cardinality();
+        if (cavityVolume == 0) {
+            return MoldingCauldronShapeAnalysis.invalid("cauldron_not_sealed");
+        }
         int openingArea = openingArea(volume, barriers, exterior, cavity);
         MoldingVolumeMask cavityMask = MoldingVolumeMask.fromLongArray(
             volume.sizeX(),
@@ -85,7 +92,22 @@ public final class MoldingCauldronShapeAnalyzer {
                 0
             );
         }
-        int depth = maxY + 1 - minY;
+        int[] labels = new int[volume.cellCount()];
+        int count = MoldingShellAnalyzer.labelCavities(volume, barriers, cavity, labels);
+        int[] bottoms = new int[count + 1];
+        int[] depths = new int[count + 1];
+        for (int index = cavity.nextSetBit(0); index >= 0; index = cavity.nextSetBit(index + 1)) {
+            int group = labels[index];
+            int y = volume.yOf(index);
+            if (depths[group] == 0) {
+                bottoms[group] = y;
+            }
+            depths[group] = y - bottoms[group] + 1;
+        }
+        int depth = depths[1];
+        for (int group = 2; group <= count; group++) {
+            depth = Math.min(depth, depths[group]);
+        }
         if (depth < MINIMUM_DEPTH) {
             return MoldingCauldronShapeAnalysis.provisional(
                 "cauldron_too_shallow",
@@ -132,18 +154,18 @@ public final class MoldingCauldronShapeAnalyzer {
         );
     }
 
-    /** 单层 2D 洪泛：加垫环恒为非实心且互相连通，所以只需从一个角落起洪泛就能标出层内的「层外」区域。 */
-    private static void floodLayerExterior(
+    private static void floodLayer(
         MoldingVolumeMask volume,
         Set<MoldingBarrierFace> barriers,
         int y,
         BitSet outside,
         int[] stack,
-        int paddedZ
+        int paddedZ,
+        int start
     ) {
         int top = 0;
-        outside.set(0);
-        stack[top++] = 0;
+        outside.set(start);
+        stack[top++] = start;
         while (top > 0) {
             int cell = stack[--top];
             int x = cell / paddedZ - 1;

@@ -38,6 +38,10 @@ public final class PlasticraftEntityEvents {
     @SubscribeEvent
     public static void beforeEntityTick(EntityTickEvent.Pre event) {
         AdhesiveBondingService.tickAdhesiveTransit(event.getEntity(), true);
+        if (event.getEntity().isRemoved() || AdhesiveBondingService.isBlockified(event.getEntity())) {
+            event.setCanceled(true);
+            return;
+        }
         AdhesiveBondingService.tickBondedEntity(event.getEntity(), true);
         EntityBondManager.tick(event.getEntity());
         SurfaceAdhesiveService.tickEntity(event.getEntity());
@@ -52,20 +56,23 @@ public final class PlasticraftEntityEvents {
             PlasticOilCatalysis.tickLooseCatalyst(item);
             PlasticFluidPhysics.floatPlasticItem(item);
         }
-        EscapingVaporEffects.tryIgniteOilVapor(event.getEntity());
+        EscapingVaporEffects.tickEntity(event.getEntity());
     }
 
     @SubscribeEvent
     public static void captureCauldronRecipeOutput(ItemCacheEvent.SpawnItemEntity event) {
         ItemEntity item = event.getEntity();
         if (item.isRemoved()) return;
-        if (CauldronImpactRecipeProcessor.captureActiveRecipeOutput(item)) return;
+        if (CauldronImpactRecipeProcessor.hasTargetedRecipe()) {
+            CauldronImpactRecipeProcessor.captureActiveRecipeOutput(item);
+            return;
+        }
         BlockPos cell = item.blockPosition();
         PlasticCauldron selected = null;
         for (PlasticCauldron cauldron : PlasticCauldrons.findIn(
             item.level(),
             new AABB(cell),
-            candidate -> !candidate.isRemoved()
+            candidate -> candidate.isAlive()
                 && BlockPos.containing(candidate.getBoundingBox().getCenter()).equals(cell)
         )) {
             if (selected == null || cauldron.getId() < selected.getId()) selected = cauldron;

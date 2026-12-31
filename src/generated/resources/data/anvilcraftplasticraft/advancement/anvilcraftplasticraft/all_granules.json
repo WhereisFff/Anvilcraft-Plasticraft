@@ -1,0 +1,88 @@
+{
+  "parent": "anvilcraftplasticraft:anvilcraftplasticraft/plastic_oil",
+  "criteria": {
+    "clear_plastic": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:clear_plastic_granule"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "elastic_plastic": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:elastic_plastic_granule"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "engineering_plastic": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:engineering_plastic_granule"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "heat_resistant_plastic": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:heat_resistant_plastic_granule"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "universal_plastic": {
+      "conditions": {
+        "items": [
+          {
+            "items": "anvilcraftplasticraft:universal_plastic_granule"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilcraftplasticraft.all_granules.description"
+    },
+    "frame": "challenge",
+    "icon": {
+      "id": "anvilcraftplasticraft:universal_plastic_granule"
+    },
+    "title": {
+      "translate": "advancements.anvilcraftplasticraft.all_granules.title"
+    }
+  },
+  "requirements": [
+    [
+      "universal_plastic"
+    ],
+    [
+      "engineering_plastic"
+    ],
+    [
+      "clear_plastic"
+    ],
+    [
+      "heat_resistant_plastic"
+    ],
+    [
+      "elastic_plastic"
+    ]
+  ],
+  "rewards": {
+    "experience": 100
+  },
+  "sends_telemetry_event": true
+}

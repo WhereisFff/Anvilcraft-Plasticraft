@@ -5,7 +5,6 @@ import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.anvilcraft.plasticraft.api.texture.PlasticSurface;
-import dev.anvilcraft.plasticraft.api.texture.PlasticTextureInput;
 import dev.anvilcraft.plasticraft.api.texture.PlasticTextureLayout;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
@@ -13,27 +12,35 @@ import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.molding.bake.BakedMoldingModel;
 import dev.anvilcraft.plasticraft.molding.bake.ManufacturedMoldingGeometry;
-import dev.anvilcraft.plasticraft.molding.bake.MoldingBarrierFace;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingAnvilShapeAnalyzer;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingBarrierFace;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexFace;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexHull;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingTrayShapeAnalysis;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingTrayShapeAnalyzer;
-import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
-import dev.anvilcraft.plasticraft.molding.type.MoldingProductPreview;
-import dev.anvilcraft.plasticraft.molding.type.MoldingProductType;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingVolumeMask;
+import dev.anvilcraft.plasticraft.molding.machine.MeltLayers;
+import dev.anvilcraft.plasticraft.molding.machine.MoldingFormingMode;
+import dev.anvilcraft.plasticraft.molding.machine.MoldingProcessSnapshot;
+import dev.anvilcraft.plasticraft.molding.machine.PrintingPalette;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
+import dev.anvilcraft.plasticraft.molding.type.MoldingProductPreview;
+import dev.anvilcraft.plasticraft.molding.type.MoldingProductType;
+import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
+import dev.dubhe.anvilcraft.init.item.ModComponents;
+import dev.dubhe.anvilcraft.item.property.component.StorageRef;
+import dev.dubhe.anvilcraft.saved.storage.StorageType;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 import java.util.ArrayList;
@@ -53,7 +60,7 @@ public record MoldedPlasticData(
     MoldingVolumeMask cavityMask,
     List<MoldingQuad> surfaceMesh,
     FluidStack material,
-    ResourceLocation finalType,
+    Identifier finalType,
     int capacity,
     MoldedPlasticContents contents,
     String name,
@@ -63,9 +70,10 @@ public record MoldedPlasticData(
     List<MoldingConvexHull> collisionHulls,
     boolean limitOverride,
     Optional<UUID> storageId,
-    MoldedPlasticContentSummary summary
+    MoldedPlasticContentSummary summary,
+    MoldedFinish finish
 ) {
-    public static final int CURRENT_FORMAT_VERSION = 6;
+    public static final int CURRENT_FORMAT_VERSION = 8;
     private static final int SINGLE_TRAY_COMPONENT_FORMAT_VERSION = 4;
     public static final int MAX_SURFACE_QUADS = MoldedPlasticSurfaceAdapter.MAX_SURFACES;
     public static final int MAX_COLLISION_HULLS = EditableMoldingModel.MAX_ELEMENTS;
@@ -116,7 +124,7 @@ public record MoldedPlasticData(
         MoldingVolumeMask.CODEC.fieldOf("cavities").forGetter(MoldedPlasticData::cavityMask),
         SURFACE_MESH_CODEC.fieldOf("surface_mesh").forGetter(MoldedPlasticData::surfaceMesh),
         FluidStack.CODEC.fieldOf("material").forGetter(MoldedPlasticData::material),
-        ResourceLocation.CODEC.fieldOf("final_type").forGetter(MoldedPlasticData::finalType),
+        Identifier.CODEC.fieldOf("final_type").forGetter(MoldedPlasticData::finalType),
         Codec.INT.optionalFieldOf("capacity", 0).forGetter(MoldedPlasticData::capacity),
         MoldedPlasticContents.CODEC.optionalFieldOf("contents", MoldedPlasticContents.EMPTY)
             .forGetter(MoldedPlasticData::contents),
@@ -126,7 +134,7 @@ public record MoldedPlasticData(
         ORIENTATION_CODEC.fieldOf("orientation").forGetter(MoldedPlasticData::orientation),
         COLLISION_HULLS_CODEC.fieldOf("collision_hulls").forGetter(MoldedPlasticData::collisionHulls),
         Codec.BOOL.fieldOf("limit_override").forGetter(MoldedPlasticData::limitOverride),
-        StorageFields.MAP_CODEC.forGetter(StorageFields::from)
+        ExtraFields.MAP_CODEC.forGetter(ExtraFields::from)
     ).apply(instance, (
         formatVersion,
         modelHash,
@@ -161,7 +169,8 @@ public record MoldedPlasticData(
         collisionHulls,
         limitOverride,
         storage.storageId(),
-        storage.summary()
+        storage.summary(),
+        storage.finish()
     )));
     public static final StreamCodec<RegistryFriendlyByteBuf, MoldedPlasticData> STREAM_CODEC = StreamCodec.of(
         MoldedPlasticData::encode,
@@ -186,7 +195,11 @@ public record MoldedPlasticData(
         if (surfaceMesh.isEmpty() || surfaceMesh.size() > MAX_SURFACE_QUADS) {
             throw new IllegalArgumentException("Invalid molded plastic surface count");
         }
+        int sides = surfaceMesh.size();
         for (MoldingQuad quad : surfaceMesh) {
+            if (quad.doubleSided()) {
+                sides++;
+            }
             requireWorkspacePoint(quad.first(), "surface vertex");
             requireWorkspacePoint(quad.second(), "surface vertex");
             requireWorkspacePoint(quad.third(), "surface vertex");
@@ -198,11 +211,19 @@ public record MoldedPlasticData(
         Objects.requireNonNull(contents, "contents");
         storageId = Objects.requireNonNull(storageId, "storageId");
         summary = Objects.requireNonNull(summary, "summary");
+        Objects.requireNonNull(finish, "finish");
+        if (finish.print().isPresent() && (finish.print().orElseThrow().faces().size() != sides
+            || 2 * surfaceMesh.size() - sides != 6 * collisionHulls.size())) {
+            throw new IllegalArgumentException("Mismatched printed face count");
+        }
         MoldingProductType productType = MoldingProductTypes.get(finalType)
             .orElseThrow(() -> new IllegalArgumentException("Unknown molded plastic product type " + finalType));
         if (capacity < 0) throw new IllegalArgumentException("Molded plastic capacity must not be negative");
         if (!productType.validateCapacity(capacity, cavityMask)) {
             throw new IllegalArgumentException("Molded plastic capacity does not match its cavity volume");
+        }
+        if (contents.hasTerminal() && !MoldingProductTypes.isCrate(finalType)) {
+            throw new IllegalArgumentException("Only a molded crate can hold a terminal");
         }
         switch (productType.storageKind()) {
             case NONE -> {
@@ -212,14 +233,14 @@ public record MoldedPlasticData(
             }
             case ITEMS -> {
                 if (!contents.fluids().isEmpty() || !contents.trayComponents().isEmpty()) {
-                    throw new IllegalArgumentException("Molded chest cannot carry fluids");
+                    throw new IllegalArgumentException("Molded crate cannot carry fluids");
                 }
                 if (contents.items().stream().anyMatch(item -> item.slot() >= capacity)) {
-                    throw new IllegalArgumentException("Molded chest item slot exceeds its capacity");
+                    throw new IllegalArgumentException("Molded crate item slot exceeds its capacity");
                 }
                 if (contents.items().stream()
                     .anyMatch(item -> item.stack().getCount() > item.stack().getMaxStackSize())) {
-                    throw new IllegalArgumentException("Molded chest item exceeds its stack limit");
+                    throw new IllegalArgumentException("Molded crate item exceeds its stack limit");
                 }
             }
             case FLUIDS -> {
@@ -250,7 +271,8 @@ public record MoldedPlasticData(
                 long fluidAmount = contents.fluids().stream()
                     .mapToLong(FluidStack::getAmount)
                     .sum();
-                if (fluidAmount > (long) capacity * 1000L) {
+                long fluidCapacity = layout == null ? (long) capacity * 1000L : layout.fluidCapacity(capacity);
+                if (fluidAmount > fluidCapacity) {
                     throw new IllegalArgumentException("Molded tank fluids exceed its capacity");
                 }
             }
@@ -293,7 +315,7 @@ public record MoldedPlasticData(
         MoldingVolumeMask cavityMask,
         List<MoldingQuad> surfaceMesh,
         FluidStack material,
-        ResourceLocation finalType,
+        Identifier finalType,
         int capacity,
         MoldedPlasticContents contents,
         String name,
@@ -320,7 +342,8 @@ public record MoldedPlasticData(
             collisionHulls,
             limitOverride,
             Optional.empty(),
-            MoldedPlasticContentSummary.EMPTY
+            MoldedPlasticContentSummary.EMPTY,
+            MoldedFinish.PLAIN
         );
     }
 
@@ -340,6 +363,30 @@ public record MoldedPlasticData(
         int meltMillibuckets,
         boolean typeOverride,
         boolean creativeOverride
+    ) {
+        return manufacture(model, baked, material, meltMillibuckets, typeOverride, creativeOverride,
+            MeltLayers.EMPTY, PrintingPalette.MELT);
+    }
+
+    public static MoldedPlasticData manufacture(MoldingProcessSnapshot snapshot, FluidStack material) {
+        var layers = snapshot.batchLayers();
+        PrintingPalette palette = PrintingPalette.MELT;
+        if (snapshot.formingMode() == MoldingFormingMode.PRINTING && !snapshot.model().textures().isEmpty()) {
+            palette = snapshot.creativeOverride() ? PrintingPalette.FULL : PrintingPalette.fromBatch(layers);
+        }
+        return manufacture(snapshot.model(), snapshot.bakedModel(), material, layers.amount(),
+            snapshot.typeOverride(), snapshot.creativeOverride(), layers, palette);
+    }
+
+    private static MoldedPlasticData manufacture(
+        EditableMoldingModel model,
+        BakedMoldingModel baked,
+        FluidStack material,
+        int meltMillibuckets,
+        boolean typeOverride,
+        boolean creativeOverride,
+        MeltLayers layers,
+        PrintingPalette palette
     ) {
         MoldingProductPreview preview = MoldingProductPreview.evaluate(
             model,
@@ -375,7 +422,12 @@ public record MoldedPlasticData(
             entityOrigin(paidVolume),
             PlasticEntityOrientation.DEFAULT,
             geometry.collisionHulls(),
-            typeOverride || creativeOverride
+            typeOverride || creativeOverride,
+            Optional.empty(),
+            MoldedPlasticContentSummary.EMPTY,
+            palette != PrintingPalette.MELT && !geometry.printFaces().isEmpty()
+                ? MoldedFinish.printed(new MoldedPrint(palette, model.textures(), geometry.printFaces()))
+                : MoldedFinish.layered(layers, baked, geometry, paidVolume.volume())
         );
     }
 
@@ -406,7 +458,8 @@ public record MoldedPlasticData(
             this.collisionHulls,
             this.limitOverride,
             this.storageId,
-            this.summary
+            this.summary,
+            this.finish
         );
     }
 
@@ -425,6 +478,22 @@ public record MoldedPlasticData(
         return this.cavityMask.copy();
     }
 
+    /** 最矮锅沿以上不再计入容量，高壁旁仍可沿未被封住的内腔向上攀爬。 */
+    public boolean hasOpenCavityBelow(Vec3 localPoint) {
+        int x = (int) Math.floor(localPoint.x * PIXELS_PER_BLOCK);
+        int y = (int) Math.floor(localPoint.y * PIXELS_PER_BLOCK);
+        int z = (int) Math.floor(localPoint.z * PIXELS_PER_BLOCK);
+        for (; y >= 0; y--) {
+            if (this.cavityMask.get(x, y, z)) {
+                return true;
+            }
+            if (this.volumeMask.get(x, y, z)) {
+                return false;
+            }
+        }
+        return false;
+    }
+
     /**
      * 内腔在模型局部空间的包围盒。渲染侧会逐层解多边形液面，服务端的点燃伤害与液面高度
      * 只需要一个盖住内腔的盒，因此这里只取内腔掩码的像素极值。
@@ -441,7 +510,7 @@ public record MoldedPlasticData(
     }
 
     public MoldedPlasticData withFunction(
-        ResourceLocation type,
+        Identifier type,
         int replacementCapacity,
         MoldingVolumeMask cavities
     ) {
@@ -462,103 +531,42 @@ public record MoldedPlasticData(
             this.collisionHulls,
             this.limitOverride,
             Optional.empty(),
-            MoldedPlasticContentSummary.EMPTY
+            MoldedPlasticContentSummary.EMPTY,
+            this.finish
+        );
+    }
+
+    /** 物品、液层和摘要必须在同一次更新中对应同一个仓储。 */
+    public MoldedPlasticData withStorage(
+        Optional<UUID> id, MoldedPlasticContents stored, MoldedPlasticContentSummary contentSummary
+    ) {
+        return new MoldedPlasticData(
+            this.formatVersion, this.modelHash, this.volumeMask, this.cavityMask, this.surfaceMesh, this.material,
+            this.finalType, this.capacity, stored, this.name, this.rotationPivot, this.entityOrigin, this.orientation,
+            this.collisionHulls, this.limitOverride, id, contentSummary, this.finish
         );
     }
 
     public MoldedPlasticData withContents(MoldedPlasticContents replacement) {
-        if (this.contents.equals(replacement)) return this;
-        return new MoldedPlasticData(
-            this.formatVersion,
-            this.modelHash,
-            this.volumeMask,
-            this.cavityMask,
-            this.surfaceMesh,
-            this.material,
-            this.finalType,
-            this.capacity,
-            replacement,
-            this.name,
-            this.rotationPivot,
-            this.entityOrigin,
-            this.orientation,
-            this.collisionHulls,
-            this.limitOverride,
-            this.storageId,
-            this.summary
-        );
+        return this.contents.equals(replacement) ? this : this.withStorage(this.storageId, replacement, this.summary);
     }
 
     /** 返回保留制品形状与材料、清空所有可变存储状态的初始制品数据。 */
     public MoldedPlasticData withoutContents() {
-        if (this.contents.isEmpty() && this.storageId.isEmpty() && this.summary.isVacant()) return this;
-        return new MoldedPlasticData(
-            this.formatVersion,
-            this.modelHash,
-            this.volumeMask,
-            this.cavityMask,
-            this.surfaceMesh,
-            this.material,
-            this.finalType,
-            this.capacity,
-            MoldedPlasticContents.EMPTY,
-            this.name,
-            this.rotationPivot,
-            this.entityOrigin,
-            this.orientation,
-            this.collisionHulls,
-            this.limitOverride,
-            Optional.empty(),
-            MoldedPlasticContentSummary.EMPTY
-        );
+        if (this.contents.isEmpty() && this.storageId.isEmpty() && this.summary.isVacant()) {
+            return this;
+        }
+        return this.withStorage(Optional.empty(), MoldedPlasticContents.EMPTY, MoldedPlasticContentSummary.EMPTY);
     }
 
     public MoldedPlasticData withStorageId(Optional<UUID> replacement) {
         Optional<UUID> id = Objects.requireNonNull(replacement, "replacement");
-        if (this.storageId.equals(id)) return this;
-        return new MoldedPlasticData(
-            this.formatVersion,
-            this.modelHash,
-            this.volumeMask,
-            this.cavityMask,
-            this.surfaceMesh,
-            this.material,
-            this.finalType,
-            this.capacity,
-            this.contents,
-            this.name,
-            this.rotationPivot,
-            this.entityOrigin,
-            this.orientation,
-            this.collisionHulls,
-            this.limitOverride,
-            id,
-            this.summary
-        );
+        return this.storageId.equals(id) ? this : this.withStorage(id, this.contents, this.summary);
     }
 
     public MoldedPlasticData withSummary(MoldedPlasticContentSummary replacement) {
         MoldedPlasticContentSummary value = Objects.requireNonNull(replacement, "replacement");
-        if (this.summary.equals(value)) return this;
-        return new MoldedPlasticData(
-            this.formatVersion,
-            this.modelHash,
-            this.volumeMask,
-            this.cavityMask,
-            this.surfaceMesh,
-            this.material,
-            this.finalType,
-            this.capacity,
-            this.contents,
-            this.name,
-            this.rotationPivot,
-            this.entityOrigin,
-            this.orientation,
-            this.collisionHulls,
-            this.limitOverride,
-            this.storageId,
-            value
-        );
+        return this.summary.equals(value) ? this : this.withStorage(this.storageId, this.contents, value);
     }
 
     public boolean hasStoredContents() {
@@ -583,7 +591,8 @@ public record MoldedPlasticData(
             this.collisionHulls,
             this.limitOverride,
             this.storageId,
-            this.summary
+            this.summary,
+            this.finish
         );
     }
 
@@ -605,16 +614,21 @@ public record MoldedPlasticData(
         return zeroThicknessQuads(this.surfaceMesh);
     }
 
+    /** 一次取得渲染所需的表面、布局和缓存标识。 */
+    public MoldedPlasticSurfaceAdapter.AdaptedSurfaces textureSurfaces() {
+        return this.derivedData().textureSurfaces;
+    }
+
     public List<PlasticSurface> plasticSurfaces() {
-        return this.derivedData().plasticSurfaces;
+        return this.textureSurfaces().surfaces();
     }
 
     public String shapeHash() {
-        return this.derivedData().shapeHash;
+        return this.textureSurfaces().shapeHash();
     }
 
     public PlasticTextureLayout textureLayout() {
-        return this.derivedData().textureLayout;
+        return this.textureSurfaces().textureLayout();
     }
 
     public PlasticEntityGeometry geometry() {
@@ -649,6 +663,11 @@ public record MoldedPlasticData(
             ? data
             : data.withOrientation(PlasticEntityOrientation.DEFAULT);
         stack.set(PlasticraftDataComponents.MOLDED_PLASTIC.get(), normalized);
+        if (MoldingProductTypes.isCrate(normalized.finalType()) && normalized.storageId().isPresent()) {
+            stack.set(ModComponents.STORAGE, new StorageRef(StorageType.CRATE, normalized.storageId()));
+        } else {
+            stack.remove(ModComponents.STORAGE);
+        }
     }
 
     private DerivedData derivedData() {
@@ -678,7 +697,7 @@ public record MoldedPlasticData(
         buffer.writeVarInt(data.surfaceMesh.size());
         for (MoldingQuad quad : data.surfaceMesh) writeQuad(buffer, quad);
         FluidStack.STREAM_CODEC.encode(buffer, data.material);
-        buffer.writeResourceLocation(data.finalType);
+        buffer.writeIdentifier(data.finalType);
         buffer.writeVarInt(data.capacity);
         buffer.writeUtf(data.name, MAX_TEXT_LENGTH);
         writeVector(buffer, data.rotationPivot);
@@ -691,6 +710,7 @@ public record MoldedPlasticData(
         buffer.writeBoolean(data.limitOverride);
         ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC).encode(buffer, data.storageId);
         MoldedPlasticContentSummary.STREAM_CODEC.encode(buffer, data.summary);
+        data.finish.write(buffer);
     }
 
     private static MoldedPlasticData decode(RegistryFriendlyByteBuf buffer) {
@@ -701,7 +721,7 @@ public record MoldedPlasticData(
         List<MoldingQuad> quads = new ArrayList<>(quadCount);
         for (int index = 0; index < quadCount; index++) quads.add(readQuad(buffer));
         FluidStack material = FluidStack.STREAM_CODEC.decode(buffer);
-        ResourceLocation finalType = buffer.readResourceLocation();
+        Identifier finalType = buffer.readIdentifier();
         int capacity = buffer.readVarInt();
         String name = buffer.readUtf(MAX_TEXT_LENGTH);
         MoldingVec3 rotationPivot = readVector(buffer);
@@ -732,7 +752,8 @@ public record MoldedPlasticData(
             collisionHulls,
             limitOverride,
             storageId,
-            summary
+            summary,
+            MoldedFinish.read(buffer)
         );
     }
 
@@ -875,6 +896,7 @@ public record MoldedPlasticData(
             && this.contents.equals(data.contents)
             && this.storageId.equals(data.storageId)
             && this.summary.equals(data.summary)
+            && this.finish.equals(data.finish)
             && this.name.equals(data.name)
             && this.rotationPivot.equals(data.rotationPivot)
             && this.entityOrigin.equals(data.entityOrigin)
@@ -895,6 +917,7 @@ public record MoldedPlasticData(
             this.contents,
             this.storageId,
             this.summary,
+            this.finish,
             this.name,
             this.rotationPivot,
             this.entityOrigin,
@@ -908,20 +931,13 @@ public record MoldedPlasticData(
     }
 
     private record DerivedData(
-        List<PlasticSurface> plasticSurfaces,
-        PlasticTextureLayout textureLayout,
-        String shapeHash,
+        MoldedPlasticSurfaceAdapter.AdaptedSurfaces textureSurfaces,
         AABB surfaceBounds,
         Set<MoldingBarrierFace> barrierFaces
     ) {
         private static DerivedData create(List<MoldingQuad> surfaceMesh) {
-            MoldedPlasticSurfaceAdapter.AdaptedSurfaces adapted =
-                MoldedPlasticSurfaceAdapter.adaptWithLayout(surfaceMesh);
-            List<PlasticSurface> surfaces = adapted.surfaces();
             return new DerivedData(
-                surfaces,
-                adapted.textureLayout(),
-                PlasticTextureInput.computeShapeHash(surfaces),
+                MoldedPlasticSurfaceAdapter.adaptWithLayout(surfaceMesh),
                 createSurfaceBounds(surfaceMesh),
                 MoldingModelBaker.barrierFacesFromZeroThickness(
                     surfaceMesh.stream().filter(MoldingQuad::doubleSided).toList()
@@ -957,16 +973,17 @@ public record MoldedPlasticData(
     record ShapeKey(String modelHash, int formedCells, int sizeX, int sizeY, int sizeZ) {
     }
 
-    /** 把仓储 UUID 与摘要编进同一层 NBT，避免 RecordCodecBuilder 超过 16 个字段。 */
-    private record StorageFields(Optional<UUID> storageId, MoldedPlasticContentSummary summary) {
-        private static final MapCodec<StorageFields> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
-            UUIDUtil.CODEC.optionalFieldOf("storage_id").forGetter(StorageFields::storageId),
+    /** 把仓储和外观数据编进同一层 NBT，避免 RecordCodecBuilder 超过 16 个字段。 */
+    private record ExtraFields(Optional<UUID> storageId, MoldedPlasticContentSummary summary, MoldedFinish finish) {
+        private static final MapCodec<ExtraFields> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
+            UUIDUtil.CODEC.optionalFieldOf("storage_id").forGetter(ExtraFields::storageId),
             MoldedPlasticContentSummary.CODEC.optionalFieldOf("summary", MoldedPlasticContentSummary.EMPTY)
-                .forGetter(StorageFields::summary)
-        ).apply(instance, StorageFields::new));
+                .forGetter(ExtraFields::summary),
+            MoldedFinish.CODEC.optionalFieldOf("finish", MoldedFinish.PLAIN).forGetter(ExtraFields::finish)
+        ).apply(instance, ExtraFields::new));
 
-        private static StorageFields from(MoldedPlasticData data) {
-            return new StorageFields(data.storageId(), data.summary());
+        private static ExtraFields from(MoldedPlasticData data) {
+            return new ExtraFields(data.storageId(), data.summary(), data.finish());
         }
     }
 }

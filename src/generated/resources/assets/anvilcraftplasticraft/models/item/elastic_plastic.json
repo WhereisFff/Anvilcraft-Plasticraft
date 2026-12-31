@@ -1,0 +1,6 @@
+{
+  "parent": "anvilcraftplasticraft:item/plastic",
+  "textures": {
+    "particle": "anvilcraftplasticraft:block/elastic_plastic/white"
+  }
+}

@@ -1,9 +1,12 @@
 package dev.anvilcraft.plasticraft.integration.jei;
 
+import dev.anvilcraft.pigeonplus.init.AddonBlocks;
+import dev.anvilcraft.pigeonplus.init.AddonItems;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.gui.screen.PlasticMoldingChamberScreen;
 import dev.anvilcraft.plasticraft.init.PlasticraftRecipeTypes;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
+import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.recipe.CondenserRecipe;
 import dev.anvilcraft.plasticraft.recipe.PlasmaJetBlastingRecipe;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
@@ -12,23 +15,34 @@ import dev.dubhe.anvilcraft.integration.jei.util.JeiRecipeUtil;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.constants.RecipeTypes;
-import mezz.jei.api.gui.handlers.IGuiProperties;
-import mezz.jei.api.recipe.RecipeType;
+import mezz.jei.api.constants.VanillaTypes;
+import mezz.jei.api.gui.builder.IClickableIngredientFactory;
+import mezz.jei.api.gui.handlers.IGhostIngredientHandler;
+import mezz.jei.api.gui.handlers.IGuiContainerHandler;
+import mezz.jei.api.ingredients.ITypedIngredient;
+import mezz.jei.api.recipe.types.IRecipeHolderType;
+import mezz.jei.api.recipe.types.IRecipeType;
 import mezz.jei.api.registration.IGuiHandlerRegistration;
 import mezz.jei.api.registration.IRecipeCatalystRegistration;
 import mezz.jei.api.registration.IRecipeCategoryRegistration;
 import mezz.jei.api.registration.IRecipeRegistration;
+import mezz.jei.api.runtime.IClickableIngredient;
 import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.Rect2i;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.neoforged.fml.ModList;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -38,17 +52,20 @@ import java.util.stream.Collectors;
  */
 @JeiPlugin
 public final class PlasticraftJeiPlugin implements IModPlugin {
-    private static final ResourceLocation UID = AnvilcraftPlasticraft.of("jei_plugin");
+    private static final Identifier UID = AnvilcraftPlasticraft.of("jei_plugin");
     private static final String ENHANCED_RECIPE_PREFIX = "jei/enhanced/";
-    public static final RecipeType<RecipeHolder<PlasmaJetBlastingRecipe>> PLASMA_JET_BLASTING =
-        RecipeType.createRecipeHolderType(
+    public static final IRecipeType<PlasticMeltCatalysisRecipe> PLASTIC_MELT_CATALYSIS = IRecipeType.create(
+        AnvilcraftPlasticraft.of("plastic_melt_catalysis"), PlasticMeltCatalysisRecipe.class
+    );
+    public static final IRecipeHolderType<PlasmaJetBlastingRecipe> PLASMA_JET_BLASTING =
+        IRecipeHolderType.create(
             AnvilcraftPlasticraft.of("plasma_jet_blasting")
         );
-    public static final RecipeType<RecipeHolder<CondenserRecipe>> CONDENSER =
-        RecipeType.createRecipeHolderType(
+    public static final IRecipeHolderType<CondenserRecipe> CONDENSER =
+        IRecipeHolderType.create(
             AnvilcraftPlasticraft.of("condenser")
         );
-    private static final List<RecipeType<?>> ANVIL_PROCESSING_TYPES = List.of(
+    private static final List<IRecipeType<?>> ANVIL_PROCESSING_TYPES = List.of(
         AnvilCraftJeiPlugin.MESH,
         AnvilCraftJeiPlugin.BLOCK_COMPRESS,
         AnvilCraftJeiPlugin.BLOCK_CRUSH,
@@ -67,7 +84,7 @@ public final class PlasticraftJeiPlugin implements IModPlugin {
         AnvilCraftJeiPlugin.NEUTRON_IRRADIATION,
         AnvilCraftJeiPlugin.PROCEDURAL_PROCESS
     );
-    private static final List<RecipeType<?>> CAULDRON_PROCESSING_TYPES = List.of(
+    private static final List<IRecipeType<?>> CAULDRON_PROCESSING_TYPES = List.of(
         AnvilCraftJeiPlugin.FAST_COOKING,
         AnvilCraftJeiPlugin.ITEM_COMPRESS,
         AnvilCraftJeiPlugin.NEUTRON_IRRADIATION,
@@ -78,12 +95,15 @@ public final class PlasticraftJeiPlugin implements IModPlugin {
     );
 
     @Override
-    public ResourceLocation getPluginUid() {
+    public Identifier getPluginUid() {
         return UID;
     }
 
     @Override
     public void registerCategories(IRecipeCategoryRegistration registration) {
+        registration.addRecipeCategories(new PlasticMeltCatalysisCategory(
+            registration.getJeiHelpers().getGuiHelper()
+        ));
         registration.addRecipeCategories(new PlasmaJetBlastingCategory(
             registration.getJeiHelpers().getGuiHelper()
         ));
@@ -94,23 +114,24 @@ public final class PlasticraftJeiPlugin implements IModPlugin {
 
     @Override
     public void registerRecipes(IRecipeRegistration registration) {
-        registration.addIngredientInfo(
-            PlasticraftBlocks.PLASTIC_MOLDING_CHAMBER.get(),
-            Component.translatable("jei.anvilcraftplasticraft.plastic_molding_chamber.structure"),
-            Component.translatable("jei.anvilcraftplasticraft.plastic_molding_chamber.forming"),
-            Component.translatable("jei.anvilcraftplasticraft.plastic_molding_chamber.outputs"),
-            Component.translatable("jei.anvilcraftplasticraft.plastic_molding_chamber.modes")
-        );
+        if (ModList.get().isLoaded("anvilcraft_pigeon_plus")) {
+            registration.addItemStackInfo(List.of(
+                new ItemStack(PlasticraftItems.HIGH_HEAT_FUEL_BUCKET.get()),
+                new ItemStack(AddonItems.LIQUID_OXYGEN_BUCKET.get()),
+                new ItemStack(AddonBlocks.NOZZLE.get())
+            ), Component.translatable("jei.anvilcraftplasticraft.high_heat_nozzle"));
+        }
+        registration.addRecipes(PLASTIC_MELT_CATALYSIS, PlasticMeltCatalysisRecipe.all());
         List<RecipeHolder<PlasmaJetBlastingRecipe>> plasmaRecipes =
             JeiRecipeUtil.getRecipeHoldersFromType(PlasticraftRecipeTypes.PLASMA_JET_BLASTING_TYPE.get());
         List<RecipeHolder<PlasmaJetBlastingRecipe>> displayRecipes = new ArrayList<>(plasmaRecipes.size() * 2);
         for (RecipeHolder<PlasmaJetBlastingRecipe> holder : plasmaRecipes) {
             displayRecipes.add(holder);
             displayRecipes.add(new RecipeHolder<>(
-                ResourceLocation.fromNamespaceAndPath(
-                    holder.id().getNamespace(),
-                    ENHANCED_RECIPE_PREFIX + holder.id().getPath()
-                ),
+                ResourceKey.create(Registries.RECIPE, Identifier.fromNamespaceAndPath(
+                    holder.id().identifier().getNamespace(),
+                    ENHANCED_RECIPE_PREFIX + holder.id().identifier().getPath()
+                )),
                 holder.value()
             ));
         }
@@ -126,73 +147,76 @@ public final class PlasticraftJeiPlugin implements IModPlugin {
 
     @Override
     public void registerGuiHandlers(IGuiHandlerRegistration registration) {
-        // 新版 JEI 会在空属性后回退到 AbstractContainerScreen 默认处理器，因此将界面标记为占满屏幕以隐藏侧栏。
-        registration.addGuiScreenHandler(PlasticMoldingChamberScreen.class, PlasticraftJeiPlugin::getFullScreenGuiProperties);
+        registration.addGuiContainerHandler(PlasticMoldingChamberScreen.class, new ChamberSlots());
+        registration.addGhostIngredientHandler(PlasticMoldingChamberScreen.class, new ImprintTextureDrop());
     }
 
-    private static IGuiProperties getFullScreenGuiProperties(PlasticMoldingChamberScreen screen) {
-        return new IGuiProperties() {
-            @Override
-            public Class<? extends Screen> screenClass() {
-                return screen.getClass();
-            }
+    private static final class ChamberSlots implements IGuiContainerHandler<PlasticMoldingChamberScreen> {
+        @Override
+        public List<Rect2i> getGuiExtraAreas(PlasticMoldingChamberScreen screen) {
+            return screen.sidePanelBounds();
+        }
 
-            @Override
-            public int guiLeft() {
-                return 0;
+        @Override
+        public Optional<? extends IClickableIngredient<?>> getClickableIngredientUnderMouse(
+            IClickableIngredientFactory factory, PlasticMoldingChamberScreen screen, double mouseX, double mouseY
+        ) {
+            var slot = screen.getRawHoveredSlot();
+            if (slot == null || !slot.hasItem()) {
+                return Optional.empty();
             }
+            Rect2i bounds = screen.slotBounds(slot);
+            if (!bounds.contains((int) Math.floor(mouseX), (int) Math.floor(mouseY))) {
+                return Optional.empty();
+            }
+            return factory.createBuilder(slot.getItem()).buildWithArea(bounds);
+        }
+    }
 
-            @Override
-            public int guiTop() {
-                return 0;
+    private static final class ImprintTextureDrop implements IGhostIngredientHandler<PlasticMoldingChamberScreen> {
+        @Override
+        public <T> List<Target<T>> getTargetsTyped(PlasticMoldingChamberScreen screen, ITypedIngredient<T> typed, boolean start) {
+            if (!screen.acceptsImprintTextureDrop() || typed.getIngredient(VanillaTypes.ITEM_STACK).isEmpty()) {
+                return List.of();
             }
+            return List.of(new Target<>() {
+                @Override
+                public Rect2i getArea() {
+                    return screen.imprintTextureDropArea();
+                }
 
-            @Override
-            public int guiXSize() {
-                return screen.width;
-            }
+                @Override
+                public void accept(T ingredient) {
+                    if (ingredient instanceof ItemStack stack) {
+                        screen.previewImprintItem(stack);
+                    }
+                }
+            });
+        }
 
-            @Override
-            public int guiYSize() {
-                return screen.height;
-            }
-
-            @Override
-            public int screenWidth() {
-                return screen.width;
-            }
-
-            @Override
-            public int screenHeight() {
-                return screen.height;
-            }
-        };
+        @Override
+        public void onComplete() {
+        }
     }
 
     static boolean isEnhancedRecipe(RecipeHolder<PlasmaJetBlastingRecipe> holder) {
-        return holder.id().getPath().startsWith(ENHANCED_RECIPE_PREFIX);
+        return holder.id().identifier().getPath().startsWith(ENHANCED_RECIPE_PREFIX);
     }
 
     @Override
     public void registerRecipeCatalysts(IRecipeCatalystRegistration registration) {
-        registration.addRecipeCatalyst(
-            ModBlocks.LARGE_CAULDRON.asStack(),
-            PLASMA_JET_BLASTING
-        );
-        registration.addRecipeCatalyst(PlasticraftBlocks.CONDENSER_TOWER.asStack(), PLASMA_JET_BLASTING);
-        registration.addRecipeCatalyst(PlasticraftBlocks.CONDENSER_TOWER.asStack(), CONDENSER);
-        for (RecipeType<?> recipeType : ANVIL_PROCESSING_TYPES) {
-            registration.addRecipeCatalyst(PlasticraftBlocks.RESIN_ANVIL.asStack(), recipeType);
-            registration.addRecipeCatalyst(PlasticraftBlocks.HARDEND_RESIN_ANVIL.asStack(), recipeType);
+        registration.addCraftingStation(PLASTIC_MELT_CATALYSIS, Items.CAULDRON, ModBlocks.FISH_TANK,
+            ModBlocks.LARGE_CAULDRON, PlasticraftBlocks.HARDEND_RESIN_CAULDRON);
+        registration.addCraftingStation(PLASMA_JET_BLASTING, ModBlocks.LARGE_CAULDRON, PlasticraftBlocks.CONDENSER_TOWER);
+        registration.addCraftingStation(CONDENSER, PlasticraftBlocks.CONDENSER_TOWER);
+        for (IRecipeType<?> recipeType : ANVIL_PROCESSING_TYPES) {
+            registration.addCraftingStation(recipeType, PlasticraftBlocks.RESIN_ANVIL, PlasticraftBlocks.HARDEND_RESIN_ANVIL);
         }
-        // 液体混合不在此列表中，继续只接受大型炼药锅和巨型铁砧。
-        for (RecipeType<?> recipeType : CAULDRON_PROCESSING_TYPES) {
-            registration.addRecipeCatalyst(PlasticraftBlocks.HARDEND_RESIN_CAULDRON.asStack(), recipeType);
+        // 液体混合只接受大型炼药锅和巨型铁砧。
+        for (IRecipeType<?> recipeType : CAULDRON_PROCESSING_TYPES) {
+            registration.addCraftingStation(recipeType, PlasticraftBlocks.HARDEND_RESIN_CAULDRON);
         }
-        registration.addRecipeCatalyst(
-            new ItemStack(PlasticraftBlocks.HARDEND_RESIN_ANVIL.get()),
-            RecipeTypes.ANVIL
-        );
+        registration.addCraftingStation(RecipeTypes.ANVIL, PlasticraftBlocks.HARDEND_RESIN_ANVIL);
     }
 
     @Override
@@ -202,17 +226,16 @@ public final class PlasticraftJeiPlugin implements IModPlugin {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) return;
 
-        Set<ResourceLocation> registeredIds = jeiRuntime.getRecipeManager()
+        Set<Identifier> registeredIds = jeiRuntime.getRecipeManager()
             .createRecipeLookup(RecipeTypes.CRAFTING)
             .includeHidden()
             .get()
-            .map(RecipeHolder::id)
+            .map(holder -> holder.id().identifier())
             .collect(Collectors.toSet());
-        List<RecipeHolder<CraftingRecipe>> missingRecipes = minecraft.level.getRecipeManager()
-            .getAllRecipesFor(VanillaRecipeTypes.CRAFTING)
+        List<RecipeHolder<CraftingRecipe>> missingRecipes = JeiRecipeUtil.getRecipeHoldersFromType(VanillaRecipeTypes.CRAFTING)
             .stream()
-            .filter(holder -> holder.id().getNamespace().equals(AnvilcraftPlasticraft.MOD_ID))
-            .filter(holder -> !registeredIds.contains(holder.id()))
+            .filter(holder -> holder.id().identifier().getNamespace().equals(AnvilcraftPlasticraft.MOD_ID))
+            .filter(holder -> !registeredIds.contains(holder.id().identifier()))
             .toList();
         if (!missingRecipes.isEmpty()) {
             jeiRuntime.getRecipeManager().addRecipes(RecipeTypes.CRAFTING, missingRecipes);

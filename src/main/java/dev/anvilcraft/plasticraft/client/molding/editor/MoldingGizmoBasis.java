@@ -7,10 +7,8 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingGroup;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import org.joml.Vector3d;
 
-import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.UUID;
 
 public record MoldingGizmoBasis(MoldingVec3 x, MoldingVec3 y, MoldingVec3 z) {
@@ -43,15 +41,41 @@ public record MoldingGizmoBasis(MoldingVec3 x, MoldingVec3 y, MoldingVec3 z) {
         MoldingSelection selection,
         MoldingTool tool
     ) {
-        if (tool != MoldingTool.SCALE) return WORLD;
-        List<MoldingElement> selected = selectedElements(model, selection);
-        if (selected.size() != 1) return WORLD;
-        MoldingElement element = selected.getFirst();
+        return tool == MoldingTool.SCALE ? forSelection(selection.resolve(model)) : WORLD;
+    }
+
+    static MoldingGizmoBasis forSelection(MoldingSelection.Resolved selection) {
+        List<MoldingElement> selected = selection.editable();
+        return selected.isEmpty() ? WORLD : forElement(selection.groups(), selected.getFirst());
+    }
+
+    public static boolean supportsScale(EditableMoldingModel model, MoldingSelection selection) {
+        return supportsScale(selection.resolve(model));
+    }
+
+    static boolean supportsScale(MoldingSelection.Resolved selection) {
+        List<MoldingElement> selected = selection.editable();
+        if (selected.isEmpty()) {
+            return false;
+        }
+        MoldingGizmoBasis first = forSelection(selection);
+        for (int index = 1; index < selected.size(); index++) {
+            MoldingGizmoBasis basis = forElement(selection.groups(), selected.get(index));
+            for (MoldingAxis axis : MoldingAxis.values()) {
+                if (first.direction(axis).dot(basis.direction(axis)) < 1 - 1.0E-7D) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    static MoldingGizmoBasis forElement(Map<UUID, MoldingGroup> groups, MoldingElement element) {
         MoldingVec3 pivot = element.transform().pivot();
-        MoldingVec3 worldPivot = MoldingModelBaker.transformedPoint(model, element, pivot);
-        MoldingVec3 x = transformedAxis(model, element, pivot, worldPivot, MoldingAxis.X);
-        MoldingVec3 y = transformedAxis(model, element, pivot, worldPivot, MoldingAxis.Y);
-        MoldingVec3 z = transformedAxis(model, element, pivot, worldPivot, MoldingAxis.Z);
+        MoldingVec3 worldPivot = MoldingModelBaker.transformedPoint(groups, element, pivot);
+        MoldingVec3 x = transformedAxis(groups, element, pivot, worldPivot, MoldingAxis.X);
+        MoldingVec3 y = transformedAxis(groups, element, pivot, worldPivot, MoldingAxis.Y);
+        MoldingVec3 z = transformedAxis(groups, element, pivot, worldPivot, MoldingAxis.Z);
         if (x.lengthSquared() < MIN_LENGTH_SQUARED
             || y.lengthSquared() < MIN_LENGTH_SQUARED
             || z.lengthSquared() < MIN_LENGTH_SQUARED) {
@@ -69,7 +93,7 @@ public record MoldingGizmoBasis(MoldingVec3 x, MoldingVec3 y, MoldingVec3 z) {
     }
 
     private static MoldingVec3 transformedAxis(
-        EditableMoldingModel model,
+        Map<UUID, MoldingGroup> groups,
         MoldingElement element,
         MoldingVec3 pivot,
         MoldingVec3 worldPivot,
@@ -80,32 +104,6 @@ public record MoldingGizmoBasis(MoldingVec3 x, MoldingVec3 y, MoldingVec3 z) {
             case Y -> pivot.add(new MoldingVec3(0.0D, 1.0D, 0.0D));
             case Z -> pivot.add(new MoldingVec3(0.0D, 0.0D, 1.0D));
         };
-        return MoldingModelBaker.transformedPoint(model, element, endpoint).subtract(worldPivot);
-    }
-
-    private static List<MoldingElement> selectedElements(
-        EditableMoldingModel model,
-        MoldingSelection selection
-    ) {
-        Set<UUID> selectedGroups = new HashSet<>();
-        for (MoldingGroup group : model.groups()) {
-            if (selection.contains(group.id())) selectedGroups.add(group.id());
-        }
-        boolean changed;
-        do {
-            changed = false;
-            for (MoldingGroup group : model.groups()) {
-                if (group.parentId().filter(selectedGroups::contains).isPresent()) {
-                    changed |= selectedGroups.add(group.id());
-                }
-            }
-        } while (changed);
-        List<MoldingElement> result = new ArrayList<>();
-        for (MoldingElement element : model.elements()) {
-            if (selection.contains(element.id()) || element.groupId().filter(selectedGroups::contains).isPresent()) {
-                result.add(element);
-            }
-        }
-        return List.copyOf(result);
+        return MoldingModelBaker.transformedPoint(groups, element, endpoint).subtract(worldPivot);
     }
 }

@@ -1,6 +1,5 @@
 package dev.anvilcraft.plasticraft.gametest;
 
-import io.netty.buffer.Unpooled;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
@@ -10,9 +9,11 @@ import dev.anvilcraft.plasticraft.entity.redstone.MoldedTrayComponentLookup;
 import dev.anvilcraft.plasticraft.entity.redstone.MoldedTrayComponentSupport;
 import dev.anvilcraft.plasticraft.entity.redstone.MoldedTrayLightSource;
 import dev.anvilcraft.plasticraft.entity.redstone.MoldedTrayRedstoneNetwork;
+import dev.anvilcraft.plasticraft.init.PlasticraftMenuTypes;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
+import dev.anvilcraft.plasticraft.inventory.InventoryWindowSession;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingTrayShapeAnalysis;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingTrayShapeAnalyzer;
@@ -28,41 +29,46 @@ import dev.anvilcraft.plasticraft.molding.product.MoldedTrayComponentGeometry;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTrayComponentPlacement;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductPreview;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
-import dev.anvilcraft.plasticraft.molding.type.MoldingTrayIconModel;
+import dev.anvilcraft.plasticraft.molding.type.MoldingTray;
 import dev.anvilcraft.plasticraft.molding.type.MoldingTypeValidation;
-import dev.dubhe.anvilcraft.block.AdvancedComparatorBlock;
+import dev.anvilcraft.plasticraft.network.InventoryTrayEdit;
+import dev.dubhe.anvilcraft.block.entity.AdvancedComparatorBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.ItemDetectorBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.PulseGeneratorBlockEntity;
-import dev.dubhe.anvilcraft.block.entity.AdvancedComparatorBlockEntity;
+import dev.dubhe.anvilcraft.block.utility.redstone.AdvancedComparatorBlock;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
+import dev.dubhe.anvilcraft.inventory.ItemDetectorMenu;
+import dev.dubhe.anvilcraft.network.AdvancedComparatorUpdatePacket;
+import dev.dubhe.anvilcraft.network.PulseGeneratorUpdatePacket;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.level.GameType;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ComparatorBlock;
 import net.minecraft.world.level.block.ComposterBlock;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.AttachFace;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.ComparatorMode;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -72,6 +78,7 @@ import net.neoforged.neoforge.network.connection.ConnectionType;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
+import net.neoforged.testframework.gametest.GameTest;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -80,6 +87,58 @@ import java.util.Optional;
 /** 支架扫描、承载元件和移动红石端口的服务端回归测试。 */
 public final class MoldedPlasticTrayGameTests {
     private MoldedPlasticTrayGameTests() {
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "背包支架逐格保存脉冲、比较器和探测器设置，拒绝错格、错类型、过期及替换来源的编辑")
+    static void inventoryTraySettings(ExtendedGameTestHelper helper) {
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var data = manufactureTray(trayModel(List.of(cube("Body", 0, 0, 0, 48, 4, 48))));
+        var tray = PlasticraftBlocks.UNIVERSAL_PLASTIC.asStack();
+        MoldedPlasticData.set(tray, data);
+        player.getInventory().setItem(9, tray);
+        check(InventoryWindowSession.open(player, 0, 9) == 0, "空支架不应拦截背包点击");
+        var contents = data.contents().withTrayComponent(MoldedTrayCell.fromIndex(0), Optional.of(pulseGenerator(10, 3)))
+            .withTrayComponent(MoldedTrayCell.fromIndex(1), Optional.of(pulseGenerator(12, 4)))
+            .withTrayComponent(MoldedTrayCell.CENTER, Optional.of(new MoldedTrayComponent(
+                ModBlocks.ADVANCED_COMPARATOR.asStack(), ModBlocks.ADVANCED_COMPARATOR.getDefaultState(), new CompoundTag(), 0, List.of())))
+            .withTrayComponent(MoldedTrayCell.fromIndex(8), Optional.of(new MoldedTrayComponent(
+                ModBlocks.ITEM_DETECTOR.asStack(), ModBlocks.ITEM_DETECTOR.getDefaultState(), new CompoundTag(), 0, List.of())));
+        MoldedPlasticData.set(tray, data.withContents(contents));
+        long id = InventoryWindowSession.open(player, 0, 9);
+        var pulse = new InventoryTrayEdit.Pulse(new PulseGeneratorUpdatePacket((byte) 2, true, 135, 7));
+        check(!InventoryWindowSession.editTray(player, new InventoryTrayEdit(id, 4, pulse))
+            && !InventoryWindowSession.editTray(player, new InventoryTrayEdit(id, 9, pulse)), "错误类型或越界元件仍接受了脉冲设置");
+        var edit = new InventoryTrayEdit(id, 0, pulse);
+        check(InventoryWindowSession.editTray(player, edit), "背包脉冲配置未保存");
+        check(InventoryWindowSession.editTray(player, new InventoryTrayEdit(id, 4, new InventoryTrayEdit.Comparator(
+            new AdvancedComparatorUpdatePacket((byte) 1, true, false, 13, 6, 12, 3)))), "背包比较器配置未保存");
+        check(InventoryWindowSession.editTray(player, new InventoryTrayEdit(id, 8, new InventoryTrayEdit.Detector(
+            5, ItemDetectorBlockEntity.Mode.ALL, ItemDetectorBlockEntity.OutputMode.INVERSE))), "背包探测器配置未保存");
+        var sample = new ItemStack(Items.GOLD_INGOT, 9);
+        player.containerMenu.setCarried(sample);
+        check(InventoryWindowSession.editTray(player, new InventoryTrayEdit(id, 8, new InventoryTrayEdit.Filter(3, sample)))
+            && sample.getCount() == 9, "探测器设置过滤样本时消耗了物品");
+        InventoryWindowSession.close(player, id);
+        check(!InventoryWindowSession.editTray(player, edit), "关闭后旧支架设置仍生效");
+        var updated = MoldedPlasticData.get(tray).orElseThrow();
+        var placed = createTray(helper, new BlockPos(3, 2, 3), PlasticEntityOrientation.DEFAULT, Vec3.ZERO, updated);
+        var first = (PulseGeneratorBlockEntity) placed.plasticraft$getTrayBlockEntity(MoldedTrayCell.fromIndex(0));
+        var second = (PulseGeneratorBlockEntity) placed.plasticraft$getTrayBlockEntity(MoldedTrayCell.fromIndex(1));
+        check(first.getWaitingTime() == 135 && first.getSignalDuration() == 7 && first.isOutputInvert()
+            && first.getStartMode() == PulseGeneratorBlockEntity.Mode.LOOP && second.getWaitingTime() == 12, "同类元件的设置发生串写");
+        var comparator = (AdvancedComparatorBlockEntity) placed.plasticraft$getTrayBlockEntity(MoldedTrayCell.CENTER);
+        check(comparator.getLowLimit() == 6 && comparator.getHighLimit() == 13 && comparator.getHighOutput() == 12
+            && comparator.getLowOutput() == 3 && comparator.isOutputInvert(), "放置后未恢复比较器设置");
+        var detector = (ItemDetectorBlockEntity) placed.plasticraft$getTrayBlockEntity(MoldedTrayCell.fromIndex(8));
+        check(detector.getRange() == 5 && detector.getOutputMode() == ItemDetectorBlockEntity.OutputMode.INVERSE
+            && detector.getFilterMode() == ItemDetectorBlockEntity.Mode.ALL && ItemStack.matches(detector.getFilter().getItem(3), sample),
+            "放置后探测器设置或样本不一致");
+        long reopened = InventoryWindowSession.open(player, 0, 9);
+        player.getInventory().setItem(9, ItemStack.EMPTY);
+        check(!InventoryWindowSession.editTray(player, new InventoryTrayEdit(reopened, 1, pulse)), "移走支架后继续接受了旧设置");
+        helper.succeed();
     }
 
     @GameTest(timeoutTicks = 20)
@@ -108,7 +167,7 @@ public final class MoldedPlasticTrayGameTests {
             new MoldingVec3(0, 45, 0)
         );
         checkValid(trayModel(List.of(rotated)), "flat tray rotated around Y was rejected");
-        checkValid(MoldingTrayIconModel.model(), "bundled open-frame tray icon model was rejected");
+        checkValid(MoldingTray.defaultModel(), "默认支架无法承载红石元件");
         EditableMoldingModel corner = trayModel(List.of(cube("Corner", 0, 0, 0, 16, 2, 16)));
         checkValid(corner, "single corner-cell tray was rejected");
         MoldingTrayShapeAnalysis cornerAnalysis = MoldingTrayShapeAnalyzer.analyze(
@@ -198,7 +257,7 @@ public final class MoldedPlasticTrayGameTests {
     @EmptyTemplate(value = "5x5x5", floor = true)
     @TestHolder(description = "Offset thin products drop beside their real geometry on all attachment faces")
     static void offsetTrayDropsOutsideItsSupport(ExtendedGameTestHelper helper) {
-        MoldedPlasticData data = manufactureTray(MoldingTrayIconModel.model());
+        MoldedPlasticData data = manufactureTray(MoldingTray.defaultModel());
         BlockPos occupiedPos = new BlockPos(2, 2, 2);
         for (Direction attachmentFace : Direction.values()) {
             PlasticEntityOrientation orientation = new PlasticEntityOrientation(attachmentFace, 0);
@@ -212,8 +271,13 @@ public final class MoldedPlasticTrayGameTests {
                 data
             );
             AABB geometryBounds = tray.getBoundingBox();
-            check(tray.hurt(helper.getLevel().damageSources().generic(), 1.0F),
-                "offset tray rejected destruction damage on " + attachmentFace);
+            var damage = helper.getLevel().damageSources().generic();
+            check(tray.hurtServer(helper.getLevel(), damage, 1f) && tray.isAlive(),
+                "offset tray did not survive its first hit on " + attachmentFace);
+            check(helper.getLevel().getEntitiesOfClass(ItemEntity.class, geometryBounds.inflate(2)).isEmpty(),
+                "offset tray dropped an item on its first hit on " + attachmentFace);
+            check(tray.hurtServer(helper.getLevel(), damage, 1f) && tray.isRemoved(),
+                "offset tray did not break on its second hit on " + attachmentFace);
             List<ItemEntity> drops = helper.getLevel().getEntitiesOfClass(
                 ItemEntity.class,
                 geometryBounds.inflate(2.0D),
@@ -316,7 +380,7 @@ public final class MoldedPlasticTrayGameTests {
         CompoundTag legacyData = ((CompoundTag) MoldedPlasticData.CODEC.encodeStart(ops, currentData)
             .getOrThrow()).copy();
         legacyData.putInt("format_version", 4);
-        CompoundTag legacyContents = legacyData.getCompound("contents");
+        CompoundTag legacyContents = legacyData.getCompound("contents").orElseThrow();
         legacyContents.remove("tray_components");
         legacyContents.put(
             "tray_component",
@@ -330,9 +394,9 @@ public final class MoldedPlasticTrayGameTests {
             "format four tray component was not migrated to the center cell");
         CompoundTag migratedEncoding = (CompoundTag) MoldedPlasticData.CODEC.encodeStart(ops, migratedData)
             .getOrThrow();
-        check(migratedEncoding.getInt("format_version") == MoldedPlasticData.CURRENT_FORMAT_VERSION,
+        check(migratedEncoding.getInt("format_version").orElseThrow() == MoldedPlasticData.CURRENT_FORMAT_VERSION,
             "migrated molded plastic was written with its legacy format version");
-        CompoundTag migratedContents = migratedEncoding.getCompound("contents");
+        CompoundTag migratedContents = migratedEncoding.getCompound("contents").orElseThrow();
         check(migratedContents.contains("tray_components") && !migratedContents.contains("tray_component"),
             "migrated tray contents were written with the legacy component field");
 
@@ -431,12 +495,9 @@ public final class MoldedPlasticTrayGameTests {
                     "tray extraction left its redstone port in the network");
 
                 ItemStack extracted = findInventoryItem(player, ModBlocks.PULSE_GENERATOR.get());
-                CompoundTag extractedData = extracted.getOrDefault(
-                    DataComponents.BLOCK_ENTITY_DATA,
-                    CustomData.EMPTY
-                ).copyTag();
-                CompoundTag extraData = extractedData.getCompound("ExtraData");
-                check(extraData.getInt("WaitingTime") == 0 && extraData.getInt("SignalDuration") == 5,
+                CompoundTag extractedData = extracted.get(DataComponents.BLOCK_ENTITY_DATA).copyTagWithoutId();
+                CompoundTag extraData = extractedData.getCompound("ExtraData").orElseThrow();
+                check(extraData.getInt("WaitingTime").orElseThrow() == 0 && extraData.getInt("SignalDuration").orElseThrow() == 5,
                     "tray extraction lost pulse generator configuration");
                 check(!extractedData.contains("OutputSignal")
                         && !extraData.contains("Inputting")
@@ -600,8 +661,43 @@ public final class MoldedPlasticTrayGameTests {
     }
 
     @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "9x7x9", floor = true)
+    @TestHolder(description = "两个水中支架能传递红石信号并激活下游中继器，周围的纯水保持无信号")
+    static void separateTraysConnectUnderwater(ExtendedGameTestHelper helper) {
+        BlockPos sourcePos = new BlockPos(4, 3, 3);
+        BlockPos receiverPos = sourcePos.south();
+        helper.setBlock(sourcePos, Blocks.WATER);
+        helper.setBlock(receiverPos, Blocks.WATER);
+        helper.setBlock(receiverPos.south(), Blocks.WATER);
+        UniversalPlasticEntity source = createTray(
+            helper, sourcePos, PlasticEntityOrientation.DEFAULT, pulseGenerator(0, 100, true), Vec3.ZERO
+        );
+        MoldedTrayComponent repeater = new MoldedTrayComponent(
+            new ItemStack(Blocks.REPEATER),
+            Blocks.REPEATER.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH),
+            new CompoundTag(),
+            0,
+            List.of()
+        );
+        UniversalPlasticEntity receiver = createTray(
+            helper, receiverPos, PlasticEntityOrientation.DEFAULT, repeater, Vec3.ZERO
+        );
+        source.getMoldedTrayRuntime().tick();
+        receiver.getMoldedTrayRuntime().tick();
+        helper.runAfterDelay(3, () -> {
+            check(trayComponent(receiver).state().getValue(BlockStateProperties.POWERED),
+                "水中的独立支架中继器没有被相邻支架激活");
+            ServerLevel level = helper.getLevel();
+            check(level.getDirectSignalTo(helper.absolutePos(receiverPos)) == 0
+                    && level.getDirectSignalTo(helper.absolutePos(receiverPos.south())) == 0,
+                "两个支架连通时，纯水接收了支架元件的直接信号");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(timeoutTicks = 30)
     @EmptyTemplate(value = "13x8x9", floor = true)
-    @TestHolder(description = "Mounted emitting components keep their native block light through state and movement changes")
+    @TestHolder(description = "支架光源随元件状态和位置变化，移除后立即注销并等待世界光照更新")
     static void emittingComponentLightsWorld(ExtendedGameTestHelper helper) {
         MoldedTrayComponent litTorch = new MoldedTrayComponent(
             new ItemStack(Blocks.REDSTONE_TORCH),
@@ -622,39 +718,34 @@ public final class MoldedPlasticTrayGameTests {
         MoldedTrayLightSource.update(tray);
         BlockPos[] movedSource = new BlockPos[1];
         helper.startSequence()
-            .thenIdle(2)
+            .thenWaitUntil(() -> {
+                helper.assertTrue(level.getBrightness(LightLayer.BLOCK, source) == 7, "支架上的红石火把未提供原生亮度");
+                helper.assertTrue(level.getBrightness(LightLayer.BLOCK, source.east()) == 6, "火把光照没有传播到相邻格");
+            })
             .thenExecute(() -> {
-                check(level.getBrightness(LightLayer.BLOCK, source) == 7,
-                    "mounted redstone torch did not emit its native level-seven block light");
-                check(level.getBrightness(LightLayer.BLOCK, source.east()) == 6,
-                    "mounted redstone torch light did not propagate into the world");
-
                 tray.plasticraft$replaceTrayComponent(litTorch.withState(
                     litTorch.state().setValue(BlockStateProperties.LIT, false)
                 ));
                 MoldedTrayLightSource.update(tray);
+                helper.assertTrue(level.getBlockState(source).getLightEmission(level, source) == 0, "熄灭后光源仍在发光");
             })
-            .thenIdle(2)
+            .thenWaitUntil(() -> helper.assertTrue(level.getBrightness(LightLayer.BLOCK, source) == 0, "火把熄灭后世界仍有残留亮度"))
             .thenExecute(() -> {
-                check(level.getBrightness(LightLayer.BLOCK, source) == 0,
-                    "extinguished mounted redstone torch left world light behind");
-
                 tray.plasticraft$replaceTrayComponent(litTorch);
-                tray.setPos(tray.position().add(3.0D, 0.0D, 0.0D));
+                tray.setPos(tray.position().add(3, 0, 0));
                 movedSource[0] = MoldedTrayRedstoneNetwork.componentPosition(tray, MoldedTrayCell.CENTER);
                 MoldedTrayLightSource.update(tray);
+                helper.assertTrue(level.getBlockState(source).getLightEmission(level, source) == 0, "支架移动后旧光源仍在发光");
             })
-            .thenIdle(2)
+            .thenWaitUntil(() -> helper.assertTrue(level.getBrightness(LightLayer.BLOCK, movedSource[0]) == 7, "火把光照没有跟随支架"))
             .thenExecute(() -> {
-                check(level.getBlockState(source).getLightEmission(level, source) == 0,
-                    "moving the tray left its old component light source registered");
-                check(level.getBrightness(LightLayer.BLOCK, movedSource[0]) == 7,
-                    "mounted redstone torch light did not follow the tray");
                 tray.discard();
+                // 光源必须立即注销，光照引擎则可能在后续游戏刻才完成传播。
+                helper.assertTrue(level.getBlockState(movedSource[0]).getLightEmission(level, movedSource[0]) == 0,
+                    "移除支架后光源未立即注销");
             })
-            .thenIdle(2)
-            .thenExecute(() -> check(level.getBrightness(LightLayer.BLOCK, movedSource[0]) == 0,
-                "removing the tray left its component light source behind"))
+            .thenWaitUntil(() -> helper.assertTrue(level.getBrightness(LightLayer.BLOCK, movedSource[0]) == 0,
+                "移除支架后方块光照未消退"))
             .thenSucceed();
     }
 
@@ -683,7 +774,7 @@ public final class MoldedPlasticTrayGameTests {
         BlockState bondedState = PlasticraftBlocks.UNIVERSAL_PLASTIC.get().defaultBlockState()
             .setValue(AbstractPlasticEntityBlock.BONDED, true);
         helper.setBlock(occupied, bondedState);
-        check(helper.getBlockEntity(occupied) instanceof BondedEntityBlockEntity bonded
+        check(helper.getLevel().getBlockEntity(helper.absolutePos(occupied)) instanceof BondedEntityBlockEntity bonded
                 && bonded.initialize(
                     original,
                     original.getDisplayState(),
@@ -692,7 +783,7 @@ public final class MoldedPlasticTrayGameTests {
                     false
                 ),
             "failed to create the blockified tray snapshot");
-        BondedEntityBlockEntity bonded = (BondedEntityBlockEntity) helper.getBlockEntity(occupied);
+        BondedEntityBlockEntity bonded = (BondedEntityBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(occupied));
         check(bonded.getOrCreateRenderEntity() instanceof UniversalPlasticEntity clone,
             "blockified tray did not restore its functional entity");
         UniversalPlasticEntity clone = (UniversalPlasticEntity) bonded.getOrCreateRenderEntity();
@@ -714,6 +805,43 @@ public final class MoldedPlasticTrayGameTests {
             .thenExecute(() -> check(helper.getLevel().getBrightness(LightLayer.BLOCK, lightSource) == 7,
                 "original tray removal cleared the blockified clone's light source"))
             .thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x7x9", floor = true)
+    @TestHolder(description = "支架跨格后可按开窗时的元件快照构造菜单，拆除后旧菜单失效")
+    static void movingTrayMenuSurvivesRelocation(ExtendedGameTestHelper helper) {
+        CompoundTag data = new CompoundTag();
+        data.putInt("Range", 3);
+        data.putString("FilterMode", "ANY");
+        MoldedTrayComponent detector = new MoldedTrayComponent(
+            ModBlocks.ITEM_DETECTOR.asStack(), ModBlocks.ITEM_DETECTOR.getDefaultState(), data, 0, List.of()
+        );
+        UniversalPlasticEntity tray = createTray(
+            helper, new BlockPos(4, 2, 4), PlasticEntityOrientation.DEFAULT, detector, Vec3.ZERO
+        );
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(tray.position().add(2, 0, 0));
+        tray.getMoldedTrayRuntime().interact(player, InteractionHand.MAIN_HAND);
+        var menu = player.containerMenu;
+        helper.assertTrue(menu instanceof ItemDetectorMenu && menu.stillValid(player), "支架物品探测器未打开菜单");
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess(), ConnectionType.NEOFORGE);
+        try {
+            buffer.writeBlockPos(MoldedTrayRedstoneNetwork.componentPosition(tray, MoldedTrayCell.CENTER));
+            buffer.writeVarInt(tray.getId());
+            buffer.writeVarInt(MoldedTrayCell.CENTER.index());
+            MoldedTrayComponent.STREAM_CODEC.encode(buffer, trayComponent(tray));
+            tray.setPos(tray.position().add(1, 0, 0));
+            var copy = PlasticraftMenuTypes.TRAY_ITEM_DETECTOR.get().create(1, player.getInventory(), buffer);
+            helper.assertTrue(copy.getBlockEntity().getRange() == 3 && menu.stillValid(player), "支架移动后菜单未保留元件设置");
+            tray.plasticraft$clearTrayComponent();
+            helper.assertTrue(!menu.stillValid(player), "拆下元件后菜单仍可操作");
+            player.closeContainer();
+            helper.assertTrue(tray.plasticraft$getTrayBlockEntity() == null, "关闭菜单时恢复了已拆下的元件");
+        } finally {
+            buffer.release();
+        }
+        helper.succeed();
     }
 
     @GameTest(timeoutTicks = 20)
@@ -748,11 +876,37 @@ public final class MoldedPlasticTrayGameTests {
         check(AABB.encapsulatingFullBlocks(first, first).equals(((ItemDetectorBlockEntity) blockEntity).shape()),
             "tray item detector displayed a range different from its scanned cells");
         check(detectorOutput(tray) == 0, "range-one detector scanned its second adjacent cell");
+        ItemDetectorBlockEntity mounted = (ItemDetectorBlockEntity) blockEntity;
+        mounted.setOutputMode(ItemDetectorBlockEntity.OutputMode.REVERSE);
+        tray.getMoldedTrayRuntime().tick();
+        check(detectorOutput(tray) == 15, "反向模式的物品探测器未对空范围输出信号");
+        mounted.setOutputMode(ItemDetectorBlockEntity.OutputMode.NORMAL);
+        var cart = EntityTypes.CHEST_MINECART.create(helper.getLevel(), EntitySpawnReason.COMMAND);
+        if (cart == null) {
+            helper.fail("未能创建箱子矿车");
+            return;
+        }
+        cart.setPos(Vec3.atBottomCenterOf(first).add(0, 0.1, 0));
+        cart.setItem(0, new ItemStack(Items.DIAMOND, 64));
+        check(helper.getLevel().addFreshEntity(cart), "箱子矿车未加入世界");
+        tray.getMoldedTrayRuntime().tick();
+        check(detectorOutput(tray) == 15, "支架物品探测器未读取箱子矿车的物品");
+        cart.setPos(Vec3.atCenterOf(second));
 
         outside.discard();
         spawnItem(helper, first);
         tray.getMoldedTrayRuntime().tick();
-        check(detectorOutput(tray) > 0, "range-one detector ignored its first adjacent cell");
+        check(detectorOutput(tray) == 1, "移走矿车后未按掉落物数量更新输出，当前信号为 " + detectorOutput(tray));
+        mounted.setOutputMode(ItemDetectorBlockEntity.OutputMode.INVERSE);
+        tray.getMoldedTrayRuntime().tick();
+        check(detectorOutput(tray) == 14, "物品探测器没有对实际输出强度取反");
+        mounted.setOutputMode(ItemDetectorBlockEntity.OutputMode.NORMAL);
+        mounted.setFilter(0, new ItemStack(Items.EMERALD));
+        tray.getMoldedTrayRuntime().tick();
+        check(detectorOutput(tray) == 0, "物品探测器匹配了过滤器以外的掉落物");
+        mounted.setFilter(0, new ItemStack(Items.DIAMOND));
+        tray.getMoldedTrayRuntime().tick();
+        check(detectorOutput(tray) == 1, "物品探测器跳过了符合过滤条件的掉落物");
         helper.succeed();
     }
 
@@ -931,7 +1085,7 @@ public final class MoldedPlasticTrayGameTests {
         check(updated.state().getValue(ComparatorBlock.MODE) == ComparatorMode.SUBTRACT,
             "tray comparator did not change to subtract mode");
         check(!updated.state().getValue(BlockStateProperties.POWERED)
-                && updated.blockEntityData().getInt("OutputSignal") == 0,
+                && updated.blockEntityData().getInt("OutputSignal").orElseThrow() == 0,
             "tray comparator deferred its mode-dependent output refresh");
         helper.succeed();
     }
@@ -960,7 +1114,7 @@ public final class MoldedPlasticTrayGameTests {
         level.setBlockAndUpdate(input, Blocks.REDSTONE_BLOCK.defaultBlockState());
         tray.getMoldedTrayRuntime().tick();
         check(scheduledTicks(tray) == 2, "tray comparator did not schedule its two-tick delay");
-        check(trayComponent(tray).blockEntityData().getInt("OutputSignal") == 0,
+        check(trayComponent(tray).blockEntityData().getInt("OutputSignal").orElseThrow() == 0,
             "tray comparator changed output before its scheduled tick");
 
         helper.startSequence()
@@ -970,13 +1124,13 @@ public final class MoldedPlasticTrayGameTests {
                     input,
                     Blocks.COMPOSTER.defaultBlockState().setValue(ComposterBlock.LEVEL, 7)
                 );
-                check(trayComponent(tray).blockEntityData().getInt("OutputSignal") == 0,
+                check(trayComponent(tray).blockEntityData().getInt("OutputSignal").orElseThrow() == 0,
                     "tray comparator changed output before the pending scheduled tick");
             })
             .thenIdle(2)
             .thenExecute(() -> {
                 MoldedTrayComponent updated = trayComponent(tray);
-                check(updated.blockEntityData().getInt("OutputSignal") == 7,
+                check(updated.blockEntityData().getInt("OutputSignal").orElseThrow() == 7,
                     "tray comparator did not resample input during its scheduled tick");
                 check(updated.state().getValue(BlockStateProperties.POWERED),
                     "tray comparator did not publish its scheduled output");
@@ -1047,6 +1201,43 @@ public final class MoldedPlasticTrayGameTests {
     }
 
     @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "39x8x12", floor = true)
+    @TestHolder(description = "读档后的支架中继器避开旧计划刻，按原来的短延迟输出")
+    static void restoredRepeaterKeepsShortDelay(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var component = new MoldedTrayComponent(new ItemStack(Blocks.REPEATER),
+            Blocks.REPEATER.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH),
+            new CompoundTag(), 0, List.of());
+        var source = createTray(helper, new BlockPos(4, 3, 4), PlasticEntityOrientation.DEFAULT, component, Vec3.ZERO);
+        level.setBlockAndUpdate(MoldedTrayRedstoneNetwork.adjacentCell(source, Direction.NORTH), Blocks.REDSTONE_BLOCK.defaultBlockState());
+        source.getMoldedTrayRuntime().tick();
+        helper.assertTrue(scheduledTicks(source) == 2, "存档前短延迟未生效");
+        var saved = PlasticraftTestData.save(source);
+        source.discard();
+        var restored = new UniversalPlasticEntity(PlasticraftEntities.UNIVERSAL_PLASTIC.get(), level);
+        PlasticraftTestData.read(restored.registryAccess(), saved, restored::load);
+        restored.setPos(restored.position().add(16, 0, 0));
+        BlockPos pos = restored.blockPosition();
+        // 模拟新区块读入的原生长计划刻。其旧宿主已经不存在，调度器中没有对应记录。
+        var marker = new BlockPos(pos.getX() & ~15, level.getMinY(), pos.getZ() & ~15);
+        level.scheduleTick(marker, Blocks.STRUCTURE_VOID, 14);
+        BlockPos input = MoldedTrayRedstoneNetwork.adjacentCell(restored, Direction.NORTH);
+        level.setBlockAndUpdate(input, Blocks.REDSTONE_BLOCK.defaultBlockState());
+        helper.assertTrue(level.addFreshEntity(restored), "无法加载带计划刻的支架");
+        restored.getMoldedTrayRuntime().tick();
+        helper.startSequence()
+            .thenExecuteAfter(3, () -> {
+                helper.assertTrue(trayComponent(restored).state().getValue(BlockStateProperties.POWERED), "旧长延迟吞掉了短延迟");
+                level.setBlockAndUpdate(input, Blocks.AIR.defaultBlockState());
+            })
+            .thenExecuteAfter(4, () -> helper.assertTrue(!trayComponent(restored).state().getValue(BlockStateProperties.POWERED),
+                "撤销输入后中继器未按时关闭"))
+            .thenExecuteAfter(9, () -> helper.assertTrue(!trayComponent(restored).state().getValue(BlockStateProperties.POWERED),
+                "旧计划刻触发了已取消的输出"))
+            .thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "9x7x9", floor = true)
     @TestHolder(description = "Tray repeaters preserve a short input pulse through native scheduled ticks")
     static void repeaterScheduledTickPreservesShortPulse(ExtendedGameTestHelper helper) {
@@ -1086,6 +1277,31 @@ public final class MoldedPlasticTrayGameTests {
             .thenExecute(() -> check(!trayComponent(tray).state().getValue(BlockStateProperties.POWERED),
                 "tray repeater did not end its preserved short pulse"))
             .thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x8x11", floor = true)
+    @TestHolder(description = "支架上的中继器能接收同一支架上持续零刻的脉冲")
+    static void adjacentRepeaterReceivesInstantPulse(ExtendedGameTestHelper helper) {
+        MoldedTrayCell receiver = new MoldedTrayCell(1, 2);
+        MoldedTrayComponent repeater = new MoldedTrayComponent(
+            new ItemStack(Blocks.REPEATER),
+            Blocks.REPEATER.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH),
+            new CompoundTag(), 0, List.of()
+        );
+        MoldedPlasticContents contents = MoldedPlasticContents.EMPTY
+            .withTrayComponent(MoldedTrayCell.CENTER, Optional.of(pulseGenerator(1, 0)))
+            .withTrayComponent(receiver, Optional.of(repeater));
+        MoldedPlasticData data = manufactureTray(trayModel(List.of(cube("支架", 0, 0, 0, 48, 4, 48)))).withContents(contents);
+        UniversalPlasticEntity tray = createTray(helper, new BlockPos(5, 3, 5), PlasticEntityOrientation.DEFAULT, Vec3.ZERO, data);
+        BlockPos lamp = MoldedTrayRedstoneNetwork.adjacentCell(tray, receiver, Direction.SOUTH);
+        helper.getLevel().setBlockAndUpdate(lamp, Blocks.REDSTONE_LAMP.defaultBlockState());
+        tray.getMoldedTrayRuntimes().tick();
+        helper.getLevel().setBlockAndUpdate(
+            MoldedTrayRedstoneNetwork.adjacentCell(tray, Direction.NORTH), Blocks.REDSTONE_BLOCK.defaultBlockState()
+        );
+        helper.succeedWhen(() -> helper.assertTrue(helper.getLevel().getBlockState(lamp).getValue(BlockStateProperties.LIT),
+            "持续零刻的脉冲未通过相邻中继器点亮红石灯"));
     }
 
     @GameTest(timeoutTicks = 20)
@@ -1422,6 +1638,82 @@ public final class MoldedPlasticTrayGameTests {
     }
 
     @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x7x9", floor = true)
+    @TestHolder(description = "竖支架的中继器隔水按高度优先给岸块或红石粉供电，移开岸块后给最近的侧块供电")
+    static void repeaterAcrossWaterFollowsBankHeight(ExtendedGameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos occupied = new BlockPos(4, 3, 3);
+        BlockPos water = helper.absolutePos(occupied).south();
+        BlockPos bank = water.south();
+        BlockPos dust = bank.above();
+        BlockPos side = water.east();
+        level.setBlockAndUpdate(water.north(), Blocks.WATER.defaultBlockState());
+        level.setBlockAndUpdate(water, Blocks.WATER.defaultBlockState());
+        level.setBlockAndUpdate(bank, Blocks.SANDSTONE.defaultBlockState());
+        level.setBlockAndUpdate(dust, Blocks.REDSTONE_WIRE.defaultBlockState());
+        level.setBlockAndUpdate(side, Blocks.IRON_TRAPDOOR.defaultBlockState()
+            .setValue(BlockStateProperties.WATERLOGGED, true));
+
+        MoldedTrayComponent repeater = new MoldedTrayComponent(
+            new ItemStack(Blocks.REPEATER),
+            Blocks.REPEATER.defaultBlockState()
+                .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH)
+                .setValue(BlockStateProperties.POWERED, true),
+            new CompoundTag(),
+            0,
+            List.of()
+        );
+        UniversalPlasticEntity tray = createTray(
+            helper,
+            occupied,
+            PlasticEntityOrientation.fromLongAxis(Direction.EAST, Direction.SOUTH),
+            repeater,
+            new Vec3(0.5625, 0.25, 0.375)
+        );
+        tray.getMoldedTrayRuntime().tick();
+        check(level.getDirectSignal(water, Direction.NORTH) == 15
+                && level.getDirectSignal(water.above(), Direction.NORTH) == 0,
+            "低处的中继器没有跨过水直接给正前方的岸块供电");
+        check(!level.getBlockState(side).getValue(BlockStateProperties.OPEN),
+            "近处侧面的活板门抢先接收了应当送到岸块的信号");
+
+        Vec3 lowerPosition = tray.position();
+        tray.setPos(lowerPosition.add(0, 0.28125, 0));
+        tray.getMoldedTrayRuntime().tick();
+        check(level.getDirectSignal(water, Direction.NORTH) == 0
+                && level.getDirectSignal(water.above(), Direction.NORTH) == 15
+                && level.getBlockState(dust).getValue(BlockStateProperties.POWER) == 15,
+            "支架升到岸面后，中继器没有改为直接点亮岸上的红石粉");
+
+        level.setBlockAndUpdate(dust, Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(bank, Blocks.WATER.defaultBlockState());
+        BlockPos fartherSide = bank.east();
+        level.setBlockAndUpdate(fartherSide, Blocks.IRON_TRAPDOOR.defaultBlockState());
+        tray.getMoldedTrayRuntime().tick();
+        check(level.getBlockState(side).getValue(BlockStateProperties.OPEN)
+                && !level.getBlockState(fartherSide).getValue(BlockStateProperties.OPEN),
+            "正前方只剩水时，中继器没有单独给最近的含水活板门供电");
+
+        tray.setPos(lowerPosition);
+        level.setBlockAndUpdate(side, Blocks.WATER.defaultBlockState());
+        level.setBlockAndUpdate(fartherSide, Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(water.below(), Blocks.SOUL_SAND.defaultBlockState());
+        level.setBlockAndUpdate(bank, Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 2));
+        for (Block waterBlock : List.of(Blocks.WATER, Blocks.BUBBLE_COLUMN)) {
+            level.setBlockAndUpdate(water, waterBlock.defaultBlockState());
+            tray.getMoldedTrayRuntime().tick();
+            check(level.getDirectSignal(water.north(), Direction.NORTH) == 0
+                    && level.getDirectSignal(water, Direction.NORTH) == 0,
+                "前方只有流体时，中继器仍在给 " + waterBlock + " 或其后的流水供电");
+        }
+        level.setBlockAndUpdate(bank, Blocks.REDSTONE_LAMP.defaultBlockState());
+        tray.getMoldedTrayRuntime().tick();
+        check(level.getBlockState(bank).getValue(BlockStateProperties.LIT),
+            "支架静止时放回岸边的红石灯，中继器没有跨过气泡柱重新点亮它");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "11x8x11", floor = true)
     @TestHolder(description = "A tray's nearest output receiver keeps vanilla strong-power propagation")
     static void nearestOutputReceiverPropagatesStrongPower(ExtendedGameTestHelper helper) {
@@ -1577,9 +1869,9 @@ public final class MoldedPlasticTrayGameTests {
 
         BlockState displayState = PlasticraftBlocks.UNIVERSAL_PLASTIC.get().defaultBlockState();
         helper.setBlock(occupied, displayState.setValue(AbstractPlasticEntityBlock.BONDED, true));
-        check(helper.getBlockEntity(occupied) instanceof BondedEntityBlockEntity,
+        check(helper.getLevel().getBlockEntity(helper.absolutePos(occupied)) instanceof BondedEntityBlockEntity,
             "bonded tray test did not create bonded storage");
-        BondedEntityBlockEntity bonded = (BondedEntityBlockEntity) helper.getBlockEntity(occupied);
+        BondedEntityBlockEntity bonded = (BondedEntityBlockEntity) helper.getLevel().getBlockEntity(helper.absolutePos(occupied));
         check(bonded.initialize(
             collidable,
             displayState,
@@ -1697,6 +1989,20 @@ public final class MoldedPlasticTrayGameTests {
         check(!trayComponent(tray).state().getValue(BlockStateProperties.POWERED),
             "mounted stone pressure plate did not release after its normal delay");
 
+        tray.plasticraft$replaceTrayComponent(new MoldedTrayComponent(
+            ModBlocks.BRASS_PRESSURE_PLATE.asStack(), ModBlocks.BRASS_PRESSURE_PLATE.getDefaultState(),
+            new CompoundTag(), 0, List.of()
+        ));
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+        player.setPos(stand.position());
+        for (int slot = 0; slot < player.getInventory().getNonEquipmentItems().size(); slot++) {
+            player.getInventory().setItem(slot, new ItemStack(Items.STONE));
+        }
+        check(helper.getLevel().addFreshEntity(player), "未能放置满背包的玩家");
+        tray.getMoldedTrayRuntime().tick();
+        check(trayComponent(tray).state().getValue(BlockStateProperties.POWER) == 15, "黄铜压力板未对满背包输出满强度");
+        player.discard();
+
         CompoundTag copperData = new CompoundTag();
         copperData.putInt("tick", 0);
         copperData.putInt("NeedTick", 10);
@@ -1775,6 +2081,17 @@ public final class MoldedPlasticTrayGameTests {
         check(MoldedTrayRedstoneNetwork.weakSignal(helper.getLevel(), output, Direction.NORTH) == 15,
             "mounted advanced comparator did not publish its directional output");
         BlockEntity expectedBlockEntity = tray.plasticraft$getTrayBlockEntity();
+        AdvancedComparatorBlockEntity advanced = (AdvancedComparatorBlockEntity) expectedBlockEntity;
+        advanced.setHighOutput(7);
+        advanced.setLowOutput(3);
+        tray.getMoldedTrayRuntime().tick();
+        check(MoldedTrayRedstoneNetwork.weakSignal(helper.getLevel(), output, Direction.NORTH) == 7,
+            "输入保持不变时支架高级比较器未发布新设定的高电平强度");
+        helper.getLevel().setBlockAndUpdate(input, Blocks.AIR.defaultBlockState());
+        tray.getMoldedTrayRuntime().tick();
+        check(MoldedTrayRedstoneNetwork.weakSignal(helper.getLevel(), output, Direction.NORTH) == 3,
+            "支架高级比较器未发布非零的低电平强度");
+        advanced.setLowOutput(0);
         tray.setPos(tray.position().add(1.1D, 0.0D, 0.0D));
         BlockEntity blockEntity = MoldedTrayComponentLookup.find(
             helper.getLevel(),
@@ -1789,11 +2106,8 @@ public final class MoldedPlasticTrayGameTests {
             blockEntity,
             helper.getLevel()
         );
-        CompoundTag extractedData = extracted.getOrDefault(
-            DataComponents.BLOCK_ENTITY_DATA,
-            CustomData.EMPTY
-        ).copyTag().getCompound("ExtraData");
-        check(extractedData.getInt("HighLimit") == 10 && extractedData.getInt("LowLimit") == 5,
+        CompoundTag extractedData = extracted.get(DataComponents.BLOCK_ENTITY_DATA).copyTagWithoutId().getCompound("ExtraData").orElseThrow();
+        check(extractedData.getInt("HighLimit").orElseThrow() == 10 && extractedData.getInt("LowLimit").orElseThrow() == 5,
             "advanced comparator extraction lost its configured thresholds");
         check(!extractedData.contains("InputSignal"),
             "advanced comparator extraction leaked its transient input signal");
@@ -2029,13 +2343,13 @@ public final class MoldedPlasticTrayGameTests {
             ItemStack stack = player.getInventory().getItem(slot);
             if (stack.is(block.asItem())) return stack;
         }
-        throw new GameTestAssertException("extracted tray component was not returned to the player");
+        throw new PlasticraftTestFailure("extracted tray component was not returned to the player");
     }
 
     private static int detectorOutput(UniversalPlasticEntity tray) {
         return tray.getMoldedData()
             .flatMap(data -> data.contents().trayComponent())
-            .map(component -> component.blockEntityData().getInt("OutputSignal"))
+            .flatMap(component -> component.blockEntityData().getInt("OutputSignal"))
             .orElseThrow();
     }
 
@@ -2096,7 +2410,7 @@ public final class MoldedPlasticTrayGameTests {
                 if (orientation.worldDirection(localDirection) == worldDirection) return orientation;
             }
         }
-        throw new GameTestAssertException(
+        throw new PlasticraftTestFailure(
             "no plastic orientation maps " + localDirection + " to " + worldDirection
         );
     }
@@ -2106,6 +2420,6 @@ public final class MoldedPlasticTrayGameTests {
     }
 
     private static void check(boolean condition, String message) {
-        if (!condition) throw new GameTestAssertException(message);
+        if (!condition) throw new PlasticraftTestFailure(message);
     }
 }

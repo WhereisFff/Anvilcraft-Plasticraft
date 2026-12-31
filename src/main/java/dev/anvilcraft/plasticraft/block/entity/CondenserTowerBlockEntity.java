@@ -1,63 +1,67 @@
 package dev.anvilcraft.plasticraft.block.entity;
 
 import dev.anvilcraft.plasticraft.block.CondenserTowerBlock;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.recipe.CondenserGas;
 import dev.anvilcraft.plasticraft.recipe.CondenserTowerProcess;
 import dev.anvilcraft.plasticraft.vapor.IVaporConsumer;
 import dev.anvilcraft.plasticraft.vapor.VaporAction;
 import dev.anvilcraft.plasticraft.vapor.VaporStack;
 import dev.anvilcraft.plasticraft.vapor.VaporizationContext;
-import dev.dubhe.anvilcraft.api.fluid.IFluidHandlerHolder;
-import dev.dubhe.anvilcraft.api.injection.tooltip.ITooltipProviderExtension;
+import dev.dubhe.anvilcraft.api.fluid.IFluidResourceHandlerHolder;
 import dev.dubhe.anvilcraft.api.fluid.network.FluidNetworkManager;
-import dev.dubhe.anvilcraft.util.UnitUtil;
+import dev.dubhe.anvilcraft.api.injection.tooltip.ITooltipProviderExtension;
 import dev.dubhe.anvilcraft.block.state.Cube3x3PartHalf;
+import dev.dubhe.anvilcraft.util.UnitUtil;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
-import net.minecraft.network.chat.Component;
-import net.minecraft.ChatFormatting;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.neoforged.neoforge.fluids.FluidInstance;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidType;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.fluids.capability.templates.FluidTank;
-import org.jetbrains.annotations.Nullable;
+import net.neoforged.neoforge.transfer.DelegatingResourceHandler;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
+import net.neoforged.neoforge.transfer.transaction.TransactionContext;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
-/** 冷凝塔单模块的 64 B 流体缓存；顶层接口只允许向外排液。 */
-public class CondenserTowerBlockEntity extends BlockEntity implements IFluidHandlerHolder, ITooltipProviderExtension {
-    public static final int CAPACITY = 64 * FluidType.BUCKET_VOLUME;
+/** 冷凝塔各液层共用 64 B，气体另有 64 B，底层接口只允许排液。 */
+public class CondenserTowerBlockEntity extends BlockEntity implements IFluidResourceHandlerHolder, ITooltipProviderExtension {
+    public static final int CAPACITY = 64 * FluidInstance.BUCKET_VOLUME;
     private static final String TAG_TANK = "Tank";
     private static final String TAG_GAS_ID = "GasId";
     private static final String TAG_GAS_AMOUNT = "GasAmount";
-
-    private final FluidTank tank = new FluidTank(CAPACITY) {
+    private final CondensateTank tank = new CondensateTank(this::contentsChanged);
+    private final ResourceHandler<FluidResource> outputHandler = new DelegatingResourceHandler<>(this.tank) {
         @Override
-        protected void onContentsChanged() {
-            CondenserTowerBlockEntity.this.setChanged();
-            if (CondenserTowerBlockEntity.this.level != null) {
-                CondenserTowerBlockEntity.this.level.sendBlockUpdated(
-                    CondenserTowerBlockEntity.this.worldPosition,
-                    CondenserTowerBlockEntity.this.getBlockState(),
-                    CondenserTowerBlockEntity.this.getBlockState(),
-                    Block.UPDATE_ALL
-                );
-            }
+        public int insert(int index, FluidResource resource, int amount, TransactionContext transaction) {
+            return 0;
+        }
+
+        @Override
+        public int insert(FluidResource resource, int amount, TransactionContext transaction) {
+            return 0;
         }
     };
-    private final IFluidHandler outputHandler = new OutputOnlyHandler(this.tank);
     private final IVaporConsumer vaporConsumer = new IVaporConsumer() {
         @Override
         public int receiveVapor(VaporStack vapor, VaporAction action, VaporizationContext context) {
@@ -75,10 +79,11 @@ public class CondenserTowerBlockEntity extends BlockEntity implements IFluidHand
         }
     };
     private final List<BlockPos> registeredInterfaces = new ArrayList<>();
-    private ResourceLocation gasId;
+    private final Map<Identifier, Integer> gases = new LinkedHashMap<>();
+    private long condensationTick = Long.MIN_VALUE;
+    private int condensedAmount;
     private int gasAmount;
-    private long vaporRateTick = Long.MIN_VALUE;
-    private int vaporAcceptedThisTick;
+    private int fractionatedAmount;
 
     public CondenserTowerBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -122,140 +127,138 @@ public class CondenserTowerBlockEntity extends BlockEntity implements IFluidHand
     }
 
     @Override
-    public IFluidHandler getFluidHandler() {
+    public ResourceHandler<FluidResource> getFluidHandler() {
         CondenserTowerBlockEntity main = this.getMainPart();
         return main.tank;
     }
 
-    public IFluidHandler getOutputHandler() {
+    public ResourceHandler<FluidResource> getOutputHandler() {
         return this.getMainPart().outputHandler;
     }
 
-    /** 给后续冷凝产物处理调用；接口能力本身不会暴露输入。 */
+    /** 仅供冷凝过程写入，外部管道只能排液。 */
     public int collect(FluidStack stack) {
-        return this.getMainPart().tank.fill(stack, IFluidHandler.FluidAction.EXECUTE);
+        return FluidTransfer.EXECUTE.fill(getFluidHandler(), stack);
     }
 
-    /** 将虚拟气体存入塔内，返回实际接收量。 */
-    public int collectGas(ResourceLocation id, int amount) {
-        return this.getMainPart().acceptGas(id, amount, VaporAction.EXECUTE);
+    private void contentsChanged() {
+        this.setChanged();
+        this.sendTankUpdate();
     }
 
-    /** 按单层每刻吞吐上限接收蒸汽，模拟调用不会推进计数器。 */
-    public int receiveGas(
-        ResourceLocation id,
-        int amount,
-        int rateLimit,
-        long gameTime,
-        VaporAction action
-    ) {
-        CondenserTowerBlockEntity main = this.getMainPart();
-        int used = main.vaporRateTick == gameTime ? main.vaporAcceptedThisTick : 0;
-        int remainingRate = Math.max(0, rateLimit - used);
-        int accepted = Math.min(amount, remainingRate);
-        accepted = Math.min(accepted, CAPACITY - main.gasAmount);
-        id = CondenserGas.canonicalize(id);
-        if (id == null || accepted <= 0 || main.gasId != null && !main.gasId.equals(id)) return 0;
-        if (action == VaporAction.SIMULATE) return accepted;
-        if (main.vaporRateTick != gameTime) {
-            main.vaporRateTick = gameTime;
-            main.vaporAcceptedThisTick = 0;
+    public int remainingCondensation(long time, int layerLimit, int fractionLimit) {
+        int total = layerLimit - (condensationTick == time ? condensedAmount : 0);
+        int oil = fractionLimit - (condensationTick == time ? fractionatedAmount : 0);
+        return Math.min(total, oil);
+    }
+
+    public void recordCondensation(long time, int amount, boolean fractionating) {
+        if (condensationTick != time) {
+            condensedAmount = 0;
+            fractionatedAmount = 0;
+            condensationTick = time;
         }
-        main.vaporAcceptedThisTick += accepted;
-        return main.acceptGas(id, accepted, VaporAction.EXECUTE);
+        condensedAmount += amount;
+        if (fractionating) {
+            fractionatedAmount += amount;
+        }
     }
 
-    private int acceptGas(ResourceLocation id, int amount, VaporAction action) {
-        CondenserTowerBlockEntity main = this.getMainPart();
-        id = CondenserGas.canonicalize(id);
-        if (id == null || amount <= 0) return 0;
-        if (main.gasId != null && !main.gasId.equals(id)) return 0;
+    public int collectGas(Identifier id, int amount) {
+        CondenserTowerBlockEntity main = getMainPart();
         int accepted = Math.min(amount, CAPACITY - main.gasAmount);
-        if (accepted <= 0 || action == VaporAction.SIMULATE) return accepted;
-        main.gasId = id;
+        var key = CondenserGas.canonicalize(id);
+        if (key == null || accepted <= 0) {
+            return 0;
+        }
+        main.gases.merge(key, accepted, Integer::sum);
         main.gasAmount += accepted;
-        main.setChanged();
-        main.sendTankUpdate();
+        main.contentsChanged();
         return accepted;
     }
 
-    public ResourceLocation getGasId() {
-        return this.getMainPart().gasId;
+    public List<VaporStack> getStoredGases() {
+        return getMainPart().gases.entrySet().stream().map(e -> new VaporStack(e.getKey(), e.getValue())).toList();
+    }
+
+    public @Nullable Identifier getGasId() {
+        var stored = getMainPart().gases;
+        return stored.isEmpty() ? null : stored.keySet().iterator().next();
     }
 
     public int getGasAmount() {
-        return this.getMainPart().gasAmount;
+        return getMainPart().gasAmount;
     }
 
-    public int drainGas(ResourceLocation id, int amount) {
-        CondenserTowerBlockEntity main = this.getMainPart();
-        id = CondenserGas.canonicalize(id);
-        if (amount <= 0 || main.gasId == null || !main.gasId.equals(id)) return 0;
-        int drained = Math.min(amount, main.gasAmount);
-        main.gasAmount -= drained;
-        if (main.gasAmount == 0) main.gasId = null;
-        if (drained > 0) {
-            main.setChanged();
-            main.sendTankUpdate();
+    public int drainGas(Identifier id, int amount) {
+        CondenserTowerBlockEntity main = getMainPart();
+        var key = CondenserGas.canonicalize(id);
+        if (key == null || amount <= 0) {
+            return 0;
         }
+        int stored = main.gases.getOrDefault(key, 0);
+        int drained = Math.min(amount, stored);
+        if (drained <= 0) {
+            return 0;
+        }
+        if (drained == stored) {
+            main.gases.remove(key);
+        } else {
+            main.gases.put(key, stored - drained);
+        }
+        main.gasAmount -= drained;
+        main.contentsChanged();
         return drained;
     }
 
+    public List<FluidStack> getStoredFluids() {
+        return getMainPart().tank.contents();
+    }
+
     public FluidStack getStoredFluid() {
-        return this.getMainPart().tank.getFluid().copy();
+        var fluids = getStoredFluids();
+        return fluids.isEmpty() ? FluidStack.EMPTY : fluids.getFirst();
     }
 
     public boolean isStorageFull() {
-        CondenserTowerBlockEntity main = this.getMainPart();
-        return main.gasAmount >= CAPACITY && main.tank.getFluidAmount() >= CAPACITY;
+        var main = getMainPart();
+        return main.gasAmount >= CAPACITY && main.tank.amount() >= CAPACITY;
     }
 
     @Override
     public List<Component> anvilcraft$getTooltip() {
-        CondenserTowerBlockEntity main = this.getMainPart();
+        var main = getMainPart();
         List<Component> lines = new ArrayList<>();
-        FluidStack fluid = main.tank.getFluid();
-        boolean hasGas = main.gasId != null && main.gasAmount > 0;
-        if (!fluid.isEmpty() || hasGas) {
+        if (main.tank.amount() > 0 || main.gasAmount > 0) {
             lines.add(Component.translatable("tooltip.anvilcraft.fluid_tank.fluid").withStyle(ChatFormatting.BLUE));
-            if (!fluid.isEmpty()) {
-                lines.add(Component.literal("  ")
-                    .append(fluid.getHoverName())
-                    .append(Component.literal(" " + UnitUtil.fluidUnit(fluid.getAmount(), false)))
-                    .withStyle(ChatFormatting.GRAY));
-            }
-            if (hasGas) {
-                lines.add(Component.literal("  ")
-                    .append(Component.translatable("jei.anvilcraftplasticraft.gas." + main.gasId.getPath()))
-                    .append(Component.literal(" " + UnitUtil.fluidUnit(main.gasAmount, false)))
-                    .withStyle(ChatFormatting.GRAY));
-            }
+        }
+        for (var fluid : main.tank.contents()) {
+            lines.add(Component.literal("  ").append(fluid.getHoverName())
+                .append(" " + UnitUtil.fluidUnit(fluid.getAmount(), false)).withStyle(ChatFormatting.GRAY));
         }
         lines.add(Component.translatable("tooltip.anvilcraft.fluid_tank.capacity").withStyle(ChatFormatting.BLUE));
-        int displayedAmount = fluid.isEmpty() && hasGas ? main.gasAmount : fluid.getAmount();
-        lines.add(Component.translatable(
-            "tooltip.anvilcraft.fluid_tank.capacity.value",
-            UnitUtil.fluidUnit(displayedAmount, false),
-            UnitUtil.fluidUnit(CAPACITY, false)
-        ).withStyle(ChatFormatting.GRAY));
-        if (!fluid.isEmpty() && hasGas) {
-            lines.add(Component.translatable("jei.anvilcraftplasticraft.gas." + main.gasId.getPath())
-                .append(Component.literal(
-                    " " + UnitUtil.fluidUnit(main.gasAmount, false)
-                        + " / " + UnitUtil.fluidUnit(CAPACITY, false)
-                ))
-                .withStyle(ChatFormatting.GRAY));
+        lines.add(Component.translatable("tooltip.anvilcraft.fluid_tank.capacity.value",
+            UnitUtil.fluidUnit(main.tank.amount(), false), UnitUtil.fluidUnit(CAPACITY, false)).withStyle(ChatFormatting.GRAY));
+        for (var gas : main.getStoredGases()) {
+            lines.add(Component.translatable("jei.anvilcraftplasticraft.gas." + gas.type().getPath())
+                .append(" " + UnitUtil.fluidUnit(gas.amount(), false)).withStyle(ChatFormatting.GRAY));
         }
         return lines;
     }
 
     public void dropContents() {
-        CondenserTowerBlockEntity main = this.getMainPart();
-        if (main.level == null) return;
-        // 暂无专用冷凝产物物品；破坏时只清空缓存，避免生成错误的原油桶。
-        main.tank.setFluid(FluidStack.EMPTY);
-        main.gasId = null;
+        var main = getMainPart();
+        main.tank.restore(List.of());
+        main.gases.clear();
         main.gasAmount = 0;
+    }
+
+    private void loadGas(Identifier id, int amount) {
+        int accepted = Math.min(amount, CAPACITY - gasAmount);
+        if (accepted > 0) {
+            gases.merge(id, accepted, Integer::sum);
+            gasAmount += accepted;
+        }
     }
 
     private CondenserTowerBlockEntity getMainPart() {
@@ -265,42 +268,47 @@ public class CondenserTowerBlockEntity extends BlockEntity implements IFluidHand
     }
 
     @Override
-    protected void saveAdditional(CompoundTag tag, HolderLookup.Provider provider) {
-        super.saveAdditional(tag, provider);
+    protected void saveAdditional(ValueOutput tag) {
+        super.saveAdditional(tag);
         if (this.isMainPart()) {
-            tag.put(TAG_TANK, this.tank.writeToNBT(provider, new CompoundTag()));
-            if (this.gasId != null && this.gasAmount > 0) {
-                tag.putString(TAG_GAS_ID, this.gasId.toString());
-                tag.putInt(TAG_GAS_AMOUNT, this.gasAmount);
+            tag.putChild(TAG_TANK, tank);
+            int index = 0;
+            for (var gas : gases.entrySet()) {
+                tag.putString(slotKey(TAG_GAS_ID, index), gas.getKey().toString());
+                tag.putInt(slotKey(TAG_GAS_AMOUNT, index), gas.getValue());
+                index++;
+            }
+        }
+    }
+
+    private static String slotKey(String key, int slot) {
+        return slot == 0 ? key : key + slot;
+    }
+
+    @Override
+    public void loadAdditional(ValueInput tag) {
+        super.loadAdditional(tag);
+        if (this.isMainPart()) {
+            tank.deserialize(tag.childOrEmpty(TAG_TANK));
+            gases.clear();
+            gasAmount = 0;
+            for (int index = 0; gasAmount < CAPACITY; index++) {
+                String name = tag.getStringOr(slotKey(TAG_GAS_ID, index), "");
+                if (name.isEmpty()) {
+                    break;
+                }
+                var id = Identifier.tryParse(name);
+                if (id == null) {
+                    break;
+                }
+                loadGas(id, tag.getIntOr(slotKey(TAG_GAS_AMOUNT, index), 0));
             }
         }
     }
 
     @Override
-    public void loadAdditional(CompoundTag tag, HolderLookup.Provider provider) {
-        super.loadAdditional(tag, provider);
-        if (this.isMainPart()) {
-            this.tank.readFromNBT(provider, tag.getCompound(TAG_TANK));
-            ResourceLocation parsed = CondenserGas.canonicalize(
-                ResourceLocation.tryParse(tag.getString(TAG_GAS_ID))
-            );
-            int amount = parsed == null ? 0 : Math.clamp(tag.getInt(TAG_GAS_AMOUNT), 0, CAPACITY);
-            this.gasId = amount > 0 ? parsed : null;
-            this.gasAmount = amount;
-        }
-    }
-
-    @Override
-    public CompoundTag getUpdateTag(HolderLookup.Provider provider) {
-        CompoundTag tag = super.getUpdateTag(provider);
-        if (this.isMainPart()) {
-            tag.put(TAG_TANK, this.tank.writeToNBT(provider, new CompoundTag()));
-            if (this.gasId != null && this.gasAmount > 0) {
-                tag.putString(TAG_GAS_ID, this.gasId.toString());
-                tag.putInt(TAG_GAS_AMOUNT, this.gasAmount);
-            }
-        }
-        return tag;
+    public CompoundTag getUpdateTag(HolderGetter.Provider provider) {
+        return this.saveWithoutMetadata(provider);
     }
 
     @Override
@@ -309,7 +317,7 @@ public class CondenserTowerBlockEntity extends BlockEntity implements IFluidHand
     }
 
     /** 从任意塔部件返回对应的外向端口能力。 */
-    public static @Nullable IFluidHandler capability(
+    public static @Nullable ResourceHandler<FluidResource> capability(
         Level level,
         BlockPos pos,
         BlockState state,
@@ -340,56 +348,21 @@ public class CondenserTowerBlockEntity extends BlockEntity implements IFluidHand
         return main == null ? null : main.vaporConsumer;
     }
 
-    private static final class OutputOnlyHandler implements IFluidHandler {
-        private final IFluidHandler delegate;
-
-        private OutputOnlyHandler(IFluidHandler delegate) {
-            this.delegate = delegate;
-        }
-
-        @Override
-        public int getTanks() {
-            return this.delegate.getTanks();
-        }
-
-        @Override
-        public FluidStack getFluidInTank(int tank) {
-            return this.delegate.getFluidInTank(tank);
-        }
-
-        @Override
-        public int getTankCapacity(int tank) {
-            return this.delegate.getTankCapacity(tank);
-        }
-
-        @Override
-        public boolean isFluidValid(int tank, FluidStack stack) {
-            return false;
-        }
-
-        @Override
-        public int fill(FluidStack resource, FluidAction action) {
-            return 0;
-        }
-
-        @Override
-        public FluidStack drain(FluidStack resource, FluidAction action) {
-            return this.delegate.drain(resource, action);
-        }
-
-        @Override
-        public FluidStack drain(int maxDrain, FluidAction action) {
-            return this.delegate.drain(maxDrain, action);
+    private void sendTankUpdate() {
+        if (this.level != null) {
+            this.level.sendBlockUpdated(this.worldPosition, this.getBlockState(), this.getBlockState(), Block.UPDATE_ALL);
         }
     }
 
-    private void sendTankUpdate() {
-        if (this.level == null) return;
-        this.level.sendBlockUpdated(
-            this.worldPosition,
-            this.getBlockState(),
-            this.getBlockState(),
-            Block.UPDATE_ALL
-        );
+    @Override
+    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+        super.preRemoveSideEffects(pos, state);
+        if (this.level instanceof ServerLevel serverLevel) {
+            serverLevel.invalidateCapabilities(pos);
+            FluidNetworkManager.INSTANCE.markDirty(serverLevel);
+            if (this.isMainPart()) {
+                this.dropContents();
+            }
+        }
     }
 }

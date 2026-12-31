@@ -1,45 +1,36 @@
 package dev.anvilcraft.plasticraft.client.renderer.entity;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import dev.anvilcraft.plasticraft.client.gui.screen.PlasticHammerScreen;
+import dev.anvilcraft.plasticraft.client.event.PlasticHammerInteractionHandler;
+import dev.anvilcraft.plasticraft.client.renderer.ClearPlasticRenderTypes;
+import dev.anvilcraft.plasticraft.client.renderer.EntityStickerRenderer;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
 import dev.anvilcraft.plasticraft.entity.ResinAnvilEntity;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.block.BlockRenderDispatcher;
-import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.world.phys.Vec3;
 
 /** 持久化弹性树脂砧实体的渲染器。 */
-public class ResinAnvilRenderer extends EntityRenderer<ResinAnvilEntity> {
-    private static final float MODEL_SCALE = 0.99F;
-
-    private final BlockRenderDispatcher dispatcher;
-
+public class ResinAnvilRenderer extends PlasticEntityRenderer<ResinAnvilEntity> {
     public ResinAnvilRenderer(EntityRendererProvider.Context context) {
         super(context);
-        this.shadowRadius = 0.0F;
-        this.dispatcher = context.getBlockRenderDispatcher();
     }
 
     @Override
-    public void render(
+    public void extractGeometry(
         ResinAnvilEntity entity,
-        float yaw,
         float partialTick,
         PoseStack pose,
-        MultiBufferSource buffers,
+        PlasticRenderGeometry buffers,
         int packedLight
     ) {
-        PlasticHammerScreen.HammerPreview preview = PlasticHammerScreen.getPreview(entity);
+        var preview = PlasticHammerInteractionHandler.getPreview(entity);
         if (preview != null) {
             pose.pushPose();
             PlasticEntityRenderTransforms.applyPreview(pose, entity, preview.orientation());
             scaleModel(pose, entity);
             PlasticEntityRenderHelper.renderHammerPreviewModel(
                 entity,
-                this.dispatcher,
                 pose,
                 buffers,
                 preview.valid()
@@ -47,28 +38,34 @@ public class ResinAnvilRenderer extends EntityRenderer<ResinAnvilEntity> {
             pose.popPose();
             pose.pushPose();
             PlasticEntityRenderTransforms.applyWorldAlignedPreview(pose, entity);
-            PlasticEntityRenderHelper.renderHammerAxis(entity, this.dispatcher, pose, buffers);
+            PlasticEntityRenderHelper.renderHammerAxis(entity, pose, buffers);
             pose.popPose();
-            super.render(entity, yaw, partialTick, pose, buffers, packedLight);
+            return;
+        }
+        if (!entity.stickers().isEmpty() && !ClearPlasticRenderTypes.isDeferredPassActive() && entity.isAddedToLevel()) {
             return;
         }
         pose.pushPose();
         PlasticEntityRenderTransforms.apply(pose, entity, partialTick);
         scaleModel(pose, entity);
-        PlasticEntityRenderHelper.renderBlock(entity, this.dispatcher, pose, buffers, packedLight);
+        PlasticEntityRenderHelper.renderBlock(entity, pose, buffers, packedLight);
         pose.popPose();
-        super.render(entity, yaw, partialTick, pose, buffers, packedLight);
+    }
+
+    public void extractStickerDepth(ResinAnvilEntity entity, float partialTick, PoseStack pose, PlasticRenderGeometry buffers, int light) {
+        pose.pushPose();
+        PlasticEntityRenderTransforms.apply(pose, entity, partialTick);
+        scaleModel(pose, entity);
+        EntityStickerRenderer.render(entity.stickers(), pose, buffers, light, OverlayTexture.NO_OVERLAY,
+            EntityStickerRenderer.Pass.OPAQUE_DEPTH);
+        pose.popPose();
     }
 
     private static void scaleModel(PoseStack pose, ResinAnvilEntity entity) {
         Vec3 pivot = entity.plasticraft$getGeometry().rotationPivot();
         pose.translate(pivot.x, pivot.y, pivot.z);
-        pose.scale(MODEL_SCALE, MODEL_SCALE, MODEL_SCALE);
+        pose.scale(ResinAnvilEntity.MODEL_SCALE, ResinAnvilEntity.MODEL_SCALE, ResinAnvilEntity.MODEL_SCALE);
         pose.translate(-pivot.x, -pivot.y, -pivot.z);
     }
 
-    @Override
-    public ResourceLocation getTextureLocation(ResinAnvilEntity entity) {
-        return InventoryMenu.BLOCK_ATLAS;
-    }
 }

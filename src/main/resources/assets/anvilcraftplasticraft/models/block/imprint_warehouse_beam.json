@@ -1,0 +1,28 @@
+{
+	"format_version": "1.9.0",
+	"credit": "Made with Blockbench",
+	"parent": "minecraft:block/block",
+	"ambientocclusion": false,
+	"elements": [
+		{
+			"name": "scan_line",
+			"from": [-10, -11.8, 5],
+			"to": [26, -11.8, 6.5],
+			"shade": false,
+			"light_emission": 15,
+			"faces": {
+				"up": {"uv": [0.125, 15.65625, 4.625, 15.84375], "texture": "#ink"}
+			}
+		}
+	],
+	"textures": {
+		"particle": {
+			"sprite": "anvilcraftplasticraft:block/imprint_warehouse",
+			"force_translucent": true
+		},
+		"ink": {
+			"force_translucent": true,
+			"sprite": "anvilcraftplasticraft:block/imprint_warehouse"
+		}
+	}
+}

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.DoubleAccumulator;
 
 /** 塑料实体的物理形状、交互轮廓与坐标约定。 */
 public final class PlasticEntityGeometry {
@@ -20,15 +21,18 @@ public final class PlasticEntityGeometry {
     public static final Vec3 UNIT_CUBE_PIVOT = new Vec3(0.5D, 0.5D, 0.5D);
     public static final Vec3 UNIT_CUBE_ENTITY_ORIGIN = new Vec3(0.5D, 0.0D, 0.5D);
 
+    private static final DoubleAccumulator MAX_MODEL_RADIUS = new DoubleAccumulator(Math::max, 1);
+
     private final VoxelShape collisionShape;
     private final VoxelShape interactionShape;
+    private final VoxelShape additionalSelectionShape;
     private final AABB localBounds;
     private final List<PlasticConvexShape> convexShapes;
+    private final List<PlasticConvexShape.Face> sheetFaces;
+    private final VoxelShape interactionVolumes;
     private final Vec3 rotationPivot;
     private final Vec3 entityOrigin;
     private final Map<PlasticEntityOrientation, Oriented> orientations = new ConcurrentHashMap<>();
-    private final Map<PlasticEntityOrientation, PlasticConvexCollisionOutline.PackedOutline> packedOutlines =
-        new ConcurrentHashMap<>();
     private final Map<Direction, Vec3> surfaceCenters = new ConcurrentHashMap<>();
 
     private PlasticEntityGeometry(
@@ -38,8 +42,25 @@ public final class PlasticEntityGeometry {
         Vec3 rotationPivot,
         Vec3 entityOrigin
     ) {
+        this(collisionShape, interactionShape, convexShapes, rotationPivot, entityOrigin, Shapes.empty(), List.of(),
+            collisionShape.isEmpty() ? interactionShape : Shapes.empty());
+    }
+
+    private PlasticEntityGeometry(
+        VoxelShape collisionShape,
+        VoxelShape interactionShape,
+        List<PlasticConvexShape> convexShapes,
+        Vec3 rotationPivot,
+        Vec3 entityOrigin,
+        VoxelShape additionalSelectionShape,
+        List<PlasticConvexShape.Face> sheetFaces,
+        VoxelShape interactionVolumes
+    ) {
+        this.sheetFaces = List.copyOf(sheetFaces);
+        this.interactionVolumes = interactionVolumes;
         this.collisionShape = Objects.requireNonNull(collisionShape, "collisionShape").optimize();
         this.interactionShape = Objects.requireNonNull(interactionShape, "interactionShape").optimize();
+        this.additionalSelectionShape = Objects.requireNonNull(additionalSelectionShape, "additionalSelectionShape").optimize();
         List<PlasticConvexShape> physicalShapes = convexShapes.isEmpty() && !this.collisionShape.isEmpty()
             ? this.collisionShape.toAabbs().stream().map(PlasticConvexShape::box).toList()
             : convexShapes;
@@ -50,6 +71,14 @@ public final class PlasticEntityGeometry {
         }
         this.rotationPivot = requireFinite(rotationPivot, "rotationPivot");
         this.entityOrigin = requireFinite(entityOrigin, "entityOrigin");
+        double halfDiagonal = new Vec3(this.localBounds.getXsize(), this.localBounds.getYsize(), this.localBounds.getZsize()).length() / 2;
+        MAX_MODEL_RADIUS.accumulate(halfDiagonal + this.localBounds.getCenter().distanceTo(rotationPivot)
+            + rotationPivot.distanceTo(entityOrigin));
+    }
+
+    /** 原版按实体原点所在的区段查询，旋转中可见的模型和当前碰撞箱可分别位于原点的两侧。 */
+    public static double modelSearchMargin() {
+        return MAX_MODEL_RADIUS.get() * 2;
     }
 
     /** 未显式声明坐标时，以完整轮廓中心为旋转枢轴、轮廓底面中心为实体原点。 */
@@ -95,6 +124,42 @@ public final class PlasticEntityGeometry {
         );
     }
 
+    public static PlasticEntityGeometry of(
+        VoxelShape collisionShape,
+        VoxelShape interactionShape,
+        List<PlasticConvexShape> convexShapes,
+        Vec3 rotationPivot,
+        Vec3 entityOrigin,
+        VoxelShape additionalSelectionShape
+    ) {
+        return new PlasticEntityGeometry(collisionShape, interactionShape, convexShapes, rotationPivot, entityOrigin,
+            additionalSelectionShape, List.of(),
+            convexShapes.isEmpty() && collisionShape.isEmpty() ? interactionShape : additionalSelectionShape);
+    }
+
+    public static PlasticEntityGeometry of(
+        VoxelShape collisionShape,
+        VoxelShape interactionShape,
+        List<PlasticConvexShape> convexShapes,
+        Vec3 rotationPivot,
+        Vec3 entityOrigin,
+        VoxelShape additionalSelectionShape,
+        List<PlasticConvexShape.Face> sheetFaces
+    ) {
+        return new PlasticEntityGeometry(
+            collisionShape, interactionShape, convexShapes, rotationPivot, entityOrigin, additionalSelectionShape,
+            sheetFaces, Shapes.empty()
+        );
+    }
+
+    public List<PlasticConvexShape.Face> sheetFaces() {
+        return this.sheetFaces;
+    }
+
+    public VoxelShape interactionVolumes() {
+        return this.interactionVolumes;
+    }
+
     public VoxelShape collisionShape() {
         return this.collisionShape;
     }
@@ -105,6 +170,11 @@ public final class PlasticEntityGeometry {
 
     public List<PlasticConvexShape> convexShapes() {
         return this.convexShapes;
+    }
+
+    /** 独立保存附加交互部件，避免精确选取把旋转凸体的粗略外接盒也当成实体表面。 */
+    public VoxelShape additionalSelectionShape() {
+        return this.additionalSelectionShape;
     }
 
     public PlasticEntityGeometry include(
@@ -118,12 +188,15 @@ public final class PlasticEntityGeometry {
         additionalCollision.toAabbs().stream()
             .map(PlasticConvexShape::box)
             .forEach(combinedConvexShapes::add);
-        return of(
+        return new PlasticEntityGeometry(
             Shapes.or(this.collisionShape, additionalCollision).optimize(),
             Shapes.or(this.interactionShape, additionalInteraction).optimize(),
             combinedConvexShapes,
             this.rotationPivot,
-            this.entityOrigin
+            this.entityOrigin,
+            Shapes.or(this.additionalSelectionShape, additionalInteraction),
+            this.sheetFaces,
+            Shapes.or(this.interactionVolumes, additionalInteraction)
         );
     }
 
@@ -221,19 +294,6 @@ public final class PlasticEntityGeometry {
     public Oriented oriented(PlasticEntityOrientation orientation) {
         Objects.requireNonNull(orientation, "orientation");
         return this.orientations.computeIfAbsent(orientation, this::createOriented);
-    }
-
-    /** 轮廓只取决于朝向后的局部凸体，按实体平移复用，避免推动时每 tick 重建。 */
-    public PlasticConvexCollisionOutline.PackedOutline packedOutline(PlasticEntityOrientation orientation) {
-        Objects.requireNonNull(orientation, "orientation");
-        PlasticConvexCollisionOutline.PackedOutline cached = this.packedOutlines.get(orientation);
-        if (cached != null) return cached;
-        List<PlasticConvexShape> shapes = this.oriented(orientation).convexShapes();
-        PlasticConvexCollisionOutline.PackedOutline built = shapes.isEmpty()
-            ? PlasticConvexCollisionOutline.PackedOutline.EMPTY
-            : PlasticConvexCollisionOutline.PackedOutline.of(PlasticConvexCollisionOutline.build(shapes));
-        PlasticConvexCollisionOutline.PackedOutline existing = this.packedOutlines.putIfAbsent(orientation, built);
-        return existing == null ? built : existing;
     }
 
     public PlasticEntityCollisionBox collisionBoxAt(

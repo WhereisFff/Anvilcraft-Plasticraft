@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.molding.type;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.molding.bake.BakedMoldingModel;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingAnvilShapeAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingCauldronShapeAnalysis;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingCauldronShapeAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingFunctionalAnalysis;
@@ -11,25 +12,28 @@ import dev.anvilcraft.plasticraft.molding.bake.MoldingTrayShapeAnalysis;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingTrayShapeAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingVolumeMask;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Objects;
+import java.util.Optional;
 
 /** 当前版本注册的制品类型。顺序同时是类型叠加层的稳定显示顺序。 */
 public final class MoldingProductTypes {
-    public static final ResourceLocation NORMAL_ID = AnvilcraftPlasticraft.of("normal");
-    public static final ResourceLocation CHEST_ID = AnvilcraftPlasticraft.of("chest");
-    public static final ResourceLocation TANK_ID = AnvilcraftPlasticraft.of("tank");
-    public static final ResourceLocation ANVIL_ID = AnvilcraftPlasticraft.of("anvil");
-    public static final ResourceLocation CAULDRON_ID = AnvilcraftPlasticraft.of("cauldron");
-    public static final ResourceLocation LARGE_CAULDRON_ID = AnvilcraftPlasticraft.of("large_cauldron");
-    public static final ResourceLocation TRAY_ID = AnvilcraftPlasticraft.of("tray");
-    public static final ResourceLocation ALLAY_HARD_HAT_ID = AnvilcraftPlasticraft.of("allay_hard_hat");
-    private static final Map<ResourceLocation, MoldingProductType> TYPES = createTypes();
+    public static final Identifier NORMAL_ID = AnvilcraftPlasticraft.of("normal");
+    public static final Identifier CRATE_ID = AnvilcraftPlasticraft.of("crate");
+    public static final Identifier TANK_ID = AnvilcraftPlasticraft.of("tank");
+    public static final Identifier ANVIL_ID = AnvilcraftPlasticraft.of("anvil");
+    public static final Identifier CAULDRON_ID = AnvilcraftPlasticraft.of("cauldron");
+    public static final Identifier LARGE_CAULDRON_ID = AnvilcraftPlasticraft.of("large_cauldron");
+    public static final Identifier TRAY_ID = AnvilcraftPlasticraft.of("tray");
+    public static final Identifier SEAT_ID = AnvilcraftPlasticraft.of("seat");
+    public static final Identifier BOTTLE_CAP_ID = AnvilcraftPlasticraft.of("bottle_cap");
+    public static final Identifier WALLPAPER_ID = AnvilcraftPlasticraft.of("wallpaper");
+    public static final Identifier STICKER_ID = AnvilcraftPlasticraft.of("sticker");
+    private static final Map<Identifier, MoldingProductType> TYPES = createTypes();
 
     private MoldingProductTypes() {
     }
@@ -40,54 +44,58 @@ public final class MoldingProductTypes {
         }
     }
 
-    public static Optional<MoldingProductType> get(ResourceLocation id) {
+    public static Optional<MoldingProductType> get(Identifier id) {
         synchronized (TYPES) {
             return Optional.ofNullable(TYPES.get(id));
         }
     }
 
-    public static boolean isRegistered(ResourceLocation id) {
+    public static boolean isRegistered(Identifier id) {
         synchronized (TYPES) {
             return TYPES.containsKey(id);
         }
     }
 
-    public static boolean isChest(ResourceLocation id) {
+    public static boolean isCrate(Identifier id) {
         return storageKind(id) == MoldingProductType.StorageKind.ITEMS;
     }
 
     /** 仅指储罐本身；炼药锅同样存流体，需要「能存流体」语义时用 {@link #holdsFluids}。 */
-    public static boolean isTank(ResourceLocation id) {
+    public static boolean isTank(Identifier id) {
         return TANK_ID.equals(id);
     }
 
-    public static boolean isCauldron(ResourceLocation id) {
+    public static boolean isCauldron(Identifier id) {
         return CAULDRON_ID.equals(id) || LARGE_CAULDRON_ID.equals(id);
     }
 
-    public static boolean isLargeCauldron(ResourceLocation id) {
+    public static boolean isLargeCauldron(Identifier id) {
         return LARGE_CAULDRON_ID.equals(id);
     }
 
-    public static boolean holdsFluids(ResourceLocation id) {
+    public static boolean holdsFluids(Identifier id) {
         return storageKind(id) == MoldingProductType.StorageKind.FLUIDS;
     }
 
-    public static boolean isAnvil(ResourceLocation id) {
+    public static boolean isAnvil(Identifier id) {
         return ANVIL_ID.equals(id);
     }
 
-    public static boolean isTray(ResourceLocation id) {
+    public static boolean isTray(Identifier id) {
         return storageKind(id) == MoldingProductType.StorageKind.TRAY;
     }
 
-    public static boolean selectable(ResourceLocation id) {
+    public static boolean isImprint(Identifier id) {
+        return WALLPAPER_ID.equals(id) || STICKER_ID.equals(id);
+    }
+
+    public static boolean selectable(Identifier id) {
         synchronized (TYPES) {
             return Optional.ofNullable(TYPES.get(id)).map(MoldingProductType::selectable).orElse(false);
         }
     }
 
-    public static MoldingProductType.StorageKind storageKind(ResourceLocation id) {
+    public static MoldingProductType.StorageKind storageKind(Identifier id) {
         synchronized (TYPES) {
             return Optional.ofNullable(TYPES.get(id))
                 .map(MoldingProductType::storageKind)
@@ -95,19 +103,19 @@ public final class MoldingProductTypes {
         }
     }
 
-    public static int unitsPerCapacity(ResourceLocation id) {
+    public static int unitsPerCapacity(Identifier id) {
         synchronized (TYPES) {
             return Optional.ofNullable(TYPES.get(id)).map(MoldingProductType::unitsPerCapacity).orElse(0);
         }
     }
 
-    public static int capacityFor(ResourceLocation id, int cavityVolume) {
+    public static int capacityFor(Identifier id, int cavityVolume) {
         synchronized (TYPES) {
             return Optional.ofNullable(TYPES.get(id)).map(type -> type.capacityFor(cavityVolume)).orElse(0);
         }
     }
 
-    public static boolean validateCapacity(ResourceLocation id, int capacity, MoldingVolumeMask cavityMask) {
+    public static boolean validateCapacity(Identifier id, int capacity, MoldingVolumeMask cavityMask) {
         MoldingProductType type;
         synchronized (TYPES) {
             type = TYPES.get(id);
@@ -115,7 +123,7 @@ public final class MoldingProductTypes {
         return type == null ? capacity == 0 : type.validateCapacity(capacity, cavityMask);
     }
 
-    public static MoldingTypeValidation validate(ResourceLocation id, MoldingFunctionalAnalysis analysis) {
+    public static MoldingTypeValidation validate(Identifier id, MoldingFunctionalAnalysis analysis) {
         MoldingProductType type;
         synchronized (TYPES) {
             type = TYPES.get(id);
@@ -126,7 +134,7 @@ public final class MoldingProductTypes {
     }
 
     public static MoldingTypeValidation validate(
-        ResourceLocation id,
+        Identifier id,
         EditableMoldingModel model,
         BakedMoldingModel baked
     ) {
@@ -142,22 +150,22 @@ public final class MoldingProductTypes {
     }
 
     static MoldingFunctionalAnalysis functionalAnalysis(
-        ResourceLocation id,
+        Identifier id,
         EditableMoldingModel model,
         BakedMoldingModel baked
     ) {
-        if (CHEST_ID.equals(id) || TANK_ID.equals(id)) {
+        if (CRATE_ID.equals(id) || TANK_ID.equals(id)) {
             return MoldingNegativeCavityAnalyzer.analyzeSealed(model, baked);
         }
         if (isCauldron(id)) return MoldingNegativeCavityAnalyzer.analyzeCauldron(model, baked);
         return baked.functionalAnalysis();
     }
 
-    private static boolean usesNegativeCavitySemantics(ResourceLocation id) {
-        return CHEST_ID.equals(id) || TANK_ID.equals(id) || isCauldron(id);
+    static boolean usesNegativeCavitySemantics(Identifier id) {
+        return CRATE_ID.equals(id) || TANK_ID.equals(id) || isCauldron(id);
     }
 
-    public static boolean requiresPrinting(ResourceLocation id) {
+    public static boolean requiresPrinting(Identifier id) {
         synchronized (TYPES) {
             return Optional.ofNullable(TYPES.get(id))
                 .map(MoldingProductType::requiresPrinting)
@@ -178,8 +186,8 @@ public final class MoldingProductTypes {
         }
     }
 
-    private static Map<ResourceLocation, MoldingProductType> createTypes() {
-        Map<ResourceLocation, MoldingProductType> types = new LinkedHashMap<>();
+    private static Map<Identifier, MoldingProductType> createTypes() {
+        Map<Identifier, MoldingProductType> types = new LinkedHashMap<>();
         register(types, new SimpleType(
             NORMAL_ID,
             MoldingProductType.StorageKind.NONE,
@@ -187,10 +195,10 @@ public final class MoldingProductTypes {
             "item.anvilcraftplasticraft.molded_product_suffix.block"
         ));
         register(types, new SimpleType(
-            CHEST_ID,
+            CRATE_ID,
             MoldingProductType.StorageKind.ITEMS,
-            64,
-            typeTranslationKey(CHEST_ID)
+            1,
+            typeTranslationKey(CRATE_ID)
         ));
         register(types, new SimpleType(
             TANK_ID,
@@ -202,22 +210,37 @@ public final class MoldingProductTypes {
         register(types, new CauldronType());
         register(types, new LargeCauldronType());
         register(types, new TrayType());
-        register(types, new AllayHardHatType());
+        register(types, new SimpleType(SEAT_ID, MoldingProductType.StorageKind.NONE, 0, typeTranslationKey(SEAT_ID)));
+        register(types, new MoldingBottleCap());
+        register(types, new ImprintType(WALLPAPER_ID));
+        register(types, new ImprintType(STICKER_ID));
         return types;
     }
 
-    private static String typeTranslationKey(ResourceLocation id) {
+    private static String typeTranslationKey(Identifier id) {
         return "screen.anvilcraftplasticraft.molding.type." + id.getPath();
     }
 
-    private static void register(Map<ResourceLocation, MoldingProductType> types, MoldingProductType type) {
+    private static void register(Map<Identifier, MoldingProductType> types, MoldingProductType type) {
         if (types.putIfAbsent(type.id(), type) != null) {
             throw new IllegalStateException("Duplicate molding product type " + type.id());
         }
     }
 
+    private record ImprintType(Identifier id) implements MoldingProductType {
+        @Override
+        public String translationKey() {
+            return typeTranslationKey(this.id);
+        }
+
+        @Override
+        public MoldingTypeValidation validate(MoldingFunctionalAnalysis analysis) {
+            return MoldingTypeValidation.invalid("requires_imprinting");
+        }
+    }
+
     private record SimpleType(
-        ResourceLocation id,
+        Identifier id,
         MoldingProductType.StorageKind storageKind,
         int unitsPerCapacity,
         String productNameSuffixKey
@@ -233,6 +256,13 @@ public final class MoldingProductTypes {
         }
 
         @Override
+        public int capacityFor(int cavityVolume) {
+            return CRATE_ID.equals(this.id)
+                ? Math.multiplyExact(cavityVolume, 2)
+                : MoldingProductType.super.capacityFor(cavityVolume);
+        }
+
+        @Override
         public MoldingTypeValidation validate(MoldingFunctionalAnalysis analysis) {
             if (this.unitsPerCapacity == 0) return MoldingTypeValidation.valid(0);
             if (analysis.cavityVolume() < this.unitsPerCapacity) {
@@ -245,13 +275,22 @@ public final class MoldingProductTypes {
                     < (long) analysis.cavityVolume() + analysis.shellVolume()) {
                 return MoldingTypeValidation.invalid("cavity_ratio_too_small");
             }
-            return MoldingTypeValidation.valid(analysis.cavityVolume() / this.unitsPerCapacity);
+            return MoldingTypeValidation.valid(this.capacityFor(analysis.cavityVolume()));
         }
     }
 
     private record AnvilType() implements MoldingProductType {
         @Override
-        public ResourceLocation id() {
+        public MoldingTypeValidation validate(EditableMoldingModel model, BakedMoldingModel baked) {
+            MoldingFunctionalAnalysis analysis = baked.functionalAnalysis();
+            if (!isAnvil(model.requestedType())) {
+                analysis = analysis.withAnvilShape(MoldingAnvilShapeAnalyzer.analyze(model, baked.volumeMask()));
+            }
+            return this.validate(analysis);
+        }
+
+        @Override
+        public Identifier id() {
             return ANVIL_ID;
         }
 
@@ -275,7 +314,7 @@ public final class MoldingProductTypes {
 
     private record TrayType() implements MoldingProductType {
         @Override
-        public ResourceLocation id() {
+        public Identifier id() {
             return TRAY_ID;
         }
 
@@ -316,7 +355,7 @@ public final class MoldingProductTypes {
     // 炼药锅：开顶内腔容量 = max(1, floor(v/1728))，两种形态均存流体，以 FLUIDS 注册
     private record CauldronType() implements MoldingProductType {
         @Override
-        public ResourceLocation id() {
+        public Identifier id() {
             return CAULDRON_ID;
         }
 
@@ -355,13 +394,13 @@ public final class MoldingProductTypes {
         }
     }
 
-    /** 大型塑料炼药锅：固定 512 B 流体、8 槽输入 × 9 倍堆叠、落砧最多 9 次配方，由普通炼药锅自动升级得到。 */
+    /** 大型塑料炼药锅由普通锅自动升级，实际存储与加工限额跟随本体配置。 */
     private record LargeCauldronType() implements MoldingProductType {
-        /** 8 层 × 64 B；对齐 AnvilCraft LargeCauldronFluidHandler。 */
-        private static final int FIXED_CAPACITY = 8 * 64;
+        /** 制造数据使用确定的容量标记，配置变化不会改变模型校验；实际容量由 PlasticCauldronLayout 读取。 */
+        private static final int MODEL_CAPACITY = 8 * 64;
 
         @Override
-        public ResourceLocation id() {
+        public Identifier id() {
             return LARGE_CAULDRON_ID;
         }
 
@@ -388,12 +427,12 @@ public final class MoldingProductTypes {
 
         @Override
         public int capacityFor(int cavityVolume) {
-            return FIXED_CAPACITY;
+            return MODEL_CAPACITY;
         }
 
         @Override
         public boolean validateCapacity(int capacity, MoldingVolumeMask cavityMask) {
-            return capacity == FIXED_CAPACITY;
+            return capacity == MODEL_CAPACITY;
         }
 
         @Override
@@ -401,35 +440,8 @@ public final class MoldingProductTypes {
             MoldingCauldronShapeAnalysis shape = analysis.cauldronShape();
             if (!shape.valid()) return MoldingTypeValidation.invalid(shape.reason());
             return shape.large()
-                ? MoldingTypeValidation.valid(FIXED_CAPACITY)
+                ? MoldingTypeValidation.valid(MODEL_CAPACITY)
                 : MoldingTypeValidation.invalid("cauldron_not_large");
-        }
-    }
-
-    private record AllayHardHatType() implements MoldingProductType {
-        @Override
-        public ResourceLocation id() {
-            return ALLAY_HARD_HAT_ID;
-        }
-
-        @Override
-        public String translationKey() {
-            return typeTranslationKey(ALLAY_HARD_HAT_ID);
-        }
-
-        @Override
-        public MoldingTypeValidation validate(MoldingFunctionalAnalysis analysis) {
-            return MoldingTypeValidation.invalid("allay_hard_hat_model_required");
-        }
-
-        @Override
-        public MoldingTypeValidation validate(EditableMoldingModel model, BakedMoldingModel baked) {
-            return MoldingHardHatShapeValidator.validate(model, baked);
-        }
-
-        @Override
-        public boolean requiresPrinting() {
-            return true;
         }
     }
 }

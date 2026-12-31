@@ -27,35 +27,38 @@ import dev.anvilcraft.plasticraft.entity.adhesive.EntityBondState;
 import dev.anvilcraft.plasticraft.entity.adhesive.SurfaceAdhesiveService;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticEntityPhysics;
 import dev.anvilcraft.plasticraft.event.BondedFallingBlockEvents;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
+import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.inventory.HardenedResinAnvilMenu;
+import dev.anvilcraft.plasticraft.item.HighViscosityResinBucketItem;
+import dev.anvilcraft.plasticraft.network.AdhesivePlacePatchPacket;
 import dev.anvilcraft.plasticraft.network.BondedPlasticHammerRotatePacket;
 import dev.anvilcraft.plasticraft.network.PlasticEntityHammerRotatePacket;
-import dev.dubhe.anvilcraft.block.GiantAnvilBlock;
-import dev.dubhe.anvilcraft.block.sliding.ISlidingRail;
+import dev.dubhe.anvilcraft.block.logistics.sliding.ISlidingRail;
 import dev.dubhe.anvilcraft.block.state.Cube3x3PartHalf;
+import dev.dubhe.anvilcraft.block.workstation.GiantAnvilBlock;
 import dev.dubhe.anvilcraft.entity.FallingGiantAnvilEntity;
 import dev.dubhe.anvilcraft.entity.SlidingBlockEntity;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
+import dev.dubhe.anvilcraft.init.item.ModItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.entity.monster.Zombie;
-import net.minecraft.world.entity.projectile.Snowball;
-import net.minecraft.world.entity.projectile.ThrownPotion;
+import net.minecraft.world.entity.monster.zombie.Zombie;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownSplashPotion;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -63,6 +66,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.piston.PistonMovingBlockEntity;
@@ -77,14 +81,18 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.common.CommonHooks;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.BlockSnapshot;
-import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
 import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
+import net.neoforged.testframework.gametest.GameTest;
 import net.neoforged.testframework.gametest.GameTestPlayer;
 
 import java.util.ArrayList;
@@ -124,8 +132,8 @@ public final class AdhesiveBondingGameTests {
             "lingering invisibility potion did not hide its patch"
         );
 
-        Zombie first = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 5.5D));
-        Zombie second = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(5.5D, 2.0D, 5.5D));
+        Zombie first = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 5.5D));
+        Zombie second = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(5.5D, 2d, 5.5D));
         check(
             EntityBondManager.connect(helper.getLevel(), first, Direction.EAST, second, Direction.WEST, false),
             "entity bond failed"
@@ -145,7 +153,7 @@ public final class AdhesiveBondingGameTests {
         BlockPos support = new BlockPos(3, 1, 1);
         helper.setBlock(support, Blocks.STONE);
         BlockPos absoluteSupport = helper.absolutePos(support);
-        Zombie entity = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 2.0D, 1.5D));
+        Zombie entity = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 2d, 1.5D));
         EntityAdhesion adhesion = new EntityAdhesion(
             absoluteSupport,
             Direction.UP,
@@ -175,7 +183,7 @@ public final class AdhesiveBondingGameTests {
 
     private static void throwInvisibilityPotion(ExtendedGameTestHelper helper, BlockPos supportPos, Item item) {
         Vec3 impact = Vec3.atCenterOf(supportPos).add(0.0D, 0.5D, 0.0D);
-        ThrownPotion potion = new ThrownPotion(helper.getLevel(), impact.x, impact.y, impact.z);
+        ThrownSplashPotion potion = new ThrownSplashPotion(helper.getLevel(), impact.x, impact.y, impact.z, new ItemStack(Items.SPLASH_POTION));
         potion.setItem(PotionContents.createItemStack(item, Potions.INVISIBILITY));
         AdhesiveInvisibilityService.projectileImpact(new ProjectileImpactEvent(
             potion,
@@ -187,8 +195,8 @@ public final class AdhesiveBondingGameTests {
     @EmptyTemplate(value = "8x6x8", floor = true)
     @TestHolder(description = "Persisted entity bonds refresh their runtime entity ids")
     static void persistedEntityBondsRefreshRuntimeEntityIds(ExtendedGameTestHelper helper) {
-        Zombie leader = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 2.0D, 3.5D));
-        Zombie follower = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(4.5D, 2.0D, 3.5D));
+        Zombie leader = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 2d, 3.5D));
+        Zombie follower = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(4.5D, 2d, 3.5D));
         Vec3 followerOffset = follower.position().subtract(leader.position());
         leader.setData(
             PlasticraftAttachments.ENTITY_BONDS, new EntityBondState(
@@ -357,7 +365,7 @@ public final class AdhesiveBondingGameTests {
 
     @GameTest(timeoutTicks = 35)
     @EmptyTemplate(value = "12x9x8", floor = true)
-    @TestHolder(description = "Falling giant anvils bonded to entities stay as 3x3x3 entities")
+    @TestHolder(description = "Falling giant anvils bonded to entities retain their original dimensions and pause their lifetime")
     static void fallingGiantAnvilBondedToEntityStaysEntity(ExtendedGameTestHelper helper) {
         FallingGiantAnvilEntity giantAnvil = FallingGiantAnvilEntity.fall(
             helper.getLevel(),
@@ -365,7 +373,8 @@ public final class AdhesiveBondingGameTests {
             ModBlocks.GIANT_ANVIL.get().defaultBlockState(),
             false
         );
-        Zombie support = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(8.5D, 3.0D, 4.5D));
+        AABB originalBounds = giantAnvil.getBoundingBox();
+        Zombie support = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(8.5D, 3d, 4.5D));
         support.setNoGravity(true);
         GameTestPlayer player = bucketPlayer(helper, new Vec3(5.5D, 3.0D, 1.5D));
 
@@ -374,7 +383,7 @@ public final class AdhesiveBondingGameTests {
             "falling giant anvil could not be selected for an entity bond"
         );
         Vec3 entityBondPlayerPosition = helper.absoluteVec(new Vec3(7.5D, 3.0D, 3.5D));
-        player.moveTo(entityBondPlayerPosition.x, entityBondPlayerPosition.y, entityBondPlayerPosition.z);
+        player.snapTo(entityBondPlayerPosition.x, entityBondPlayerPosition.y, entityBondPlayerPosition.z);
         check(AdhesiveBondingService.bondSelectedToEntity(
             player,
             InteractionHand.MAIN_HAND,
@@ -387,10 +396,10 @@ public final class AdhesiveBondingGameTests {
             check(EntityBondManager.hasBonds(giantAnvil), "entity-bonded giant anvil lost its entity link");
             AABB box = giantAnvil.getBoundingBox();
             check(
-                Math.abs(box.getXsize() - 3.0D) <= EPSILON
-                    && Math.abs(box.getYsize() - 3.0D) <= EPSILON
-                    && Math.abs(box.getZsize() - 3.0D) <= EPSILON,
-                "entity-bonded giant anvil lost its 3x3x3 bounds"
+                Math.abs(box.getXsize() - originalBounds.getXsize()) <= EPSILON
+                    && Math.abs(box.getYsize() - originalBounds.getYsize()) <= EPSILON
+                    && Math.abs(box.getZsize() - originalBounds.getZsize()) <= EPSILON,
+                "entity-bonded giant anvil changed its original collision dimensions"
             );
             giantAnvil.time = 600;
             helper.runAfterDelay(2, () -> {
@@ -412,7 +421,7 @@ public final class AdhesiveBondingGameTests {
             helper.absolutePos(sourcePos),
             Blocks.SAND.defaultBlockState()
         );
-        Zombie support = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(5.5D, 2.0D, 3.5D));
+        Zombie support = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(5.5D, 2d, 3.5D));
         support.setNoGravity(true);
         GameTestPlayer player = bucketPlayer(helper, new Vec3(3.5D, 2.0D, 1.5D));
 
@@ -449,7 +458,7 @@ public final class AdhesiveBondingGameTests {
             BondedFallingBlocks.putPatch(helper.getLevel(), helper.absolutePos(support), Direction.UP),
             "bare adhesive patch could not be placed"
         );
-        Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 3.0D, 3.5D));
+        Zombie zombie = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 3d, 3.5D));
         zombie.setNoGravity(true);
 
         helper.runAfterDelay(2, () -> {
@@ -475,12 +484,85 @@ public final class AdhesiveBondingGameTests {
     }
 
     @GameTest(timeoutTicks = 15)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "A resin bucket places twenty patches and returns an empty bucket only on the last one")
+    static void resinBucketMetering(ExtendedGameTestHelper helper) {
+        var player = bucketPlayer(helper, new Vec3(3.5, 2, 3.5));
+        for (int use = 1; use <= 20; use++) {
+            BlockPos support = helper.absolutePos(new BlockPos(1 + (use - 1) % 5, 1, 1 + (use - 1) / 5));
+            check(AdhesiveBondingService.placePatch(player, InteractionHand.MAIN_HAND, support, Direction.UP),
+                "could not place patch " + use);
+            ItemStack bucket = player.getMainHandItem();
+            if (use < 20) {
+                check(bucket.isBarVisible() && HighViscosityResinBucketItem.amount(bucket) == 1000 - use * 50,
+                    "incorrect remaining resin after patch " + use);
+            } else {
+                check(bucket.is(Items.BUCKET), "last patch did not return an empty bucket");
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 15)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "Resin buckets pour their actual contents into tanks but only full buckets fill a cauldron")
+    static void resinBucketTransfer(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var hand = InteractionHand.MAIN_HAND;
+        var player = bucketPlayer(helper, new Vec3(3.5, 2, 1.5));
+        BlockPos pot = new BlockPos(3, 2, 3);
+        helper.setBlock(pot, Blocks.CAULDRON);
+        for (var tank : List.of(ModBlocks.FISH_TANK, ModBlocks.FLUID_TANK)) {
+            for (int amount : new int[]{1000, 950}) {
+                player.setItemInHand(hand, PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack());
+                if (amount == 950) {
+                    BlockPos support = helper.absolutePos(new BlockPos(2, 1, 2));
+                    check(AdhesiveBondingService.placePatch(player, hand, support, Direction.UP), "could not use resin");
+                    BondedFallingBlocks.removePatch(level, support, Direction.UP);
+                    helper.getBlockState(pot).useItemOn(player.getMainHandItem(), level, player, hand, blockHit(helper, pot));
+                    check(helper.getBlockState(pot).is(Blocks.CAULDRON), "partial bucket filled ordinary cauldron");
+                    check(!PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get().emptyContents(
+                        player, level, support.above(), null, player.getMainHandItem()), "partial bucket placed a fluid source");
+                }
+                BlockPos pos = new BlockPos(2, 2, 3);
+                helper.setBlock(pos, tank.getDefaultState());
+                player.gameMode.useItemOn(player, level, player.getMainHandItem(), hand, blockHit(helper, pos));
+                var storage = level.getCapability(Capabilities.Fluid.BLOCK, helper.absolutePos(pos), Direction.UP);
+                check(storage != null && storage.getAmountAsInt(0) == amount
+                    && storage.getResource(0).getFluid() == PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get(),
+                    "wrong resin amount in " + tank.getId() + ", expected " + amount);
+                check(player.getMainHandItem().is(Items.BUCKET), "transfer did not return an empty bucket");
+                if (tank == ModBlocks.FISH_TANK && amount == 950) {
+                    player.setItemInHand(hand, PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack());
+                    HighViscosityResinBucketItem.consumeGlue(player, hand);
+                    player.gameMode.useItemOn(player, level, player.getMainHandItem(), hand, blockHit(helper, pos));
+                    check(HighViscosityResinBucketItem.amount(player.getMainHandItem()) == 950
+                        && storage != null && storage.getAmountAsInt(0) == 950, "not enough room in fish tank but resin changed");
+                }
+                helper.setBlock(pos, Blocks.AIR);
+            }
+        }
+        player.setItemInHand(hand, PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack());
+        player.gameMode.useItemOn(player, level, player.getMainHandItem(), hand, blockHit(helper, pot));
+        check(player.getMainHandItem().is(Items.BUCKET) && !helper.getBlockState(pot).is(Blocks.CAULDRON),
+            "ordinary cauldron rejected a full bucket");
+
+        var large = MoldedPlasticAnvilGameTests.placeLargeCauldron(helper, new BlockPos(4, 2, 4));
+        player.setItemInHand(hand, PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack());
+        HighViscosityResinBucketItem.consumeGlue(player, hand);
+        player.gameMode.useItemOn(player, level, player.getMainHandItem(), hand, blockHit(helper, new BlockPos(4, 3, 4)));
+        check(large.getFluids().getTotalAmount() == 950 && player.getMainHandItem().is(Items.BUCKET),
+            "large cauldron did not accept exactly the remaining resin");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 15)
     @EmptyTemplate(value = "7x7x7", floor = true)
     @TestHolder(description = "Sneaking with the resin bucket bypasses all adhesive interactions")
     static void sneakingResinBucketBypassesAdhesiveMode(ExtendedGameTestHelper helper) {
         BlockPos support = new BlockPos(3, 2, 3);
         helper.setBlock(support, Blocks.STONE);
-        Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(4.5D, 2.0D, 3.5D));
+        Zombie zombie = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(4.5D, 2d, 3.5D));
         GameTestPlayer player = bucketPlayer(helper, new Vec3(2.5D, 2.0D, 3.5D));
         player.setShiftKeyDown(true);
 
@@ -501,6 +583,23 @@ public final class AdhesiveBondingGameTests {
             !BondedFallingBlocks.hasPatch(helper.getLevel(), helper.absolutePos(support), Direction.UP),
             "sneaking bucket left adhesive data"
         );
+
+        var hand = InteractionHand.MAIN_HAND;
+        var level = helper.getLevel();
+        var source = helper.absolutePos(new BlockPos(2, 2, 3));
+        player.setXRot(90);
+        player.setShiftKeyDown(false);
+        player.gameMode.useItem(player, level, player.getMainHandItem(), hand);
+        check(level.getFluidState(source).isEmpty(), "ordinary right-click poured resin into the world");
+        player.setShiftKeyDown(true);
+        HighViscosityResinBucketItem.consumeGlue(player, hand);
+        player.gameMode.useItem(player, level, player.getMainHandItem(), hand);
+        check(level.getFluidState(source).isEmpty() && HighViscosityResinBucketItem.amount(player.getMainHandItem()) == 950,
+            "sneaking poured a partial bucket");
+        player.setItemInHand(hand, PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack());
+        player.gameMode.useItem(player, level, player.getMainHandItem(), hand);
+        check(level.getFluidState(source).getType() == PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get()
+            && player.getMainHandItem().is(Items.BUCKET), "sneaking did not pour a full bucket");
         helper.succeed();
     }
 
@@ -521,13 +620,39 @@ public final class AdhesiveBondingGameTests {
             "covered adhesive patch could not be placed"
         );
 
-        Zombie first = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(4.15D, 3.0D, 3.15D));
-        Zombie second = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(4.85D, 3.0D, 3.85D));
+        BlockPos offsetPos = helper.absolutePos(new BlockPos(2, 2, 3));
+        helper.setBlock(new BlockPos(2, 2, 3), Blocks.STONE);
+        Vec3 offset = new Vec3(-0.25, 0, 0);
+        check(BondedFallingBlocks.putPatch(helper.getLevel(), offsetPos, Direction.UP, offset), "offset patch rejected");
+        var saved = BondedFallingBlocks.getAdhesion(helper.getLevel(), offsetPos);
+        check(saved != null && BlockAdhesionState.load(saved.save()).offset(Direction.UP).equals(offset),
+            "patch position lost during save");
+        Zombie miss = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.9, 3, 3.5));
+        SurfaceAdhesiveService.tickEntity(miss);
+        check(!miss.hasData(PlasticraftAttachments.ENTITY_ADHESION), "entity missed the patch but bonded to its face");
+        Zombie hit = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.1, 3, 3.5));
+        SurfaceAdhesiveService.tickEntity(hit);
+        check(hit.hasData(PlasticraftAttachments.ENTITY_ADHESION), "entity touching the offset patch did not bond");
+
+        BlockPos slab = new BlockPos(6, 2, 3);
+        helper.setBlock(slab, Blocks.STONE_SLAB);
+        var player = bucketPlayer(helper, new Vec3(6.5, 3, 1.5));
+        var slabPos = helper.absolutePos(slab);
+        Vec3 point = Vec3.atCenterOf(slabPos).add(0.25, 0, 0);
+        var aim = new BlockHitResult(point, Direction.UP, slabPos, false);
+        new AdhesivePlacePatchPacket(InteractionHand.MAIN_HAND, aim, false).handleOnServer(player);
+        var onSlab = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(6.75, 2.5, 3.5));
+        SurfaceAdhesiveService.tickEntity(onSlab);
+        check(onSlab.hasData(PlasticraftAttachments.ENTITY_ADHESION) && Math.abs(onSlab.getY() - point.y) < EPSILON,
+            "a patch on the slab did not hold its entity at the clicked height");
+
+        Zombie first = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(4.15D, 3d, 3.15D));
+        Zombie second = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(4.85D, 3d, 3.85D));
         SurfaceAdhesiveService.tickEntity(first);
         SurfaceAdhesiveService.tickEntity(second);
         check(first.hasData(PlasticraftAttachments.ENTITY_ADHESION), "first patch corner did not bond its entity");
         check(second.hasData(PlasticraftAttachments.ENTITY_ADHESION), "uncovered patch corner did not bond the second entity");
-        Zombie occludedCorner = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(4.85D, 3.0D, 3.85D));
+        Zombie occludedCorner = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(4.85D, 3d, 3.85D));
         SurfaceAdhesiveService.tickEntity(occludedCorner);
         check(
             !occludedCorner.hasData(PlasticraftAttachments.ENTITY_ADHESION),
@@ -550,8 +675,8 @@ public final class AdhesiveBondingGameTests {
             "releasing the last entity did not restore a bare adhesive face"
         );
 
-        Zombie covering = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(8.5D, 3.0D, 3.5D));
-        Zombie occluded = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(8.5D, 3.0D, 3.5D));
+        Zombie covering = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(8.5D, 3d, 3.5D));
+        Zombie occluded = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(8.5D, 3d, 3.5D));
         SurfaceAdhesiveService.tickEntity(covering);
         SurfaceAdhesiveService.tickEntity(occluded);
         check(covering.hasData(PlasticraftAttachments.ENTITY_ADHESION), "covering entity did not bond to the patch");
@@ -599,8 +724,8 @@ public final class AdhesiveBondingGameTests {
             "clicking a neighboring face reclaimed another face of the original block"
         );
         check(
-            player.getMainHandItem().is(Items.BUCKET),
-            "placing adhesive on the neighboring face did not consume the resin bucket"
+            HighViscosityResinBucketItem.amount(player.getMainHandItem()) == 950,
+            "placing a patch did not consume exactly 50 mB"
         );
 
         player.setItemInHand(InteractionHand.MAIN_HAND, PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack());
@@ -664,9 +789,9 @@ public final class AdhesiveBondingGameTests {
             BondedFallingBlocks.putPatch(helper.getLevel(), helper.absolutePos(support), Direction.UP),
             "entity reclaim patch could not be placed"
         );
-        Zombie target = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 2.0D, 3.5D));
-        Zombie linked = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(4.5D, 2.0D, 3.5D));
-        Zombie northLinked = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 2.0D, 2.5D));
+        Zombie target = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 2d, 3.5D));
+        Zombie linked = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(4.5D, 2d, 3.5D));
+        final Zombie northLinked = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 2d, 2.5D));
         SurfaceAdhesiveService.tickEntity(target);
         check(target.hasData(PlasticraftAttachments.ENTITY_ADHESION), "entity reclaim target did not bond to its patch");
         check(
@@ -737,8 +862,8 @@ public final class AdhesiveBondingGameTests {
             BondedFallingBlocks.putPatch(helper.getLevel(), helper.absolutePos(support), Direction.UP),
             "anchored selection patch could not be placed"
         );
-        Zombie anchor = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(4.5D, 2.0D, 3.5D));
-        Zombie moving = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(1.5D, 2.0D, 3.5D));
+        Zombie anchor = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(4.5D, 2d, 3.5D));
+        final Zombie moving = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(1.5D, 2d, 3.5D));
         SurfaceAdhesiveService.tickEntity(anchor);
         check(anchor.hasData(PlasticraftAttachments.ENTITY_ADHESION), "free-face anchor did not bond to its patch");
         GameTestPlayer player = bucketPlayer(helper, new Vec3(3.5D, 2.0D, 1.5D));
@@ -774,6 +899,12 @@ public final class AdhesiveBondingGameTests {
                 movingBonds != null && movingBonds.linkAt(Direction.EAST) != null,
                 "pulled entity did not receive a bond on its clicked face"
             );
+            check(anchor.isNoGravity(), "保留支撑时锚点提前恢复重力");
+            helper.setBlock(support, Blocks.AIR);
+            AdhesiveBondingService.tickBondedEntity(anchor, true);
+            check(!anchor.hasData(PlasticraftAttachments.ENTITY_ADHESION), "支撑移除后锚点仍处于固定状态");
+            check(EntityBondManager.disconnectFace(helper.getLevel(), anchor, Direction.WEST), "实体粘合未解除");
+            check(!anchor.isNoGravity() && !moving.isNoGravity(), "实体粘合解除后未恢复原有重力");
             helper.succeed();
         });
     }
@@ -788,7 +919,7 @@ public final class AdhesiveBondingGameTests {
         helper.setBlock(originalFloor, Blocks.SANDSTONE);
         helper.setBlock(support, Blocks.SAND);
         check(
-            BondedFallingBlocks.putPatch(helper.getLevel(), helper.absolutePos(support), Direction.WEST),
+            BondedFallingBlocks.putPatch(helper.getLevel(), helper.absolutePos(support), Direction.WEST, new Vec3(0, 0.25, 0)),
             "bare adhesive patch could not be placed for block placement"
         );
         GameTestPlayer player = bucketPlayer(helper, new Vec3(2.5D, 2.0D, 2.5D));
@@ -798,6 +929,10 @@ public final class AdhesiveBondingGameTests {
             helper.getLevel(),
             absolutePlaced
         );
+        helper.setBlock(placed, Blocks.STONE_SLAB);
+        BondedFallingBlockEvents.blockPlaced(new BlockEvent.EntityPlaceEvent(snapshot, helper.getBlockState(support), player));
+        check(!BondedFallingBlocks.hasBlockBond(helper.getLevel(), absolutePlaced, Direction.EAST),
+            "bottom slab bonded to a patch on the upper half of the wall");
         helper.setBlock(placed, Blocks.SAND);
         BondedFallingBlockEvents.blockPlaced(new BlockEvent.EntityPlaceEvent(
             snapshot,
@@ -885,7 +1020,7 @@ public final class AdhesiveBondingGameTests {
             Blocks.SAND.defaultBlockState()
         );
         sand.setNoGravity(true);
-        Zombie support = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(6.5D, 5.0D, 3.5D));
+        Zombie support = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(6.5D, 5d, 3.5D));
         support.setNoGravity(true);
         GameTestPlayer player = bucketPlayer(helper, new Vec3(4.5D, 3.0D, 1.5D));
         check(
@@ -974,9 +1109,9 @@ public final class AdhesiveBondingGameTests {
     @EmptyTemplate(value = "9x6x7", floor = true)
     @TestHolder(description = "Entities bond face-to-face and reject a second bond on an occupied face")
     static void entitiesBondByFreeCollisionFaces(ExtendedGameTestHelper helper) {
-        Zombie source = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 3.5D));
-        Zombie target = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(5.5D, 2.0D, 3.5D));
-        Zombie rejected = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 2.5D));
+        Zombie source = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 3.5D));
+        Zombie target = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(5.5D, 2d, 3.5D));
+        Zombie rejected = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 2.5D));
         source.setNoGravity(true);
         target.setNoGravity(true);
         rejected.setNoGravity(true);
@@ -1143,6 +1278,30 @@ public final class AdhesiveBondingGameTests {
             "rejected universal plastic side bond consumed resin"
         );
         helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "14x6x7", floor = true)
+    @TestHolder(description = "拴住胶合组的从属塑料实体能牵动整组，前方的墙仍会挡住它")
+    static void leashPullsBondedPlastic(ExtendedGameTestHelper helper) {
+        var leader = createUniversalPlastic(helper, new Vec3(1.5, 2, 3.5));
+        var follower = createUniversalPlastic(helper, new Vec3(2.5, 2, 3.5));
+        check(EntityBondManager.connect(helper.getLevel(), follower, Direction.WEST, leader, Direction.EAST, false),
+            "塑料实体未能胶合");
+        var wall = new BlockPos(5, 2, 3);
+        helper.setBlock(wall, Blocks.STONE);
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.LEAD));
+        player.setPos(follower.position().add(1, 0, 0));
+        follower.interactAt(player, Vec3.ZERO, InteractionHand.MAIN_HAND);
+        double start = leader.getX();
+        player.setPos(follower.position().add(9, 0, 0));
+        helper.runAfterDelay(12, () -> {
+            check(leader.getX() > start + 1 && follower.getLeashHolder() == player, "牵引从属实体未带动胶合组");
+            check(Math.abs(follower.getX() - leader.getX() - 1) < 1e-5, "牵引破坏了胶合位置");
+            check(follower.getBoundingBox().maxX <= helper.absolutePos(wall).getX() + 1e-5, "牵引时从属实体穿过了墙");
+            helper.succeed();
+        });
     }
 
     @GameTest(timeoutTicks = 35)
@@ -1412,7 +1571,7 @@ public final class AdhesiveBondingGameTests {
             () -> helper.setBlock(6, 3, 3, Blocks.OBSIDIAN),
             "block"
         );
-        Zombie blocker = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(6.5D, 3.0D, 1.5D));
+        Zombie blocker = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(6.5D, 3d, 1.5D));
         blocker.setNoGravity(true);
         assertTransportedGroupRejectsFollowerOverlap(
             helper,
@@ -1506,7 +1665,7 @@ public final class AdhesiveBondingGameTests {
         plastic.setNoGravity(true);
         GameTestPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
         Vec3 playerPosition = helper.absoluteVec(new Vec3(3.69D, 3.0D, 3.5D));
-        player.moveTo(playerPosition.x, playerPosition.y, playerPosition.z);
+        player.snapTo(playerPosition.x, playerPosition.y, playerPosition.z);
         player.setOnGround(true);
         Vec3 start = plastic.position();
 
@@ -1615,9 +1774,9 @@ public final class AdhesiveBondingGameTests {
     @EmptyTemplate(value = "8x6x8", floor = true)
     @TestHolder(description = "Strong knockback moves an unanchored entity component as one group")
     static void strongKnockbackMovesUnanchoredEntityComponent(ExtendedGameTestHelper helper) {
-        Zombie first = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 3.5D));
-        Zombie middle = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 2.0D, 3.5D));
-        Zombie last = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(4.5D, 2.0D, 3.5D));
+        Zombie first = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 3.5D));
+        Zombie middle = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 2d, 3.5D));
+        Zombie last = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(4.5D, 2d, 3.5D));
         first.setNoGravity(true);
         middle.setNoGravity(true);
         last.setNoGravity(true);
@@ -1675,8 +1834,8 @@ public final class AdhesiveBondingGameTests {
     static void strongKnockbackReboundsAnchoredEntityComponent(ExtendedGameTestHelper helper) {
         BlockPos support = new BlockPos(2, 1, 3);
         helper.setBlock(support, Blocks.STONE);
-        Zombie anchored = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 3.5D));
-        Zombie struck = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 2.0D, 3.5D));
+        Zombie anchored = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 3.5D));
+        Zombie struck = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 2d, 3.5D));
         anchored.setNoGravity(true);
         struck.setNoGravity(true);
         check(EntityBondManager.connect(
@@ -1737,9 +1896,9 @@ public final class AdhesiveBondingGameTests {
     @EmptyTemplate(value = "8x6x8", floor = true)
     @TestHolder(description = "Removing one entity preserves bonds between the remaining entities")
     static void removingEntityPreservesRemainingBonds(ExtendedGameTestHelper helper) {
-        Zombie removed = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 3.5D));
-        Zombie first = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 2.0D, 3.5D));
-        Zombie second = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(4.5D, 2.0D, 3.5D));
+        Zombie removed = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 3.5D));
+        Zombie first = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 2d, 3.5D));
+        Zombie second = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(4.5D, 2d, 3.5D));
         removed.setNoGravity(true);
         first.setNoGravity(true);
         second.setNoGravity(true);
@@ -1776,7 +1935,7 @@ public final class AdhesiveBondingGameTests {
     @TestHolder(description = "Bonded entities do not push their own component into continuous drift")
     static void bondedMembersDoNotPushTheirComponent(ExtendedGameTestHelper helper) {
         ResinAnvilEntity anvil = createResinAnvil(helper, new Vec3(3.5D, 1.0D, 3.5D));
-        Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(4.29D, 1.0D, 3.5D));
+        Zombie zombie = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(4.29D, 1d, 3.5D));
         anvil.setNoGravity(true);
         zombie.setNoGravity(true);
         check(EntityBondManager.connect(
@@ -1842,7 +2001,7 @@ public final class AdhesiveBondingGameTests {
 
         GameTestPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
         Vec3 playerPosition = helper.absoluteVec(new Vec3(4.5D, 2.0D, 2.70D));
-        player.moveTo(playerPosition.x, playerPosition.y, playerPosition.z);
+        player.snapTo(playerPosition.x, playerPosition.y, playerPosition.z);
         helper.runAfterDelay(3, () -> {
             double playerStart = player.getZ();
             double newestStart = newestFollower.getZ();
@@ -1886,7 +2045,7 @@ public final class AdhesiveBondingGameTests {
 
         GameTestPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
         Vec3 playerPosition = helper.absoluteVec(new Vec3(4.70D, 2.0D, 4.5D));
-        player.moveTo(playerPosition.x, playerPosition.y, playerPosition.z);
+        player.snapTo(playerPosition.x, playerPosition.y, playerPosition.z);
         helper.runAfterDelay(3, () -> {
             double playerStart = player.getX();
             double followerStart = follower.getX();
@@ -1916,7 +2075,7 @@ public final class AdhesiveBondingGameTests {
     static void playerCarriesBondedPlasticFollowerOnHead(ExtendedGameTestHelper helper) {
         GameTestPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
         Vec3 playerPosition = helper.absoluteVec(new Vec3(4.5D, 2.0D, 3.5D));
-        player.moveTo(playerPosition.x, playerPosition.y, playerPosition.z);
+        player.snapTo(playerPosition.x, playerPosition.y, playerPosition.z);
         double productY = 2.0D + player.getBbHeight() - 3.0D / 16.0D;
         HardenedResinCauldronEntity follower = createCauldron(helper, new Vec3(4.5D, productY, 3.5D));
         HardenedResinCauldronEntity leader = createCauldron(helper, new Vec3(5.5D, productY, 3.5D));
@@ -1972,7 +2131,7 @@ public final class AdhesiveBondingGameTests {
     static void rebasedComponentCannotMoveFollowerThroughFloor(ExtendedGameTestHelper helper) {
         helper.setBlock(3, 0, 3, Blocks.STONE);
         ResinAnvilEntity floorMember = createResinAnvil(helper, new Vec3(3.5D, 1.0D, 3.5D));
-        Zombie upperMember = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 1.98D, 3.5D));
+        Zombie upperMember = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 1.98D, 3.5D));
         HardenedResinAnvilEntity removedLeader = createAnvil(helper, new Vec3(4.29D, 1.98D, 3.5D));
         floorMember.setNoGravity(true);
         upperMember.setNoGravity(true);
@@ -2019,7 +2178,7 @@ public final class AdhesiveBondingGameTests {
     @TestHolder(description = "A plastic entity bonded to an ordinary entity can still blockify")
     static void plasticEntityInMixedGroupBlockifiesAndDisconnects(ExtendedGameTestHelper helper) {
         HardenedResinAnvilEntity anvil = createAnvil(helper, new Vec3(2.5D, 3.0D, 3.5D));
-        Zombie passenger = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 3.0D, 3.5D));
+        Zombie passenger = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 3d, 3.5D));
         anvil.setNoGravity(true);
         passenger.setNoGravity(true);
         check(EntityBondManager.connect(
@@ -2101,7 +2260,7 @@ public final class AdhesiveBondingGameTests {
         BlockPos support = new BlockPos(8, 1, 3);
         BlockPos blocker = new BlockPos(5, 2, 3);
         helper.setBlock(support, Blocks.STONE);
-        Zombie moving = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 3.5D));
+        Zombie moving = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 3.5D));
         moving.setNoGravity(true);
         GameTestPlayer player = bucketPlayer(helper, new Vec3(4.5D, 2.0D, 1.5D));
 
@@ -2110,7 +2269,7 @@ public final class AdhesiveBondingGameTests {
             "block-transit obstacle source could not be selected"
         );
         Vec3 supportPlayerPosition = helper.absoluteVec(new Vec3(7.5D, 2.0D, 1.5D));
-        player.moveTo(supportPlayerPosition.x, supportPlayerPosition.y, supportPlayerPosition.z);
+        player.snapTo(supportPlayerPosition.x, supportPlayerPosition.y, supportPlayerPosition.z);
         check(
             AdhesiveBondingService.bondSelected(
                 player,
@@ -2145,8 +2304,8 @@ public final class AdhesiveBondingGameTests {
     @TestHolder(description = "A block placed into a resin transit stops the entity before an entity bond")
     static void adhesiveTransitStopsBeforeNewEntityBondObstacle(ExtendedGameTestHelper helper) {
         BlockPos blocker = new BlockPos(5, 2, 3);
-        Zombie moving = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 3.5D));
-        Zombie support = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(8.5D, 2.0D, 3.5D));
+        Zombie moving = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 3.5D));
+        Zombie support = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(8.5D, 2d, 3.5D));
         moving.setNoGravity(true);
         support.setNoGravity(true);
         GameTestPlayer player = bucketPlayer(helper, new Vec3(4.5D, 2.0D, 1.5D));
@@ -2156,7 +2315,7 @@ public final class AdhesiveBondingGameTests {
             "entity-transit obstacle source could not be selected"
         );
         Vec3 supportPlayerPosition = helper.absoluteVec(new Vec3(7.5D, 2.0D, 1.5D));
-        player.moveTo(supportPlayerPosition.x, supportPlayerPosition.y, supportPlayerPosition.z);
+        player.snapTo(supportPlayerPosition.x, supportPlayerPosition.y, supportPlayerPosition.z);
         check(
             AdhesiveBondingService.bondSelectedToEntity(
                 player,
@@ -2280,7 +2439,7 @@ public final class AdhesiveBondingGameTests {
             check(EntityBondManager.hasBonds(source), "plastic pair did not remain as bonded entities");
             check(EntityBondManager.hasBonds(target), "plastic target did not retain its entity bond");
             Vec3 nearSupport = helper.absoluteVec(new Vec3(7.0D, 3.0D, 1.5D));
-            player.moveTo(nearSupport.x, nearSupport.y, nearSupport.z);
+            player.snapTo(nearSupport.x, nearSupport.y, nearSupport.z);
             player.setItemInHand(InteractionHand.MAIN_HAND, PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack());
             check(
                 AdhesiveBondingService.select(player, InteractionHand.MAIN_HAND, target, Direction.EAST),
@@ -2354,7 +2513,7 @@ public final class AdhesiveBondingGameTests {
     static void ordinaryEntityFreezesAndReleases(ExtendedGameTestHelper helper) {
         BlockPos support = new BlockPos(3, 1, 3);
         helper.setBlock(support, Blocks.STONE);
-        Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 2.5D));
+        Zombie zombie = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 2.5D));
         GameTestPlayer player = bucketPlayer(helper, new Vec3(3.5D, 2.0D, 1.5D));
 
         check(AdhesiveBondingService.select(player, InteractionHand.MAIN_HAND, zombie), "entity selection failed");
@@ -2365,7 +2524,7 @@ public final class AdhesiveBondingGameTests {
             Direction.UP
         ), "ordinary entity bonding failed");
         check(zombie.hasData(PlasticraftAttachments.ADHESIVE_TRANSIT), "ordinary entity did not enter adhesive transit");
-        check(player.getMainHandItem().is(Items.BUCKET), "survival bonding did not return an empty bucket");
+        check(HighViscosityResinBucketItem.amount(player.getMainHandItem()) == 950, "bonding did not consume 50 mB");
 
         helper.runAfterDelay(10, () -> {
             check(zombie.hasData(PlasticraftAttachments.ENTITY_ADHESION), "ordinary entity has no adhesion attachment");
@@ -2381,13 +2540,80 @@ public final class AdhesiveBondingGameTests {
         });
     }
 
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "Dimension travel cancels plastic transit before copying entity data and restores gravity")
+    static void dimensionTravelCancelsPlasticTransit(ExtendedGameTestHelper helper) {
+        for (var dimension : List.of(Level.NETHER, Level.END)) {
+            for (boolean noGravity : List.of(false, true)) {
+                HardenedResinAnvilEntity moving = createTransitingAnvil(helper, noGravity);
+                String phase = dimension.identifier() + ", originalNoGravity=" + noGravity;
+                Vec3 departure = moving.position();
+                NeoForge.EVENT_BUS.post(new EntityTravelToDimensionEvent(moving, dimension));
+                check(!moving.hasData(PlasticraftAttachments.ADHESIVE_TRANSIT), phase + ": transit survived travel");
+                check(moving.isNoGravity() == noGravity, phase + ": travel did not restore gravity");
+                check(close(moving.position(), departure), phase + ": canceling transit moved the departing entity");
+
+                HardenedResinAnvilEntity restored = new HardenedResinAnvilEntity(
+                    PlasticraftEntities.HARDEND_RESIN_ANVIL.get(), helper.getLevel()
+                );
+                restored.restoreFrom(moving);
+                moving.remove(Entity.RemovalReason.CHANGED_DIMENSION);
+                Vec3 arrival = helper.absoluteVec(new Vec3(5.5D, 2.0D, 5.5D));
+                restored.setPos(arrival);
+                check(helper.getLevel().addFreshEntity(restored), phase + ": copied entity could not be added");
+                AdhesiveBondingService.tickAdhesiveTransit(restored, true);
+                AdhesiveBondingService.tickAdhesiveTransit(restored, false);
+                check(!restored.hasData(PlasticraftAttachments.ADHESIVE_TRANSIT), phase + ": copied entity kept transit");
+                check(restored.isNoGravity() == noGravity, phase + ": copied entity lost its gravity state");
+                check(close(restored.position(), arrival), phase + ": copied entity followed the old route");
+                restored.discard();
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "A removed plastic entity is not projected along its stale transit by the post-tick event")
+    static void removedPlasticSkipsTransitAfterTick(ExtendedGameTestHelper helper) {
+        HardenedResinAnvilEntity moving = createTransitingAnvil(helper, false);
+        Vec3 departure = moving.position();
+        moving.remove(Entity.RemovalReason.CHANGED_DIMENSION);
+        NeoForge.EVENT_BUS.post(new EntityTickEvent.Post(moving));
+        check(close(moving.position(), departure), "post-tick transit moved the removed plastic entity");
+        helper.succeed();
+    }
+
+    private static HardenedResinAnvilEntity createTransitingAnvil(
+        ExtendedGameTestHelper helper,
+        boolean noGravity
+    ) {
+        BlockPos support = new BlockPos(3, 2, 3);
+        helper.setBlock(support, Blocks.STONE);
+        HardenedResinAnvilEntity moving = createAnvil(helper, new Vec3(2.5D, 2.0D, 2.5D));
+        moving.setNoGravity(noGravity);
+        GameTestPlayer player = bucketPlayer(helper, new Vec3(3.5D, 2.0D, 1.5D));
+        check(AdhesiveBondingService.select(player, InteractionHand.MAIN_HAND, moving), "transit selection failed");
+        check(AdhesiveBondingService.bondSelected(
+            player,
+            InteractionHand.MAIN_HAND,
+            helper.absolutePos(support),
+            Direction.EAST
+        ), "plastic transit setup failed");
+        check(moving.hasData(PlasticraftAttachments.ADHESIVE_TRANSIT), "plastic did not start transit");
+        AdhesiveBondingService.tickAdhesiveTransit(moving, true);
+        check(moving.hasData(PlasticraftAttachments.ADHESIVE_TRANSIT), "plastic transit ended before travel");
+        return moving;
+    }
+
     @GameTest(timeoutTicks = 30)
     @EmptyTemplate(value = "7x5x7", floor = true)
     @TestHolder(description = "Teleporting an ordinary bonded entity breaks its adhesive")
     static void teleportReleasesBondedEntity(ExtendedGameTestHelper helper) {
         BlockPos support = new BlockPos(3, 1, 3);
         helper.setBlock(support, Blocks.STONE);
-        Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 2.5D));
+        Zombie zombie = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 2.5D));
         GameTestPlayer player = bucketPlayer(helper, new Vec3(3.5D, 2.0D, 1.5D));
         check(AdhesiveBondingService.select(player, InteractionHand.MAIN_HAND, zombie), "entity selection failed");
         check(AdhesiveBondingService.bondSelected(
@@ -2413,7 +2639,7 @@ public final class AdhesiveBondingGameTests {
     static void knockbackThresholdStartsShortBondedEntityRebound(ExtendedGameTestHelper helper) {
         BlockPos support = new BlockPos(3, 1, 3);
         helper.setBlock(support, Blocks.STONE);
-        Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 2.5D));
+        Zombie zombie = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 2.5D));
         GameTestPlayer player = bucketPlayer(helper, new Vec3(3.5D, 2.0D, 1.5D));
 
         check(AdhesiveBondingService.select(player, InteractionHand.MAIN_HAND, zombie), "entity selection failed");
@@ -2481,13 +2707,19 @@ public final class AdhesiveBondingGameTests {
                 "fixed plastic block is missing its bonded state"
             );
             check(
-                helper.getBlockEntity(occupied) instanceof BondedEntityBlockEntity bonded
+                helper.getLevel().getBlockEntity(helper.absolutePos(occupied)) instanceof BondedEntityBlockEntity bonded
                     && bonded.isInitialized()
                     && bonded.isPlastic()
                     && bonded.getPlasticOrientation().attachmentFace() == Direction.EAST,
                 "fixed plastic block entity lost its orientation data"
             );
             check(!anvil.isRemoved(), "plastic anvil did not retain its blockification handoff frame");
+            player.setItemInHand(InteractionHand.MAIN_HAND, ModItems.ANVIL_HAMMER.asStack());
+            player.setShiftKeyDown(true);
+            check(player.isWithinEntityInteractionRange(anvil, 0), "交接测试中铁砧超出玩家的交互范围");
+            player.interactOn(anvil, InteractionHand.MAIN_HAND, Vec3.ZERO);
+            check(!anvil.isRemoved() && player.getInventory().countItem(PlasticraftBlocks.HARDEND_RESIN_ANVIL.asItem()) == 0,
+                "粘合方块生成后，原实体仍能被铁砧锤回收");
             check(
                 !anvil.hasData(PlasticraftAttachments.ADHESIVE_TRANSIT),
                 "plastic anvil retained adhesive transit after the fixed block appeared"
@@ -2502,7 +2734,7 @@ public final class AdhesiveBondingGameTests {
                         HardenedResinAnvilEntity.class,
                         new AABB(helper.absolutePos(occupied)).inflate(1.0D)
                     ).stream().findFirst()
-                        .orElseThrow(() -> new GameTestAssertException("plastic entity was not restored"));
+                        .orElseThrow(() -> helper.assertionException("plastic entity was not restored"));
                     check(
                         restored.getOrientation().attachmentFace() == Direction.EAST,
                         "restored plastic entity lost its bonded orientation"
@@ -2540,7 +2772,7 @@ public final class AdhesiveBondingGameTests {
             Direction.UP
         ), "hardened anvil bonding failed");
         player.setItemInHand(InteractionHand.MAIN_HAND, PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack());
-        player.moveTo(helper.absoluteVec(new Vec3(7.5D, 3.0D, 4.5D)));
+        player.snapTo(helper.absoluteVec(new Vec3(7.5D, 3.0D, 4.5D)));
         check(AdhesiveBondingService.select(player, InteractionHand.MAIN_HAND, resin), "resin anvil selection failed");
         check(AdhesiveBondingService.bondSelected(
             player,
@@ -2752,14 +2984,14 @@ public final class AdhesiveBondingGameTests {
             );
             check(player.getMainHandItem().is(Items.BUCKET), "water transfer did not return an empty bucket");
             check(
-                fixedCauldron.getFluidHandler().getFluid().is(Fluids.WATER)
-                    && fixedCauldron.getFluidHandler().getFluidAmount() == HardenedResinCauldronEntity.CAPACITY,
+                PlasticraftTestData.fluids(fixedCauldron.getFluidHandler()).getFluidInTank(0).is(Fluids.WATER)
+                    && PlasticraftTestData.fluids(fixedCauldron.getFluidHandler()).getFluidInTank(0).getAmount() == HardenedResinCauldronEntity.CAPACITY,
                 "fixed plastic pot did not retain the transferred water"
             );
             check(
-                fixedCauldron.getFluidHandler().drain(
+                PlasticraftTestData.fluids(fixedCauldron.getFluidHandler()).drain(
                     HardenedResinCauldronEntity.CAPACITY,
-                    IFluidHandler.FluidAction.EXECUTE
+                    FluidTransfer.EXECUTE
                 ).getAmount() == HardenedResinCauldronEntity.CAPACITY,
                 "fixed plastic pot did not drain through its fluid capability"
             );
@@ -2810,7 +3042,7 @@ public final class AdhesiveBondingGameTests {
         ), "floor pot bonding failed");
         player.setItemInHand(InteractionHand.MAIN_HAND, PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack());
         Vec3 wallPlayerPosition = helper.absoluteVec(new Vec3(7.5D, 3.0D, 4.5D));
-        player.moveTo(wallPlayerPosition.x, wallPlayerPosition.y, wallPlayerPosition.z);
+        player.snapTo(wallPlayerPosition.x, wallPlayerPosition.y, wallPlayerPosition.z);
         check(AdhesiveBondingService.select(player, InteractionHand.MAIN_HAND, wallEntity), "wall pot selection failed");
         check(AdhesiveBondingService.bondSelected(
             player,
@@ -2842,7 +3074,7 @@ public final class AdhesiveBondingGameTests {
             );
             Vec3 standingPosition = Vec3.atLowerCornerOf(helper.absolutePos(floorCauldron))
                 .add(0.5D, 0.34D, 0.5D);
-            player.moveTo(standingPosition.x, standingPosition.y, standingPosition.z);
+            player.snapTo(standingPosition.x, standingPosition.y, standingPosition.z);
             check(helper.getLevel().noCollision(player), "player could not stand inside the floor-bonded pot");
 
             VoxelShape wallShape = helper.getBlockState(wallCauldron).getCollisionShape(
@@ -3065,7 +3297,7 @@ public final class AdhesiveBondingGameTests {
         helper.setBlock(support, Blocks.STONE);
         helper.setBlock(4, 2, 3, Blocks.STONE);
         helper.setBlock(4, 3, 3, Blocks.STONE);
-        Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 3.5D));
+        Zombie zombie = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 3.5D));
         GameTestPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
         AdhesivePathPlanner.Plan plan = AdhesivePathPlanner.plan(
             helper.getLevel(),
@@ -3099,7 +3331,7 @@ public final class AdhesiveBondingGameTests {
         helper.setBlock(support, Blocks.STONE);
         helper.setBlock(4, 2, 3, Blocks.GLASS);
         helper.setBlock(4, 3, 3, Blocks.GLASS);
-        Zombie moving = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 3.5D));
+        Zombie moving = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 3.5D));
         moving.setNoGravity(true);
         GameTestPlayer player = bucketPlayer(helper, new Vec3(3.5D, 2.0D, 1.5D));
 
@@ -3108,7 +3340,7 @@ public final class AdhesiveBondingGameTests {
             "rounded-detour source could not be selected"
         );
         Vec3 supportPlayerPosition = helper.absoluteVec(new Vec3(6.5D, 2.0D, 1.5D));
-        player.moveTo(supportPlayerPosition.x, supportPlayerPosition.y, supportPlayerPosition.z);
+        player.snapTo(supportPlayerPosition.x, supportPlayerPosition.y, supportPlayerPosition.z);
         check(
             AdhesiveBondingService.bondSelected(
                 player,
@@ -3134,14 +3366,14 @@ public final class AdhesiveBondingGameTests {
         helper.setBlock(support, Blocks.STONE);
         helper.setBlock(4, 2, 3, Blocks.GLASS);
         helper.setBlock(4, 3, 3, Blocks.GLASS);
-        Zombie moving = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 3.5D));
+        Zombie moving = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 3.5D));
         moving.setNoGravity(true);
         GameTestPlayer player = bucketPlayer(helper, new Vec3(3.5D, 2.0D, 1.5D));
         check(
             AdhesiveBondingService.select(player, InteractionHand.MAIN_HAND, moving, Direction.EAST),
             "async-preview source could not be selected"
         );
-        player.moveTo(
+        player.snapTo(
             helper.absoluteVec(new Vec3(6.5D, 2.0D, 1.5D)).x,
             helper.absoluteVec(new Vec3(6.5D, 2.0D, 1.5D)).y,
             helper.absoluteVec(new Vec3(6.5D, 2.0D, 1.5D)).z
@@ -3198,7 +3430,7 @@ public final class AdhesiveBondingGameTests {
     static void adhesiveAsyncPreviewKeepsNearbySelectionSnapshot(ExtendedGameTestHelper helper) {
         BlockPos support = new BlockPos(7, 1, 3);
         helper.setBlock(support, Blocks.STONE);
-        Zombie moving = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 3.5D));
+        Zombie moving = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 3.5D));
         moving.setNoGravity(true);
         GameTestPlayer player = bucketPlayer(helper, new Vec3(3.5D, 2.0D, 1.5D));
         Vec3 selectedPosition = moving.position();
@@ -3207,7 +3439,7 @@ public final class AdhesiveBondingGameTests {
             "moving-preview source could not be selected"
         );
         Vec3 supportPlayerPosition = helper.absoluteVec(new Vec3(6.5D, 2.0D, 1.5D));
-        player.moveTo(supportPlayerPosition.x, supportPlayerPosition.y, supportPlayerPosition.z);
+        player.snapTo(supportPlayerPosition.x, supportPlayerPosition.y, supportPlayerPosition.z);
         AdhesivePreviewService.requestBlock(
             player,
             2,
@@ -3245,7 +3477,7 @@ public final class AdhesiveBondingGameTests {
     static void adhesiveAsyncPreviewRefreshesAfterMovementLimit(ExtendedGameTestHelper helper) {
         BlockPos support = new BlockPos(9, 1, 3);
         helper.setBlock(support, Blocks.STONE);
-        Zombie moving = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 3.5D));
+        Zombie moving = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 3.5D));
         moving.setNoGravity(true);
         GameTestPlayer player = bucketPlayer(helper, new Vec3(3.5D, 2.0D, 1.5D));
         Vec3 selectedPosition = moving.position();
@@ -3254,7 +3486,7 @@ public final class AdhesiveBondingGameTests {
             "refresh-preview source could not be selected"
         );
         Vec3 supportPlayerPosition = helper.absoluteVec(new Vec3(8.5D, 2.0D, 1.5D));
-        player.moveTo(supportPlayerPosition.x, supportPlayerPosition.y, supportPlayerPosition.z);
+        player.snapTo(supportPlayerPosition.x, supportPlayerPosition.y, supportPlayerPosition.z);
         AdhesivePreviewService.requestBlock(
             player,
             3,
@@ -3297,7 +3529,7 @@ public final class AdhesiveBondingGameTests {
                 helper.setBlock(new BlockPos(8, y, z), Blocks.STONE);
             }
         }
-        Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 7.5D));
+        Zombie zombie = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 7.5D));
         GameTestPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
         AdhesivePathPlanner.Plan plan = AdhesivePathPlanner.plan(
             helper.getLevel(),
@@ -3328,7 +3560,7 @@ public final class AdhesiveBondingGameTests {
         helper.setBlock(lava, Blocks.LAVA);
         helper.setBlock(fire.below(), Blocks.NETHERRACK);
         helper.setBlock(fire, Blocks.FIRE);
-        Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 5.5D));
+        Zombie zombie = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 5.5D));
         GameTestPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
         AdhesivePathPlanner.Plan plan = AdhesivePathPlanner.plan(
             helper.getLevel(),
@@ -3442,7 +3674,7 @@ public final class AdhesiveBondingGameTests {
                 helper.setBlock(new BlockPos(x, y, 5), Blocks.SANDSTONE);
             }
         }
-        Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(6.2D, 2.525D, 4.7D));
+        Zombie zombie = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(6.2D, 2.525D, 4.7D));
         GameTestPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
         AdhesivePathPlanner.Plan plan = AdhesivePathPlanner.plan(
             helper.getLevel(),
@@ -3476,7 +3708,7 @@ public final class AdhesiveBondingGameTests {
             helper.setBlock(new BlockPos(6, 4, z), Blocks.SANDSTONE);
         }
 
-        var villager = helper.spawnWithNoFreeWill(EntityType.VILLAGER, new Vec3(9.5D, 2.0D, 4.5D));
+        var villager = helper.spawnWithNoFreeWill(EntityTypes.VILLAGER, new Vec3(9.5D, 2d, 4.5D));
         GameTestPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
         double[] phases = {0.0D, 0.2D, 0.5D, 0.8D};
         for (double phase : phases) {
@@ -3537,7 +3769,7 @@ public final class AdhesiveBondingGameTests {
             helper.setBlock(new BlockPos(targetWall.getX(), y, targetWall.getZ()), Blocks.SANDSTONE);
         }
 
-        var villager = helper.spawnWithNoFreeWill(EntityType.VILLAGER, new Vec3(8.5D, 2.0D, 4.5D));
+        var villager = helper.spawnWithNoFreeWill(EntityTypes.VILLAGER, new Vec3(8.5D, 2d, 4.5D));
         GameTestPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
         AdhesivePathPlanner.Plan plan = AdhesivePathPlanner.plan(
             helper.getLevel(),
@@ -3561,7 +3793,7 @@ public final class AdhesiveBondingGameTests {
         helper.setBlock(limitSupport, Blocks.STONE);
         helper.setBlock(distantSupport, Blocks.STONE);
         helper.setBlock(breakSupport, Blocks.STONE);
-        Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.5D, 2.0D, 3.5D));
+        Zombie zombie = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(2.5D, 2d, 3.5D));
         GameTestPlayer player = bucketPlayer(helper, new Vec3(2.5D, 2.0D, 2.0D));
         check(AdhesiveBondingService.select(player, InteractionHand.MAIN_HAND, zombie), "distant entity selection failed");
         AdhesivePathPlanner.Plan limitPlan = AdhesivePathPlanner.plan(
@@ -3586,7 +3818,7 @@ public final class AdhesiveBondingGameTests {
         );
 
         Vec3 nearSupport = helper.absoluteVec(new Vec3(20.5D, 2.0D, 2.0D));
-        player.moveTo(nearSupport.x, nearSupport.y, nearSupport.z);
+        player.snapTo(nearSupport.x, nearSupport.y, nearSupport.z);
 
         AdhesivePathPlanner.Plan plan = AdhesivePathPlanner.plan(
             helper.getLevel(),
@@ -3608,6 +3840,11 @@ public final class AdhesiveBondingGameTests {
             "failed distant bonding consumed the resin bucket"
         );
         check(!zombie.hasData(PlasticraftAttachments.ADHESIVE_TRANSIT), "distant entity entered adhesive transit");
+        AdhesiveSelectionManager.select(player, zombie);
+        check(AdhesiveSelectionManager.resolveServerSelection(player) == zombie, "玩家尚在二十格内时提前取消选择");
+        player.setPos(zombie.position().add(21, 0, 0));
+        check(AdhesiveSelectionManager.resolveServerSelection(player) == null
+            && !AdhesiveSelectionManager.hasSelection(player), "玩家离开二十格后仍能保留选择");
         helper.succeed();
     }
 
@@ -3695,12 +3932,12 @@ public final class AdhesiveBondingGameTests {
             check(helper.getBlockState(movedFirst).is(Blocks.MOVING_PISTON), "first block did not start moving");
             check(helper.getBlockState(movedSecond).is(Blocks.MOVING_PISTON), "bonded block started late");
             check(
-                helper.getBlockEntity(movedFirst) instanceof PistonMovingBlockEntity firstMoving
+                helper.getLevel().getBlockEntity(helper.absolutePos(movedFirst)) instanceof PistonMovingBlockEntity firstMoving
                     && firstMoving.getMovedState().is(Blocks.STONE),
                 "first moving block did not preserve its render state"
             );
             check(
-                helper.getBlockEntity(movedSecond) instanceof PistonMovingBlockEntity secondMoving
+                helper.getLevel().getBlockEntity(helper.absolutePos(movedSecond)) instanceof PistonMovingBlockEntity secondMoving
                     && secondMoving.getMovedState().is(Blocks.GLASS),
                 "bonded moving block did not preserve its render state"
             );
@@ -3730,12 +3967,12 @@ public final class AdhesiveBondingGameTests {
                     check(helper.getBlockState(first).is(Blocks.MOVING_PISTON), "first block did not start retracting");
                     check(helper.getBlockState(second).is(Blocks.MOVING_PISTON), "bonded block was not retracted");
                     check(
-                        helper.getBlockEntity(first) instanceof PistonMovingBlockEntity firstMoving
+                        helper.getLevel().getBlockEntity(helper.absolutePos(first)) instanceof PistonMovingBlockEntity firstMoving
                             && firstMoving.getMovedState().is(Blocks.STONE),
                         "retracting first block did not preserve its render state"
                     );
                     check(
-                        helper.getBlockEntity(second) instanceof PistonMovingBlockEntity secondMoving
+                        helper.getLevel().getBlockEntity(helper.absolutePos(second)) instanceof PistonMovingBlockEntity secondMoving
                             && secondMoving.getMovedState().is(Blocks.GLASS),
                         "retracting bonded block did not preserve its render state"
                     );
@@ -3781,7 +4018,7 @@ public final class AdhesiveBondingGameTests {
             Blocks.STICKY_PISTON.defaultBlockState().setValue(BlockStateProperties.FACING, Direction.EAST)
         );
         helper.setBlock(support, Blocks.STONE);
-        Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(3.5D, 3.0D, 3.5D));
+        Zombie zombie = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(3.5D, 3d, 3.5D));
         check(
             BondedFallingBlocks.putPatch(helper.getLevel(), helper.absolutePos(support), Direction.UP),
             "entity piston test could not place adhesive"
@@ -3889,6 +4126,60 @@ public final class AdhesiveBondingGameTests {
         helper.succeed();
     }
 
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "8x7x7", floor = true)
+    @TestHolder(description = "活塞不会把相邻同种方块的胶面当作当前方块的胶面")
+    static void pistonDistinguishesAdjacentAdhesion(ExtendedGameTestHelper helper) {
+        BlockPos piston = new BlockPos(2, 2, 3);
+        BlockPos front = piston.east();
+        BlockPos rear = front.east();
+        helper.setBlock(front, Blocks.STONE);
+        helper.setBlock(rear, Blocks.STONE);
+        helper.setBlock(rear.above(), Blocks.OAK_PLANKS);
+        check(BondedFallingBlocks.connect(helper.getLevel(), helper.absolutePos(rear), helper.absolutePos(rear.above())),
+            "第二块石头未粘住木板");
+        helper.setBlock(front.above(), Blocks.OBSIDIAN);
+        PistonStructureResolver resolver = new PistonStructureResolver(
+            helper.getLevel(), helper.absolutePos(piston), Direction.EAST, true
+        );
+        check(resolver.resolve() && resolver.getToPush().contains(helper.absolutePos(rear.above())),
+            "未粘接的黑曜石阻止了活塞推动相邻的石头和木板");
+        helper.setBlock(front.above(), Blocks.AIR);
+        BondedFallingBlocks.disconnect(helper.getLevel(), helper.absolutePos(rear), Direction.UP);
+        helper.setBlock(rear.above(), Blocks.AIR);
+        helper.setBlock(front.above(), Blocks.OAK_PLANKS);
+        check(BondedFallingBlocks.connect(helper.getLevel(), helper.absolutePos(front), helper.absolutePos(front.above())),
+            "第一块石头未粘住木板");
+        BondedFallingBlocks.moveAll(helper.getLevel(), List.of(
+            helper.absolutePos(front), helper.absolutePos(rear), helper.absolutePos(front.above())
+        ), Direction.EAST);
+        PistonStructureResolver shifted = new PistonStructureResolver(
+            helper.getLevel(), helper.absolutePos(piston), Direction.EAST, true
+        );
+        check(shifted.resolve() && shifted.getToPush().contains(helper.absolutePos(front.above())),
+            "附件先行迁移时第一块石头遗失了木板");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 25)
+    @EmptyTemplate(value = "7x8x7", floor = true)
+    @TestHolder(description = "粘住的最后一个掉落物消失后沙子重新下落")
+    static void discardedItemReleasesSand(ExtendedGameTestHelper helper) {
+        BlockPos sand = new BlockPos(3, 4, 3);
+        helper.setBlock(sand.below(), Blocks.STONE);
+        helper.setBlock(sand, Blocks.SAND);
+        BlockPos absolute = helper.absolutePos(sand);
+        check(BondedFallingBlocks.putPatch(helper.getLevel(), absolute, Direction.UP), "沙子上方无法涂胶");
+        Vec3 pos = Vec3.atBottomCenterOf(absolute.above());
+        ItemEntity item = new ItemEntity(helper.getLevel(), pos.x, pos.y, pos.z, new ItemStack(Items.STONE));
+        check(helper.getLevel().addFreshEntity(item), "掉落物未加入世界");
+        SurfaceAdhesiveService.tickEntity(item);
+        check(BondedFallingBlocks.hasEntityBond(helper.getLevel(), absolute, Direction.UP), "沙子未粘住掉落物");
+        item.discard();
+        helper.setBlock(sand.below(), Blocks.AIR);
+        helper.succeedWhen(() -> helper.assertTrue(!helper.getBlockState(sand).is(Blocks.SAND), "掉落物消失后沙子仍悬空"));
+    }
+
     private static void assertBondedLeverIsPushable(
         ExtendedGameTestHelper helper,
         BlockPos piston,
@@ -3985,12 +4276,12 @@ public final class AdhesiveBondingGameTests {
             check(helper.getBlockState(movedSupport).is(Blocks.MOVING_PISTON), "lever support did not start moving");
             check(helper.getBlockState(movedLever).is(Blocks.MOVING_PISTON), "bonded lever did not start moving");
             check(
-                helper.getBlockEntity(movedSupport) instanceof PistonMovingBlockEntity supportMoving
+                helper.getLevel().getBlockEntity(helper.absolutePos(movedSupport)) instanceof PistonMovingBlockEntity supportMoving
                     && supportMoving.getMovedState().is(Blocks.STONE),
                 "moving lever support did not preserve its render state"
             );
             check(
-                helper.getBlockEntity(movedLever) instanceof PistonMovingBlockEntity leverMoving
+                helper.getLevel().getBlockEntity(helper.absolutePos(movedLever)) instanceof PistonMovingBlockEntity leverMoving
                     && leverMoving.getMovedState().is(Blocks.LEVER),
                 "bonded lever did not keep a moving-piston render state"
             );
@@ -4084,7 +4375,7 @@ public final class AdhesiveBondingGameTests {
         SlidingBlockEntity sliding = helper.getLevel().getEntitiesOfClass(
             SlidingBlockEntity.class,
             new AABB(helper.absolutePos(origin)).inflate(3.0D)
-        ).stream().findFirst().orElseThrow(() -> new GameTestAssertException("sliding block entity was not created"));
+        ).stream().findFirst().orElseThrow(() -> helper.assertionException("sliding block entity was not created"));
         check(sliding.getBlockCount() == 2, "sliding resolver omitted a bonded block");
 
         helper.runAfterDelay(16, () -> {
@@ -4313,7 +4604,7 @@ public final class AdhesiveBondingGameTests {
     static void hammerRotationReturnsEntityBondedPlasticEntities(ExtendedGameTestHelper helper) {
         HardenedResinCauldronEntity cauldron = createCauldron(helper, new Vec3(3.5D, 2.0D, 3.5D));
         HardenedResinAnvilEntity anvil = createAnvil(helper, new Vec3(4.5D, 2.0D, 3.5D));
-        Zombie zombie = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(5.5D, 2.0D, 3.5D));
+        Zombie zombie = helper.spawnWithNoFreeWill(EntityTypes.ZOMBIE, new Vec3(5.5D, 2d, 3.5D));
         check(
             EntityBondManager.connect(
                 helper.getLevel(), cauldron, Direction.EAST, anvil, Direction.WEST, cauldron.isNoGravity()
@@ -4373,9 +4664,9 @@ public final class AdhesiveBondingGameTests {
     }
 
     private static Snowball spawnStuckSnowball(ExtendedGameTestHelper helper, Vec3 relativePosition) {
-        Snowball snowball = new Snowball(helper.getLevel(), 0.0D, 0.0D, 0.0D);
+        Snowball snowball = new Snowball(helper.getLevel(), 0, 0, 0, new ItemStack(Items.SNOWBALL));
         Vec3 position = helper.absoluteVec(relativePosition);
-        snowball.moveTo(position.x, position.y, position.z);
+        snowball.snapTo(position.x, position.y, position.z);
         snowball.setNoGravity(true);
         snowball.setDeltaMovement(Vec3.ZERO);
         check(helper.getLevel().addFreshEntity(snowball), "failed to add snowball");
@@ -4385,7 +4676,7 @@ public final class AdhesiveBondingGameTests {
     private static GameTestPlayer bucketPlayer(ExtendedGameTestHelper helper, Vec3 relativePosition) {
         GameTestPlayer player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
         Vec3 position = helper.absoluteVec(relativePosition);
-        player.moveTo(position.x, position.y, position.z);
+        player.snapTo(position.x, position.y, position.z);
         player.setItemInHand(
             InteractionHand.MAIN_HAND,
             PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack()
@@ -4509,10 +4800,10 @@ public final class AdhesiveBondingGameTests {
     }
 
     private static BondedEntityBlockEntity bondedBlockEntity(ExtendedGameTestHelper helper, BlockPos relativePos) {
-        if (helper.getBlockEntity(relativePos) instanceof BondedEntityBlockEntity bonded && bonded.isInitialized()) {
+        if (helper.getLevel().getBlockEntity(helper.absolutePos(relativePos)) instanceof BondedEntityBlockEntity bonded && bonded.isInitialized()) {
             return bonded;
         }
-        throw new GameTestAssertException("bonded block entity was missing at " + relativePos);
+        throw helper.assertionException("bonded block entity was missing at " + relativePos);
     }
 
     private static BlockHitResult blockHit(ExtendedGameTestHelper helper, BlockPos relativePos) {
@@ -4530,8 +4821,8 @@ public final class AdhesiveBondingGameTests {
 
     private static int countItem(HardenedResinCauldronEntity cauldron, Item item) {
         int count = 0;
-        for (int slot = 0; slot < cauldron.getItemHandler().getSlots(); slot++) {
-            ItemStack stack = cauldron.getItemHandler().getStackInSlot(slot);
+        for (int slot = 0; slot < PlasticraftTestData.items(cauldron.getItemHandler()).getSlots(); slot++) {
+            ItemStack stack = PlasticraftTestData.items(cauldron.getItemHandler()).getStackInSlot(slot);
             if (stack.is(item)) count += stack.getCount();
         }
         return count;
@@ -4551,6 +4842,6 @@ public final class AdhesiveBondingGameTests {
     }
 
     private static void check(boolean condition, String message) {
-        if (!condition) throw new GameTestAssertException(message);
+        if (!condition) throw new PlasticraftTestFailure(message);
     }
 }

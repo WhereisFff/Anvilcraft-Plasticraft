@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:solid_liquid/cool_heat_resistant_plastic_melt"
+        "recipes": "anvilcraftplasticraft:solid_liquid/cool_heat_resistant_plastic_melt"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

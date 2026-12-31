@@ -1,0 +1,51 @@
+{
+	"format_version": "1.9.0",
+	"credit": "Made with Blockbench",
+	"parent": "minecraft:block/block",
+	"ambientocclusion": false,
+	"textures": {
+		"particle": "anvilcraftplasticraft:block/imprint_warehouse",
+		"ink": "anvilcraftplasticraft:block/imprint_warehouse"
+	},
+	"elements": [
+		{
+			"name": "ink_manifold",
+			"from": [5, -1, 6.5],
+			"to": [11, 4, 9.5],
+			"faces": {
+				"north": {"uv": [14.25, 4.25, 15, 4.875], "texture": "#ink"},
+				"east": {"uv": [8.25, 8.125, 8.625, 8.75], "texture": "#ink"},
+				"south": {"uv": [6.375, 8.125, 7.125, 8.75], "texture": "#ink"},
+				"west": {"uv": [7.375, 8.875, 7.75, 9.5], "texture": "#ink"},
+				"up": {"uv": [12.125, 4.625, 12.875, 5], "texture": "#ink"},
+				"down": {"uv": [13.125, 4.625, 13.875, 5], "texture": "#ink"}
+			}
+		},
+		{
+			"name": "rail_clamp",
+			"from": [5.5, 4, 6],
+			"to": [10.5, 5, 10],
+			"faces": {
+				"north": {"uv": [15.25, 5, 15.875, 5.125], "texture": "#ink"},
+				"east": {"uv": [7.625, 10.375, 8.125, 10.5], "texture": "#ink"},
+				"south": {"uv": [5.375, 5, 6, 5.125], "texture": "#ink"},
+				"west": {"uv": [7.625, 10.75, 8.125, 10.875], "texture": "#ink"},
+				"up": {"uv": [15.25, 4.25, 15.875, 4.75], "texture": "#ink"},
+				"down": {"uv": [7.375, 8.125, 8, 8.625], "texture": "#ink"}
+			}
+		},
+		{
+			"name": "print_nozzle",
+			"from": [6, -2.5, 7.5],
+			"to": [10, -1, 8.5],
+			"faces": {
+				"north": {"uv": [4.875, 15.65625, 5.375, 15.84375], "texture": "#ink"},
+				"east": {"uv": [7.625, 11.78125, 7.75, 11.96875], "texture": "#ink"},
+				"south": {"uv": [6.875, 10.40625, 7.375, 10.59375], "texture": "#ink"},
+				"west": {"uv": [8, 11.78125, 8.125, 11.96875], "texture": "#ink"},
+				"up": {"uv": [6.875, 10.875, 7.375, 11], "texture": "#ink"},
+				"down": {"uv": [6.125, 11.125, 6.625, 11.25], "texture": "#ink"}
+			}
+		}
+	]
+}

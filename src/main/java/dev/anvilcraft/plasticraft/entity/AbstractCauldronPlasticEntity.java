@@ -3,37 +3,39 @@ package dev.anvilcraft.plasticraft.entity;
 import dev.anvilcraft.plasticraft.block.IgnitedFluidEffects;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.UniversalPlasticMeltBlockEntity;
-import dev.anvilcraft.plasticraft.entity.physics.PlasticEntityPhysics;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityCollisionBox;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityCollisionShapes;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
+import dev.anvilcraft.plasticraft.entity.physics.PlasticEntityPhysics;
+import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.item.ResinAnvilHammerItem;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import dev.anvilcraft.plasticraft.molding.product.MoldedItemSlots;
 import dev.anvilcraft.plasticraft.recipe.CauldronImpactRecipeProcessor;
 import dev.anvilcraft.plasticraft.recipe.PlasticOilCatalysis;
 import dev.dubhe.anvilcraft.api.fluid.network.FluidNetworkManager;
 import dev.dubhe.anvilcraft.api.itemhandler.ItemHandlerUtil;
-import dev.dubhe.anvilcraft.block.HeaterBlock;
-import dev.dubhe.anvilcraft.block.PlasmaJetsBlock;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
+import dev.dubhe.anvilcraft.block.power.consumer.HeaterBlock;
+import dev.dubhe.anvilcraft.block.special.PlasmaJetsBlock;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import dev.dubhe.anvilcraft.init.block.ModFluidTags;
 import dev.dubhe.anvilcraft.init.item.ModItemTags;
-import dev.dubhe.anvilcraft.item.AnvilHammerItem;
+import dev.dubhe.anvilcraft.item.tool.AnvilHammerItem;
 import dev.dubhe.anvilcraft.util.AnvilUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.stats.Stats;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
+import net.minecraft.util.Prediction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.damagesource.DamageSource;
@@ -41,28 +43,33 @@ import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidUtil;
-import net.neoforged.neoforge.fluids.capability.IFluidHandler;
-import net.neoforged.neoforge.items.IItemHandler;
+import net.neoforged.neoforge.transfer.ResourceHandler;
+import net.neoforged.neoforge.transfer.ResourceHandlerUtil;
+import net.neoforged.neoforge.transfer.fluid.FluidUtil;
+import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.item.ItemUtil;
+import org.jspecify.annotations.Nullable;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import javax.annotation.Nullable;
+import java.util.Set;
 
 /**
  * 实体炼药锅的共享实现。出料口、点燃、流体网络、物品吞吐与落砧配方接触判定对硬化树脂锅和
@@ -87,15 +94,21 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         EntityDataSerializers.BOOLEAN
     );
 
+    protected static final EntityDataAccessor<Boolean> MANUALLY_EXTINGUISHED = SynchedEntityData.defineId(
+        AbstractCauldronPlasticEntity.class, EntityDataSerializers.BOOLEAN
+    );
+
     private BlockPos fluidNetworkPos;
     private AbstractPlasticEntity activeRecipeContact;
-    private Entity lastRecipeImpactSource;
+    private final Set<@Nullable Entity> recipeImpactSources = new HashSet<>();
     private boolean activeRecipeContactFromSweep;
     protected boolean processingOutput;
     protected boolean autoOutputting;
     protected boolean restoringData;
     private boolean refreshingIgnited;
+    private boolean retryOutput;
     protected boolean bondedDataDirty;
+    private PlasticOilCatalysis.@Nullable Progress catalysisProgress;
     private boolean burnedByLava;
 
     private long lastRecipeImpactGameTime = Long.MIN_VALUE;
@@ -123,33 +136,48 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(OUTLET_SIDE, -1)
-            .define(IGNITED, false);
+            .define(IGNITED, false)
+            .define(MANUALLY_EXTINGUISHED, false);
     }
 
     @Override
-    protected void addAdditionalSaveData(CompoundTag tag) {
+    protected void addAdditionalSaveData(ValueOutput tag) {
         super.addAdditionalSaveData(tag);
         if (!this.plasticraft$isCauldron()) return;
         Direction outletSide = this.getOutletLocalDirection();
         if (outletSide != null) tag.putString("OutletSide", outletSide.getName());
         tag.putBoolean("Ignited", this.anvilcraft$isIgnited());
+        tag.putBoolean("ManuallyExtinguished", this.entityData.get(MANUALLY_EXTINGUISHED));
+        if (this.catalysisProgress != null) {
+            tag.store("Catalysis", PlasticOilCatalysis.Progress.CODEC, this.catalysisProgress);
+        }
     }
 
     @Override
-    protected void readAdditionalSaveData(CompoundTag tag) {
+    protected void readAdditionalSaveData(ValueInput tag) {
         boolean previousRestoring = this.restoringData;
         this.restoringData = true;
         try {
             super.readAdditionalSaveData(tag);
             if (!this.plasticraft$isCauldron()) return;
-            Direction outletSide = Direction.byName(tag.getString("OutletSide"));
+            this.catalysisProgress = tag.read("Catalysis", PlasticOilCatalysis.Progress.CODEC).orElse(null);
+            Direction outletSide = Direction.byName(tag.getStringOr("OutletSide", ""));
             this.setOutletLocalDirection(
                 outletSide != null && outletSide.getAxis().isHorizontal() ? outletSide : null
             );
-            this.anvilcraft$setIgnited(tag.getBoolean("Ignited") || tag.getBoolean("ignited"));
+            this.anvilcraft$setIgnited(tag.getBooleanOr("Ignited", false) || tag.getBooleanOr("ignited", false));
+            this.entityData.set(MANUALLY_EXTINGUISHED, !this.anvilcraft$isIgnited() && tag.getBooleanOr("ManuallyExtinguished", false));
         } finally {
             this.restoringData = previousRestoring;
         }
+    }
+
+    public PlasticOilCatalysis.@Nullable Progress getCatalysisProgress() {
+        return this.catalysisProgress;
+    }
+
+    public void setCatalysisProgress(PlasticOilCatalysis.@Nullable Progress progress) {
+        this.catalysisProgress = progress;
     }
 
     @Override
@@ -158,13 +186,10 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     }
 
     /** 输入槽句柄。硬化树脂锅存在实体 NBT，成型塑料锅存在制品仓储，故交由宿主给出。 */
-    protected abstract IItemHandler cauldronInputHandler();
+    protected abstract ResourceHandler<ItemResource> cauldronInputHandler();
 
     /** 输出槽句柄，与 {@link #cauldronInputHandler()} 同源。 */
-    protected abstract IItemHandler cauldronOutputHandler();
-
-    /** 槽位内容变更后的同步与落库回调。 */
-    protected abstract void onCauldronContentsChanged();
+    protected abstract ResourceHandler<ItemResource> cauldronOutputHandler();
 
     /** 取出锅内全部物品，用于倒扣掉落与铁砧锤拾取。 */
     protected abstract List<ItemStack> extractAllStacks();
@@ -185,7 +210,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     /** 树脂砧进入锅口时使用的锅底碰撞几何。 */
     protected abstract PlasticEntityGeometry cauldronResinEntryGeometry();
 
-    /** 树脂砧进入锅口时允许通过的局部开口轮廓。 */
+    /** 树脂砧进入锅口时允许通过的局部开口轮廓；无可用开口时返回空形状。 */
     protected abstract VoxelShape cauldronResinEntryOpening();
 
     /** 返回当前朝上的开口处液面高度，供喷流粒子定位使用。 */
@@ -196,11 +221,15 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     /** 让锅内的塑料熔体也对落入其中的实体施加减速；两侧都要跑，否则客户端预测会抖。 */
     protected void stickEntitiesInPlasticMelt() {
         if (!this.plasticraft$isCauldron()) return;
-        if (!PlasticMaterial.isMelt(this.plasticraft$bottomFluid())) return;
         if (this.getOrientation().attachmentFace() != Direction.UP) return;
+        boolean large = this instanceof UniversalPlasticEntity pot && MoldedLargeCauldronInteraction.applies(pot);
+        boolean hasMelt = large
+            ? ((UniversalPlasticEntity) this).getSyncedFluids().stream().anyMatch(PlasticMaterial::isMelt)
+            : PlasticMaterial.isMelt(this.plasticraft$bottomFluid());
+        if (!hasMelt) return;
         for (Entity entity : this.level().getEntitiesOfClass(
             Entity.class,
-            this.cauldronFluidArea(),
+            large ? this.getBoundingBox() : this.cauldronFluidArea(),
             candidate -> candidate != this && candidate.isAlive()
         )) {
             this.plasticraft$stickEntityInPlasticMelt(entity);
@@ -253,8 +282,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     protected void setOutletLocalDirection(@Nullable Direction direction) {
         int directionId = direction == null ? -1 : direction.get3DDataValue();
         this.entityData.set(OUTLET_SIDE, directionId);
-        this.hasImpulse = true;
-        this.hurtMarked = true;
+        this.retryOutput = direction != null;
+        this.needsSync = true;
+        this.syncVelocity = true;
         if (!this.restoringData) this.bondedDataDirty = true;
     }
 
@@ -274,7 +304,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         this.stickEntitiesInPlasticMelt();
         if (this.burnIfCrossingLava(previousBox)) return;
         this.tickAdditionalState();
-        if (!this.level().isClientSide && this.plasticraft$isCauldron()) this.tickFunctionalState();
+        if (!this.level().isClientSide() && this.plasticraft$isCauldron()) this.tickFunctionalState();
     }
 
     /** 宿主追加的每刻状态推进，两侧都会执行；实体已被移除或已被熔岩烧毁时不再调用。 */
@@ -293,6 +323,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         }
         this.spillFluidIfNeeded();
         this.trySpawnPlasmaJets();
+        if (this.retryOutput && this.tickCount % 8 == 0) {
+            this.tryAutoOutputResults();
+        }
     }
 
     /**
@@ -301,10 +334,11 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
      */
     @Override
     public final void plasticraft$tickBonded() {
-        if (this.isRemoved() || this.level().isClientSide || !this.plasticraft$isCauldron()) return;
+        if (this.isRemoved() || this.level().isClientSide() || !this.plasticraft$isCauldron()) return;
         if (this.burnIfTouchingLava()) return;
         if (this.time < Integer.MAX_VALUE) this.time++;
         this.tickCount++;
+        this.stickEntitiesInPlasticMelt();
         this.tickFunctionalState();
     }
 
@@ -315,7 +349,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
 
     /** 锅外世界熔岩会烧毁不耐热的容器。 */
     protected boolean burnIfTouchingLava() {
-        if (!this.plasticraft$isCauldron() || this.level().isClientSide) return false;
+        if (!this.plasticraft$isCauldron() || this.level().isClientSide()) return false;
         if (!this.isTouchingWorldLava(this.getBoundingBox())) return false;
         this.burnFromWorldLava();
         return true;
@@ -323,7 +357,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
 
     /** 单帧位移可能整格跨过熔岩，按半格步长回溯采样，避免高速下漏判。 */
     protected boolean burnIfCrossingLava(AABB previousBox) {
-        if (!this.plasticraft$isCauldron() || this.level().isClientSide) return false;
+        if (!this.plasticraft$isCauldron() || this.level().isClientSide()) return false;
         AABB currentBox = this.getBoundingBox();
         Vec3 movement = currentBox.getCenter().subtract(previousBox.getCenter());
         double distance = Math.max(Math.abs(movement.x), Math.max(Math.abs(movement.y), Math.abs(movement.z)));
@@ -363,7 +397,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
 
     /** 世界熔岩烧毁容器。 */
     protected void burnFromWorldLava() {
-        if (this.level().isClientSide || this.isRemoved()) return;
+        if (this.level().isClientSide() || this.isRemoved()) return;
         this.discardPersistentContents();
         this.burnedByLava = true;
         BlockPos effectPos = BlockPos.containing(this.getBoundingBox().getCenter());
@@ -372,7 +406,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         this.discard();
     }
 
-    private void hurtEntitiesInIgnitedFluid() {
+    protected void hurtEntitiesInIgnitedFluid() {
         if (!this.anvilcraft$isIgnited() || this.plasticraft$bottomFluid().isEmpty()) return;
         AABB fluidArea = this.cauldronFluidArea();
         for (Entity entity : this.level().getEntitiesOfClass(
@@ -386,7 +420,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
 
     /** 与鱼缸一致，开口接触到燃烧中的实体时点燃可燃流体。 */
     private void tryIgniteFromOpeningContacts() {
-        if (this.anvilcraft$isIgnited() || !this.canIgniteFluid()) return;
+        if (this.entityData.get(MANUALLY_EXTINGUISHED) || this.anvilcraft$isIgnited() || !this.canIgniteFluid()) {
+            return;
+        }
         if (this.level().getEntitiesOfClass(
             Entity.class,
             this.openingContactArea(),
@@ -403,16 +439,28 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     @Override
     public void anvilcraft$setIgnited(boolean ignited) {
         boolean next = ignited && this.canIgniteFluid();
+        if (next) {
+            this.allowAutomaticIgnition();
+        }
         if (this.entityData.get(IGNITED) == next) return;
         this.entityData.set(IGNITED, next);
-        this.hasImpulse = true;
-        this.hurtMarked = true;
+        this.needsSync = true;
+        this.syncVelocity = true;
         if (!this.restoringData) this.bondedDataDirty = true;
+    }
+
+    void extinguishWithShovel() {
+        this.entityData.set(MANUALLY_EXTINGUISHED, true);
+        this.anvilcraft$setIgnited(false);
+    }
+
+    protected void allowAutomaticIgnition() {
+        this.entityData.set(MANUALLY_EXTINGUISHED, false);
     }
 
     protected boolean canIgniteFluid() {
         return this.getOrientation().attachmentFace() == Direction.UP
-            && this.plasticraft$bottomFluid().is(ModFluidTags.IGNITABLE);
+            && this.plasticraft$ignitionFluid().is(ModFluidTags.IGNITABLE);
     }
 
     private void refreshIgnited() {
@@ -423,12 +471,16 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
                 this.anvilcraft$setIgnited(false);
                 return;
             }
-            if (this.anvilcraft$isIgnited()) return;
-            for (IItemHandler handler : new IItemHandler[]{this.cauldronInputHandler(), this.cauldronOutputHandler()}) {
-                for (int slot = 0; slot < handler.getSlots(); slot++) {
-                    ItemStack stack = handler.getStackInSlot(slot);
+            if (this.entityData.get(MANUALLY_EXTINGUISHED) || this.anvilcraft$isIgnited()) {
+                return;
+            }
+            for (ResourceHandler<ItemResource> handler : List.of(this.cauldronInputHandler(), this.cauldronOutputHandler())) {
+                if (handler == this.cauldronOutputHandler() && this instanceof UniversalPlasticEntity pot
+                    && MoldedLargeCauldronInteraction.applies(pot)) continue;
+                for (int slot = 0; slot < handler.size(); slot++) {
+                    ItemStack stack = ItemUtil.getStack(handler, slot);
                     if (stack.is(ModItemTags.FIRE_STARTER)) {
-                        handler.extractItem(slot, 1, false);
+                        MoldedItemSlots.extractStack(handler, slot, 1, false);
                         this.anvilcraft$setIgnited(true);
                         return;
                     }
@@ -446,7 +498,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     private void trySpawnPlasmaJets() {
         if (!this.anvilcraft$isIgnited()
             || this.getOrientation().attachmentFace() != Direction.UP
-            || this.plasticraft$bottomFluid().getAmount() < 250
+            || this.plasticraft$ignitionFluid().getAmount() < 250
             || this.time % 10 != 0) {
             return;
         }
@@ -477,7 +529,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     }
 
     private void unregisterFromFluidNetwork() {
-        if (this.fluidNetworkPos == null || this.level().isClientSide) return;
+        if (this.fluidNetworkPos == null || this.level().isClientSide()) return;
         FluidNetworkManager.INSTANCE.removeContainer(this.level(), this.fluidNetworkPos);
         this.fluidNetworkPos = null;
     }
@@ -508,7 +560,11 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     }
 
     private void absorbItem(ItemEntity item) {
-        ItemStack remaining = ItemHandlerUtil.insertItem(this.cauldronInputHandler(), item.getItem().copy(), false);
+        if (!item.anvilcraft$isAdsorbable() || item.isRemoved()) return;
+        ResourceHandler<ItemResource> input = this instanceof UniversalPlasticEntity pot && MoldedLargeCauldronInteraction.applies(pot)
+            ? MoldedLargeCauldronInteraction.preferredInput(pot, MoldedLargeCauldronInteraction.inputSlot(pot, item.position()), false)
+            : this.cauldronInputHandler();
+        ItemStack remaining = ItemHandlerUtil.insertItem(input, item.getItem().copy(), false);
         if (remaining.isEmpty()) {
             item.discard();
         } else {
@@ -635,33 +691,50 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     }
 
     protected void spillFluidIfNeeded() {
-        if (this.isMagnetized() || this.getOrientation().attachmentFace() == Direction.UP) return;
+        if (this.isMagnetized() || this.getOrientation().attachmentFace() == Direction.UP) {
+            return;
+        }
         FluidStack fluid = this.plasticraft$bottomFluid();
-        if (fluid.isEmpty()) return;
-        if (fluid.getAmount() < this.cauldronFluidCapacity()) {
-            this.plasticraft$bottomFluidAccess().drain(fluid.getAmount(), IFluidHandler.FluidAction.EXECUTE);
+        if (fluid.isEmpty()) {
             return;
         }
         BlockPos target = this.openingTargetPosition();
+        if (this.isOpeningBlocked(target)) {
+            return;
+        }
         BlockState fluidState = fluid.getFluid().defaultFluidState().createLegacyBlock();
-        if (this.isOpeningBlocked(target)) return;
-        if (!fluidState.isAir()) {
-            this.level().setBlock(target, fluidState, Block.UPDATE_ALL);
+        if (fluid.getAmount() >= this.cauldronFluidCapacity() && !fluidState.isAir()) {
+            if (!this.level().getBlockState(target).equals(fluidState) && !this.level().setBlock(target, fluidState, Block.UPDATE_ALL)) {
+                return;
+            }
             if (this.level().getBlockEntity(target) instanceof UniversalPlasticMeltBlockEntity melt) {
                 melt.setColor(PlasticMeltColor.get(fluid));
             }
         }
-        this.plasticraft$bottomFluidAccess().drain(this.cauldronFluidCapacity(), IFluidHandler.FluidAction.EXECUTE);
+        FluidTransfer.EXECUTE.drain(this.plasticraft$bottomFluidAccess(), fluid.getAmount());
     }
 
     private BlockPos openingTargetPosition() {
         Direction opening = this.getOrientation().attachmentFace();
-        return BlockPos.containing(this.getBoundingBox().getCenter()).relative(opening);
+        AABB box = this.getBoundingBox();
+        double distance = switch (opening.getAxis()) {
+            case X -> box.getXsize() / 2;
+            case Y -> box.getYsize() / 2;
+            case Z -> box.getZsize() / 2;
+        };
+        return BlockPos.containing(box.getCenter().relative(opening, distance - 1.0E-6)).relative(opening);
     }
 
     private boolean isOpeningBlocked(BlockPos target) {
-        BlockState targetState = this.level().getBlockState(target);
-        return !targetState.canBeReplaced() && targetState.getFluidState().isEmpty();
+        if (!this.level().isInWorldBounds(target) || !this.level().hasChunkAt(target)) {
+            return true;
+        }
+        BlockState state = this.level().getBlockState(target);
+        // 含水台阶等方块也有非空流体状态，只有纯流体格可以被倒出的源方块替换。
+        if (!state.getFluidState().isEmpty()) {
+            return !state.getFluidState().createLegacyBlock().is(state.getBlock());
+        }
+        return !state.canBeReplaced();
     }
 
     @Override
@@ -673,13 +746,13 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         if (!(this.level() instanceof ServerLevel level)) return;
         if (!(support instanceof AbstractPlasticEntity anvil)) return;
         if (!this.tryBeginAnvilImpact(anvil, impactDirection)) return;
-        CauldronImpactRecipeProcessor.processEntityLandingImpact(level, anvil, this, this.position());
+        CauldronImpactRecipeProcessor.processAtPotPosition(level, anvil, this, this.position());
     }
 
     public void processAnvilImpact(AbstractPlasticEntity anvil, Direction impactDirection) {
         if (!(this.level() instanceof ServerLevel level)) return;
         if (!this.tryBeginAnvilImpact(anvil, impactDirection)) return;
-        CauldronImpactRecipeProcessor.processEntityLandingImpact(level, anvil, this, this.position());
+        CauldronImpactRecipeProcessor.processAtPotPosition(level, anvil, this, this.position());
     }
 
     /** 检测真实凹形碰撞不会裁剪的砧底穿越锅口事件。 */
@@ -709,19 +782,23 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
             anvilBottom
         );
         double closingDistance = startGap - endGap;
-        if (closingDistance <= 0.04D
+        if (closingDistance <= PlasticEntityPhysics.FACE_EPSILON
             || startGap < -PlasticEntityPhysics.FACE_EPSILON
             || endGap > PlasticEntityPhysics.FACE_EPSILON) {
             return;
         }
 
-        AABB anvilSweep = sweptEntityBox(anvil, anvilStartPosition, anvilEndPosition);
-        AABB potSweep = sweptEntityBox(this, potStartPosition, potEndPosition);
-        if (tangentialOverlap(anvilSweep, potSweep, anvilBottom) <= PlasticEntityPhysics.FACE_EPSILON) return;
+        double contactFraction = Math.clamp(startGap / closingDistance, 0, 1);
+        Vec3 contactPotPosition = potStartPosition.lerp(potEndPosition, contactFraction);
+        Vec3 contactAnvilPosition = anvilStartPosition.lerp(anvilEndPosition, contactFraction);
+        Vec3 relativeOffset = contactPotPosition.subtract(this.position()).subtract(contactAnvilPosition.subtract(anvil.position()));
+        if (!PlasticEntityPhysics.overlapsImpactFace(anvil, anvilBottom, this.plasticraft$getCollisionBox().bounds().move(relativeOffset))) {
+            return;
+        }
 
         Vec3 anvilMovement = anvilEndPosition.subtract(anvilStartPosition);
         Vec3 potMovement = potEndPosition.subtract(potStartPosition);
-        Vec3 normal = Vec3.atLowerCornerOf(anvilBottom.getNormal());
+        Vec3 normal = Vec3.atLowerCornerOf(anvilBottom.getUnitVec3i());
         Direction impactDirection = anvilMovement.dot(normal) >= -potMovement.dot(normal)
             ? anvilBottom
             : potTop;
@@ -729,9 +806,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         if (!(this.level() instanceof ServerLevel level) || !began) {
             return;
         }
-        double contactFraction = Mth.clamp(startGap / closingDistance, 0.0D, 1.0D);
-        Vec3 contactPotPosition = potStartPosition.lerp(potEndPosition, contactFraction);
-        CauldronImpactRecipeProcessor.processEntityLandingImpact(level, anvil, this, contactPotPosition);
+        CauldronImpactRecipeProcessor.processAtPotPosition(level, anvil, this, contactPotPosition);
     }
 
     private static double recipeSurfaceGap(
@@ -741,30 +816,12 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         Vec3 potPosition,
         Direction anvilBottom
     ) {
-        Vec3 normal = Vec3.atLowerCornerOf(anvilBottom.getNormal());
-        Vec3 anvilCenter = anvilPosition.add(0.0D, anvil.getBbHeight() * 0.5D, 0.0D);
-        Vec3 potCenter = potPosition.add(0.0D, pot.getBbHeight() * 0.5D, 0.0D);
-        Vec3 anvilSurface = anvilCenter.add(normal.scale(0.5D));
-        Vec3 potSurface = potCenter.subtract(normal.scale(0.5D));
-        return potSurface.subtract(anvilSurface).dot(normal);
-    }
-
-    private static AABB sweptEntityBox(Entity entity, Vec3 startPosition, Vec3 endPosition) {
-        Vec3 currentPosition = entity.position();
-        AABB start = entity.getBoundingBox().move(startPosition.subtract(currentPosition));
-        AABB end = entity.getBoundingBox().move(endPosition.subtract(currentPosition));
-        return start.minmax(end);
-    }
-
-    private static double tangentialOverlap(AABB first, AABB second, Direction direction) {
-        double x = Math.max(0.0D, Math.min(first.maxX, second.maxX) - Math.max(first.minX, second.minX));
-        double y = Math.max(0.0D, Math.min(first.maxY, second.maxY) - Math.max(first.minY, second.minY));
-        double z = Math.max(0.0D, Math.min(first.maxZ, second.maxZ) - Math.max(first.minZ, second.minZ));
-        return switch (direction.getAxis()) {
-            case X -> y * z;
-            case Y -> x * z;
-            case Z -> x * y;
-        };
+        Direction.Axis axis = anvilBottom.getAxis();
+        double bottom = faceCoordinate(anvil.plasticraft$getCollisionBox().bounds(), anvilBottom)
+            + anvilPosition.get(axis) - anvil.position().get(axis);
+        double opening = faceCoordinate(pot.plasticraft$getCollisionBox().bounds(), anvilBottom.getOpposite())
+            + potPosition.get(axis) - pot.position().get(axis);
+        return (opening - bottom) * anvilBottom.getAxisDirection().getStep();
     }
 
     private boolean tryBeginAnvilImpact(AbstractPlasticEntity anvil, Direction impactDirection) {
@@ -777,7 +834,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         boolean sweptImpact
     ) {
         if (!canProcessAnvilImpact(anvil, this, impactDirection)) return false;
-        if (!sweptImpact && !this.hasRecipeSurfaceContact(anvil)) return true;
+        if (!sweptImpact && !this.hasRecipeSurfaceContact(anvil)) {
+            return false;
+        }
         if (this.activeRecipeContact == anvil) return false;
         this.activeRecipeContact = anvil;
         this.activeRecipeContactFromSweep = sweptImpact;
@@ -797,11 +856,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     private boolean hasRecipeSurfaceContact(AbstractPlasticEntity anvil) {
         Direction potTop = this.getOrientation().attachmentFace();
         Direction anvilBottom = anvil.getOrientation().attachmentFace().getOpposite();
-        return anvilBottom == potTop.getOpposite()
-            && (PlasticEntityPhysics.isSupportCandidate(this, anvil, potTop)
-                || this.getBoundingBox()
-                    .inflate(PlasticEntityPhysics.SUPPORT_PROBE_DEPTH)
-                    .intersects(anvil.getBoundingBox()));
+        return anvil.isAlive() && anvilBottom == potTop.getOpposite()
+            && Math.abs(recipeSurfaceGap(anvil, anvil.position(), this, this.position(), anvilBottom)) <= PlasticEntityPhysics.FACE_EPSILON
+            && PlasticEntityPhysics.overlapsImpactFace(anvil, anvilBottom, this.plasticraft$getCollisionBox().bounds());
     }
 
     /** 扫掠穿越后保留一格迟滞，避免磁力振荡在同一次相遇中重复加工输出。 */
@@ -843,10 +900,11 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
 
     /** 仅在树脂砧底座从开口外跨入时移除锅壁；锅底始终保留。 */
     private boolean allowsResinAnvilToCrossOpening(ResinAnvilEntity anvil, Vec3 requestedMovement) {
+        if (!this.plasticraft$isCauldron()) return false;
         Direction anvilBottom = anvil.getOrientation().attachmentFace().getOpposite();
         Direction openingDirection = this.getOrientation().attachmentFace();
         if (anvilBottom != openingDirection.getOpposite()) return false;
-        Vec3 bottomNormal = Vec3.atLowerCornerOf(anvilBottom.getNormal());
+        Vec3 bottomNormal = Vec3.atLowerCornerOf(anvilBottom.getUnitVec3i());
         if (requestedMovement.dot(bottomNormal) <= PlasticEntityPhysics.FACE_EPSILON) return false;
 
         AABB anvilBounds = anvil.plasticraft$getCollisionBox().bounds();
@@ -856,14 +914,10 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         ) * anvilBottom.getAxisDirection().getStep();
         if (openingGap < -PlasticEntityPhysics.FACE_EPSILON) return false;
 
-        PlasticEntityGeometry entryGeometry = this.cauldronResinEntryGeometry();
-        VoxelShape relativeOpening = PlasticEntityCollisionShapes.rotate(
-            this.cauldronResinEntryOpening(),
-            this.getOrientation(),
-            entryGeometry.rotationPivot()
-        );
-        Vec3 translation = this.position().subtract(entryGeometry.entityOrigin());
-        AABB opening = relativeOpening.move(translation.x, translation.y, translation.z).bounds();
+        AABB opening = this.worldOpening();
+        if (opening == null) {
+            return false;
+        }
         boolean foundLeadingComponent = false;
         for (AABB component : anvil.plasticraft$getCollisionBox().components()) {
             if (Math.abs(faceCoordinate(component, anvilBottom) - faceCoordinate(anvilBounds, anvilBottom))
@@ -874,6 +928,24 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
             if (!containsTangentially(opening, component, anvilBottom.getAxis())) return false;
         }
         return foundLeadingComponent;
+    }
+
+    boolean openingContains(AABB box) {
+        if (box.maxY > this.headContactY() + PlasticEntityPhysics.FACE_EPSILON) {
+            return false;
+        }
+        AABB opening = this.worldOpening();
+        return opening != null && containsTangentially(opening, box, Direction.Axis.Y);
+    }
+
+    private @Nullable AABB worldOpening() {
+        VoxelShape localOpening = this.cauldronResinEntryOpening();
+        if (localOpening.isEmpty()) {
+            return null;
+        }
+        PlasticEntityGeometry geometry = this.cauldronResinEntryGeometry();
+        VoxelShape opening = PlasticEntityCollisionShapes.rotate(localOpening, this.getOrientation(), geometry.rotationPivot());
+        return opening.bounds().move(this.position().subtract(geometry.entityOrigin()));
     }
 
     private static boolean containsTangentially(AABB outer, AABB inner, Direction.Axis normalAxis) {
@@ -910,9 +982,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         if (localSide == null
             || !player.getAbilities().mayBuild
             || !this.level().mayInteract(player, occupiedPos)) {
-            return InteractionResult.sidedSuccess(this.level().isClientSide);
+            return InteractionResult.SUCCESS;
         }
-        if (!this.level().isClientSide) {
+        if (!this.level().isClientSide()) {
             Direction current = this.getOutletLocalDirection();
             Direction changed = current == localSide ? null : localSide;
             if (changed != null) this.removeOpposingOutlet(this.resolveOutletDirection(changed));
@@ -923,61 +995,75 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
             );
             this.gameEvent(GameEvent.ENTITY_INTERACT, player);
         }
-        return InteractionResult.sidedSuccess(this.level().isClientSide);
+        return InteractionResult.SUCCESS;
     }
 
     @Override
     protected InteractionResult interactNormally(Player player, InteractionHand hand) {
+        return this.interactCauldron(player, hand, null);
+    }
+
+    @Override
+    public boolean allowsSurfaceUse(Player player, InteractionHand hand, Vec3 location) {
+        return (player.isShiftKeyDown() || !this.plasticraft$isCauldron()) && super.allowsSurfaceUse(player, hand, location);
+    }
+
+    protected InteractionResult interactCauldron(Player player, InteractionHand hand, @Nullable Vec3 relativeHit) {
         if (!this.plasticraft$isCauldron()) return super.interactNormally(player, hand);
         ItemStack inHand = player.getItemInHand(hand);
-        if (inHand.getItem() instanceof AnvilHammerItem) {
-            return InteractionResult.sidedSuccess(this.level().isClientSide);
+        if (inHand.is(ModItemTags.ANVIL_HAMMER)) {
+            return InteractionResult.SUCCESS;
         }
         // 原版打火石必须优先于通用物品插入逻辑处理，否则会被塞进锅内输入栏。
         if (inHand.is(Items.FLINT_AND_STEEL)) {
             if (!this.canIgniteFluid()) return InteractionResult.PASS;
-            if (!this.level().isClientSide && !this.anvilcraft$isIgnited()) {
+            if (!this.level().isClientSide() && !this.anvilcraft$isIgnited()) {
                 this.anvilcraft$setIgnited(true);
-                inHand.hurtAndBreak(1, player, LivingEntity.getSlotForHand(hand));
+                inHand.hurtAndBreak(1, player, hand.asEquipmentSlot());
                 this.level().playSound(
                     null, this.blockPosition(), SoundEvents.FLINTANDSTEEL_USE, SoundSource.BLOCKS, 1.0F, 1.0F
                 );
                 this.gameEvent(GameEvent.BLOCK_CHANGE, null);
             }
-            return InteractionResult.sidedSuccess(this.level().isClientSide);
+            return InteractionResult.SUCCESS;
         }
         if (inHand.is(ModItemTags.FIRE_STARTER) || inHand.is(ModItemTags.UNBROKEN_FIRE_STARTER)) {
             if (!this.canIgniteFluid()) return InteractionResult.PASS;
-            if (!this.level().isClientSide && !this.anvilcraft$isIgnited()) {
+            if (!this.level().isClientSide() && !this.anvilcraft$isIgnited()) {
                 this.anvilcraft$setIgnited(true);
                 if (inHand.is(ModItemTags.FIRE_STARTER) && !player.getAbilities().instabuild) inHand.shrink(1);
             }
-            return InteractionResult.sidedSuccess(this.level().isClientSide);
+            return InteractionResult.SUCCESS;
+        }
+        if (this instanceof UniversalPlasticEntity pot && MoldedLargeCauldronInteraction.applies(pot)) {
+            return MoldedLargeCauldronInteraction.interact(pot, player, hand, relativeHit);
         }
         if (this.tryFluidInteraction(player, hand)) {
-            return InteractionResult.sidedSuccess(this.level().isClientSide);
+            return InteractionResult.SUCCESS;
         }
         if (inHand.isEmpty()) {
-            if (this.level().isClientSide) return InteractionResult.SUCCESS;
+            if (this.level().isClientSide()) return InteractionResult.SUCCESS;
             List<ItemStack> extracted = this.extractAllStacks();
             if (extracted.isEmpty()) return InteractionResult.PASS;
             for (ItemStack stack : extracted) {
-                player.getInventory().placeItemBackInInventory(stack);
+                player.getInventory().placeItemBackInInventory(stack, Prediction.SERVER_ONLY);
             }
             return InteractionResult.CONSUME;
         }
-        if (this.level().isClientSide) return InteractionResult.SUCCESS;
+        if (this.level().isClientSide()) return InteractionResult.SUCCESS;
         ItemStack remaining = ItemHandlerUtil.insertItem(this.cauldronInputHandler(), inHand.copy(), false);
         int inserted = inHand.getCount() - remaining.getCount();
-        if (inserted <= 0) return InteractionResult.PASS;
+        if (inserted <= 0) {
+            return InteractionResult.SUCCESS;
+        }
         player.setItemInHand(hand, remaining);
         return InteractionResult.CONSUME;
     }
 
     private boolean tryFluidInteraction(Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
-        boolean interacted = FluidUtil.interactWithFluidHandler(player, hand, this.getFluidHandler());
-        if (interacted && !this.level().isClientSide) {
+        boolean interacted = FluidUtil.interactWithFluidHandler(player, hand, this.blockPosition(), this.getFluidHandler(), null);
+        if (interacted && !this.level().isClientSide()) {
             player.awardStat(Stats.ITEM_USED.get(stack.getItem()));
             this.spillFluidIfNeeded();
         }
@@ -990,14 +1076,17 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     }
 
     @Override
-    public boolean hurt(DamageSource source, float amount) {
-        if (!this.plasticraft$isCauldron()) return super.hurt(source, amount);
-        if (source.getEntity() instanceof Player player
+    public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
+        if (this.plasticraft$isCauldron()
+            && source.getEntity() instanceof Player player
             && player.getMainHandItem().getItem() instanceof AnvilHammerItem
             // 普通铁砧锤通过 DamageTypes.FALLING_ANVIL 伤害玩家目标，directEntity 为空；树脂锤
             // 的专用攻击事件仍使用 playerAttack，因此保留 directEntity==player 这一路径。
             && (source.is(DamageTypes.FALLING_ANVIL) || source.getDirectEntity() == player)) {
-            if (!this.level().isClientSide) {
+            if (!this.isAlive() || this.isInvulnerableToBase(source)) {
+                return false;
+            }
+            if (!this.level().isClientSide()) {
                 // 锤击落点只用于锁定真正被砸到的锅；配方工作格仍由锅底另行推导。
                 BlockPos impactPos = BlockPos.containing(this.getBoundingBox().getCenter());
                 CauldronImpactRecipeProcessor.beginHammerImpact(this);
@@ -1014,19 +1103,25 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
             // 不把锤击视作有效伤害，避免锅和库存掉落，也避免锤子的攻击逻辑再次消耗耐久。
             return false;
         }
-        if (this.isInvulnerableTo(source)) return false;
-        if (!this.level().isClientSide && !this.isRemoved()) {
-            List<ItemStack> contents = this.dropsContentsOnDestruction()
-                ? this.extractAllStacks()
-                : List.of();
-            if (this.level().getGameRules().getBoolean(GameRules.RULE_DOENTITYDROPS)) {
+        return super.hurtServer(level, source, amount);
+    }
+
+    @Override
+    protected void onBeforeDestroy(ServerLevel level, DamageSource source) {
+        if (!this.plasticraft$isCauldron()) {
+            return;
+        }
+        if (this.dropsContentsOnDestruction()) {
+            List<ItemStack> contents = this.extractAllStacks();
+            if (level.getGameRules().get(GameRules.ENTITY_DROPS)) {
                 for (ItemStack stack : contents) {
-                    if (!stack.isEmpty()) this.spawnAtLocation(stack);
+                    if (!stack.isEmpty()) {
+                        this.spawnAtLocation(level, stack);
+                    }
                 }
             }
-            this.discardPersistentContents();
         }
-        return super.hurt(source, amount);
+        this.discardPersistentContents();
     }
 
     @Override
@@ -1072,7 +1167,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         Direction closest = sides[0];
         double closestDot = -Double.MAX_VALUE;
         for (Direction side : sides) {
-            double dot = lookDirection.dot(Vec3.atLowerCornerOf(side.getNormal()));
+            double dot = lookDirection.dot(Vec3.atLowerCornerOf(side.getUnitVec3i()));
             if (dot > closestDot) {
                 closest = side;
                 closestDot = dot;
@@ -1082,8 +1177,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     }
 
     protected void removeOpposingOutlet(Direction outletDirection) {
-        BlockPos occupiedPos = BlockPos.containing(this.getBoundingBox().getCenter());
-        BlockPos targetPos = occupiedPos.relative(outletDirection);
+        BlockPos targetPos = this.outletTarget(outletDirection);
         Direction opposingDirection = outletDirection.getOpposite();
         for (PlasticCauldron cauldron : PlasticCauldrons.findIn(
             this.level(),
@@ -1106,42 +1200,36 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
 
     public void tryAutoOutputResults() {
         Direction outletDirection = this.getOutletDirection();
-        if (outletDirection == null || this.level().isClientSide || this.autoOutputting) return;
+        if (outletDirection == null || this.level().isClientSide() || this.autoOutputting) {
+            return;
+        }
+        if (isEmpty(this.cauldronOutputHandler())) {
+            this.retryOutput = false;
+            return;
+        }
 
-        BlockPos occupiedPos = BlockPos.containing(this.getBoundingBox().getCenter());
-        List<IItemHandler> targets = this.getOutletTargets(occupiedPos.relative(outletDirection));
+        var targets = this.getOutletTargets(this.outletTarget(outletDirection), outletDirection.getOpposite());
         this.autoOutputting = true;
         try {
             if (targets == null || targets.isEmpty()) {
                 if (this.isOutletBlocked(outletDirection)) return;
-                for (int slot = 0; slot < this.cauldronOutputHandler().getSlots(); slot++) {
-                    ItemStack stack = this.cauldronOutputHandler().extractItem(slot, Integer.MAX_VALUE, false);
+                for (int slot = 0; slot < this.cauldronOutputHandler().size(); slot++) {
+                    ItemStack stack = MoldedItemSlots.extractStack(this.cauldronOutputHandler(), slot, Integer.MAX_VALUE, false);
                     if (!stack.isEmpty()) this.popResourceFromOutlet(outletDirection, stack);
                 }
                 return;
             }
 
-            for (IItemHandler target : targets) {
-                for (int slot = 0; slot < this.cauldronOutputHandler().getSlots(); slot++) {
-                    ItemStack extracted = this.cauldronOutputHandler().extractItem(slot, Integer.MAX_VALUE, true);
-                    if (extracted.isEmpty()) continue;
-                    ItemStack remaining = ItemHandlerUtil.insertItem(target, extracted, true);
-                    if (remaining.getCount() == extracted.getCount()) continue;
-                    remaining = ItemHandlerUtil.insertItem(
-                        target,
-                        this.cauldronOutputHandler().extractItem(slot, Integer.MAX_VALUE, false),
-                        false
-                    );
-                    if (!remaining.isEmpty()) ItemHandlerUtil.insertItem(this.cauldronOutputHandler(), remaining, false);
-                }
+            for (ResourceHandler<ItemResource> target : targets) {
+                ResourceHandlerUtil.move(this.cauldronOutputHandler(), target, resource -> true, Integer.MAX_VALUE, null);
             }
         } finally {
             this.autoOutputting = false;
-            this.onCauldronContentsChanged();
+            this.retryOutput = !isEmpty(this.cauldronOutputHandler());
         }
     }
 
-    private List<IItemHandler> getOutletTargets(BlockPos targetPos) {
+    private List<ResourceHandler<ItemResource>> getOutletTargets(BlockPos targetPos, Direction side) {
         LargeCauldronBlockEntity cauldron = LargeCauldronBlockEntity.getMain(
             this.level(),
             targetPos,
@@ -1150,14 +1238,18 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         if (cauldron != null) {
             return List.of(cauldron.getInputHandler());
         }
-        return ItemHandlerUtil.getTargetItemHandlerList(targetPos, null, this.level());
+        return ItemHandlerUtil.getTargetItemHandlerList(targetPos, side, this.level());
+    }
+
+    private BlockPos outletTarget(Direction direction) {
+        // 从出口内侧所在格向外偏移，避免跨格锅把锅身所在格当成接收容器。
+        return BlockPos.containing(this.outletCenter(direction).relative(direction, -1.0E-6)).relative(direction);
     }
 
     private boolean isOutletBlocked(Direction outletDirection) {
-        BlockPos occupiedPos = BlockPos.containing(this.getBoundingBox().getCenter());
         return AnvilUtil.isOutletBlocked(
             this.level(),
-            occupiedPos.relative(outletDirection),
+            this.outletTarget(outletDirection),
             this.outletCenter(outletDirection),
             outletDirection
         );
@@ -1165,8 +1257,8 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
 
     private void popResourceFromOutlet(Direction outletDirection, ItemStack stack) {
         Vec3 position = this.outletCenter(outletDirection)
-            .add(Vec3.atLowerCornerOf(outletDirection.getNormal()).scale(0.25D));
-        Vec3 movement = Vec3.atLowerCornerOf(outletDirection.getNormal()).scale(0.1D);
+            .add(Vec3.atLowerCornerOf(outletDirection.getUnitVec3i()).scale(0.25D));
+        Vec3 movement = Vec3.atLowerCornerOf(outletDirection.getUnitVec3i()).scale(0.1D);
         ItemEntity item = new ItemEntity(
             this.level(),
             position.x,
@@ -1189,9 +1281,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
             case Y -> box.getYsize() * 0.5D;
             case Z -> box.getZsize() * 0.5D;
         };
-        Vec3 faceOffset = Vec3.atLowerCornerOf(outletDirection.getNormal()).scale(faceDistance);
+        Vec3 faceOffset = Vec3.atLowerCornerOf(outletDirection.getUnitVec3i()).scale(faceDistance);
         Vec3 heightOffset = Vec3.atLowerCornerOf(
-            this.getOrientation().attachmentFace().getNormal()
+            this.getOrientation().attachmentFace().getUnitVec3i()
         ).scale(-1.0D / 16.0D);
         return center.add(faceOffset).add(heightOffset);
     }
@@ -1206,12 +1298,13 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     }
 
     /** 保证巨型铁砧同一刻发布的多个落点不会重复加工同一个锅。 */
-    public boolean tryClaimRecipeImpact(Entity source) {
+    public boolean tryClaimRecipeImpact(@Nullable Entity source) {
         long gameTime = this.level().getGameTime();
-        if (this.lastRecipeImpactSource == source && this.lastRecipeImpactGameTime == gameTime) return false;
-        this.lastRecipeImpactSource = source;
-        this.lastRecipeImpactGameTime = gameTime;
-        return true;
+        if (this.lastRecipeImpactGameTime != gameTime) {
+            this.recipeImpactSources.clear();
+            this.lastRecipeImpactGameTime = gameTime;
+        }
+        return this.recipeImpactSources.add(source);
     }
 
     public void finishRecipeProcessing() {
@@ -1222,9 +1315,9 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         return ItemHandlerUtil.insertItem(this.cauldronOutputHandler(), stack, false);
     }
 
-    protected static boolean isEmpty(IItemHandler handler) {
-        for (int slot = 0; slot < handler.getSlots(); slot++) {
-            if (!handler.getStackInSlot(slot).isEmpty()) return false;
+    protected static boolean isEmpty(ResourceHandler<ItemResource> handler) {
+        for (int slot = 0; slot < handler.size(); slot++) {
+            if (!ItemUtil.getStack(handler, slot).isEmpty()) return false;
         }
         return true;
     }

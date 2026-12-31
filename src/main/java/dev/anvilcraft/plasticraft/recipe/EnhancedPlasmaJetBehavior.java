@@ -8,7 +8,6 @@ import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
 import dev.dubhe.anvilcraft.block.entity.PlasmaJetsBlockEntity;
 import dev.dubhe.anvilcraft.init.ModParticles;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.server.level.ServerLevel;
@@ -92,16 +91,21 @@ public final class EnhancedPlasmaJetBehavior implements PlasmaJetBehavior {
             : ordinary;
     }
 
-    @Override
-    public void extraParticles(PlasmaJetsBlockEntity jet, ClientLevel level) {
-        BlockPos jetPos = jet.getBlockPos();
+    /** 顶层粒子和管壁加热共用锅底判定，涵盖锅底的九个位置。 */
+    public static boolean isUnderLargeCauldron(Level level, BlockPos jetPos) {
         BlockState stateAbove = level.getBlockState(jetPos.above());
-        if (!(stateAbove.getBlock() instanceof LargeCauldronBlock)
-            || !stateAbove.hasProperty(LargeCauldronBlock.HALF)
-            || stateAbove.getValue(LargeCauldronBlock.HALF).getOffsetY() != 0) {
+        return stateAbove.getBlock() instanceof LargeCauldronBlock
+            && stateAbove.hasProperty(LargeCauldronBlock.HALF)
+            && stateAbove.getValue(LargeCauldronBlock.HALF).getOffsetY() == 0;
+    }
+
+    @Override
+    public void extraParticles(PlasmaJetsBlockEntity jet, Level level) {
+        BlockPos jetPos = jet.getBlockPos();
+        if (!isUnderLargeCauldron(level, jetPos)) {
             return;
         }
-        Vec3 start = jetPos.getBottomCenter().add(0.0D, 0.05D, 0.0D);
+        Vec3 start = Vec3.atBottomCenterOf(jetPos).add(0d, 0.05D, 0d);
         RandomSource random = level.getRandom();
         ParticleOptions particle = EnhancedPlasmaJets.isEnhanced(jet)
             ? PlasticraftParticles.ENHANCED_PLASMA_JETS.get()
@@ -110,6 +114,7 @@ public final class EnhancedPlasmaJetBehavior implements PlasmaJetBehavior {
             level.addParticle(
                 particle,
                 true,
+                false,
                 start.x,
                 start.y,
                 start.z,

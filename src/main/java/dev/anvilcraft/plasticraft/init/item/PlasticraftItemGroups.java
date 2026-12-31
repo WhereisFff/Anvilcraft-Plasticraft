@@ -6,11 +6,12 @@ import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.item.CreativeColorVariantItem;
 import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
+import dev.anvilcraft.plasticraft.item.PlasticraftCreativeTabState;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.dubhe.anvilcraft.init.item.ModItemGroups;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
@@ -23,7 +24,7 @@ import java.util.function.Predicate;
 public final class PlasticraftItemGroups {
     public static final String TITLE_KEY = "itemGroup.anvilcraftplasticraft.main";
     public static final String SECTION_TITLE_KEY_PREFIX = "creative_tab.anvilcraftplasticraft.section.";
-    public static final ResourceLocation MAIN_ID = AnvilcraftPlasticraft.of("main");
+    public static final Identifier MAIN_ID = AnvilcraftPlasticraft.of("main");
     private static final DeferredRegister<CreativeModeTab> TABS = DeferredRegister.create(
         Registries.CREATIVE_MODE_TAB,
         AnvilcraftPlasticraft.MOD_ID
@@ -36,7 +37,7 @@ public final class PlasticraftItemGroups {
             .displayItems((parameters, output) -> buildDisplayItems(
                 parameters,
                 output,
-                material -> !AnvilcraftPlasticraft.CLIENT_CONFIG.foldCreativeColorVariants
+                PlasticraftCreativeTabState::isExpanded
             ))
             .title(Component.translatable(TITLE_KEY))
             // NeoForge 的排序图将 withTabsBefore(X) 记录为 X -> this。
@@ -62,7 +63,6 @@ public final class PlasticraftItemGroups {
                 sections.accept(PlasticraftBlocks.RESIN_ANVIL.asItem());
                 sections.accept(PlasticraftBlocks.HARDEND_RESIN_ANVIL.asItem());
                 sections.accept(PlasticraftBlocks.HARDEND_RESIN_CAULDRON.asItem());
-                sections.accept(PlasticraftBlocks.CATALYTIC_PRESS_LID.asItem());
                 sections.accept(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get());
                 sections.accept(PlasticraftItems.HIGH_HEAT_FUEL_BUCKET.get());
                 sections.accept(PlasticraftItems.PLASTIC_OIL_BUCKET.get());
@@ -71,7 +71,7 @@ public final class PlasticraftItemGroups {
                 sections.accept(PlasticraftBlocks.CONDENSER_TOWER.asItem());
                 sections.accept(PlasticraftBlocks.PLASTIC_MOLDING_CHAMBER.asItem());
                 sections.accept(PlasticraftBlocks.PLASTIC_3D_PRINTING_COMPONENT.asItem());
-                sections.accept(PlasticraftBlocks.ALLAY_LOUNGE.asItem());
+                sections.accept(PlasticraftBlocks.PLASTIC_IMPRINTING_COMPONENT.asItem());
                 for (PlasticMaterial material : PlasticMaterial.values()) {
                     boolean expand = expandVariants.test(material);
                     sections.section(plasticSection(material), section -> {
@@ -88,7 +88,7 @@ public final class PlasticraftItemGroups {
 
     /** 从横幅纹理反查材料，避免依赖本地化后的横幅标题。 */
     public static Optional<PlasticMaterial> materialOfSection(CreativeTabSection section) {
-        ResourceLocation texture = section.bannerTexture();
+        Identifier texture = section.bannerTexture();
         String prefix = "textures/gui/creative_tab/";
         String suffix = ".png";
         if (!AnvilcraftPlasticraft.MOD_ID.equals(texture.getNamespace())

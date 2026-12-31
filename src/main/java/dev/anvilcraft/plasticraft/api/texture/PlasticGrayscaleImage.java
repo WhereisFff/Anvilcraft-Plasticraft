@@ -16,20 +16,17 @@ public final class PlasticGrayscaleImage {
     private final int width;
     private final int height;
     private final int[] levels;
-    private final byte[] normalizedLevels;
     private final byte[] pixelLevels;
 
     private PlasticGrayscaleImage(
         int width,
         int height,
         int[] levels,
-        byte[] normalizedLevels,
         byte[] pixelLevels
     ) {
         this.width = width;
         this.height = height;
         this.levels = levels;
-        this.normalizedLevels = normalizedLevels;
         this.pixelLevels = pixelLevels;
     }
 
@@ -65,12 +62,13 @@ public final class PlasticGrayscaleImage {
         }
 
         int[] levels = uniqueLevels.stream().mapToInt(Integer::intValue).toArray();
+        byte[] normalizedLevels = orderedNormalizedLevels(levels);
         byte[] pixelLevels = new byte[pixels.length];
         for (int index = 0; index < pixels.length; index++) {
             int gray = pixels[index] & 0xFF;
-            pixelLevels[index] = (byte) Arrays.binarySearch(levels, gray);
+            pixelLevels[index] = normalizedLevels[Arrays.binarySearch(levels, gray)];
         }
-        return new PlasticGrayscaleImage(width, height, levels, orderedNormalizedLevels(levels), pixelLevels);
+        return new PlasticGrayscaleImage(width, height, levels, pixelLevels);
     }
 
     public int width() {
@@ -94,26 +92,57 @@ public final class PlasticGrayscaleImage {
     public int normalizedLevelAt(int x, int y) {
         int wrappedX = Math.floorMod(x, this.width);
         int wrappedY = Math.floorMod(y, this.height);
-        int sourceIndex = Byte.toUnsignedInt(this.pixelLevels[wrappedY * this.width + wrappedX]);
-        return Byte.toUnsignedInt(this.normalizedLevels[sourceIndex]);
+        return this.pixelLevels[wrappedY * this.width + wrappedX];
     }
 
     /**
-     * 把完整基础贴图以端点对齐的最近邻采样映射到一个表面，保证非 16x16 表面也同时保留首末边框。
+     * 按相同的纹素密度保留四角，延展中段，避免斜向反光和凹槽随长宽比变形。
      */
     public int normalizedLevelAtResampled(int x, int y, int targetWidth, int targetHeight) {
         if (targetWidth <= 0 || targetHeight <= 0) {
             throw new IllegalArgumentException("Plastic texture target dimensions must be positive");
         }
-        int sourceX = resampleCoordinate(x, targetWidth, this.width);
-        int sourceY = resampleCoordinate(y, targetHeight, this.height);
-        return this.normalizedLevelAt(sourceX, sourceY);
+        int side = Math.min(targetWidth, targetHeight);
+        int localX = Math.floorMod(x, targetWidth);
+        int localY = Math.floorMod(y, targetHeight);
+        int sourceX = resampleCoordinate(localX, targetWidth, this.width, side);
+        int sourceY = resampleCoordinate(localY, targetHeight, this.height, side);
+        int body = this.pixelLevels[sourceY * this.width + sourceX];
+        if (targetWidth != 2 && targetHeight != 2) {
+            return body;
+        }
+        // 两个纹素无法同时容纳两道边和主体，分别混入靠近各自一侧的轮廓。
+        int edgeX = targetWidth == 2 ? localX * (this.width - 1) : sourceX;
+        int edgeY = targetHeight == 2 ? localY * (this.height - 1) : sourceY;
+        return (body + this.pixelLevels[edgeY * this.width + edgeX] + 1) / 2;
     }
 
-    private static int resampleCoordinate(int coordinate, int targetLength, int sourceLength) {
-        if (targetLength == 1 || sourceLength == 1) return 0;
-        int wrapped = Math.floorMod(coordinate, targetLength);
-        return (int) Math.round((double) wrapped * (sourceLength - 1) / (targetLength - 1));
+    private static int resampleCoordinate(int coordinate, int length, int source, int side) {
+        if (length == source && (side == length || source <= PlasticBaseTextureSet.STANDARD_SIZE)) {
+            return coordinate;
+        }
+        if (source == 1) {
+            return 0;
+        }
+        if (length <= 2) {
+            return (source - length) / 2 + coordinate;
+        }
+        // 小规格的凹槽与高光只有一个纹素宽，从两端原样取样。
+        boolean small = source <= PlasticBaseTextureSet.STANDARD_SIZE;
+        int span = small ? Math.min(source, length) : Math.min(length, Math.max(side, PlasticBaseTextureSet.SMALL_SIZE));
+        int corner = span <= 4 ? 1 : span / 2;
+        int distance = Math.min(coordinate, length - 1 - coordinate);
+        if (distance >= corner) {
+            if (length == span || source <= PlasticBaseTextureSet.SMALL_SIZE) {
+                return (source - 1) / 2;
+            }
+            // 中间四分之一避开两端的斜反光，镜像平铺保留材料的细颗粒。
+            int band = source / 4;
+            int phase = (coordinate - corner) % (2 * band);
+            return (source - band) / 2 + Math.min(phase, 2 * band - 1 - phase);
+        }
+        int offset = small ? distance : (int) Math.round((double) distance * (source - 1) / (span - 1));
+        return coordinate < corner ? offset : source - 1 - offset;
     }
 
     private static byte[] orderedNormalizedLevels(int[] levels) {

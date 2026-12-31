@@ -3,7 +3,7 @@
   "criteria": {
     "has_the_recipe": {
       "conditions": {
-        "recipe": "anvilcraftplasticraft:plasma_jet_blasting/experience_fluid_to_gaseous_experience"
+        "recipes": "anvilcraftplasticraft:plasma_jet_blasting/experience_fluid_to_gaseous_experience"
       },
       "trigger": "minecraft:recipe_unlocked"
     }

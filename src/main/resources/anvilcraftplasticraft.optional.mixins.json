@@ -1,0 +1,22 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "dev.anvilcraft.plasticraft.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "plugin": "dev.anvilcraft.plasticraft.mixin.OptionalMixinPlugin",
+  "mixins": [
+    "PigeonNozzleMixin"
+  ],
+  "client": [
+    "AbstractLiquidCategoryMixin",
+    "ProceduralProcessCategoryMixin",
+    "JeiFloatingScreenMixin",
+    "JeiPlacementIngredientsMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  }
+}

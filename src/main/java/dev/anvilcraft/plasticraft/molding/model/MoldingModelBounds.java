@@ -15,6 +15,8 @@ public record MoldingModelBounds(MoldingVec3 minimum, MoldingVec3 maximum) {
     public static final double PRINTING_WORKSPACE_HORIZONTAL_MAX = 40.0D;
     public static final double PRINTING_WORKSPACE_VERTICAL_MIN = 1.0D;
     public static final double PRINTING_WORKSPACE_VERTICAL_MAX = 33.0D;
+    public static final double PRINT_SCALE = (PRINTING_WORKSPACE_HORIZONTAL_MAX - PRINTING_WORKSPACE_HORIZONTAL_MIN)
+        / MoldingCoordinateSystem.WORKSPACE_MAX;
     private static final double EPSILON = 1.0E-7D;
     private static final MoldingModelBounds EMPTY = new MoldingModelBounds(MoldingVec3.ZERO, MoldingVec3.ZERO);
 
@@ -61,6 +63,10 @@ public record MoldingModelBounds(MoldingVec3 minimum, MoldingVec3 maximum) {
             && this.maximum.z() <= MoldingCoordinateSystem.WORKSPACE_MAX + EPSILON;
     }
 
+    public boolean fitsPrintingWorkspace(boolean expanded) {
+        return expanded ? this.fitsWorkspace() : this.fitsPrintingWorkspace();
+    }
+
     public boolean fitsPrintingWorkspace() {
         return this.minimum.x() >= PRINTING_WORKSPACE_HORIZONTAL_MIN - EPSILON
             && this.minimum.y() >= PRINTING_WORKSPACE_VERTICAL_MIN - EPSILON
@@ -83,7 +89,7 @@ public record MoldingModelBounds(MoldingVec3 minimum, MoldingVec3 maximum) {
         MoldingVec3 maximum = null;
         for (MoldingElement element : model.elements()) {
             if (visibleOnly && !isVisible(element, groups)) continue;
-            for (MoldingVec3 vertex : MoldingModelBaker.transformedVertices(model, element)) {
+            for (MoldingVec3 vertex : MoldingModelBaker.transformedVertices(groups, element)) {
                 minimum = minimum == null ? vertex : minimum.min(vertex);
                 maximum = maximum == null ? vertex : maximum.max(vertex);
             }

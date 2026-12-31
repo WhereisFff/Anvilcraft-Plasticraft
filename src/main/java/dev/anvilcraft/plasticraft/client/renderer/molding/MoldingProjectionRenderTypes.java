@@ -1,105 +1,54 @@
 package dev.anvilcraft.plasticraft.client.renderer.molding;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderStateShard;
-import net.minecraft.client.renderer.RenderType;
-import org.lwjgl.opengl.GL11;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
+import net.minecraft.client.renderer.RenderPassLayouts;
+import net.minecraft.client.renderer.oit.OitStage;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.DebugPrimitiveRenderPipelineVariant;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.resources.Identifier;
+import net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent;
+import org.jspecify.annotations.Nullable;
 
-/**
- * 成型舱世界投影的全息层。不能把每个 Cube 单独半透明叠加:
- * 重叠处会越叠越深,内部面也会填满负形空洞。
- * 先只写深度再上色,整份模型只留下朝向相机的外表面,立体层次与不透明时一致。
- */
+/** 实体只绘制外表面，零厚度面允许从两侧观察。透明投影与舱玻璃一起合成。 */
 public final class MoldingProjectionRenderTypes {
-    private static final RenderType VOLUME_DEPTH = new HologramDepthRenderType(true);
-    private static final RenderType PLANE_DEPTH = new HologramDepthRenderType(false);
-    private static final RenderType VOLUME_COLOR = createColorType(
-        "anvilcraftplasticraft:molding_projection_color",
-        RenderStateShard.CULL
-    );
-    private static final RenderType PLANE_COLOR = createColorType(
-        "anvilcraftplasticraft:molding_projection_plane_color",
-        RenderStateShard.NO_CULL
-    );
+    private static final Identifier VOLUME_ID = AnvilcraftPlasticraft.of("projection_volume");
+    private static final RenderPipeline OPAQUE_PIPELINE = RenderPipelines.debugPrimitive(
+        new RenderPipelines.DebugPrimitiveParameters(DebugPrimitiveRenderPipelineVariant.QUADS, null)).toBuilder()
+        .withLocation(AnvilcraftPlasticraft.of("pipeline/printed_opaque"))
+        .withColorTargetState(ColorTargetState.DEFAULT).withDepthStencilState(DepthStencilState.DEFAULT).build();
+    private static final RenderType OPAQUE = RenderType.create("anvilcraftplasticraft:printed_opaque",
+        RenderSetup.nonOitBuilder(OPAQUE_PIPELINE).createRenderSetup());
+    private static final RenderType VOLUME = RenderType.create("anvilcraftplasticraft:projection_volume",
+        RenderSetup.builder(MoldingProjectionRenderTypes::volumePipeline).sortOnUpload().createRenderSetup());
 
     private MoldingProjectionRenderTypes() {
     }
 
-    public static RenderType depth(boolean volume) {
-        return volume ? VOLUME_DEPTH : PLANE_DEPTH;
+    private static RenderPipeline volumePipeline(@Nullable OitStage stage) {
+        var base = RenderPipelines.debugPrimitive(
+            new RenderPipelines.DebugPrimitiveParameters(DebugPrimitiveRenderPipelineVariant.QUADS, stage));
+        return RenderPipelines.dynamicPipeline(stage, VOLUME_ID, pass -> base.toBuilder().withCull(true)
+            .withLocation(AnvilcraftPlasticraft.of(base.getLocation().getPath() + "_volume")).build());
     }
 
-    public static RenderType color(boolean volume) {
-        return volume ? VOLUME_COLOR : PLANE_COLOR;
+    public static void register(RegisterRenderPipelinesEvent event) {
+        event.registerStaticPipeline(OPAQUE_PIPELINE, RenderPassLayouts.COLOR_DEPTH);
+        event.registerDynamicPipelines((registrar, context) -> registrar.registerOit(MoldingProjectionRenderTypes::volumePipeline));
     }
 
-    /** 深度预通道必须在半透明上色之前提交,内部面才会被外轮廓挡住。 */
-    public static void endDepth(MultiBufferSource buffers) {
-        end(buffers, VOLUME_DEPTH, PLANE_DEPTH);
+    public static VertexConsumer opaque(PlasticRenderGeometry geometry) {
+        return geometry.getBuffer(OPAQUE);
     }
 
-    public static void endColor(MultiBufferSource buffers) {
-        end(buffers, VOLUME_COLOR, PLANE_COLOR);
-    }
-
-    private static void end(MultiBufferSource buffers, RenderType first, RenderType second) {
-        if (!(buffers instanceof MultiBufferSource.BufferSource source)) return;
-        source.endBatch(first);
-        source.endBatch(second);
-    }
-
-    private static RenderType createColorType(String name, RenderStateShard.CullStateShard cull) {
-        return RenderType.create(
-            name,
-            DefaultVertexFormat.POSITION_COLOR,
-            VertexFormat.Mode.QUADS,
-            RenderType.BIG_BUFFER_SIZE,
-            false,
-            false,
-            RenderType.CompositeState.builder()
-                .setShaderState(new RenderStateShard.ShaderStateShard(GameRenderer::getPositionColorShader))
-                .setTransparencyState(RenderStateShard.TRANSLUCENT_TRANSPARENCY)
-                .setWriteMaskState(RenderStateShard.COLOR_WRITE)
-                .setDepthTestState(RenderStateShard.LEQUAL_DEPTH_TEST)
-                .setCullState(cull)
-                .createCompositeState(false)
-        );
-    }
-
-    /** 只写深度、不写颜色。同一网格稍后用半透明上色时,更远的内部面通不过深度测试。 */
-    private static final class HologramDepthRenderType extends RenderType {
-        private HologramDepthRenderType(boolean cull) {
-            super(
-                "anvilcraftplasticraft:molding_projection_depth",
-                DefaultVertexFormat.POSITION_COLOR,
-                VertexFormat.Mode.QUADS,
-                RenderType.BIG_BUFFER_SIZE,
-                false,
-                false,
-                () -> {
-                    RenderSystem.setShader(GameRenderer::getPositionColorShader);
-                    RenderSystem.disableBlend();
-                    RenderSystem.colorMask(false, false, false, false);
-                    RenderSystem.depthMask(true);
-                    RenderSystem.enableDepthTest();
-                    RenderSystem.depthFunc(GL11.GL_LEQUAL);
-                    if (cull) {
-                        RenderSystem.enableCull();
-                    } else {
-                        RenderSystem.disableCull();
-                    }
-                },
-                () -> {
-                    RenderSystem.colorMask(true, true, true, true);
-                    RenderSystem.depthMask(true);
-                    RenderSystem.enableCull();
-                    RenderSystem.defaultBlendFunc();
-                }
-            );
-        }
+    public static VertexConsumer color(PlasticRenderGeometry geometry, boolean volume) {
+        return geometry.getBuffer(volume ? VOLUME : RenderTypes.debugQuads(), -1);
     }
 }

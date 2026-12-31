@@ -1,7 +1,12 @@
 package dev.anvilcraft.plasticraft.entity;
 
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import io.netty.buffer.ByteBuf;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -19,6 +24,13 @@ import java.util.Objects;
  * @param quarterTurn    绕模型局部向上方向顺时针旋转的四分之一圈数，归一化到 {@code [0, 3]}
  */
 public record PlasticEntityOrientation(Direction attachmentFace, int quarterTurn) {
+    public static final Codec<PlasticEntityOrientation> CODEC = Codec.BYTE.comapFlatMap(
+        packed -> isValidPacked(packed) ? DataResult.success(unpack(packed)) : DataResult.error(() -> "Invalid plastic orientation"),
+        PlasticEntityOrientation::pack
+    );
+    public static final StreamCodec<ByteBuf, PlasticEntityOrientation> STREAM_CODEC =
+        ByteBufCodecs.BYTE.map(PlasticEntityOrientation::unpack, PlasticEntityOrientation::pack);
+
     public static final PlasticEntityOrientation DEFAULT = new PlasticEntityOrientation(Direction.UP, 0);
     public static final double ATTACHMENT_INSET = 0.0D;
 
@@ -172,6 +184,10 @@ public record PlasticEntityOrientation(Direction attachmentFace, int quarterTurn
         return (byte) (this.attachmentFace.get3DDataValue() | (this.quarterTurn << TURN_SHIFT));
     }
 
+    public static boolean isValidPacked(byte packed) {
+        return packed >= 0 && packed < BY_PACKED.length && BY_PACKED[packed] != null;
+    }
+
     /** 解码网络数据，遇到保留值或无效值时返回标准默认值。 */
     public static PlasticEntityOrientation unpack(byte packed) {
         return unpack(Byte.toUnsignedInt(packed));
@@ -255,7 +271,7 @@ public record PlasticEntityOrientation(Direction attachmentFace, int quarterTurn
         int x = first.getStepY() * second.getStepZ() - first.getStepZ() * second.getStepY();
         int y = first.getStepZ() * second.getStepX() - first.getStepX() * second.getStepZ();
         int z = first.getStepX() * second.getStepY() - first.getStepY() * second.getStepX();
-        Direction result = Direction.fromDelta(x, y, z);
+        Direction result = Direction.getNearest(x, y, z, null);
         if (result == null) {
             throw new IllegalArgumentException("Directions must be perpendicular");
         }

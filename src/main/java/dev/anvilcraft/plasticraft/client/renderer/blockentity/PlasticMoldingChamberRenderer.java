@@ -1,6 +1,7 @@
 package dev.anvilcraft.plasticraft.client.renderer.blockentity;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.QuadInstance;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
@@ -12,39 +13,47 @@ import dev.anvilcraft.plasticraft.client.molding.scene.EditorSceneMesh;
 import dev.anvilcraft.plasticraft.client.molding.scene.EditorScenePart;
 import dev.anvilcraft.plasticraft.client.molding.scene.EditorVertex;
 import dev.anvilcraft.plasticraft.client.molding.scene.MoldingSceneBuilder;
+import dev.anvilcraft.plasticraft.client.renderer.ClearPlasticRenderTypes;
+import dev.anvilcraft.plasticraft.client.renderer.FluidRenderOpacity;
+import dev.anvilcraft.plasticraft.client.renderer.MoldingAtlas;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticBlockModel;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticPreviewRenderTypes;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
+import dev.anvilcraft.plasticraft.client.renderer.PlasticVertexSource;
+import dev.anvilcraft.plasticraft.client.renderer.PrintingSurface;
 import dev.anvilcraft.plasticraft.client.renderer.molding.MoldingProjectionRenderTypes;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
+import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingFormingMode;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingPrintedGeometry;
 import dev.anvilcraft.plasticraft.molding.machine.MoldingPrinterMotion;
+import dev.anvilcraft.plasticraft.molding.machine.MoldingPrintingDoorState;
+import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingModelBounds;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
-import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.dubhe.anvilcraft.client.support.FluidRenderHelper;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.Sheets;
-import net.minecraft.client.renderer.block.BlockRenderDispatcher;
-import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.client.resources.model.BakedModel;
-import net.minecraft.client.resources.model.ModelResourceLocation;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.transfer.fluid.FluidResource;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
+import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -52,39 +61,40 @@ import java.util.Optional;
 import java.util.WeakHashMap;
 
 /** 用同一世界坐标系绘制编辑投影、粘土模具和逐体素打印机构。 */
-public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<PlasticMoldingChamberBlockEntity> {
+public final class PlasticMoldingChamberRenderer extends PlasticBlockEntityRenderer<PlasticMoldingChamberBlockEntity> {
     private static final int CLEAR_PLASTIC_PREVIEW_ALPHA = 0x88000000;
-    public static final ModelResourceLocation PRINTER_FRAME_MODEL = ModelResourceLocation.standalone(
+    public static final PlasticBlockModel PRINTER_FRAME_MODEL = new PlasticBlockModel(
         AnvilcraftPlasticraft.of("block/print_warehouse")
     );
-    public static final ModelResourceLocation PRINTER_GLASS_MODEL = ModelResourceLocation.standalone(
+    public static final PlasticBlockModel PRINTER_GLASS_MODEL = new PlasticBlockModel(
         AnvilcraftPlasticraft.of("block/print_warehouse_glass")
     );
-    public static final ModelResourceLocation PRINTER_GUI_MODEL = ModelResourceLocation.standalone(
+    public static final PlasticBlockModel PRINTER_GUI_MODEL = new PlasticBlockModel(
         AnvilcraftPlasticraft.of("block/print_warehouse_gui")
     );
-    public static final ModelResourceLocation PRINTER_X_MODEL = ModelResourceLocation.standalone(
+    public static final PlasticBlockModel PRINTER_X_MODEL = new PlasticBlockModel(
         AnvilcraftPlasticraft.of("block/print_warehouse_x")
     );
-    public static final ModelResourceLocation PRINTER_Y_MODEL = ModelResourceLocation.standalone(
+    public static final PlasticBlockModel PRINTER_Y_MODEL = new PlasticBlockModel(
         AnvilcraftPlasticraft.of("block/print_warehouse_y")
     );
-    public static final ModelResourceLocation PRINTER_Z_MODEL = ModelResourceLocation.standalone(
+    public static final PlasticBlockModel PRINTER_Z_MODEL = new PlasticBlockModel(
         AnvilcraftPlasticraft.of("block/print_warehouse_z")
     );
-    public static final ModelResourceLocation PRINTER_Z_EYE_MODEL = ModelResourceLocation.standalone(
+    public static final PlasticBlockModel PRINTER_Z_EYE_MODEL = new PlasticBlockModel(
         AnvilcraftPlasticraft.of("block/print_warehouse_z_eye")
     );
-    public static final ModelResourceLocation PRINTER_DOOR_LEFT_MODEL = ModelResourceLocation.standalone(
+    public static final PlasticBlockModel PRINTER_DOOR_LEFT_MODEL = new PlasticBlockModel(
         AnvilcraftPlasticraft.of("block/print_warehouse_door_left")
     );
-    public static final ModelResourceLocation PRINTER_DOOR_RIGHT_MODEL = ModelResourceLocation.standalone(
+    public static final PlasticBlockModel PRINTER_DOOR_RIGHT_MODEL = new PlasticBlockModel(
         AnvilcraftPlasticraft.of("block/print_warehouse_door_right")
     );
     public static final MoldingVec3 PRINTER_MODEL_ORIGIN = new MoldingVec3(16.0D, 16.0D, 16.0D);
     private static final double WORLD_PROJECTION_LIFT_PIXELS = 0.05D;
     private static final float PROJECTION_HOLOGRAM_ALPHA = 0.55F;
     private static final double PRINTER_RENDER_MAX_Y = 58.0D;
+    private static final double PRINTER_DOOR_TRAVEL = 16;
     private static final float TANK_MIN_X = 10.6F / 16.0F;
     private static final float TANK_MAX_X = 14.4F / 16.0F;
     private static final float TANK_MIN_Y = 5.05F / 16.0F;
@@ -94,24 +104,28 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
     private static final float TANK_ORIGIN_X = 12.5F / 16.0F;
     private static final float TANK_ORIGIN_Y = 8.0F / 16.0F;
     private static final float TANK_ORIGIN_Z = 7.0F / 16.0F;
-    private final BlockRenderDispatcher dispatcher;
+
     private final Map<PlasticMoldingChamberBlockEntity, CachedProjection> projectionCache = new WeakHashMap<>();
+    private final Map<PlasticMoldingChamberBlockEntity, CachedRenderBounds> boundsCache = new WeakHashMap<>();
     private final Map<PlasticMoldingChamberBlockEntity, CachedPrintedGeometry> printedCache = new WeakHashMap<>();
 
     public PlasticMoldingChamberRenderer(BlockEntityRendererProvider.Context context) {
-        this.dispatcher = context.getBlockRenderDispatcher();
     }
 
     @Override
-    public void render(
+    protected void extractGeometry(
         PlasticMoldingChamberBlockEntity chamber,
         float partialTick,
         PoseStack poseStack,
-        MultiBufferSource bufferSource,
+        PlasticRenderGeometry bufferSource,
         int packedLight,
         int packedOverlay
     ) {
         renderStagingTank(chamber, poseStack, bufferSource, packedLight);
+        if (showsImprintWarehouse(chamber)) {
+            ImprintWarehouseRenderer.render(chamber, partialTick, poseStack, bufferSource, packedLight);
+            return;
+        }
         if (chamber.showsWorldProjection()) {
             renderProjection(chamber, poseStack, bufferSource);
         }
@@ -126,51 +140,66 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
         }
     }
 
+    private static boolean showsImprintWarehouse(PlasticMoldingChamberBlockEntity chamber) {
+        return chamber.imprintingComponentPresent() && !chamber.printingDischargeOpen()
+            && (!chamber.isLocked() || chamber.cycleFormingMode() == MoldingFormingMode.IMPRINTING);
+    }
+
     private static void renderStagingTank(
         PlasticMoldingChamberBlockEntity chamber,
         PoseStack poseStack,
-        MultiBufferSource bufferSource,
+        PlasticVertexSource bufferSource,
         int packedLight
     ) {
-        FluidStack fluid = chamber.stagingFluid();
-        if (fluid.isEmpty()) return;
-        float fill = Mth.clamp(
-            (float) fluid.getAmount() / PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY,
-            0.0F,
-            1.0F
-        );
-        float fluidTop = Mth.lerp(fill, TANK_MIN_Y, TANK_MAX_Y);
+        var layers = chamber.stagingLayers();
+        if (layers.isEmpty()) {
+            return;
+        }
         Direction facing = chamber.getBlockState().getValue(PlasticMoldingChamberBlock.FACING);
         float blockRotation = (facing.toYRot() + 180.0F) % 360.0F;
 
         poseStack.pushPose();
         poseStack.translate(0.5F, 0.0F, 0.5F);
-        poseStack.mulPose(Axis.YP.rotationDegrees(-blockRotation));
+        poseStack.rotate(Axis.YP.rotationDegrees(-blockRotation));
         poseStack.translate(-0.5F, 0.0F, -0.5F);
         poseStack.translate(TANK_ORIGIN_X, TANK_ORIGIN_Y, TANK_ORIGIN_Z);
-        poseStack.mulPose(Axis.YP.rotationDegrees(45.0F));
+        poseStack.rotate(Axis.YP.rotationDegrees(45f));
         poseStack.translate(-TANK_ORIGIN_X, -TANK_ORIGIN_Y, -TANK_ORIGIN_Z);
-        FluidRenderHelper.INSTANCE.renderFluidBox(
-            fluid,
-            TANK_MIN_X,
-            TANK_MIN_Y,
-            TANK_MIN_Z,
-            TANK_MAX_X,
-            fluidTop,
-            TANK_MAX_Z,
-            bufferSource,
-            poseStack,
-            packedLight,
-            true,
-            false
-        );
+        float fluidBottom = TANK_MIN_Y;
+        int amount = 0;
+        for (int i = 0; i < layers.size(); i++) {
+            FluidStack fluid = layers.get(i);
+            amount += fluid.getAmount();
+            float fill = (float) amount / PlasticMoldingChamberBlockEntity.STAGING_TANK_CAPACITY;
+            float fluidTop = Mth.lerp(fill, TANK_MIN_Y, TANK_MAX_Y);
+            var model = FluidRenderOpacity.model(fluid);
+            RenderType layer = FluidRenderOpacity.renderType(fluid);
+            var tint = model.fluidTintSource();
+            FluidRenderHelper.INSTANCE.renderFluidBox(
+                model.stillMaterial().sprite(),
+                FluidResource.of(fluid),
+                TANK_MIN_X,
+                fluidBottom,
+                TANK_MIN_Z,
+                TANK_MAX_X,
+                fluidTop,
+                TANK_MAX_Z,
+                tint == null ? -1 : tint.colorAsStack(fluid),
+                FluidRenderOpacity.vertices(bufferSource, layer),
+                poseStack.last(),
+                packedLight,
+                true,
+                false
+            );
+            fluidBottom = fluidTop;
+        }
         poseStack.popPose();
     }
 
     private void renderProjection(
         PlasticMoldingChamberBlockEntity chamber,
         PoseStack poseStack,
-        MultiBufferSource bufferSource
+        PlasticRenderGeometry bufferSource
     ) {
         Direction front = chamber.getBlockState().getValue(PlasticMoldingChamberBlock.FACING);
         Vector3d directionToCamera = worldDirectionToCamera(chamber, front);
@@ -190,7 +219,7 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
             directionToCamera,
             worldUnitsPerPixel(directionToCamera.length()) * 16.0D,
             cameraPosition,
-            printing
+            printing && !chamber.hasSpaceOvercompressor()
         );
         Matrix4f pose = poseStack.last().pose();
         renderHologramSurfaces(cached.mesh, chamber, front, pose, bufferSource);
@@ -200,7 +229,7 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
     private void renderPrintedSurface(
         PlasticMoldingChamberBlockEntity chamber,
         PoseStack poseStack,
-        MultiBufferSource bufferSource,
+        PlasticRenderGeometry bufferSource,
         int packedLight
     ) {
         int completed = Math.min(chamber.printingProgress(), chamber.printingTotal());
@@ -228,6 +257,13 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
 
         Direction front = chamber.getBlockState().getValue(PlasticMoldingChamberBlock.FACING);
         Matrix4f pose = poseStack.last().pose();
+        if (chamber.compressedPrint()) {
+            Vec3 center = PlasticMoldingChamberStructure.worldAlignedProjectionOffset(front, 24, 0, 24);
+            float base = (float) (MoldingModelBounds.PRINTING_WORKSPACE_VERTICAL_MIN / MoldingModelBounds.PIXELS_PER_BLOCK);
+            pose = new Matrix4f(pose).translate((float) center.x, base, (float) center.z)
+                .scale((float) MoldingModelBounds.PRINT_SCALE)
+                .translate((float) -center.x, 0, (float) -center.z);
+        }
         int skyDarken = chamber.getLevel() == null ? 0 : chamber.getLevel().getSkyDarken();
         float brightness = worldBrightness(packedLight, skyDarken);
         FluidStack material = chamber.printingMaterial();
@@ -235,34 +271,18 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
         boolean transparent = PlasticMaterial.fromMelt(material)
             .map(PlasticMaterial::isTransparent)
             .orElse(false);
-        int baseColor = (transparent ? CLEAR_PLASTIC_PREVIEW_ALPHA : 0xFF000000)
-            | DyeableMaterial.tint(PlasticMeltColor.get(material));
-        if (transparent) {
-            renderPrintedGeometry(
-                bufferSource,
-                MoldingProjectionRenderTypes.depth(true),
-                pose,
-                front,
-                cached.geometry,
-                0xFFFFFFFF,
-                1.0F
-            );
-            MoldingProjectionRenderTypes.endDepth(bufferSource);
-            renderPrintedGeometry(
-                bufferSource,
-                MoldingProjectionRenderTypes.color(true),
-                pose,
-                front,
-                cached.geometry,
-                baseColor,
-                brightness
-            );
-            MoldingProjectionRenderTypes.endColor(bufferSource);
+        var layers = chamber.printingLayers();
+        if (layers.size() > 1 || chamber.creativeOverrideLocked() && !chamber.model().textures().isEmpty()) {
+            if (cached.surface == null || !cached.surface.layers().equals(layers)) {
+                cached.surface = new PrintingSurface(chamber.model(), chamber.bakedModel(), layers, chamber.creativeOverrideLocked());
+            }
+            renderColorPrint(bufferSource, pose, front, cached.surface, cached.geometry, completed, transparent, brightness);
             return;
         }
+        int baseColor = (transparent ? CLEAR_PLASTIC_PREVIEW_ALPHA : 0xFF000000)
+            | DyeableMaterial.tint(PlasticMeltColor.get(material));
         renderPrintedGeometry(
-            bufferSource,
-            RenderType.debugQuads(),
+            transparent ? MoldingProjectionRenderTypes.color(bufferSource, true) : MoldingProjectionRenderTypes.opaque(bufferSource),
             pose,
             front,
             cached.geometry,
@@ -271,16 +291,39 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
         );
     }
 
+    private static void renderColorPrint(
+        PlasticRenderGeometry buffers, Matrix4f pose, Direction front, PrintingSurface surface, MoldingPrintedGeometry geometry,
+        int completed, boolean transparent, float brightness
+    ) {
+        var texture = surface.texture();
+        for (var part : surface.parts(completed, geometry, texture.translucentImages())) {
+            var type = transparent || part.translucent() ? ClearPlasticRenderTypes.molded(texture.id())
+                : RenderTypes.entityCutoutCull(texture.id());
+            var consumer = buffers.getBuffer(type);
+            float[] vertices = part.vertices();
+            int base = (transparent ? CLEAR_PLASTIC_PREVIEW_ALPHA : 0xFF000000) | part.tint() & 0xFFFFFF;
+            for (int i = 0; i < vertices.length; i += 32) {
+                double diffuse = Math.max(0, vertices[i + 3] * -0.4 + vertices[i + 4] * 0.85 + vertices[i + 5] * -0.35);
+                int color = modulateColor(base, (float) ((0.45 + 0.55 * diffuse) * brightness));
+                for (int j = i; j < i + 32; j += 8) {
+                    var offset = PlasticMoldingChamberStructure.worldAlignedProjectionOffset(
+                        front, vertices[j], vertices[j + 1], vertices[j + 2]);
+                    consumer.addVertex(pose, (float) offset.x, (float) offset.y, (float) offset.z).setColor(color)
+                        .setUv(vertices[j + 6], vertices[j + 7]).setOverlay(OverlayTexture.NO_OVERLAY)
+                        .setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(0, 1, 0);
+                }
+            }
+        }
+    }
+
     private static void renderPrintedGeometry(
-        MultiBufferSource bufferSource,
-        RenderType renderType,
+        VertexConsumer consumer,
         Matrix4f pose,
         Direction front,
         MoldingPrintedGeometry geometry,
         int baseColor,
         float brightness
     ) {
-        VertexConsumer consumer = bufferSource.getBuffer(renderType);
         for (MoldingPrintedGeometry.PrintedTriangle triangle : geometry.surfaceTriangles()) {
             renderPrintedTriangle(consumer, pose, front, triangle, baseColor, brightness);
         }
@@ -319,11 +362,35 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
         addMappedVertex(consumer, pose, front, third, color);
     }
 
+    private static void renderExpansionGlow(VertexConsumer glow, Matrix4f pose, Direction front) {
+        // 水平光幕遮住截面的尺寸差，上下渐隐的光晕让平视舱门时也能看见交界。
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            renderGlowBand(glow, pose, front, side, 0, 0, 0x604C0CA2);
+            renderGlowBand(glow, pose, front, side, 24, 0, 0x609225EA);
+            renderGlowBand(glow, pose, front, side, 18, 2, 0x009225EA);
+            renderGlowBand(glow, pose, front, side, 18, -2, 0x009225EA);
+        }
+    }
+
+    private static void renderGlowBand(
+        VertexConsumer glow, Matrix4f pose, Direction front, Direction side, int radius, int height, int color
+    ) {
+        Direction along = side.getClockWise();
+        for (int corner = 0; corner < 4; corner++) {
+            boolean rim = corner == 0 || corner == 3;
+            int distance = rim ? 16 : radius;
+            int offset = corner < 2 ? -distance : distance;
+            double x = 24 + side.getStepX() * distance + along.getStepX() * offset;
+            double z = 24 + side.getStepZ() * distance + along.getStepZ() * offset;
+            addMappedVertex(glow, pose, front, new MoldingVec3(x, (rim ? 0 : height) - 0.02, z), rim ? 0xE3E5ACFF : color);
+        }
+    }
+
     private void renderPrinter(
         PlasticMoldingChamberBlockEntity chamber,
         float partialTick,
         PoseStack poseStack,
-        MultiBufferSource bufferSource,
+        PlasticRenderGeometry bufferSource,
         int packedLight
     ) {
         MoldingVec3 head = printingHead(chamber, partialTick);
@@ -332,33 +399,38 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
         double moveY = movement.y();
         double moveZ = movement.z();
         double doorProgress = chamber.printingDoorProgress(partialTick);
+        if (chamber.compressedPrint() && chamber.printingDoorState() == MoldingPrintingDoorState.OPEN) {
+            Direction front = chamber.getBlockState().getValue(PlasticMoldingChamberBlock.FACING);
+            VertexConsumer glow = MoldingProjectionRenderTypes.color(bufferSource, false);
+            renderExpansionGlow(glow, poseStack.last().pose(), front);
+        }
         renderPrinterModel(
-            chamber, poseStack, bufferSource, packedLight, Sheets.cutoutBlockSheet(),
+            chamber, poseStack, bufferSource, packedLight, RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS),
             PRINTER_FRAME_MODEL, 0.0D, 0.0D, 0.0D
         );
         renderPrinterModel(
-            chamber, poseStack, bufferSource, packedLight, Sheets.cutoutBlockSheet(),
+            chamber, poseStack, bufferSource, packedLight, RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS),
             PRINTER_Y_MODEL, 0.0D, moveY, 0.0D
         );
         renderPrinterModel(
-            chamber, poseStack, bufferSource, packedLight, Sheets.cutoutBlockSheet(),
+            chamber, poseStack, bufferSource, packedLight, RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS),
             PRINTER_X_MODEL, moveX, moveY, 0.0D
         );
         renderPrinterModel(
-            chamber, poseStack, bufferSource, packedLight, Sheets.cutoutBlockSheet(),
+            chamber, poseStack, bufferSource, packedLight, RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS),
             PRINTER_Z_MODEL, moveX, moveY, moveZ
         );
         renderPrinterModel(
-            chamber, poseStack, bufferSource, packedLight, Sheets.translucentCullBlockSheet(),
+            chamber, poseStack, bufferSource, packedLight, RenderTypes.entityTranslucentCull(TextureAtlas.LOCATION_BLOCKS),
             PRINTER_GLASS_MODEL, 0.0D, 0.0D, 0.0D
         );
         renderPrinterModel(
-            chamber, poseStack, bufferSource, packedLight, Sheets.cutoutBlockSheet(),
-            PRINTER_DOOR_LEFT_MODEL, doorProgress * 16.0D, 0.0D, 0.0D
+            chamber, poseStack, bufferSource, packedLight, RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS),
+            PRINTER_DOOR_LEFT_MODEL, doorProgress * PRINTER_DOOR_TRAVEL, 0.0D, 0.0D
         );
         renderPrinterModel(
-            chamber, poseStack, bufferSource, packedLight, Sheets.cutoutBlockSheet(),
-            PRINTER_DOOR_RIGHT_MODEL, doorProgress * -16.0D, 0.0D, 0.0D
+            chamber, poseStack, bufferSource, packedLight, RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS),
+            PRINTER_DOOR_RIGHT_MODEL, -doorProgress * PRINTER_DOOR_TRAVEL, 0.0D, 0.0D
         );
         renderPrinterEye(chamber, poseStack, bufferSource, moveX, moveY, moveZ);
     }
@@ -372,10 +444,10 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
     private void renderPrinterModel(
         PlasticMoldingChamberBlockEntity chamber,
         PoseStack poseStack,
-        MultiBufferSource bufferSource,
+        PlasticRenderGeometry bufferSource,
         int packedLight,
         RenderType renderType,
-        ModelResourceLocation modelLocation,
+        PlasticBlockModel modelLocation,
         double moveX,
         double moveY,
         double moveZ
@@ -387,28 +459,40 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
             PRINTER_MODEL_ORIGIN.y() + moveY,
             PRINTER_MODEL_ORIGIN.z() + moveZ
         );
-        BlockState state = chamber.getBlockState();
-        BakedModel model = Minecraft.getInstance().getModelManager().getModel(modelLocation);
+        BlockStateModel model = modelLocation.baked();
         poseStack.pushPose();
         poseStack.translate(origin.x, origin.y, origin.z);
-        this.dispatcher.getModelRenderer().renderModel(
-            poseStack.last(),
-            bufferSource.getBuffer(renderType),
-            state,
-            model,
-            1.0F,
-            1.0F,
-            1.0F,
-            packedLight,
-            OverlayTexture.NO_OVERLAY
-        );
+        if (modelLocation == PRINTER_GLASS_MODEL && !Minecraft.getInstance().gameRenderer.useImprovedTransparency()) {
+            renderGlass(poseStack.last(), bufferSource, model, renderType, packedLight);
+        } else {
+            PlasticBlockModel.render(poseStack.last(), bufferSource.getBuffer(renderType), model,
+                1, 1, 1, packedLight, OverlayTexture.NO_OVERLAY);
+        }
         poseStack.popPose();
+    }
+
+    private static void renderGlass(PoseStack.Pose pose, PlasticRenderGeometry geometry, BlockStateModel model,
+                                    RenderType glass, int light) {
+        VertexConsumer inside = geometry.getBuffer(glass, -3);
+        VertexConsumer outside = geometry.getBuffer(glass);
+        QuadInstance instance = new QuadInstance();
+        instance.setLightCoords(light);
+        instance.setOverlayCoords(OverlayTexture.NO_OVERLAY);
+        instance.setColor(-1);
+        for (BakedQuad quad : PlasticBlockModel.quads(model)) {
+            // 普通混合先画内壁，再画打印件和外壁，避免前玻璃挡住舱内模型。
+            var point = quad.position0();
+            Direction normal = quad.direction();
+            double plane = normal.getAxis().choose(point.x(), point.y(), point.z());
+            boolean inward = (plane - 0.5) * normal.getAxisDirection().getStep() < 0;
+            (inward ? inside : outside).putBakedQuad(pose, quad, instance);
+        }
     }
 
     private void renderPrinterEye(
         PlasticMoldingChamberBlockEntity chamber,
         PoseStack poseStack,
-        MultiBufferSource bufferSource,
+        PlasticVertexSource bufferSource,
         double moveX,
         double moveY,
         double moveZ
@@ -420,18 +504,17 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
             PRINTER_MODEL_ORIGIN.y() + moveY,
             PRINTER_MODEL_ORIGIN.z() + moveZ
         );
-        BakedModel model = Minecraft.getInstance().getModelManager().getModel(PRINTER_Z_EYE_MODEL);
+        BlockStateModel model = PRINTER_Z_EYE_MODEL.baked();
         poseStack.pushPose();
         poseStack.translate(origin.x, origin.y, origin.z);
-        this.dispatcher.getModelRenderer().renderModel(
+        PlasticBlockModel.render(
             poseStack.last(),
-            bufferSource.getBuffer(RenderType.cutout()),
-            null,
+            bufferSource.getBuffer(RenderTypes.entityCutoutCull(TextureAtlas.LOCATION_BLOCKS)),
             model,
             0.0F,
             0.0F,
             0.0F,
-            LightTexture.FULL_BLOCK,
+            LightCoordsUtil.pack(15, 0),
             OverlayTexture.NO_OVERLAY
         );
         poseStack.popPose();
@@ -466,7 +549,7 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
         PlasticMoldingChamberBlockEntity chamber,
         float partialTick,
         PoseStack poseStack,
-        MultiBufferSource bufferSource
+        PlasticVertexSource bufferSource
     ) {
         Level level = chamber.getLevel();
         if (level == null) return;
@@ -480,11 +563,11 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
             BlockPos offset = region.subtract(chamber.getBlockPos());
             poseStack.pushPose();
             poseStack.translate(offset.getX(), offset.getY(), offset.getZ());
-            Minecraft.getInstance().getBlockRenderer().renderSingleBlock(
+            PlasticBlockModel.render(
                 Blocks.CLAY.defaultBlockState(),
                 poseStack,
                 bufferSource,
-                LevelRenderer.getLightColor(level, region),
+                LightCoordsUtil.getLightCoords(level, region),
                 OverlayTexture.NO_OVERLAY
             );
             poseStack.popPose();
@@ -496,57 +579,37 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
         PlasticMoldingChamberBlockEntity chamber,
         Direction front,
         Matrix4f pose,
-        MultiBufferSource bufferSource
+        PlasticRenderGeometry bufferSource
     ) {
         Level level = chamber.getLevel();
         int skyDarken = level == null ? 0 : level.getSkyDarken();
         Map<BlockPos, Float> lightCache = level == null ? Map.of() : new HashMap<>();
-        submitHologramSurfaces(mesh, chamber, front, pose, bufferSource, lightCache, skyDarken, true);
-        MoldingProjectionRenderTypes.endDepth(bufferSource);
-        submitHologramSurfaces(mesh, chamber, front, pose, bufferSource, lightCache, skyDarken, false);
-        MoldingProjectionRenderTypes.endColor(bufferSource);
-    }
-
-    private static void submitHologramSurfaces(
-        EditorSceneMesh mesh,
-        PlasticMoldingChamberBlockEntity chamber,
-        Direction front,
-        Matrix4f pose,
-        MultiBufferSource bufferSource,
-        Map<BlockPos, Float> lightCache,
-        int skyDarken,
-        boolean depthPass
-    ) {
-        Level level = chamber.getLevel();
         for (EditorScenePart part : mesh.parts()) {
             boolean volume = part.phase() == EditorDrawPhase.MANUFACTURING_SURFACE;
             if (!volume && part.phase() != EditorDrawPhase.ZERO_THICKNESS_SURFACE) continue;
-            VertexConsumer consumer = bufferSource.getBuffer(
-                depthPass
-                    ? MoldingProjectionRenderTypes.depth(volume)
-                    : MoldingProjectionRenderTypes.color(volume)
-            );
-            for (int index : part.indices()) {
-                EditorVertex vertex = part.vertices().get(index);
+            boolean textured = !part.textures().isEmpty();
+            VertexConsumer consumer = textured
+                ? bufferSource.getBuffer(ClearPlasticRenderTypes.molded(MoldingAtlas.get(part.textures()).id()), -1)
+                : MoldingProjectionRenderTypes.color(bufferSource, volume);
+            for (EditorVertex vertex : part.geometry()) {
                 Vec3 offset = PlasticMoldingChamberStructure.worldAlignedProjectionOffset(
                     front,
                     vertex.x(),
                     vertex.y() + WORLD_PROJECTION_LIFT_PIXELS,
                     vertex.z()
                 );
-                int color = 0xFFFFFFFF;
-                if (!depthPass) {
-                    BlockPos worldPos = BlockPos.containing(
-                        offset.add(Vec3.atLowerCornerOf(chamber.getBlockPos()))
-                    );
-                    float brightness = level == null ? 1.0F : lightCache.computeIfAbsent(
-                        worldPos,
-                        pos -> worldBrightness(LevelRenderer.getLightColor(level, pos), skyDarken)
-                    );
-                    color = hologramColor(vertex.color(), brightness);
-                }
+                BlockPos worldPos = BlockPos.containing(offset.add(Vec3.atLowerCornerOf(chamber.getBlockPos())));
+                float brightness = level == null ? 1 : lightCache.computeIfAbsent(
+                    worldPos,
+                    pos -> worldBrightness(LightCoordsUtil.getLightCoords(level, pos), skyDarken)
+                );
+                int color = hologramColor(vertex.color(), brightness);
                 consumer.addVertex(pose, (float) offset.x, (float) offset.y, (float) offset.z)
                     .setColor(color);
+                if (textured) {
+                    consumer.setUv(vertex.u(), vertex.v()).setOverlay(OverlayTexture.NO_OVERLAY)
+                        .setLight(LightCoordsUtil.FULL_BRIGHT).setNormal(0, 1, 0);
+                }
             }
         }
     }
@@ -556,16 +619,15 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
         PlasticMoldingChamberBlockEntity chamber,
         Direction front,
         Matrix4f pose,
-        MultiBufferSource bufferSource,
+        PlasticVertexSource bufferSource,
         boolean useWorldLight
     ) {
         Level level = chamber.getLevel();
         int skyDarken = level == null ? 0 : level.getSkyDarken();
         Map<BlockPos, Float> lightCache = useWorldLight && level != null ? new HashMap<>() : Map.of();
-        VertexConsumer consumer = bufferSource.getBuffer(RenderType.debugQuads());
+        VertexConsumer consumer = bufferSource.getBuffer(PlasticPreviewRenderTypes.coloredQuads());
         for (EditorScenePart part : mesh.parts()) {
-            for (int index : part.indices()) {
-                EditorVertex vertex = part.vertices().get(index);
+            for (EditorVertex vertex : part.geometry()) {
                 Vec3 offset = PlasticMoldingChamberStructure.worldAlignedProjectionOffset(
                     front,
                     vertex.x(),
@@ -577,7 +639,7 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
                 );
                 float brightness = useWorldLight && level != null ? lightCache.computeIfAbsent(
                     worldPos,
-                    pos -> worldBrightness(LevelRenderer.getLightColor(level, pos), skyDarken)
+                    pos -> worldBrightness(LightCoordsUtil.getLightCoords(level, pos), skyDarken)
                 ) : 1.0F;
                 consumer.addVertex(pose, (float) offset.x, (float) offset.y, (float) offset.z)
                     .setColor(modulateColor(vertex.color(), brightness));
@@ -586,8 +648,8 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
     }
 
     private static float worldBrightness(int packedLight, int skyDarken) {
-        int skyLight = Math.max(0, LightTexture.sky(packedLight) - skyDarken);
-        int light = Math.max(LightTexture.block(packedLight), skyLight);
+        int skyLight = Math.max(0, LightCoordsUtil.sky(packedLight) - skyDarken);
+        int light = Math.max(LightCoordsUtil.block(packedLight), skyLight);
         return 0.18F + 0.82F * light / 15.0F;
     }
 
@@ -606,47 +668,53 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
     }
 
     @Override
-    public boolean shouldRenderOffScreen(PlasticMoldingChamberBlockEntity chamber) {
+    public boolean shouldRenderOffScreen() {
         return true;
+    }
+
+    @Override
+    public boolean shouldRender(PlasticMoldingChamberBlockEntity chamber, Vec3 cameraPosition) {
+        int distance = this.getViewDistance();
+        return this.getRenderBoundingBox(chamber).distanceToSqr(cameraPosition) < distance * distance;
     }
 
     @Override
     public AABB getRenderBoundingBox(PlasticMoldingChamberBlockEntity chamber) {
         Direction front = chamber.getBlockState().getValue(PlasticMoldingChamberBlock.FACING);
-        Vec3 controller = Vec3.atLowerCornerOf(chamber.getBlockPos());
-        AABB bounds = new AABB(chamber.getBlockPos());
-        Optional<MoldingModelBounds> modelBounds = MoldingModelBounds.all(chamber.model());
-        double minX = modelBounds.map(modelRange -> modelRange.minimum().x()).orElse(0.0D);
-        double minY = modelBounds.map(modelRange -> modelRange.minimum().y()).orElse(0.0D);
-        double minZ = modelBounds.map(modelRange -> modelRange.minimum().z()).orElse(0.0D);
-        double maxX = modelBounds.map(modelRange -> modelRange.maximum().x()).orElse(48.0D);
-        double maxY = modelBounds.map(modelRange -> modelRange.maximum().y()).orElse(48.0D);
-        double maxZ = modelBounds.map(modelRange -> modelRange.maximum().z()).orElse(48.0D);
-        if (chamber.printingComponentPresent()) {
-            minX = Math.min(minX, 0.0D);
-            minY = Math.min(minY, 0.0D);
-            minZ = Math.min(minZ, 0.0D);
-            maxX = Math.max(maxX, 48.0D);
-            maxY = Math.max(maxY, PRINTER_RENDER_MAX_Y);
-            maxZ = Math.max(maxZ, 48.0D);
+        boolean printing = chamber.printingComponentPresent();
+        EditableMoldingModel model = chamber.model();
+        CachedRenderBounds cached = this.boundsCache.get(chamber);
+        if (cached != null && cached.front == front && cached.printing == printing && cached.model == model) {
+            return cached.bounds;
         }
-        for (double x : new double[]{minX, maxX}) {
-            for (double y : new double[]{minY, maxY}) {
-                for (double z : new double[]{minZ, maxZ}) {
-                    Vec3 point = PlasticMoldingChamberStructure.worldAlignedProjectionOffset(front, x, y, z)
-                        .add(controller);
-                    bounds = bounds.minmax(new AABB(point, point));
-                }
-            }
+
+        BlockPos controller = chamber.getBlockPos();
+        AABB bounds = PlasticMoldingChamberStructure.regionBounds(controller, front);
+        if (printing) {
+            double pixelsPerBlock = MoldingModelBounds.PIXELS_PER_BLOCK;
+            bounds = bounds.inflate(PRINTER_DOOR_TRAVEL / pixelsPerBlock, 0, 0)
+                .expandTowards(0, PRINTER_RENDER_MAX_Y / pixelsPerBlock - bounds.getYsize(), 0);
         }
-        return bounds.inflate(0.125D);
+        Optional<MoldingModelBounds> modelBounds = MoldingModelBounds.all(model);
+        if (modelBounds.isPresent()) {
+            MoldingModelBounds range = modelBounds.get();
+            MoldingVec3 min = range.minimum();
+            MoldingVec3 max = range.maximum();
+            bounds = bounds.minmax(new AABB(
+                PlasticMoldingChamberStructure.worldAlignedProjectionOffset(front, min.x(), min.y(), min.z()),
+                PlasticMoldingChamberStructure.worldAlignedProjectionOffset(front, max.x(), max.y(), max.z())
+            ).move(controller));
+        }
+        bounds = bounds.minmax(new AABB(controller)).inflate(0.5d);
+        this.boundsCache.put(chamber, new CachedRenderBounds(front, printing, model, bounds));
+        return bounds;
     }
 
     private static Vector3d worldDirectionToCamera(
         PlasticMoldingChamberBlockEntity chamber,
         Direction front
     ) {
-        Vec3 camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        Vec3 camera = Minecraft.getInstance().gameRenderer.mainCamera().position();
         Vec3 center = PlasticMoldingChamberStructure.worldAlignedProjectionOffset(front, 24.0D, 24.0D, 24.0D)
             .add(Vec3.atLowerCornerOf(chamber.getBlockPos()));
         Vec3 direction = camera.subtract(center);
@@ -663,9 +731,13 @@ public final class PlasticMoldingChamberRenderer implements BlockEntityRenderer<
     private record CachedProjection(long revision, EditorSceneMesh mesh) {
     }
 
+    private record CachedRenderBounds(Direction front, boolean printing, EditableMoldingModel model, AABB bounds) {
+    }
+
     private static final class CachedPrintedGeometry {
         private final String modelHash;
         private final MoldingPrintedGeometry geometry;
+        private @Nullable PrintingSurface surface;
 
         private CachedPrintedGeometry(String modelHash, MoldingPrintedGeometry geometry) {
             this.modelHash = modelHash;

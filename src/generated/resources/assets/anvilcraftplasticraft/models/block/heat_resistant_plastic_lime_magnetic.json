@@ -1,0 +1,7 @@
+{
+  "parent": "anvilcraftplasticraft:block/heat_resistant_plastic_lime",
+  "textures": {
+    "particle": "anvilcraftplasticraft:block/heat_resistant_plastic/lime_magnetic",
+    "plastic": "anvilcraftplasticraft:block/heat_resistant_plastic/lime_magnetic"
+  }
+}

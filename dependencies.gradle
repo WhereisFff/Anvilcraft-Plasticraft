@@ -1,38 +1,39 @@
 dependencies {
-    gameTestImplementation("net.neoforged:testframework:${neo_version}") { transitive = false }
+    gameTestImplementation("net.neoforged:testframework:${libs.versions.neoForge.get()}") { transitive = false }
 
     // 用户扩展的红石实体包使用 NullMarked，仅在编译期提供 JSpecify 注解。
     compileOnly("org.jspecify:jspecify:1.0.0")
+
+    compileOnly(libs.pigeonplus) { transitive = false }
+    if (providers.gradleProperty('withPigeonPlus').isPresent()) {
+        runtimeOnly(libs.pigeonplus) { transitive = false }
+    } else {
+        sourceSets.gameTest.java.exclude('**/PigeonNozzleGameTests.java', '**/PigeonBrewingGameTests.java')
+    }
 
     // AnvilLib 直接用于 Registrum 及其数据提供器。
     api(libs.anvillib)
     interfaceInjectionData(libs.anvillib.recipe)
     interfaceInjectionData(libs.anvillib.moveableEntityBlock)
 
-    // 显式 JAR 路径保留给独立联调；默认依赖坐标从远程 Maven 解析。
-    File localAnvilCraftJar = null
-    if (project.hasProperty('anvilcraft_jar')) {
-        File configured = project.file(project.property('anvilcraft_jar'))
-        if (configured.isFile()) localAnvilCraftJar = configured
-    }
-
-    if (localAnvilCraftJar != null) {
-        logger.lifecycle("Using local AnvilCraft artifact: ${localAnvilCraftJar}")
-        implementation(files(localAnvilCraftJar))
+    def localAnvilCraft = providers.gradleProperty('anvilcraft_jar')
+    if (localAnvilCraft.present) {
+        File jar = file(localAnvilCraft.get())
+        if (!jar.isFile()) {
+            throw new GradleException("找不到指定的铁砧工艺 JAR：${jar}")
+        }
+        implementation(files(jar))
     } else {
         implementation(libs.anvilcraft) { transitive = false }
         interfaceInjectionData(libs.anvilcraft) { transitive = false }
     }
 
-    // 可选集成不打入发布的 JAR。Ageratum 通常由本体模组提供，
-    // 这些运行时依赖仅用于完善本地客户端的运行环境。
+    // 显式指定本地运行的可选集成版本，覆盖本体内嵌的旧版本；这些依赖不打入发布的 JAR。
     compileOnly(libs.ageratum)
+    runtimeOnly(libs.ageratum)
     compileOnly(libs.jei.common.api)
     compileOnly(libs.jei.forge.api)
     runtimeOnly(libs.jei.forge)
     compileOnly(libs.jade)
-    runtimeOnly(libs.jade)
-
-    // FTB Teams 只用于独立权限适配，不进入 Plasticraft 发布物。
-    compileOnly(libs.ftb.teams) { transitive = false }
+    compileOnly(libs.sodium.api)
 }
