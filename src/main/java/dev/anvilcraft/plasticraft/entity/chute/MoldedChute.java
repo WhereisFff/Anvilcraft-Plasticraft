@@ -17,6 +17,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.item.ItemResource;
+import net.neoforged.neoforge.transfer.transaction.Transaction;
 import net.neoforged.neoforge.transfer.transaction.TransactionContext;
 import org.jspecify.annotations.Nullable;
 
@@ -135,6 +136,11 @@ public final class MoldedChute {
                 }
                 moved |= this.endpoint(level, index).receive();
             }
+            // 管内掉落物与入口是否接入容器无关，多入口也只检查一次管身。
+            if (!this.inventory.full()) {
+                moved |= this.collectItems(level.getEntitiesOfClass(ItemEntity.class, this.host.getBoundingBox(),
+                    item -> item.isAlive() && this.insideChannel(item.getBoundingBox().getCenter())));
+            }
             if (moved) {
                 this.delay(level.getGameTime());
             }
@@ -172,8 +178,35 @@ public final class MoldedChute {
         this.ejected.add(item);
     }
 
-    boolean justEjected(ItemEntity item) {
-        return this.ejected.contains(item);
+    private boolean insideChannel(Vec3 center) {
+        var local = this.host.plasticraft$getGeometry().localPointAt(this.host.position(), this.host.getOrientation(), center);
+        return this.host.getMoldedData().orElseThrow().isInsideCavity(local);
+    }
+
+    boolean collectItems(List<ItemEntity> items) {
+        boolean moved = false;
+        for (var item : items) {
+            var stack = item.getItem();
+            if (stack.isEmpty() || this.ejected.contains(item)) {
+                continue;
+            }
+            try (Transaction transaction = Transaction.openRoot()) {
+                int inserted = this.inventory.insert(ItemResource.of(stack), stack.getCount(), transaction);
+                if (inserted > 0) {
+                    transaction.commit();
+                    if (inserted == stack.getCount()) {
+                        item.discard();
+                    } else {
+                        item.setItem(stack.copyWithCount(stack.getCount() - inserted));
+                    }
+                    moved = true;
+                }
+            }
+            if (this.inventory.full()) {
+                break;
+            }
+        }
+        return moved;
     }
 
     private void tickEjected(ServerLevel level) {
