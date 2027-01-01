@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.client.molding.blueprint;
 
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprint;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintCodec;
+import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingModelStreams;
 import dev.anvilcraft.plasticraft.network.MoldingBlueprintUploadPacket;
 import io.netty.buffer.Unpooled;
@@ -25,6 +26,32 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MoldingBlueprintClientFilesTest {
+    @Test
+    void repeatedFolderRequestsKeepOneExportAndSeparateImports(@TempDir Path game) throws Exception {
+        Path root = game.resolve("anvilcraftplasticraft/blueprints").resolve(UUID.randomUUID().toString());
+        var blueprint = MoldingBlueprint.create("溜槽", EditableMoldingModel.empty(), UUID.randomUUID(), "Dev", 1);
+        String text = MoldingBlueprintCodec.encode(blueprint);
+        MoldingBlueprintClientFiles.prepareFolder(game, root, "溜槽.json", text);
+        Path original = Files.writeString(root.resolve("imports/溜槽.json"), text);
+        MoldingBlueprintClientFiles.prepareFolder(game, root, "溜槽.json", text);
+        assertEquals(text, Files.readString(original));
+        try (var exports = Files.list(root.resolve("exports"))) {
+            var copies = exports.toList();
+            assertEquals(1, copies.size());
+            var copy = copies.getFirst();
+            assertEquals(text, Files.readString(copy));
+            assertTrue(copy.toFile().setWritable(true));
+        }
+    }
+
+    @Test
+    void invalidImportDirectoryBlocksExport(@TempDir Path game) throws IOException {
+        Path root = Files.createDirectories(game.resolve("anvilcraftplasticraft/blueprints").resolve(UUID.randomUUID().toString()));
+        Files.createFile(root.resolve("imports"));
+        assertThrows(IOException.class, () -> MoldingBlueprintClientFiles.prepareFolder(game, root, "", ""));
+        assertFalse(Files.exists(root.resolve("exports")));
+    }
+
     @Test
     void importsKeepSourceAndSkipKnownModels(@TempDir Path directory) throws IOException {
         var source = directory.resolve("example.bbmodel");

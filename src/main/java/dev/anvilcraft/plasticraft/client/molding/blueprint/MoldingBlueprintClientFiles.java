@@ -23,6 +23,7 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.util.Util;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import net.neoforged.neoforge.network.connection.ConnectionType;
@@ -42,6 +43,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import org.jspecify.annotations.Nullable;
 
 /** 每个连接目标和世界独立存放导入原件和导出副本，只有玩家确认的模型才会上传。 */
@@ -75,52 +77,71 @@ public final class MoldingBlueprintClientFiles {
         String target = local != null ? local.getWorldData().getLevelName() : remote.ip;
         String scope = (local != null ? "world:" : "server:") + target + "/" + worldId;
         long request = ++scanId;
-        try {
-            Path root = directory(minecraft, scope);
-            Path imports = root.resolve("imports");
-            Path exports = root.resolve("exports");
-            createCheckedDirectory(imports);
-            createCheckedDirectory(exports);
-            if (openFolder) {
-                minecraft.keyboardHandler.setClipboard(imports.toAbsolutePath().toString());
-                if (!fileId.isEmpty()) {
-                    export(exports, fileId, text);
+        Path game = minecraft.gameDirectory.toPath().toAbsolutePath().normalize();
+        Path root = game.resolve(AnvilcraftPlasticraft.MOD_ID).resolve("blueprints")
+            .resolve(UUID.nameUUIDFromBytes(scope.getBytes(StandardCharsets.UTF_8)).toString());
+        Path imports = root.resolve("imports");
+        if (openFolder) {
+            CompletableFuture.runAsync(() -> {
+                try {
+                    prepareFolder(game, root, fileId, text);
+                    openDirectory(imports);
+                } catch (IOException | BlueprintException exception) {
+                    throw new CompletionException(exception);
                 }
-                Blaze3D.openPath(imports);
-                return;
-            }
-            int remaining = MoldingBlueprintLibrary.MAX_LIBRARY_FILES - menu.blueprints().size();
-            if (remaining <= 0) {
-                menu.showTitleMessage(Component.translatable(MESSAGE + "library_full"));
-                return;
-            }
-            Set<String> known = new HashSet<>();
-            for (var row : menu.blueprints()) {
-                if (row.ownerId().equals(player.getUUID())) {
-                    known.add(row.contentHash());
-                }
-            }
-            ResourceManager resources = minecraft.getResourceManager();
-            CompletableFuture.supplyAsync(() -> scan(imports, known, remaining, resources)).whenCompleteAsync((batch, error) -> {
-                if (request != scanId || minecraft.gui.screen() != screen || player.containerMenu != menu
-                    || !menu.sessionId().equals(sessionId)) {
+            }, Util.ioPool()).whenCompleteAsync((ignored, error) -> {
+                if (error == null) {
                     return;
                 }
-                if (error != null) {
-                    menu.showTitleMessage(Component.translatable(MESSAGE + "import_failed", imports.getFileName().toString())
-                        .append(" " + error.getMessage()));
-                } else {
-                    if (!batch.failure().isEmpty()) {
-                        menu.showTitleMessage(Component.translatable(MESSAGE + "import_failed", batch.failure()));
-                    }
-                    if (!batch.models().isEmpty()) {
-                        confirm(minecraft, screen, menu, sessionId, target, batch, 0);
+                AnvilcraftPlasticraft.LOGGER.warn("打开模型文件夹 {} 失败", imports, error);
+                if (request == scanId && minecraft.gui.screen() == screen && player.containerMenu == menu
+                    && menu.sessionId().equals(sessionId)) {
+                    menu.showTitleMessage(Component.translatable(MESSAGE + "open_folder_failed", imports.toString()));
+                    try {
+                        minecraft.keyboardHandler.setClipboard(imports.toString());
+                    } catch (RuntimeException exception) {
+                        AnvilcraftPlasticraft.LOGGER.warn("复制模型文件夹路径 {} 失败", imports, exception);
                     }
                 }
             }, minecraft);
-        } catch (IOException | BlueprintException | RuntimeException exception) {
-            menu.showTitleMessage(Component.translatable(MESSAGE + "open_folder_failed").append(" " + exception.getMessage()));
+            return;
         }
+        int remaining = MoldingBlueprintLibrary.MAX_LIBRARY_FILES - menu.blueprints().size();
+        if (remaining <= 0) {
+            menu.showTitleMessage(Component.translatable(MESSAGE + "library_full"));
+            return;
+        }
+        Set<String> known = new HashSet<>();
+        for (var row : menu.blueprints()) {
+            if (row.ownerId().equals(player.getUUID())) {
+                known.add(row.contentHash());
+            }
+        }
+        ResourceManager resources = minecraft.getResourceManager();
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                prepareFolder(game, root, "", "");
+            } catch (IOException | BlueprintException exception) {
+                throw new CompletionException(exception);
+            }
+            return scan(imports, known, remaining, resources);
+        }, Util.ioPool()).whenCompleteAsync((batch, error) -> {
+            if (request != scanId || minecraft.gui.screen() != screen || player.containerMenu != menu
+                || !menu.sessionId().equals(sessionId)) {
+                return;
+            }
+            if (error != null) {
+                menu.showTitleMessage(Component.translatable(MESSAGE + "import_failed", imports.getFileName().toString())
+                    .append(" " + error.getMessage()));
+                return;
+            }
+            if (!batch.failure().isEmpty()) {
+                menu.showTitleMessage(Component.translatable(MESSAGE + "import_failed", batch.failure()));
+            }
+            if (!batch.models().isEmpty()) {
+                confirm(minecraft, screen, menu, sessionId, target, batch, 0);
+            }
+        }, minecraft);
     }
 
     static Batch scan(Path root, Set<String> known, int remaining) {
@@ -229,18 +250,33 @@ public final class MoldingBlueprintClientFiles {
         });
     }
 
-    private static Path directory(Minecraft minecraft, String scope) throws IOException {
-        Path game = minecraft.gameDirectory.toPath().toAbsolutePath().normalize();
-        Path base = game.resolve(AnvilcraftPlasticraft.MOD_ID);
-        Path folders = base.resolve("blueprints");
-        Path root = folders.resolve(UUID.nameUUIDFromBytes(scope.getBytes(StandardCharsets.UTF_8)).toString());
-        createCheckedDirectory(base);
-        createCheckedDirectory(folders);
+    private static void openDirectory(Path imports) throws IOException {
+        if (Util.getPlatform() != Util.OS.WINDOWS) {
+            Blaze3D.openPath(imports);
+            return;
+        }
+        // 让资源管理器自行处理目录，避免在游戏进程里通过 SDL 加载 Windows 外壳扩展。
+        String systemRoot = System.getenv("SystemRoot");
+        if (systemRoot == null || systemRoot.isBlank()) {
+            throw new IOException("Windows system directory is unavailable");
+        }
+        new ProcessBuilder(Path.of(systemRoot, "explorer.exe").toString(), imports.toString()).start();
+    }
+
+    // 连续点击打开和刷新时，两个后台任务可能同时创建目录或写入同一份只读副本。
+    static synchronized void prepareFolder(Path game, Path root, String fileId, String text) throws IOException, BlueprintException {
+        createCheckedDirectory(game.resolve(AnvilcraftPlasticraft.MOD_ID));
+        createCheckedDirectory(root.getParent());
         createCheckedDirectory(root);
         if (!root.toRealPath().startsWith(game.toRealPath())) {
             throw new IOException("Client blueprint directory escapes the game directory");
         }
-        return root;
+        createCheckedDirectory(root.resolve("imports"));
+        Path exports = root.resolve("exports");
+        createCheckedDirectory(exports);
+        if (!fileId.isEmpty()) {
+            export(exports, fileId, text);
+        }
     }
 
     private static void export(Path root, String fileId, String text) throws IOException, BlueprintException {

@@ -16,9 +16,11 @@ Green and yellow paths work; if a path turns red, clear the way and keep both en
 
 ## Coat a surface first
 
-Hold `Alt` and aim at the surface. The preview snaps to the pixel grid. Hold `Ctrl` as well to position it freely. Right-click to apply the patch, even on a chest. A product or a newly placed block must touch the patch itself to stick.
+Hold `Alt` and aim at the surface. The preview snaps to the pixel grid. Hold `Ctrl` as well to position it freely. Right-click to apply the patch, even on a chest. Aim at a bare spot on the same face to add another patch.
 
-To remove glue, hold `Alt` and right-click the coated block face, or right-click the bonded face of a product. Removing glue costs no resin.
+Push a product into the glue or place a block where it touches the patch. Try gluing the corner where four blocks meet, then placing four more on top. One patch can hold all eight blocks together.
+
+To remove a patch, hold `Alt` and aim at the glue. Right-click when the orange outline appears to remove just that patch. You can also right-click the bonded face of a product. Removing glue costs no resin.
 
 ## Resin left in the bucket
 

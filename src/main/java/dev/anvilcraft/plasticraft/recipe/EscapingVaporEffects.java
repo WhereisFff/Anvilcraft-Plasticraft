@@ -5,6 +5,9 @@ import dev.anvilcraft.plasticraft.init.PlasticraftParticles;
 import dev.anvilcraft.plasticraft.mixin.VillagerExperienceAccessor;
 import dev.anvilcraft.plasticraft.network.GasEnvironmentPacket;
 import dev.anvilcraft.plasticraft.recipe.GasEnvironment.Volume;
+import dev.dubhe.anvilcraft.AnvilCraft;
+import dev.dubhe.anvilcraft.init.block.ModFluidTags;
+import dev.dubhe.anvilcraft.init.block.ModFluids;
 import dev.dubhe.anvilcraft.init.item.ModItemTags;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
@@ -35,6 +38,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerXpEvent;
 import net.neoforged.neoforge.event.level.ChunkWatchEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.fluids.FluidInstance;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jspecify.annotations.Nullable;
 
@@ -51,9 +55,10 @@ public final class EscapingVaporEffects {
     private final Map<Source, Cloud> clouds = new HashMap<>();
     private final Long2ObjectOpenHashMap<List<Cloud>> chunks = new Long2ObjectOpenHashMap<>();
     private boolean dirty;
+    private static final int ABSORPTION_MB_PER_TICK = 1;
+    private static final String PLAYER_REMAINDER = "anvilcraftplasticraft_player_gaseous_experience_remainder";
     private static final String VILLAGER_REMAINDER = "anvilcraftplasticraft_villager_gaseous_experience_remainder";
     private static final int VILLAGER_XP_COST = 256;
-    private static final int VILLAGER_RATE = 50;
 
     private EscapingVaporEffects() {
     }
@@ -203,7 +208,9 @@ public final class EscapingVaporEffects {
     }
 
     public static int amplify(Player player, int points) {
+        // 禁止无限经验液时，释放再吸收也不能通过经验雾增殖经验。
         if (points <= 0 || player.isSpectator() || !(player.level() instanceof ServerLevel level)
+            || ModFluids.EXP_FLUID.is(ModFluidTags.CANNOT_BE_INFINITE)
             || !GasEnvironment.EXPERIENCE.contains(level, player.blockPosition())) {
             return points;
         }
@@ -218,16 +225,30 @@ public final class EscapingVaporEffects {
         if (!(entity.level() instanceof ServerLevel level) || !LEVELS.containsKey(level)) {
             return;
         }
-        if (!entity.isOnFire() && !(entity instanceof Villager) && !(entity instanceof ItemEntity)) {
+        if (!entity.isOnFire() && !(entity instanceof Player) && !(entity instanceof Villager) && !(entity instanceof ItemEntity)) {
             return;
         }
         GasEnvironment gas = at(level, entity.blockPosition());
         if (gas == GasEnvironment.WATER && entity.isOnFire()) {
             entity.clearFire();
-        } else if (gas == GasEnvironment.EXPERIENCE && entity instanceof Villager villager) {
-            trainVillager(level, villager);
+        } else if (gas == GasEnvironment.EXPERIENCE && entity.isAlive()) {
+            if (entity instanceof Player player && !player.isSpectator()) {
+                absorbExperience(player);
+            } else if (entity instanceof Villager villager) {
+                trainVillager(level, villager);
+            }
         } else if (gas == GasEnvironment.OIL) {
             tryIgniteOilVapor(entity);
+        }
+    }
+
+    private static void absorbExperience(Player player) {
+        // 按桶容量保留不足一点的经验，避免逐刻取整丢失收益。
+        var data = player.getPersistentData();
+        int total = data.getIntOr(PLAYER_REMAINDER, 0) + ABSORPTION_MB_PER_TICK * AnvilCraft.CONFIG.world.expFluidXpPerBlock;
+        data.putInt(PLAYER_REMAINDER, total % FluidInstance.BUCKET_VOLUME);
+        if (total >= FluidInstance.BUCKET_VOLUME) {
+            player.giveExperiencePoints(total / FluidInstance.BUCKET_VOLUME);
         }
     }
 
@@ -238,7 +259,7 @@ public final class EscapingVaporEffects {
             return;
         }
         var data = villager.getPersistentData();
-        int total = data.getIntOr(VILLAGER_REMAINDER, 0) + VILLAGER_RATE;
+        int total = data.getIntOr(VILLAGER_REMAINDER, 0) + ABSORPTION_MB_PER_TICK;
         data.putInt(VILLAGER_REMAINDER, total % VILLAGER_XP_COST);
         if (total >= VILLAGER_XP_COST) {
             villager.setVillagerXp(villager.getVillagerXp() + total / VILLAGER_XP_COST);

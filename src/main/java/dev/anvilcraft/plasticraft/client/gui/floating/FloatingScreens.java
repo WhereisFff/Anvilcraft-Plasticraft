@@ -111,40 +111,37 @@ public final class FloatingScreens {
     public record Panel(Screen screen, int width, int height, ScreenRectangle area, int cell) {
     }
 
-    /** 将同一预览中的多个目标一次排版，层数按祖先路径计算，焦点留在预览上。 */
-    public static void surround(Screen parent, List<Panel> panels) {
+    /** 预留设置窗口的位置，点击方点后再初始化对应的界面。 */
+    public static void arrangePanels(Screen parent, List<Panel> panels) {
         FloatingWindow owner = find(parent);
-        if (owner == null || owner.depth >= MAX_DEPTH || root == null || panels.size() < 2) {
+        if (owner == null || owner.depth >= MAX_DEPTH || root == null || panels.isEmpty()) {
             return;
         }
         var tiles = panels.stream().map(panel -> new WindowGroup.Tile(panel.width, panel.height, panel.area)).toList();
         var layout = WindowGroup.arrange(root.width, root.height, owner.bounds, owner.source, tiles);
         owner.bounds = LAYOUTS.restore(owner.key, layout.getFirst(), root.width, root.height);
         for (int i = 0; i < panels.size(); i++) {
-            addPanel(owner, panels.get(i), layout.get(i + 1).relativeTo(layout.getFirst(), owner.bounds));
+            var panel = panels.get(i);
+            var bounds = layout.get(i + 1).relativeTo(layout.getFirst(), owner.bounds);
+            owner.remember(panel.screen, LAYOUTS.restore(owner.key + "/" + panel.cell, bounds, root.width, root.height));
         }
         focusOn(owner);
     }
 
-    /** 重新打开预览中的单个目标，保留其他子窗口的手动位置。 */
+    /** 打开预览中的单个目标，保留其他子窗口的手动位置。 */
     public static void openPanel(Screen parent, Panel panel) {
         FloatingWindow owner = find(parent);
-        if (owner != null && owner.depth < MAX_DEPTH && root != null) {
-            var source = owner.bounds.transform(panel.area);
-            addPanel(owner, panel, WindowBounds.place(panel.width, panel.height, root.width, root.height, source));
+        if (owner == null || owner.depth >= MAX_DEPTH || root == null) {
+            return;
         }
-    }
-
-    private static void addPanel(FloatingWindow owner, Panel panel, WindowBounds bounds) {
         var current = find(panel.screen);
         if (current != null && current.fade.closing()) {
             closeBranch(current);
         }
-        if (root != null && !contains(panel.screen)) {
+        if (!contains(panel.screen)) {
             String key = owner.key + "/" + panel.cell;
-            var previous = owner.restore(panel.screen);
             add(new FloatingWindow(owner, panel.screen, key, panel::area, owner.bounds.transform(panel.area),
-                previous != null ? previous : LAYOUTS.restore(key, bounds, root.width, root.height), () -> close(panel.screen), true));
+                owner.restore(panel.screen).fit(root.width, root.height), () -> close(panel.screen), true));
         }
     }
 

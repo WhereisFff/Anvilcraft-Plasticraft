@@ -10,6 +10,7 @@ import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.machine.MeltLayers;
+import dev.anvilcraft.plasticraft.molding.product.ChuteContents;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.component.DataComponentType;
@@ -36,6 +37,8 @@ public final class PlasticraftDataComponents {
     private static final DeferredRegister<EntityDataSerializer<?>> ENTITY_SERIALIZERS = DeferredRegister.create(
         NeoForgeRegistries.Keys.ENTITY_DATA_SERIALIZERS, AnvilcraftPlasticraft.MOD_ID
     );
+    public static final EntityDataSerializer<ChuteContents> CHUTE_SERIALIZER =
+        EntityDataSerializer.forValueType(ChuteContents.STREAM_CODEC);
     public static final EntityDataSerializer<CompoundTag> COMPOUND_TAG = new EntityDataSerializer<>() {
         @Override
         public StreamCodec<ByteBuf, CompoundTag> codec() {
@@ -83,6 +86,11 @@ public final class PlasticraftDataComponents {
             .build()
     );
 
+    public static final Supplier<DataComponentType<ChuteContents>> CHUTE_CONTENTS = COMPONENTS.register(
+        "chute_contents", () -> DataComponentType.<ChuteContents>builder()
+            .persistent(ChuteContents.CODEC).networkSynchronized(ChuteContents.STREAM_CODEC).build()
+    );
+
     public static final Supplier<DataComponentType<List<EntitySticker>>> ENTITY_STICKERS = COMPONENTS.register(
         "entity_stickers", () -> DataComponentType.<List<EntitySticker>>builder().persistent(EntitySticker.CODEC.listOf())
             .networkSynchronized(EntitySticker.STREAM_CODEC).build()
@@ -120,6 +128,7 @@ public final class PlasticraftDataComponents {
     public static void register(IEventBus eventBus) {
         COMPONENTS.register(eventBus);
         ENTITY_SERIALIZERS.register("compound_tag", () -> COMPOUND_TAG);
+        ENTITY_SERIALIZERS.register("chute_contents", () -> CHUTE_SERIALIZER);
         ENTITY_SERIALIZERS.register(eventBus);
     }
 }

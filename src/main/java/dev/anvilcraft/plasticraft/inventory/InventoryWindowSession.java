@@ -2,12 +2,16 @@ package dev.anvilcraft.plasticraft.inventory;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.item.UniversalPlasticBlockItem;
+import dev.anvilcraft.plasticraft.molding.product.ChuteContents;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.storage.InventoryCrateAccess;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.network.InventoryAnvilAction;
 import dev.anvilcraft.plasticraft.network.InventoryAnvilState;
+import dev.anvilcraft.plasticraft.network.InventoryChuteAction;
+import dev.anvilcraft.plasticraft.network.InventoryChuteState;
 import dev.anvilcraft.plasticraft.network.InventoryTrayEdit;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
@@ -31,6 +35,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /** 背包浮窗绑定到实际菜单和来源槽位，铁砧输入在窗口存续期间由服务端独立保管。 */
@@ -45,6 +50,7 @@ public final class InventoryWindowSession {
     private final AbstractContainerMenu host;
     private final Slot slot;
     private final @Nullable HardenedResinAnvilMenu anvil;
+    private final @Nullable PlasticChuteMenu chute;
     private ItemStack expected;
 
     private InventoryWindowSession(ServerPlayer player, Slot slot, boolean anvil) {
@@ -53,6 +59,8 @@ public final class InventoryWindowSession {
         this.host = player.containerMenu;
         this.slot = slot;
         this.expected = slot.getItem().copy();
+        this.chute = MoldedPlasticData.get(this.expected).filter(data -> MoldingProductTypes.isChute(data.finalType())).isPresent()
+            ? PlasticChuteMenu.inInventory(player.getInventory(), this.expected) : null;
         this.anvil = anvil ? HardenedResinAnvilMenu.inInventory(player.getInventory()) : null;
     }
 
@@ -62,6 +70,7 @@ public final class InventoryWindowSession {
         }
         var data = MoldedPlasticData.get(stack).orElse(null);
         return data != null && (MoldingProductTypes.isCrate(data.finalType()) || MoldingProductTypes.isAnvil(data.finalType())
+            || MoldingProductTypes.isChute(data.finalType())
             || MoldingProductTypes.isTray(data.finalType()) && data.contents().trayComponents().stream()
                 .anyMatch(placement -> InventoryTrayEdit.supports(placement.component())));
     }
@@ -120,6 +129,17 @@ public final class InventoryWindowSession {
         if (MoldingProductTypes.isCrate(data.finalType())) {
             return InventoryCrateAccess.open(player, slot);
         }
+        if (MoldingProductTypes.isChute(data.finalType()) && slot.getItem().getCount() > 1) {
+            int free = player.getInventory().getFreeSlot();
+            if (free < 0 || !ChuteContents.get(slot.getItem()).equals(ChuteContents.EMPTY)) {
+                player.sendSystemMessage(Component.translatable("message.anvilcraftplasticraft.chute_needs_slot"));
+                return 0;
+            }
+            ItemStack remainder = slot.getItem().copyWithCount(slot.getItem().getCount() - 1);
+            slot.set(slot.getItem().copyWithCount(1));
+            player.getInventory().setItem(free, remainder);
+            player.containerMenu.broadcastChanges();
+        }
         var session = new InventoryWindowSession(player, slot, MoldingProductTypes.isAnvil(data.finalType()));
         SESSIONS.put(player.getUUID(), session);
         return session.id;
@@ -146,7 +166,7 @@ public final class InventoryWindowSession {
 
     public static boolean editTray(ServerPlayer player, InventoryTrayEdit edit) {
         var session = resolve(player, edit.source());
-        if (session == null || session.anvil != null) {
+        if (session == null || session.anvil != null || session.chute != null) {
             return false;
         }
         ItemStack stack = session.slot.getItem();
@@ -162,6 +182,65 @@ public final class InventoryWindowSession {
             session.host.broadcastChanges();
         }
         return true;
+    }
+
+    public static InventoryChuteState useChute(ServerPlayer player, InventoryChuteAction action) {
+        var session = resolve(player, action.source());
+        if (session == null || session.chute == null || !action.valid(session.slot.getContainerSlot())) {
+            return InventoryChuteState.invalid(action.source());
+        }
+        var menu = session.chute;
+        boolean creative = player.hasInfiniteMaterials() && session.host == player.inventoryMenu && action.creative();
+        ItemStack cursor = creative ? action.cursor().copy() : session.host.getCarried();
+        if (creative && (!cursor.isItemEnabled(player.level().enabledFeatures()) || cursor.getCount() > cursor.getMaxStackSize())) {
+            return InventoryChuteState.invalid(action.source());
+        }
+        if (action.slot() == -1) {
+            if (!menu.clickMenuButton(player, action.button())) {
+                return InventoryChuteState.invalid(action.source());
+            }
+        } else {
+            int slot = PlasticChuteMenu.FIRST_SLOT + action.slot();
+            if (action.input() != ContainerInput.QUICK_CRAFT && action.slot() >= ChuteContents.SLOTS) {
+                int index = action.slot() - ChuteContents.SLOTS;
+                int parent = session.host.findSlot(player.getInventory(), index).orElse(-1);
+                if (parent < 0 || !session.host.getSlot(parent).isActive() || !session.host.getSlot(parent).mayPickup(player)) {
+                    return InventoryChuteState.invalid(action.source());
+                }
+                slot = menu.findSlot(player.getInventory(), index).orElseThrow();
+            }
+            menu.setCarried(cursor);
+            try {
+                if (action.input() == ContainerInput.QUICK_CRAFT) {
+                    if (!AbstractContainerMenu.isValidQuickcraftType(action.button(), player)) {
+                        return InventoryChuteState.invalid(action.source());
+                    }
+                    menu.clicked(-999, AbstractContainerMenu.getQuickcraftMask(0, action.button()), action.input(), player);
+                    for (int i = 0; i < ChuteContents.SLOTS; i++) {
+                        if ((action.slot() & (1 << i)) != 0) {
+                            menu.clicked(PlasticChuteMenu.FIRST_SLOT + i, AbstractContainerMenu.getQuickcraftMask(1, action.button()),
+                                action.input(), player);
+                        }
+                    }
+                    menu.clicked(-999, AbstractContainerMenu.getQuickcraftMask(2, action.button()), action.input(), player);
+                } else {
+                    menu.clicked(slot, action.button(), action.input(), player);
+                }
+                cursor = menu.getCarried();
+                if (!creative) {
+                    session.host.setCarried(cursor);
+                }
+            } finally {
+                menu.setCarried(ItemStack.EMPTY);
+            }
+        }
+        var contents = menu.items().snapshot();
+        ItemStack updated = session.expected.copy();
+        contents.applyTo(updated);
+        session.slot.set(updated);
+        session.expected = updated.copy();
+        session.host.broadcastChanges();
+        return new InventoryChuteState(session.id, Optional.of(contents), cursor.copy());
     }
 
     public static @Nullable InventoryAnvilState useAnvil(ServerPlayer player, InventoryAnvilAction action) {

@@ -10,7 +10,10 @@ import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
+import dev.anvilcraft.plasticraft.item.HardenedResinCrateItem;
+import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
 import dev.anvilcraft.plasticraft.molding.bake.BakedMoldingModel;
+import dev.anvilcraft.plasticraft.molding.bake.ChutePort;
 import dev.anvilcraft.plasticraft.molding.bake.ManufacturedMoldingGeometry;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingAnvilShapeAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingBarrierFace;
@@ -33,6 +36,7 @@ import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.dubhe.anvilcraft.init.item.ModComponents;
 import dev.dubhe.anvilcraft.item.property.component.StorageRef;
 import dev.dubhe.anvilcraft.saved.storage.StorageType;
+import net.minecraft.core.Direction;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -71,13 +75,15 @@ public record MoldedPlasticData(
     boolean limitOverride,
     Optional<UUID> storageId,
     MoldedPlasticContentSummary summary,
-    MoldedFinish finish
+    MoldedFinish finish,
+    List<ChutePort> chutePorts
 ) {
     public static final int CURRENT_FORMAT_VERSION = 8;
     private static final int SINGLE_TRAY_COMPONENT_FORMAT_VERSION = 4;
     public static final int MAX_SURFACE_QUADS = MoldedPlasticSurfaceAdapter.MAX_SURFACES;
     public static final int MAX_COLLISION_HULLS = EditableMoldingModel.MAX_ELEMENTS;
     private static final int DERIVED_CACHE_LIMIT = 128;
+    private static final String CUT_PREFIX = "cut/";
     private static final int MAX_TEXT_LENGTH = 64;
     private static final double PIXELS_PER_BLOCK = 16.0D;
     private static final Codec<List<MoldingQuad>> SURFACE_MESH_CODEC = MoldingQuad.CODEC.listOf()
@@ -170,7 +176,8 @@ public record MoldedPlasticData(
         limitOverride,
         storage.storageId(),
         storage.summary(),
-        storage.finish()
+        storage.finish(),
+        storage.chutePorts()
     )));
     public static final StreamCodec<RegistryFriendlyByteBuf, MoldedPlasticData> STREAM_CODEC = StreamCodec.of(
         MoldedPlasticData::encode,
@@ -213,7 +220,7 @@ public record MoldedPlasticData(
         summary = Objects.requireNonNull(summary, "summary");
         Objects.requireNonNull(finish, "finish");
         if (finish.print().isPresent() && (finish.print().orElseThrow().faces().size() != sides
-            || 2 * surfaceMesh.size() - sides != 6 * collisionHulls.size())) {
+            || !modelHash.startsWith(CUT_PREFIX) && 2 * surfaceMesh.size() - sides != 6 * collisionHulls.size())) {
             throw new IllegalArgumentException("Mismatched printed face count");
         }
         MoldingProductType productType = MoldingProductTypes.get(finalType)
@@ -222,7 +229,7 @@ public record MoldedPlasticData(
         if (!productType.validateCapacity(capacity, cavityMask)) {
             throw new IllegalArgumentException("Molded plastic capacity does not match its cavity volume");
         }
-        if (contents.hasTerminal() && !MoldingProductTypes.isCrate(finalType)) {
+        if (contents.hasTerminal() && !MoldingProductTypes.supportsTerminal(finalType)) {
             throw new IllegalArgumentException("Only a molded crate can hold a terminal");
         }
         switch (productType.storageKind()) {
@@ -302,10 +309,30 @@ public record MoldedPlasticData(
         for (MoldingConvexHull hull : collisionHulls) {
             for (MoldingVec3 vertex : hull.vertices()) requireWorkspacePoint(vertex, "collision vertex");
         }
-        derivedData(
+        var derived = derivedData(
             new ShapeKey(modelHash, volumeMask.volume(), volumeMask.sizeX(), volumeMask.sizeY(), volumeMask.sizeZ()),
             surfaceMesh
         );
+        chutePorts = List.copyOf(chutePorts);
+        if (MoldingProductTypes.isChute(finalType)) {
+            if (limitOverride && chutePorts.size() < 2) {
+                chutePorts = virtualPorts(derived.surfaceBounds, volumeMask);
+            }
+            if (chutePorts.size() < 2 || chutePorts.stream().mapToInt(port -> port.sections().size()).sum() > ChutePort.MAX_PARTS) {
+                throw new IllegalArgumentException("Invalid chute port count");
+            }
+            for (var port : chutePorts) {
+                var bounds = port.opening();
+                if (bounds.minX < -1e-7 || bounds.minY < -1e-7 || bounds.minZ < -1e-7
+                    || bounds.maxX * PIXELS_PER_BLOCK > volumeMask.sizeX() + 1e-7
+                    || bounds.maxY * PIXELS_PER_BLOCK > volumeMask.sizeY() + 1e-7
+                    || bounds.maxZ * PIXELS_PER_BLOCK > volumeMask.sizeZ() + 1e-7) {
+                    throw new IllegalArgumentException("Chute port outside the workspace");
+                }
+            }
+        } else if (!chutePorts.isEmpty()) {
+            throw new IllegalArgumentException("Only molded chutes have ports");
+        }
     }
 
     public MoldedPlasticData(
@@ -343,7 +370,8 @@ public record MoldedPlasticData(
             limitOverride,
             Optional.empty(),
             MoldedPlasticContentSummary.EMPTY,
-            MoldedFinish.PLAIN
+            MoldedFinish.PLAIN,
+            List.of()
         );
     }
 
@@ -405,10 +433,15 @@ public record MoldedPlasticData(
             formedProportion
         );
         List<MoldingQuad> surface = geometry.surfaceMesh();
+        if (surface.isEmpty()) {
+            throw new IllegalArgumentException("Molding cut left no visible surface");
+        }
+        // 欠料的位图用于计费，截面高度由支付量决定。完整制品只占用切割后剩余的体积。
+        var occupied = formedProportion == 1 ? MoldingModelBaker.solidVolume(model, paidVolume, geometry) : paidVolume;
         return new MoldedPlasticData(
             CURRENT_FORMAT_VERSION,
-            baked.modelHash(),
-            paidVolume,
+            geometry.cuts().isEmpty() ? baked.modelHash() : CUT_PREFIX + baked.modelHash() + "/" + paidVolume.volume(),
+            occupied,
             preview.cavityMask(),
             surface,
             material.isEmpty()
@@ -427,7 +460,8 @@ public record MoldedPlasticData(
             MoldedPlasticContentSummary.EMPTY,
             palette != PrintingPalette.MELT && !geometry.printFaces().isEmpty()
                 ? MoldedFinish.printed(new MoldedPrint(palette, model.textures(), geometry.printFaces()))
-                : MoldedFinish.layered(layers, baked, geometry, paidVolume.volume())
+                : MoldedFinish.layered(layers, baked, geometry, paidVolume.volume()),
+            MoldingProductTypes.isChute(preview.finalType()) ? preview.analysis().chutePorts() : List.of()
         );
     }
 
@@ -459,7 +493,8 @@ public record MoldedPlasticData(
             this.limitOverride,
             this.storageId,
             this.summary,
-            this.finish
+            this.finish,
+            this.chutePorts
         );
     }
 
@@ -532,7 +567,8 @@ public record MoldedPlasticData(
             this.limitOverride,
             Optional.empty(),
             MoldedPlasticContentSummary.EMPTY,
-            this.finish
+            this.finish,
+            MoldingProductTypes.isChute(type) ? this.chutePorts : List.of()
         );
     }
 
@@ -543,7 +579,7 @@ public record MoldedPlasticData(
         return new MoldedPlasticData(
             this.formatVersion, this.modelHash, this.volumeMask, this.cavityMask, this.surfaceMesh, this.material,
             this.finalType, this.capacity, stored, this.name, this.rotationPivot, this.entityOrigin, this.orientation,
-            this.collisionHulls, this.limitOverride, id, contentSummary, this.finish
+            this.collisionHulls, this.limitOverride, id, contentSummary, this.finish, this.chutePorts
         );
     }
 
@@ -592,7 +628,8 @@ public record MoldedPlasticData(
             this.limitOverride,
             this.storageId,
             this.summary,
-            this.finish
+            this.finish,
+            this.chutePorts
         );
     }
 
@@ -619,6 +656,10 @@ public record MoldedPlasticData(
         return this.derivedData().textureSurfaces;
     }
 
+    public boolean hasCutSurfaces() {
+        return this.modelHash.startsWith(CUT_PREFIX);
+    }
+
     public List<PlasticSurface> plasticSurfaces() {
         return this.textureSurfaces().surfaces();
     }
@@ -640,6 +681,20 @@ public record MoldedPlasticData(
         return this.derivedData().surfaceBounds;
     }
 
+    private static List<ChutePort> virtualPorts(AABB box, MoldingVolumeMask space) {
+        // 强制成型允许实心模型，虚拟管口随模型一起旋转，实际流向仍由引力决定。
+        // 竖直薄片的顶边没有面积，仅沿缺失的轴补足一个像素。
+        double pixel = 1 / PIXELS_PER_BLOCK;
+        double minX = box.minX == box.maxX ? Math.clamp(box.minX - pixel / 2, 0, (space.sizeX() - 1) * pixel) : box.minX;
+        double minZ = box.minZ == box.maxZ ? Math.clamp(box.minZ - pixel / 2, 0, (space.sizeZ() - 1) * pixel) : box.minZ;
+        double maxX = box.minX == box.maxX ? minX + pixel : box.maxX;
+        double maxZ = box.minZ == box.maxZ ? minZ + pixel : box.maxZ;
+        return List.of(
+            new ChutePort(Direction.DOWN, new AABB(minX, box.minY, minZ, maxX, box.minY, maxZ)),
+            new ChutePort(Direction.UP, new AABB(minX, box.maxY, minZ, maxX, box.maxY, maxZ))
+        );
+    }
+
     public MoldingTrayShapeAnalysis trayShapeAnalysis() {
         ShapeKey key = this.shapeKey();
         synchronized (TRAY_SHAPE_CACHE) {
@@ -655,7 +710,16 @@ public record MoldedPlasticData(
     }
 
     public static Optional<MoldedPlasticData> get(ItemStack stack) {
-        return Optional.ofNullable(stack.get(PlasticraftDataComponents.MOLDED_PLASTIC.get()));
+        var data = stack.get(PlasticraftDataComponents.MOLDED_PLASTIC.get());
+        if (stack.getItem() instanceof HardenedResinCrateItem) {
+            if (data == null) {
+                return Optional.of(MoldedPlasticDemoItemStacks.resinCrate());
+            }
+            if (!MoldingProductTypes.RESIN_CRATE_ID.equals(data.finalType)) {
+                return Optional.empty();
+            }
+        }
+        return Optional.ofNullable(data);
     }
 
     public static void set(ItemStack stack, MoldedPlasticData data) {
@@ -711,6 +775,9 @@ public record MoldedPlasticData(
         ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC).encode(buffer, data.storageId);
         MoldedPlasticContentSummary.STREAM_CODEC.encode(buffer, data.summary);
         data.finish.write(buffer);
+        if (MoldingProductTypes.isChute(data.finalType)) {
+            ChutePort.LIST_STREAM_CODEC.encode(buffer, data.chutePorts);
+        }
     }
 
     private static MoldedPlasticData decode(RegistryFriendlyByteBuf buffer) {
@@ -753,7 +820,8 @@ public record MoldedPlasticData(
             limitOverride,
             storageId,
             summary,
-            MoldedFinish.read(buffer)
+            MoldedFinish.read(buffer),
+            MoldingProductTypes.isChute(finalType) ? ChutePort.LIST_STREAM_CODEC.decode(buffer) : List.of()
         );
     }
 
@@ -897,6 +965,7 @@ public record MoldedPlasticData(
             && this.storageId.equals(data.storageId)
             && this.summary.equals(data.summary)
             && this.finish.equals(data.finish)
+            && this.chutePorts.equals(data.chutePorts)
             && this.name.equals(data.name)
             && this.rotationPivot.equals(data.rotationPivot)
             && this.entityOrigin.equals(data.entityOrigin)
@@ -918,6 +987,7 @@ public record MoldedPlasticData(
             this.storageId,
             this.summary,
             this.finish,
+            this.chutePorts,
             this.name,
             this.rotationPivot,
             this.entityOrigin,
@@ -973,17 +1043,20 @@ public record MoldedPlasticData(
     record ShapeKey(String modelHash, int formedCells, int sizeX, int sizeY, int sizeZ) {
     }
 
-    /** 把仓储和外观数据编进同一层 NBT，避免 RecordCodecBuilder 超过 16 个字段。 */
-    private record ExtraFields(Optional<UUID> storageId, MoldedPlasticContentSummary summary, MoldedFinish finish) {
+    /** 将附加信息编进同一层 NBT，避免 RecordCodecBuilder 超过 16 个字段。 */
+    private record ExtraFields(
+        Optional<UUID> storageId, MoldedPlasticContentSummary summary, MoldedFinish finish, List<ChutePort> chutePorts
+    ) {
         private static final MapCodec<ExtraFields> MAP_CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
             UUIDUtil.CODEC.optionalFieldOf("storage_id").forGetter(ExtraFields::storageId),
             MoldedPlasticContentSummary.CODEC.optionalFieldOf("summary", MoldedPlasticContentSummary.EMPTY)
                 .forGetter(ExtraFields::summary),
-            MoldedFinish.CODEC.optionalFieldOf("finish", MoldedFinish.PLAIN).forGetter(ExtraFields::finish)
+            MoldedFinish.CODEC.optionalFieldOf("finish", MoldedFinish.PLAIN).forGetter(ExtraFields::finish),
+            ChutePort.CODEC.listOf(0, ChutePort.MAX_PARTS).optionalFieldOf("chute_ports", List.of()).forGetter(ExtraFields::chutePorts)
         ).apply(instance, ExtraFields::new));
 
         private static ExtraFields from(MoldedPlasticData data) {
-            return new ExtraFields(data.storageId(), data.summary(), data.finish());
+            return new ExtraFields(data.storageId(), data.summary(), data.finish(), data.chutePorts());
         }
     }
 }

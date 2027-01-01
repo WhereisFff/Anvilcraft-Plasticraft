@@ -1,0 +1,22 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "bonded": false,
+        "magnetized": false
+      },
+      "apply": {
+        "model": "anvilcraftplasticraft:block/hardened_resin_crate"
+      }
+    },
+    {
+      "when": {
+        "bonded": false,
+        "magnetized": true
+      },
+      "apply": {
+        "model": "anvilcraftplasticraft:block/hardened_resin_crate_magnetic"
+      }
+    }
+  ]
+}

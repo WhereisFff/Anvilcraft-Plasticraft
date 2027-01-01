@@ -55,15 +55,12 @@ final class MagneticOverlay {
                 int y = area.y() + coordinate(mark.y, area.height(), span);
                 // 小面上多个标记可能缩到同一像素，始终从底图取色，保留透明塑料原有的透光率。
                 int pixel = base.argbAt(x, y);
-                // 透明外壳在绘制时还会与背景混合，适当提高标记的色彩对比度。
-                float weight = opacity * ARGB.alpha(mark.color) / 255f * (2 - ARGB.alpha(pixel) / 255f);
-                int mixed = ARGB.srgbLerp(Math.min(1, weight), pixel, mark.color);
                 // 窄面上的角标可能碰到边缘，图集的一像素边距必须与面内颜色一致。
                 int left = x == region.x() ? x - 1 : x;
                 int top = y == region.y() ? y - 1 : y;
                 int right = x + 1 == region.x() + region.width() ? x + 1 : x;
                 int bottom = y + 1 == region.y() + region.height() ? y + 1 : y;
-                image.fillRect(left, top, right - left + 1, bottom - top + 1, ARGB.color(ARGB.alpha(pixel), mixed));
+                image.fillRect(left, top, right - left + 1, bottom - top + 1, mix(pixel, mark.color, opacity));
             }
         }
     }
@@ -74,12 +71,28 @@ final class MagneticOverlay {
         for (int frame = 0; frame < pixels.length; frame += width * height) {
             for (var mark : this.marks) {
                 int index = frame + coordinate(mark.x, width, span) + width * coordinate(mark.y, height, span);
-                int pixel = pixels[index];
-                float weight = opacity * ARGB.alpha(mark.color) / 255f * (2 - ARGB.alpha(pixel) / 255f);
-                int mixed = ARGB.srgbLerp(Math.min(1, weight), pixel, mark.color);
-                pixels[index] = ARGB.color(ARGB.alpha(pixel), mixed);
+                pixels[index] = mix(pixels[index], mark.color, opacity);
             }
         }
+    }
+
+    void apply(NativeImage image, int width, int height, float opacity) {
+        int span = Math.min(SIZE, Math.min(width, height));
+        for (int top = 0; top < image.getHeight(); top += height) {
+            for (int left = 0; left < image.getWidth(); left += width) {
+                for (var mark : this.marks) {
+                    int x = left + coordinate(mark.x, width, span);
+                    int y = top + coordinate(mark.y, height, span);
+                    image.setPixel(x, y, mix(image.getPixel(x, y), mark.color, opacity));
+                }
+            }
+        }
+    }
+
+    // 透明外壳在绘制时还会与背景混合，适当提高标记的色彩对比度。
+    private static int mix(int pixel, int mark, float opacity) {
+        float weight = opacity * ARGB.alpha(mark) / 255f * (2 - ARGB.alpha(pixel) / 255f);
+        return ARGB.color(ARGB.alpha(pixel), ARGB.srgbLerp(Math.min(1, weight), pixel, mark));
     }
 
     // 两端从各自的角落取整。细长面保留中间的留白，过小的面把两极各缩成一个点。

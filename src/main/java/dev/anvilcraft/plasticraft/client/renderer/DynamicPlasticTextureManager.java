@@ -65,7 +65,7 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
         return this.textureRef(data.materialView(), data.textureSurfaces(), magnetized, color);
     }
 
-    private synchronized MoldedTextureRef textureRef(FluidStack melt, AdaptedSurfaces geometry, boolean magnetized, DyeColor color) {
+    synchronized MoldedTextureRef textureRef(FluidStack melt, AdaptedSurfaces geometry, boolean magnetized, DyeColor color) {
         String shapeHash = geometry.shapeHash();
         PlasticMaterial resolved = PlasticMaterial.fromMeltOrNull(melt);
         PlasticMaterial material = resolved == null ? PlasticMaterial.UNIVERSAL : resolved;

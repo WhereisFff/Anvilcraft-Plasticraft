@@ -1,22 +1,41 @@
 package dev.anvilcraft.plasticraft.molding.imprint;
 
+import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker.Point;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile.Area;
 import it.unimi.dsi.fastutil.doubles.Double2IntLinkedOpenHashMap;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 同一片上的矩形共用双精度边界，常见的 16 像素图块只需为每个矩形存四个单字节索引和一个 ARGB。 */
+/** 规则像素共用双精度坐标表，带斜边的图块保存裁切后的凸片顶点。 */
 final class ImprintAreaCodec {
     private static final int LIMIT = 1 << 16;
-    static final Codec<List<ImprintTile.Area>> CODEC = Codec.BYTE_BUFFER.flatXmap(ImprintAreaCodec::read, ImprintAreaCodec::write);
+    private static final Codec<List<Area>> RECTANGLES = Codec.BYTE_BUFFER.flatXmap(ImprintAreaCodec::read, ImprintAreaCodec::write);
+    private static final Codec<Area> POLYGON = RecordCodecBuilder.<Area>create(instance -> instance.group(
+        Point.CODEC.listOf(2, LIMIT).fieldOf("vertices").forGetter(area -> area.polygon().isEmpty()
+            ? List.of(new Point(area.x(), area.y()), new Point(area.endX(), area.endY())) : area.polygon()),
+        Codec.INT.fieldOf("color").forGetter(Area::color)
+    ).apply(instance, (ring, color) -> ring.size() == 2
+        ? new Area(ring.getFirst().u(), ring.getFirst().v(), ring.getLast().u(), ring.getLast().v(), color)
+        : Area.polygon(ring, color))).validate(area -> valid(area)
+            && (area.polygon().isEmpty() || StickerSurface.signedArea(area.polygon()) > 0)
+        ? DataResult.success(area) : DataResult.error(() -> "Invalid imprint polygon"));
+    static final Codec<List<Area>> CODEC = Codec.either(RECTANGLES, POLYGON.listOf(1, LIMIT))
+        .xmap(Either::unwrap, areas -> !(areas instanceof ImprintGrid) && areas.stream().anyMatch(area -> !area.polygon().isEmpty())
+            ? Either.right(areas) : Either.left(areas));
 
     private ImprintAreaCodec() {
     }
 
     private static DataResult<ByteBuffer> write(List<ImprintTile.Area> areas) {
+        if (areas instanceof ImprintGrid grid) {
+            return DataResult.success(grid.encoded());
+        }
         if (areas.size() > LIMIT) {
             return DataResult.error(() -> "Too many imprint rectangles");
         }
@@ -61,6 +80,9 @@ final class ImprintAreaCodec {
             return DataResult.error(() -> "Missing imprint coordinate table");
         }
         int count = data.getInt();
+        if (count == ImprintGrid.FORMAT) {
+            return ImprintGrid.decode(input);
+        }
         if (count < 0 || count > LIMIT || count * Double.BYTES > data.remaining()) {
             return DataResult.error(() -> "Invalid imprint coordinate count");
         }

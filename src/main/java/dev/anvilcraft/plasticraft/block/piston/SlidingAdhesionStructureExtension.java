@@ -40,9 +40,12 @@ public final class SlidingAdhesionStructureExtension implements SlidingStructure
         do {
             previousSize = toPush.size();
             for (BlockPos movedPos : List.copyOf(toPush)) {
-                for (Direction face : BondedPistonReactions.blockBondFaces(level, movedPos, pushDirection)) {
-                    BlockPos partner = movedPos.relative(face);
-                    if (toPush.contains(partner)) continue;
+                for (var partner : BondedPistonReactions.bondedNeighbors(level, movedPos, pushDirection)) {
+                    Direction face = Direction.getApproximateNearest(partner.getX() - movedPos.getX(),
+                        partner.getY() - movedPos.getY(), partner.getZ() - movedPos.getZ());
+                    if (toPush.contains(partner)) {
+                        continue;
+                    }
                     if (level.getBlockState(partner).getBlock() instanceof ISlidingRail) {
                         return false;
                     }

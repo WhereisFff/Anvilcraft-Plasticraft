@@ -196,8 +196,9 @@ abstract class PistonStructureResolverMixin {
             if (!this.plasticraft$addRequiredBlock(bonded.getSupportPos(), supportDirection)) return false;
         }
 
-        for (Direction direction : BondedPistonReactions.blockBondFaces(this.level, movedPos, this.pushDirection)) {
-            BlockPos candidatePos = movedPos.relative(direction);
+        for (var candidatePos : BondedPistonReactions.bondedNeighbors(this.level, movedPos, this.pushDirection)) {
+            Direction direction = Direction.getApproximateNearest(candidatePos.getX() - movedPos.getX(),
+                candidatePos.getY() - movedPos.getY(), candidatePos.getZ() - movedPos.getZ());
             if (this.level.getBlockEntity(candidatePos) instanceof BondedEntityBlockEntity candidate
                 && !candidate.isPistonMovable()) {
                 return false;

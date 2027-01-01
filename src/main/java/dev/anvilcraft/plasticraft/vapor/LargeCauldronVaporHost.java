@@ -4,6 +4,7 @@ import dev.anvilcraft.plasticraft.fluid.FluidTransfer;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.transfer.ResourceHandler;
 import net.neoforged.neoforge.transfer.fluid.FluidResource;
 import net.neoforged.neoforge.transfer.transaction.Transaction;
 import org.jspecify.annotations.Nullable;
@@ -42,21 +43,26 @@ public record LargeCauldronVaporHost(LargeCauldronBlockEntity cauldron) implemen
         if (outputs.isEmpty()) {
             return VaporizationCauldron.super.vaporize(offer, action);
         }
+        var fluids = this.cauldron.getFluids();
+        return vaporizeLayer(fluids, fluids.getLayerCount() - 1, this.getTopVaporizationFluid(), offer, action);
+    }
+
+    /** 成型大锅的顶部视图从零开始编号，本体大锅则从底部开始编号。 */
+    public static boolean vaporizeLayer(
+        ResourceHandler<FluidResource> fluids, int top, FluidStack original, VaporizationOffer offer, FluidTransfer action
+    ) {
         var input = offer.input();
-        var original = this.getTopVaporizationFluid();
         if (!FluidStack.isSameFluidSameComponents(original, input) || original.getAmount() < input.getAmount()) {
             return false;
         }
         // 先整层取出再放回余量，避免新液体覆盖顶层原料并阻塞下一刻的气化。
         int remaining = original.getAmount() - input.getAmount();
-        var fluids = this.cauldron.getFluids();
         try (var tx = Transaction.openRoot()) {
-            int top = fluids.getLayerCount() - 1;
             var resource = FluidResource.of(original);
             if (top < 0 || fluids.extract(top, resource, original.getAmount(), tx) != original.getAmount()) {
                 return false;
             }
-            for (FluidStack output : outputs) {
+            for (FluidStack output : offer.liquids()) {
                 if (fluids.insert(FluidResource.of(output), output.getAmount(), tx) != output.getAmount()) {
                     return false;
                 }

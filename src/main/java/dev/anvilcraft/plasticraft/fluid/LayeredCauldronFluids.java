@@ -4,13 +4,17 @@ import com.google.common.collect.MapMaker;
 import com.google.common.math.IntMath;
 import dev.anvilcraft.plasticraft.block.HighHeatFuelCauldronBlock;
 import dev.anvilcraft.plasticraft.block.UniversalPlasticMeltCauldronBlock;
+import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import dev.dubhe.anvilcraft.init.block.ModBlocks;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.fluids.CauldronFluidContent;
@@ -61,6 +65,67 @@ public final class LayeredCauldronFluids extends SnapshotJournal<@Nullable Block
     public static boolean hasPendingTransfer(Level level, BlockPos pos) {
         var handler = HANDLERS.get(new Location(level, pos));
         return handler != null && handler.pending != null;
+    }
+
+    /** 三层水锅按相邻液位的毫桶差扣量，整锅汽化后正好消耗一桶。 */
+    public static FluidStack evaporatingLayer(ServerLevel level, BlockPos pos) {
+        var layers = level.getChunkAt(pos).getExistingDataOrNull(PlasticraftAttachments.EVAPORATING_LAYERS.get());
+        FluidStack remaining = layers == null ? null : layers.get(pos.asLong());
+        if (remaining != null) {
+            return remaining;
+        }
+        BlockState state = level.getBlockState(pos);
+        if (state.is(Blocks.CAULDRON) || hasPendingTransfer(level, pos) || HighHeatFuelCauldronBlock.isSpent(level, pos)) {
+            return FluidStack.EMPTY;
+        }
+        var content = CauldronFluidContent.getForBlock(
+            state.is(ModBlocks.FIRE_CAULDRON) ? ModBlocks.OIL_CAULDRON.get() : state.getBlock()
+        );
+        if (content == null) {
+            return FluidStack.EMPTY;
+        }
+        int height = content.currentLevel(state);
+        int amount = content.totalAmount * height / content.maxLevel - content.totalAmount * (height - 1) / content.maxLevel;
+        return new FluidStack(content.fluid, amount);
+    }
+
+    public static FluidStack evaporate(ServerLevel level, BlockPos pos, FluidStack request, FluidTransfer action) {
+        var layer = evaporatingLayer(level, pos);
+        if (!FluidStack.isSameFluidSameComponents(layer, request) || layer.getAmount() < request.getAmount()) {
+            return FluidStack.EMPTY;
+        }
+        if (action == FluidTransfer.EXECUTE) {
+            LevelChunk chunk = level.getChunkAt(pos);
+            var layers = chunk.getData(PlasticraftAttachments.EVAPORATING_LAYERS);
+            if (!layers.containsKey(pos.asLong())) {
+                BlockState state = level.getBlockState(pos);
+                var content = CauldronFluidContent.getForFluid(layer.getFluid());
+                if (content == null) {
+                    return FluidStack.EMPTY;
+                }
+                int height = content.currentLevel(state);
+                BlockState next = height > 1 && content.levelProperty != null
+                    ? state.setValue(content.levelProperty, height - 1) : Blocks.CAULDRON.defaultBlockState();
+                if (!level.setBlockAndUpdate(pos, next)) {
+                    return FluidStack.EMPTY;
+                }
+            }
+            int left = layer.getAmount() - request.getAmount();
+            if (left > 0) {
+                layers.put(pos.asLong(), layer.copyWithAmount(left));
+            } else {
+                layers.remove(pos.asLong());
+            }
+            chunk.markUnsaved();
+        }
+        return request.copy();
+    }
+
+    public static void clearEvaporatingLayer(LevelChunk chunk, BlockPos pos) {
+        var layers = chunk.getExistingDataOrNull(PlasticraftAttachments.EVAPORATING_LAYERS.get());
+        if (layers != null && layers.remove(pos.asLong()) != null) {
+            chunk.markUnsaved();
+        }
     }
 
     private BlockState state() {

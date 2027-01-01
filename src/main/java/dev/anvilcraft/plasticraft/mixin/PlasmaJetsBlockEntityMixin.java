@@ -61,6 +61,15 @@ abstract class PlasmaJetsBlockEntityMixin {
         return valid && (jet.getTubeWalls().size() <= ordinary || jet.getTubeWalls().size() <= plasticraft$height(ordinary));
     }
 
+    @ModifyExpressionValue(
+        method = "shouldKeepEmptyPassThroughJet",
+        at = @At(value = "INVOKE", target = "Ldev/dubhe/anvilcraft/api/plasma/PlasmaJetHooks;"
+            + "isPassThrough(Lnet/minecraft/world/level/block/state/BlockState;)Z")
+    )
+    private boolean plasticraft$keepJetUnderPot(boolean passThrough) {
+        return passThrough || EnhancedPlasmaJetBehavior.INSTANCE.shouldStopRaising((PlasmaJetsBlockEntity) (Object) this);
+    }
+
     @Inject(
         method = "getHeatingPoses(Lnet/minecraft/world/level/Level;)Lcom/mojang/datafixers/util/Pair;",
         at = @At("RETURN")
@@ -68,7 +77,7 @@ abstract class PlasmaJetsBlockEntityMixin {
     private void plasticraft$heatTopWall(Level level, CallbackInfoReturnable<Pair<Set<BlockPos>, Set<BlockPos>>> callback) {
         PlasmaJetsBlockEntity jet = (PlasmaJetsBlockEntity) (Object) this;
         BlockPos pos = jet.getBlockPos();
-        if (!EnhancedPlasmaJetBehavior.isUnderLargeCauldron(level, pos)
+        if (!EnhancedPlasmaJetBehavior.isUnderContainer(level, pos)
             || jet.getTubeWalls().size() >= plasticraft$height(AnvilCraft.CONFIG.machines.plasmaJets.maxTubeHeight)) {
             return;
         }

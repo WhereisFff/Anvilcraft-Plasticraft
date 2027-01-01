@@ -1,6 +1,8 @@
 package dev.anvilcraft.plasticraft.molding.bake;
 
-/** 板条箱与储罐共用的密封外壳分析结果。 */
+import java.util.List;
+
+/** 成型类型共用的外壳和功能形状分析结果。 */
 public record MoldingFunctionalAnalysis(
     MoldingVolumeMask cavityMask,
     int cavityCount,
@@ -10,8 +12,18 @@ public record MoldingFunctionalAnalysis(
     MoldingAnvilShapeAnalysis anvilShape,
     MoldingTrayShapeAnalysis trayShape,
     MoldingCauldronShapeAnalysis cauldronShape,
-    boolean bottleCapFits
+    boolean bottleCapFits,
+    List<ChutePort> chutePorts
 ) {
+    public MoldingFunctionalAnalysis(
+        MoldingVolumeMask cavityMask, int cavityCount, int cavityVolume, int shellVolume, boolean internalDecoration,
+        MoldingAnvilShapeAnalysis anvilShape, MoldingTrayShapeAnalysis trayShape, MoldingCauldronShapeAnalysis cauldronShape,
+        boolean bottleCapFits
+    ) {
+        this(cavityMask, cavityCount, cavityVolume, shellVolume, internalDecoration, anvilShape, trayShape, cauldronShape,
+            bottleCapFits, List.of());
+    }
+
     public MoldingFunctionalAnalysis(
         MoldingVolumeMask cavityMask,
         int cavityCount,
@@ -73,6 +85,7 @@ public record MoldingFunctionalAnalysis(
 
     public MoldingFunctionalAnalysis {
         cavityMask = cavityMask.copy();
+        chutePorts = List.copyOf(chutePorts);
         anvilShape = anvilShape == null
             ? MoldingAnvilShapeAnalysis.invalid("anvil_shape_unavailable")
             : anvilShape;
@@ -102,8 +115,14 @@ public record MoldingFunctionalAnalysis(
             this.anvilShape,
             tray,
             this.cauldronShape,
-            capFits
+            capFits,
+            this.chutePorts
         );
+    }
+
+    MoldingFunctionalAnalysis withChute(MoldingVolumeMask channel, List<ChutePort> ports) {
+        return new MoldingFunctionalAnalysis(channel, channel.isEmpty() ? 0 : 1, channel.volume(), this.shellVolume, false,
+            this.anvilShape, this.trayShape, this.cauldronShape, this.bottleCapFits, ports);
     }
 
     public MoldingFunctionalAnalysis withAnvilShape(MoldingAnvilShapeAnalysis replacement) {
@@ -116,7 +135,8 @@ public record MoldingFunctionalAnalysis(
             replacement,
             this.trayShape,
             this.cauldronShape,
-            this.bottleCapFits
+            this.bottleCapFits,
+            this.chutePorts
         );
     }
 
@@ -130,7 +150,8 @@ public record MoldingFunctionalAnalysis(
             this.anvilShape,
             this.trayShape,
             replacement,
-            this.bottleCapFits
+            this.bottleCapFits,
+            this.chutePorts
         );
     }
 }

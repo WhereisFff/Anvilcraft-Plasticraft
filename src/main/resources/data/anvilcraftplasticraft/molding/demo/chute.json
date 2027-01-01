@@ -1,0 +1,134 @@
+{
+  "blueprint_format": 1,
+  "file_revision": 2,
+  "name": "chute",
+  "owner": {
+    "uuid": "380df991-f603-344c-a090-369bad2a924a",
+    "name": "Dev"
+  },
+  "workspace": {
+    "coordinate_system": "world_xyz_px",
+    "units_per_block": 16,
+    "size": [
+      48,
+      48,
+      48
+    ]
+  },
+  "type_suggestion": "anvilcraftplasticraft:chute",
+  "created_at": 1798804099245,
+  "updated_at": 1798804110398,
+  "bake_version": 1,
+  "model_hash": "3c656c2276f03b77504b96c1fae33ed202626ecaad827ab71a8332c27162c91a",
+  "model": {
+    "format_version": 3,
+    "name": "chute",
+    "requested_type": "anvilcraftplasticraft:chute",
+    "elements": [
+      {
+        "id": "16182026-cac1-4638-b256-d4d3ac783704",
+        "name": "Cube 1",
+        "from": {
+          "x": 16,
+          "y": 16,
+          "z": 16
+        },
+        "to": {
+          "x": 28,
+          "y": 28,
+          "z": 28
+        },
+        "transform": {
+          "translation": {
+            "x": 2,
+            "y": 0,
+            "z": 2
+          },
+          "pivot": {
+            "x": 16,
+            "y": 16,
+            "z": 16
+          }
+        }
+      },
+      {
+        "id": "cf2d3963-08d1-4d88-b81c-e521f5c890c2",
+        "name": "Cube 2",
+        "from": {
+          "x": 16,
+          "y": 16,
+          "z": 16
+        },
+        "to": {
+          "x": 32,
+          "y": 20,
+          "z": 32
+        },
+        "transform": {
+          "translation": {
+            "x": 0,
+            "y": 12,
+            "z": 0
+          },
+          "pivot": {
+            "x": 16,
+            "y": 16,
+            "z": 16
+          }
+        }
+      },
+      {
+        "id": "5e9637b4-4cd7-49d5-a5b1-0747508d378e",
+        "name": "Cube 3",
+        "from": {
+          "x": 16,
+          "y": 19,
+          "z": 16
+        },
+        "to": {
+          "x": 28,
+          "y": 18,
+          "z": 28
+        },
+        "transform": {
+          "translation": {
+            "x": 2,
+            "y": 13,
+            "z": 2
+          },
+          "pivot": {
+            "x": 16,
+            "y": 16,
+            "z": 16
+          }
+        }
+      },
+      {
+        "id": "d2fbf9ea-3f56-40be-a6b0-5d472b6e655b",
+        "name": "Cube 3",
+        "from": {
+          "x": 18,
+          "y": 18,
+          "z": 18
+        },
+        "to": {
+          "x": 26,
+          "y": 3,
+          "z": 26
+        },
+        "transform": {
+          "translation": {
+            "x": 2,
+            "y": 13,
+            "z": 2
+          },
+          "pivot": {
+            "x": 16,
+            "y": 16,
+            "z": 16
+          }
+        }
+      }
+    ]
+  }
+}

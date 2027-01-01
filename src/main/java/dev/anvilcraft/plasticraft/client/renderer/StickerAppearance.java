@@ -11,6 +11,7 @@ import net.minecraft.world.item.DyeColor;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -48,7 +49,8 @@ final class StickerAppearance<T> {
         if (known != null) {
             return known;
         }
-        var sheets = stickers.stream().map(sheet -> new Sheet(sheet.material(), sheet.color(), sheet.plane(), sheet.patches())).toList();
+        var sheets = stickers.stream().map(sheet -> new Sheet(sheet.material(), sheet.color(), sheet.plane(),
+            sheet.patches(), sheet.ink())).toList();
         var result = COPIES.asMap().computeIfAbsent(sheets, ignored -> {
             var surfaces = new LinkedHashSet<Chart>();
             for (var tile : StickerRaster.bake(stickers)) {
@@ -78,6 +80,7 @@ final class StickerAppearance<T> {
     private record Chart(StickerRaster.Tile tile, EntitySticker.Point origin, double texel) {
     }
 
-    private record Sheet(PlasticMaterial material, DyeColor color, EntitySticker.Plane plane, List<EntitySticker.Patch> patches) {
+    private record Sheet(PlasticMaterial material, DyeColor color, EntitySticker.Plane plane, List<EntitySticker.Patch> patches,
+                         Optional<EntitySticker.Ink> ink) {
     }
 }

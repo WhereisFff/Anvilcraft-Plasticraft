@@ -39,13 +39,23 @@ final class MoldingAmbientOcclusion {
             if (!unique.add(key)) {
                 continue;
             }
-            Face occluder = new Face(face);
-            if (occluder.determinant > 1e-12) {
-                occluders.add(occluder);
+            if (face.size() == 4 && new Vector3d(face.get(0)).add(face.get(2)).sub(face.get(1)).sub(face.get(3)).lengthSquared() < 1e-12) {
+                addFace(occluders, face);
+            } else {
+                for (int i = 2; i < face.size(); i++) {
+                    addFace(occluders, List.of(face.getFirst(), face.get(i - 1), face.get(i)));
+                }
             }
         }
         this.root = new Node(occluders);
         this.maxSteps = Math.clamp((int) Math.sqrt(4096d / Math.max(1, faces.size())), 1, 8);
+    }
+
+    private static void addFace(List<Face> occluders, List<Vector3d> vertices) {
+        var face = new Face(vertices);
+        if (face.determinant > 1e-12) {
+            occluders.add(face);
+        }
     }
 
     int subdivisions(double length) {
@@ -115,11 +125,13 @@ final class MoldingAmbientOcclusion {
         private final double uv;
         private final double vv;
         private final double determinant;
+        private final boolean triangle;
 
         private Face(List<Vector3d> vertices) {
             this.origin = new Vector3d(vertices.get(0));
             this.u = new Vector3d(vertices.get(1)).sub(this.origin);
-            this.v = new Vector3d(vertices.get(3)).sub(this.origin);
+            this.v = new Vector3d(vertices.getLast()).sub(this.origin);
+            this.triangle = vertices.size() == 3;
             this.normal = new Vector3d(this.u).cross(this.v);
             this.uu = this.u.lengthSquared();
             this.uv = this.u.dot(this.v);
@@ -150,7 +162,8 @@ final class MoldingAmbientOcclusion {
             double dv = dx * this.v.x + dy * this.v.y + dz * this.v.z;
             double u = (du * this.vv - dv * this.uv) / this.determinant;
             double v = (dv * this.uu - du * this.uv) / this.determinant;
-            return u >= -1e-6 && u <= 1 + 1e-6 && v >= -1e-6 && v <= 1 + 1e-6 ? distance : limit;
+            return u >= -1e-6 && u <= 1 + 1e-6 && v >= -1e-6 && v <= 1 + 1e-6
+                && (!this.triangle || u + v <= 1 + 1e-6) ? distance : limit;
         }
     }
 

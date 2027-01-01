@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.molding.product.storage;
 
 import dev.anvilcraft.lib.v2.util.UnlimitedItemStack;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
+import dev.anvilcraft.plasticraft.item.HardenedResinCrateItem;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContentSummary;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContents;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
@@ -32,7 +33,8 @@ public final class MoldedPlasticCrateStorage extends CrateStorage {
     }
 
     public static boolean accepts(ItemResource resource) {
-        return !(resource.getItem() instanceof TerminalItem) && !resource.has(PlasticraftDataComponents.MOLDED_PLASTIC.get());
+        return !(resource.getItem() instanceof TerminalItem) && !(resource.getItem() instanceof HardenedResinCrateItem)
+            && !resource.has(PlasticraftDataComponents.MOLDED_PLASTIC.get());
     }
 
     @Override

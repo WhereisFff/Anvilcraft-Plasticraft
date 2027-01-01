@@ -21,6 +21,70 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MoldingModelBakerTest {
     @Test
+    void completelyRemovedBodyCannotBePrintedOrCast() {
+        var model = EditableMoldingModel.empty().withElements(List.of(
+            MoldingElement.cube("外壳", MoldingVec3.ZERO, new MoldingVec3(8, 8, 8)),
+            MoldingElement.cube("切口", new MoldingVec3(0, 8, 0), new MoldingVec3(8, 0, 8))
+        ));
+        var baked = MoldingModelBaker.bake(model);
+        assertTrue(baked.analysis().empty());
+        assertFalse(baked.budgetExceeded());
+        assertEquals(0, MoldingPrintingPlan.create(model, baked).size());
+        assertTrue(MoldingModelBaker.createManufacturedGeometry(model, 1).collisionHulls().isEmpty());
+    }
+
+    @Test
+    void flushCutSharesOneFloorWithTheSeparateBase() {
+        var model = EditableMoldingModel.empty().withElements(List.of(
+            MoldingElement.cube("底板", MoldingVec3.ZERO, new MoldingVec3(8, 1, 8)),
+            MoldingElement.cube("侧墙", new MoldingVec3(0, 1, 0), new MoldingVec3(2, 8, 8)),
+            MoldingElement.cube("切口", new MoldingVec3(1, 8, 1), new MoldingVec3(7, 1, 7))
+        ));
+        var geometry = MoldingModelBaker.createManufacturedGeometry(model, 1);
+        assertEquals(6 * 8 + 6, topArea(geometry, 1), 1e-7);
+    }
+
+    @Test
+    void adjacentAndOverlappingCutsOpenOnePassageAndKeepTheSeparateReversedWall() {
+        for (int start : List.of(3, 4)) {
+            var model = EditableMoldingModel.empty().withElements(List.of(
+                MoldingElement.cube("外壳", MoldingVec3.ZERO, new MoldingVec3(8, 8, 8)),
+                MoldingElement.cube("左半", new MoldingVec3(1, 8, 1), new MoldingVec3(4, 0, 7)),
+                MoldingElement.cube("右半", new MoldingVec3(start, 8, 1), new MoldingVec3(7, 0, 7)),
+                MoldingElement.cube("独立反向墙", new MoldingVec3(10, 6, 0), new MoldingVec3(11, 0, 8))
+            ));
+            var geometry = MoldingModelBaker.createManufacturedGeometry(model, 1);
+            assertEquals(8 * 8 - 6 * 6, topArea(geometry, 8), 1e-7);
+            assertEquals(8, topArea(geometry, 6), 1e-7);
+            assertFalse(geometry.surfaceMesh().stream().anyMatch(q -> Math.abs(q.normal().x()) == 1
+                && q.first().x() > 1 && q.first().x() < 7));
+            var plan = MoldingPrintingPlan.create(model, MoldingModelBaker.bake(model));
+            assertFalse(plan.voxelMask().get(4, 3, 4));
+            assertTrue(plan.voxelMask().get(10, 3, 4));
+        }
+    }
+
+    @Test
+    void rotatedFractionalCutPreservesTheOpeningAndTheSolidFloor() {
+        var rotation = new MoldingTransform(MoldingVec3.ZERO, new MoldingVec3(0, 45, 0), MoldingVec3.ONE, new MoldingVec3(8, 0, 8));
+        var model = EditableMoldingModel.empty().withElements(List.of(
+            MoldingElement.cube("外壳", MoldingVec3.ZERO, new MoldingVec3(16, 16, 16)),
+            new MoldingElement(UUID.randomUUID(), "斜切", Optional.empty(), new MoldingVec3(4.5, 16, 4.5),
+                new MoldingVec3(11.5, 1.5, 11.5), rotation, true, false)
+        ));
+        var geometry = MoldingModelBaker.createManufacturedGeometry(model, 1);
+        assertEquals(16 * 16 - 7 * 7, topArea(geometry, 16), 1e-7);
+        assertEquals(7 * 7, topArea(geometry, 1.5), 1e-7);
+        assertFalse(geometry.collisionHulls().stream().anyMatch(h -> MoldingModelBaker.convexHullIntersectsCell(h, 8, 5, 8)));
+        assertTrue(geometry.collisionHulls().stream().anyMatch(h -> MoldingModelBaker.convexHullIntersectsCell(h, 8, 1, 8)));
+    }
+
+    private static double topArea(ManufacturedMoldingGeometry geometry, double y) {
+        return geometry.surfaceMesh().stream().filter(q -> q.normal().y() == 1 && Math.abs(q.first().y() - y) < 1e-7)
+            .mapToDouble(q -> q.third().subtract(q.first()).cross(q.fourth().subtract(q.second())).y() / 2).sum();
+    }
+
+    @Test
     void oversizedDraftKeepsItsSourceButCannotStart() {
         var box = MoldingElement.cube("大模型", MoldingVec3.ZERO, new MoldingVec3(512, 512, 512));
         var draft = EditableMoldingModel.empty().withElements(List.of(box)).withRequestedType(MoldingProductTypes.TANK_ID);

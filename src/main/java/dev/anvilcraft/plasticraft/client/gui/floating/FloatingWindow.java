@@ -12,8 +12,9 @@ import net.minecraft.util.Util;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.sdl.SDLMouse;
 
-import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.WeakHashMap;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
 
@@ -32,7 +33,7 @@ final class FloatingWindow {
     private @Nullable WindowBounds lastParent;
     private float opacity;
     private @Nullable WindowLink link;
-    private final Map<Screen, Placement> hidden = new IdentityHashMap<>();
+    private final Map<Screen, Placement> hidden = new WeakHashMap<>();
     final @Nullable FloatingWindow parent;
     final int depth;
     final boolean pointAnchor;
@@ -70,16 +71,20 @@ final class FloatingWindow {
 
     void remove() {
         if (this.pointAnchor && this.parent != null) {
-            this.parent.hidden.put(this.screen, new Placement(this.parent.bounds, this.bounds));
+            this.parent.remember(this.screen, this.bounds);
         }
         ((FloatingScreenAccessor) this.screen).plasticraft$executor(this.originalExecutor);
         this.screen.setFocused(null);
         this.screen.removed();
     }
 
-    @Nullable WindowBounds restore(Screen child) {
-        var placement = this.hidden.remove(child);
-        return placement == null ? null : placement.child.relativeTo(placement.parent, this.bounds);
+    void remember(Screen child, WindowBounds bounds) {
+        this.hidden.put(child, new Placement(this.bounds, bounds));
+    }
+
+    WindowBounds restore(Screen child) {
+        var placement = Objects.requireNonNull(this.hidden.remove(child));
+        return placement.child.relativeTo(placement.parent, this.bounds);
     }
 
     private record Placement(WindowBounds parent, WindowBounds child) {

@@ -13,6 +13,7 @@ import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexFace;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingConvexHull;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingQuad;
 import dev.anvilcraft.plasticraft.molding.model.FaceUv;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
@@ -115,6 +116,25 @@ public final class MoldedPlasticMeshRenderer {
         @Nullable UniversalPlasticEntity cullingEntity
     ) {
         var manager = DynamicPlasticTextureManager.INSTANCE;
+        if (data.hasCutSurfaces() && !data.collisionHulls().isEmpty()
+            && PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC) {
+            var base = preparedMesh(data);
+            var core = base.cutCore(data);
+            var controller = cullingEntity == null ? null : cullingEntity.expansionDoor();
+            var door = cullingEntity == null || controller == null ? null : door(cullingEntity, controller);
+            var bands = data.finish().bands();
+            var parts = bands.isEmpty() ? List.of(base) : base.bands(data);
+            for (int i = 0; i < parts.size(); i++) {
+                var texture = bands.isEmpty() ? manager.textureRef(data.materialView(), core, magnetized)
+                    : manager.textureRef(data.materialView(), core, magnetized, bands.get(i).color());
+                var vertices = parts.get(i).coreVertices(data);
+                if (door != null) {
+                    vertices = MeltMesh.atDoor(vertices, door.height(), door.opening());
+                }
+                renderMesh(vertices, pose, buffers.getBuffer(renderType(texture, translucent, buffers)), packedLight,
+                    ARGB.multiply(color, 0xFFD8D8D8), true, texture);
+            }
+        }
         if (data.finish().print().isPresent()) {
             var print = data.finish().print().orElseThrow();
             var atlas = MoldingAtlas.get(print.textures(), print.palette(), magnetized);
@@ -146,6 +166,18 @@ public final class MoldedPlasticMeshRenderer {
         return type;
     }
 
+    private record Door(float height, float opening) {
+    }
+
+    private static Door door(UniversalPlasticEntity entity, BlockPos controller) {
+        float partialTick = ClearPlasticRenderTypes.isDeferredPassActive() ? ClearPlasticRenderTypes.deferredPartialTick()
+            : Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+        double originY = entity.getPosition(partialTick).y - entity.plasticraft$getGeometry().entityOrigin().y;
+        float opening = entity.level().getBlockEntity(controller) instanceof PlasticMoldingChamberBlockEntity chamber
+            ? chamber.printingDoorProgress(partialTick) : 1;
+        return new Door((float) (controller.getY() - originY), opening);
+    }
+
     private static RenderType renderPart(
         MoldedPlasticData data, PoseStack pose, PlasticVertexSource buffers,
         int packedLight, int color, boolean translucent, @Nullable UniversalPlasticEntity cullingEntity,
@@ -153,19 +185,14 @@ public final class MoldedPlasticMeshRenderer {
     ) {
         BlockPos controller = cullingEntity == null ? null : cullingEntity.expansionDoor();
         if (cullingEntity != null && controller != null) {
-            float partialTick = ClearPlasticRenderTypes.isDeferredPassActive() ? ClearPlasticRenderTypes.deferredPartialTick()
-                : Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
-            double originY = cullingEntity.getPosition(partialTick).y - cullingEntity.plasticraft$getGeometry().entityOrigin().y;
-            float door = (float) (controller.getY() - originY);
-            float opening = cullingEntity.level().getBlockEntity(controller) instanceof PlasticMoldingChamberBlockEntity chamber
-                ? chamber.printingDoorProgress(partialTick) : 1;
-            mesh = mesh.atDoor(data, door, opening);
+            var door = door(cullingEntity, controller);
+            mesh = mesh.atDoor(data, door.height(), door.opening());
             // 邻面剔除按完整碰撞体计算，会误删缩小部分的外表面。
             cullingEntity = null;
         }
         RenderType renderType = data.finish().print().isPresent() && !translucent
             ? RenderTypes.entityCutoutCull(textureRef.texture()) : renderType(textureRef, translucent, buffers);
-        if (PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC) {
+        if (!data.hasCutSurfaces() && PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC) {
             renderMesh(mesh.coreVertices(data), pose, buffers.getBuffer(renderType), packedLight,
                 ARGB.multiply(color, 0xFFD8D8D8), true, textureRef);
         }
@@ -727,7 +754,7 @@ public final class MoldedPlasticMeshRenderer {
     }
 
     private static PreparedMesh preparedMesh(MoldedPlasticData data) {
-        String shapeHash = data.shapeHash();
+        String shapeHash = data.hasCutSurfaces() ? data.modelHash() : data.shapeHash();
         synchronized (PREPARED_MESH_CACHE) {
             return PREPARED_MESH_CACHE.computeIfAbsent(shapeHash, ignored -> PreparedMesh.create(data));
         }
@@ -740,7 +767,7 @@ public final class MoldedPlasticMeshRenderer {
     }
 
     private static PrintParts printedParts(MoldedPlasticData data, MoldedPrint print, long translucentImages) {
-        boolean elastic = PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC;
+        boolean elastic = !data.hasCutSurfaces() && PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC;
         var key = new PrintKey(data.modelHash(), data.shapeHash(), elastic);
         var cached = PRINTED_MESHES.getIfPresent(key);
         if (cached != null) {
@@ -786,6 +813,7 @@ public final class MoldedPlasticMeshRenderer {
         private final float[] volumeVertices;
         private final float[] zeroThicknessVertices;
         private float @Nullable [] coreVertices;
+        private @Nullable AdaptedSurfaces cutCore;
 
         private PreparedMesh(PrintedMesh print) {
             this(print.volume(), print.sheets());
@@ -797,7 +825,7 @@ public final class MoldedPlasticMeshRenderer {
                 MeltMesh.atDoor(this.volumeVertices, door, opening),
                 MeltMesh.atDoor(this.zeroThicknessVertices, door, opening)
             );
-            if (PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC) {
+            if (!data.hasCutSurfaces() && PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC) {
                 clipped.coreVertices = MeltMesh.atDoor(this.coreVertices(data), door, opening);
             }
             return clipped;
@@ -822,8 +850,10 @@ public final class MoldedPlasticMeshRenderer {
         }
 
         private List<PreparedMesh> bands(MoldedPlasticData data) {
-            boolean elastic = PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC;
-            BandKey key = new BandKey(data.shapeHash(), data.finish().bands(), elastic);
+            boolean elastic = !data.collisionHulls().isEmpty()
+                && PlasticMaterial.fromMeltOrNull(data.materialView()) == PlasticMaterial.ELASTIC;
+            String shape = elastic && data.hasCutSurfaces() ? data.modelHash() : data.shapeHash();
+            BandKey key = new BandKey(shape, data.finish().bands(), elastic);
             List<PreparedMesh> cached = BANDED_MESHES.getIfPresent(key);
             if (cached != null) {
                 return cached;
@@ -846,9 +876,21 @@ public final class MoldedPlasticMeshRenderer {
             return meshes;
         }
 
+        private AdaptedSurfaces cutCore(MoldedPlasticData data) {
+            if (this.cutCore == null) {
+                this.cutCore = MoldedPlasticSurfaceAdapter.adaptWithLayout(MoldingModelBaker.hullSurfaces(data.collisionHulls()));
+            }
+            return this.cutCore;
+        }
+
         private float[] coreVertices(MoldedPlasticData data) {
             if (this.coreVertices == null) {
-                this.coreVertices = createCoreVertices(this.volumeVertices, data.collisionHulls());
+                var vertices = this.volumeVertices;
+                if (data.hasCutSurfaces()) {
+                    var core = this.cutCore(data);
+                    vertices = createVertices(core.surfaces(), core.textureLayout(), false);
+                }
+                this.coreVertices = createCoreVertices(vertices, data.collisionHulls());
             }
             return this.coreVertices;
         }

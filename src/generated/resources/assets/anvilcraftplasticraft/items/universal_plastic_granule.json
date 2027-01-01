@@ -1,11 +1,32 @@
 {
   "model": {
-    "type": "minecraft:model",
-    "model": "anvilcraftplasticraft:item/universal_plastic_granule",
-    "tints": [
+    "type": "minecraft:select",
+    "cases": [
       {
-        "type": "anvilcraftplasticraft:palette"
+        "model": {
+          "type": "minecraft:special",
+          "base": "anvilcraftplasticraft:item/plastic_bead",
+          "model": {
+            "type": "anvilcraftplasticraft:plastic_bead"
+          }
+        },
+        "when": [
+          "firstperson_righthand",
+          "firstperson_lefthand",
+          "thirdperson_righthand",
+          "thirdperson_lefthand"
+        ]
       }
-    ]
+    ],
+    "fallback": {
+      "type": "minecraft:model",
+      "model": "anvilcraftplasticraft:item/universal_plastic_granule",
+      "tints": [
+        {
+          "type": "anvilcraftplasticraft:palette"
+        }
+      ]
+    },
+    "property": "minecraft:display_context"
   }
 }

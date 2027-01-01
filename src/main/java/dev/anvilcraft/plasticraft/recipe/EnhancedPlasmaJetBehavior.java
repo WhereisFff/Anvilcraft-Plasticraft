@@ -13,6 +13,7 @@ import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.AbstractCauldronBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
@@ -35,6 +36,12 @@ public final class EnhancedPlasmaJetBehavior implements PlasmaJetBehavior {
         if (mode == EnhancedPlasmaJetFuel.FuelMode.LAYERED) {
             jet.setDuration(EnhancedPlasmaJetFuel.LAYERED_DURATION);
         }
+    }
+
+    @Override
+    public boolean shouldStopRaising(PlasmaJetsBlockEntity jet) {
+        Level level = jet.getLevel();
+        return level != null && HeatedContainer.hasPotAbove(level, jet.getBlockPos());
     }
 
     @Override
@@ -91,18 +98,20 @@ public final class EnhancedPlasmaJetBehavior implements PlasmaJetBehavior {
             : ordinary;
     }
 
-    /** 顶层粒子和管壁加热共用锅底判定，涵盖锅底的九个位置。 */
-    public static boolean isUnderLargeCauldron(Level level, BlockPos jetPos) {
+    /** 顶层粒子和管壁加热共用锅底判定。 */
+    public static boolean isUnderContainer(Level level, BlockPos jetPos) {
         BlockState stateAbove = level.getBlockState(jetPos.above());
-        return stateAbove.getBlock() instanceof LargeCauldronBlock
-            && stateAbove.hasProperty(LargeCauldronBlock.HALF)
-            && stateAbove.getValue(LargeCauldronBlock.HALF).getOffsetY() == 0;
+        if (stateAbove.getBlock() instanceof LargeCauldronBlock) {
+            return stateAbove.getValue(LargeCauldronBlock.HALF).getOffsetY() == 0;
+        }
+        return stateAbove.getBlock() instanceof AbstractCauldronBlock || stateAbove.is(ModBlocks.FISH_TANK)
+            || HeatedContainer.hasPotAbove(level, jetPos);
     }
 
     @Override
     public void extraParticles(PlasmaJetsBlockEntity jet, Level level) {
         BlockPos jetPos = jet.getBlockPos();
-        if (!isUnderLargeCauldron(level, jetPos)) {
+        if (!isUnderContainer(level, jetPos)) {
             return;
         }
         Vec3 start = Vec3.atBottomCenterOf(jetPos).add(0d, 0.05D, 0d);

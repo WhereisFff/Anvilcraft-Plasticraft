@@ -3548,6 +3548,9 @@ public class PlasticMoldingChamberScreen extends AbstractContainerScreen<Plastic
         }
         if (MoldingProductTypes.CRATE_ID.equals(type)) return ModBlocks.CRATE.asStack();
         if (MoldingProductTypes.TANK_ID.equals(type)) return ModBlocks.FLUID_TANK.asStack();
+        if (MoldingProductTypes.isChute(type)) {
+            return ModBlocks.CHUTE.asStack();
+        }
         if (MoldingProductTypes.ANVIL_ID.equals(type)) return Items.ANVIL.getDefaultInstance();
         // 锅类型图标用原版炼药锅物品，不用默认蓝图模型
         if (MoldingProductTypes.isCauldron(type)) return Items.CAULDRON.getDefaultInstance();

@@ -14,6 +14,7 @@ import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintDisk;
 import dev.anvilcraft.plasticraft.molding.model.MoldingModelBounds;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
+import dev.anvilcraft.plasticraft.molding.product.ChuteContents;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.dubhe.anvilcraft.init.item.ModComponents;
@@ -136,9 +137,11 @@ public final class PlasticItemTooltipHandler {
                 addMoldedProductTooltip(stack, dynamicTooltip);
                 addPlasticSizeTooltip(stack, dynamicTooltip);
             }
-            if (PlasticMaterial.fromKey(PlasticItemData.getMaterial(stack))
-                .map(PlasticMaterial::supportsDyeing)
-                .orElse(true)) {
+            if (stack.getItem() instanceof UniversalPlasticGranuleItem) {
+                dynamicTooltip.add(Component.translatable("tooltip.anvilcraftplasticraft.roll_granule").withStyle(ChatFormatting.GRAY));
+            }
+            if (!(stack.getItem() instanceof UniversalPlasticBlockItem)
+                || PlasticMaterial.fromKey(PlasticItemData.getMaterial(stack)).map(PlasticMaterial::supportsDyeing).orElse(false)) {
                 dynamicTooltip.add(Component.translatable(
                     "tooltip.anvilcraftplasticraft.color",
                     MoldedPlasticData.get(stack).filter(data -> data.finish().mixed()).isPresent()
@@ -185,6 +188,15 @@ public final class PlasticItemTooltipHandler {
                     ? Component.translatable(key)
                     : Component.translatable(key, data.capacity(), moldedFeature(data, false))
                 ).withStyle(ChatFormatting.GRAY));
+            } else if (MoldingProductTypes.isChute(data.finalType())) {
+                tooltip.add(Component.translatable("tooltip.anvilcraftplasticraft.molded_chute").withStyle(ChatFormatting.GRAY));
+                String key = PlasticItemData.isMagnetized(stack) ? "chute_magnetic" : "chute_magnetize";
+                tooltip.add(Component.translatable("tooltip.anvilcraftplasticraft." + key).withStyle(ChatFormatting.GRAY));
+                long occupied = ChuteContents.get(stack).items().nonEmptyItemCopyStream().count();
+                if (occupied > 0) {
+                    tooltip.add(Component.translatable("tooltip.anvilcraftplasticraft.chute_buffer", occupied)
+                        .withStyle(ChatFormatting.GRAY));
+                }
             } else if (MoldingProductTypes.isAnvil(data.finalType())) {
                 String key = data.hasGiantAnvilAbility()
                     ? "tooltip.anvilcraftplasticraft.molded_giant_anvil"
@@ -203,7 +215,8 @@ public final class PlasticItemTooltipHandler {
                 ).withStyle(ChatFormatting.GRAY));
             }
             if (InventoryWindowSession.canOpen(stack)) {
-                String key = MoldingProductTypes.isCrate(data.finalType()) ? "crate_window" : "inventory_window";
+                String key = MoldingProductTypes.RESIN_CRATE_ID.equals(data.finalType()) ? "resin_crate_window"
+                    : MoldingProductTypes.isCrate(data.finalType()) ? "crate_window" : "inventory_window";
                 tooltip.add(Component.translatable("tooltip.anvilcraftplasticraft." + key).withStyle(ChatFormatting.GRAY));
             }
         });

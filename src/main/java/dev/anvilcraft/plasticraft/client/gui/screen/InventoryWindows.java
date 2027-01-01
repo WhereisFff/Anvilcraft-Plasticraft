@@ -2,14 +2,13 @@ package dev.anvilcraft.plasticraft.client.gui.screen;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.gui.floating.FloatingScreens;
-import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.inventory.InventoryWindowSession;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
-import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.mixin.StorageScreenAccessor;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.storage.CrateTerminals;
 import dev.anvilcraft.plasticraft.molding.product.storage.InventoryCrateAccess;
+import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticCrateAccess;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.network.InventoryCrateTerminal;
 import dev.anvilcraft.plasticraft.network.InventoryWindowClose;
@@ -77,7 +76,7 @@ public final class InventoryWindows {
         ItemStack cursor = parent.getMenu().getCarried();
         if (slot == null || !InventoryWindowSession.canOpen(player, slot)
             || !cursor.isEmpty() && (cursor.getItem() instanceof TerminalItem || !InventoryCrateAccess.isCrate(slot.getItem())
-                || cursor.has(PlasticraftDataComponents.MOLDED_PLASTIC.get()))) {
+                || MoldedPlasticData.get(cursor).isPresent())) {
             return false;
         }
         var menu = parent instanceof CreativeModeInventoryScreen ? player.inventoryMenu : player.containerMenu;
@@ -120,7 +119,7 @@ public final class InventoryWindows {
             return;
         }
         ItemStack cursor = screen.getMenu().getCarried();
-        if (cursor.isEmpty() || cursor.getItem() instanceof TerminalItem || cursor.has(PlasticraftDataComponents.MOLDED_PLASTIC.get())) {
+        if (cursor.isEmpty() || cursor.getItem() instanceof TerminalItem || MoldedPlasticData.get(cursor).isPresent()) {
             return;
         }
         for (Slot slot : screen.getMenu().slots) {
@@ -188,7 +187,7 @@ public final class InventoryWindows {
             var data = MoldedPlasticData.get(stack).orElse(null);
             if (source != 0 && Minecraft.getInstance().gui.screen() == null && data != null && CrateTerminals.id(stack) != null) {
                 PlasticCrateScreen.open(BlockPos.of(source), stack.getHoverName(),
-                    PlasticMaterial.fromMelt(data.material()).orElse(PlasticMaterial.UNIVERSAL), PlasticMeltColor.get(data.material()));
+                    MoldedPlasticCrateAccess.panelMaterial(data), PlasticMeltColor.get(data.materialView()));
             } else {
                 release(source);
             }
@@ -256,6 +255,9 @@ public final class InventoryWindows {
                 }
                 this.parent.getMinecraft().player.playSound(SoundEvents.BARREL_OPEN, 0.6f, 1f);
                 return true;
+            }
+            if (MoldingProductTypes.isChute(data.finalType())) {
+                return PlasticChuteScreen.open(this.parent, anchor, source, stack);
             }
             if (MoldingProductTypes.isAnvil(data.finalType())) {
                 return InventoryAnvilScreen.open(this.parent, anchor, source, data);

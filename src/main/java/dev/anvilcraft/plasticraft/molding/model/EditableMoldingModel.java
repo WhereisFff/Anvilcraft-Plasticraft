@@ -142,7 +142,7 @@ public record EditableMoldingModel(
     }
 
     static void validateRequestedType(Identifier requestedType) {
-        if (!MoldingProductTypes.isRegistered(requestedType)) {
+        if (!MoldingProductTypes.isRegistered(requestedType) || MoldingProductTypes.RESIN_CRATE_ID.equals(requestedType)) {
             throw new IllegalArgumentException("Unknown molding product type " + requestedType);
         }
     }

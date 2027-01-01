@@ -24,7 +24,9 @@ import java.util.Optional;
 public final class MoldingProductTypes {
     public static final Identifier NORMAL_ID = AnvilcraftPlasticraft.of("normal");
     public static final Identifier CRATE_ID = AnvilcraftPlasticraft.of("crate");
+    public static final Identifier RESIN_CRATE_ID = AnvilcraftPlasticraft.of("hardened_resin_crate");
     public static final Identifier TANK_ID = AnvilcraftPlasticraft.of("tank");
+    public static final Identifier CHUTE_ID = AnvilcraftPlasticraft.of("chute");
     public static final Identifier ANVIL_ID = AnvilcraftPlasticraft.of("anvil");
     public static final Identifier CAULDRON_ID = AnvilcraftPlasticraft.of("cauldron");
     public static final Identifier LARGE_CAULDRON_ID = AnvilcraftPlasticraft.of("large_cauldron");
@@ -60,6 +62,10 @@ public final class MoldingProductTypes {
         return storageKind(id) == MoldingProductType.StorageKind.ITEMS;
     }
 
+    public static boolean supportsTerminal(Identifier id) {
+        return isCrate(id) && !RESIN_CRATE_ID.equals(id);
+    }
+
     /** 仅指储罐本身；炼药锅同样存流体，需要「能存流体」语义时用 {@link #holdsFluids}。 */
     public static boolean isTank(Identifier id) {
         return TANK_ID.equals(id);
@@ -75,6 +81,10 @@ public final class MoldingProductTypes {
 
     public static boolean holdsFluids(Identifier id) {
         return storageKind(id) == MoldingProductType.StorageKind.FLUIDS;
+    }
+
+    public static boolean isChute(Identifier id) {
+        return CHUTE_ID.equals(id);
     }
 
     public static boolean isAnvil(Identifier id) {
@@ -149,7 +159,7 @@ public final class MoldingProductTypes {
                 : type.validate(model, baked);
     }
 
-    static MoldingFunctionalAnalysis functionalAnalysis(
+    public static MoldingFunctionalAnalysis functionalAnalysis(
         Identifier id,
         EditableMoldingModel model,
         BakedMoldingModel baked
@@ -159,6 +169,11 @@ public final class MoldingProductTypes {
         }
         if (isCauldron(id)) return MoldingNegativeCavityAnalyzer.analyzeCauldron(model, baked);
         return baked.functionalAnalysis();
+    }
+
+    /** 成品与切割器共用功能分析选出的内腔，开顶容器采用与容量一致的掩码。 */
+    public static MoldingVolumeMask cavityMask(Identifier id, MoldingFunctionalAnalysis analysis) {
+        return analysis.cauldronShape().valid() && isCauldron(id) ? analysis.cauldronShape().cavityMask() : analysis.cavityMask();
     }
 
     static boolean usesNegativeCavitySemantics(Identifier id) {
@@ -206,6 +221,8 @@ public final class MoldingProductTypes {
             171,
             typeTranslationKey(TANK_ID)
         ));
+        register(types, new MoldingChute());
+        register(types, new ResinCrateType());
         register(types, new AnvilType());
         register(types, new CauldronType());
         register(types, new LargeCauldronType());
@@ -276,6 +293,44 @@ public final class MoldingProductTypes {
                 return MoldingTypeValidation.invalid("cavity_ratio_too_small");
             }
             return MoldingTypeValidation.valid(this.capacityFor(analysis.cavityVolume()));
+        }
+    }
+
+    // 只有工作台合成的树脂箱使用固定容量，成型舱不得从蓝图选入这个类型。
+    private record ResinCrateType() implements MoldingProductType {
+        @Override
+        public Identifier id() {
+            return RESIN_CRATE_ID;
+        }
+
+        @Override
+        public String translationKey() {
+            return typeTranslationKey(CRATE_ID);
+        }
+
+        @Override
+        public boolean selectable() {
+            return false;
+        }
+
+        @Override
+        public StorageKind storageKind() {
+            return StorageKind.ITEMS;
+        }
+
+        @Override
+        public int capacityFor(int cavityVolume) {
+            return 2048;
+        }
+
+        @Override
+        public boolean validateCapacity(int capacity, MoldingVolumeMask cavityMask) {
+            return capacity == this.capacityFor(cavityMask.volume());
+        }
+
+        @Override
+        public MoldingTypeValidation validate(MoldingFunctionalAnalysis analysis) {
+            return MoldingTypeValidation.invalid("unknown_type");
         }
     }
 

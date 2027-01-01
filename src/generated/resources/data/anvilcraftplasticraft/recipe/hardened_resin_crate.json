@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "key": {
+    "H": "anvilcraft:hardened_resin"
+  },
+  "pattern": [
+    "HHH",
+    "H H",
+    "HHH"
+  ],
+  "result": {
+    "id": "anvilcraftplasticraft:hardened_resin_crate"
+  }
+}

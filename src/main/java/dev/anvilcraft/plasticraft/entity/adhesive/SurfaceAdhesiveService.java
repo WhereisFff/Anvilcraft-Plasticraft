@@ -1,14 +1,15 @@
 package dev.anvilcraft.plasticraft.entity.adhesive;
 
 import dev.anvilcraft.plasticraft.api.entity.ShapedCollisionEntity;
-import dev.anvilcraft.plasticraft.block.BlockAdhesionState;
 import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
+import dev.anvilcraft.plasticraft.block.ResinPatch;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -17,11 +18,9 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 检测实体与裸露树脂胶点的接触，并把胶点转换为正式粘合。 */
+/** 按胶斑的实际形状判定准星命中和实体接触。 */
 public final class SurfaceAdhesiveService {
-    // 胶斑模型宽 8 像素，凸出支撑面 3 像素。
-    private static final double RADIUS = 4d / 16;
-    private static final double THICKNESS = 3d / 16;
+    private static final Direction[] FACES = Direction.values();
 
     public static Vec3 offset(BlockHitResult hit, boolean free) {
         Direction face = hit.getDirection();
@@ -39,10 +38,51 @@ public final class SurfaceAdhesiveService {
     }
 
     public static AABB patchBounds(BlockPos pos, Direction face, Vec3 offset) {
-        Vec3 normal = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
-        Vec3 center = Vec3.atCenterOf(pos).add(offset).add(normal.scale(0.5 + THICKNESS / 2));
-        return AABB.ofSize(center, normal.x == 0 ? 2 * RADIUS : THICKNESS,
-            normal.y == 0 ? 2 * RADIUS : THICKNESS, normal.z == 0 ? 2 * RADIUS : THICKNESS);
+        return new ResinPatch(face, offset).exposedBounds(pos);
+    }
+
+    /** 保存准星最先接触的胶斑，支撑方块可能在射线经过的方块格之外。 */
+    public record PatchHit(BlockPos pos, ResinPatch patch, Vec3 point) {
+    }
+
+    public static @Nullable PatchHit pick(Level level, Vec3 start, Vec3 end) {
+        var range = new AABB(start, end).inflate(ResinPatch.RADIUS);
+        var ray = new PatchRay(start, end);
+        BondedFallingBlocks.visitAdhesions(level, BlockPos.containing(range.getMinPosition()),
+            BlockPos.containing(range.getMaxPosition()), (pos, state) -> {
+                for (var patch : state.patches()) {
+                    ray.test(pos, patch);
+                }
+                if ((state.blockBondMask() | state.entityBondMask()) != 0) {
+                    for (var face : FACES) {
+                        if (state.hasDirectAdhesive(face) && (!state.hasDirectBond(face) || pos.asLong() < pos.relative(face).asLong())) {
+                            ray.test(pos, new ResinPatch(face, Vec3.ZERO));
+                        }
+                    }
+                }
+                return false;
+            });
+        return ray.nearest;
+    }
+
+    private static final class PatchRay {
+        private final Vec3 start;
+        private final Vec3 end;
+        private @Nullable PatchHit nearest;
+
+        private PatchRay(Vec3 start, Vec3 end) {
+            this.start = start;
+            this.end = end;
+        }
+
+        private void test(BlockPos pos, ResinPatch patch) {
+            var box = patch.bounds(pos);
+            var point = box.contains(this.start) ? this.start : box.clip(this.start, this.end).orElse(null);
+            if (point != null && (this.nearest == null
+                || this.start.distanceToSqr(point) < this.start.distanceToSqr(this.nearest.point()))) {
+                this.nearest = new PatchHit(pos.immutable(), patch, point);
+            }
+        }
     }
 
     private SurfaceAdhesiveService() {
@@ -58,23 +98,17 @@ public final class SurfaceAdhesiveService {
             return;
         }
         AABB bounds = entity.getBoundingBox();
-        BlockPos min = BlockPos.containing(bounds.minX - RADIUS, bounds.minY - RADIUS, bounds.minZ - RADIUS);
-        BlockPos max = BlockPos.containing(bounds.maxX + RADIUS, bounds.maxY + RADIUS, bounds.maxZ + RADIUS);
-        for (BlockPos mutablePos : BlockPos.betweenClosed(min, max)) {
-            BlockPos supportPos = mutablePos.immutable();
-            BlockAdhesionState state = BondedFallingBlocks.getAdhesion(level, supportPos);
-            if (state == null || state.patchMask() == 0) {
-                continue;
-            }
-            for (Direction face : Direction.values()) {
-                if (!state.hasPatch(face)) {
-                    continue;
+        var range = bounds.inflate(ResinPatch.RADIUS);
+        BondedFallingBlocks.visitAdhesions(level, BlockPos.containing(range.getMinPosition()),
+            BlockPos.containing(range.getMaxPosition()), (pos, state) -> {
+                for (var patch : state.patches()) {
+                    if (bounds.intersects(patch.exposedBounds(pos)) && state.matches(level.getBlockState(pos))
+                        && AdhesiveBondingService.bondEntityFromPatch(level, entity, pos.immutable(), patch)) {
+                        return true;
+                    }
                 }
-                if (AdhesiveBondingService.bondEntityFromPatch(level, entity, supportPos, face)) {
-                    return;
-                }
-            }
-        }
+                return false;
+            });
     }
 
     static boolean hasUncoveredContact(ServerLevel level, Entity target, BlockPos supportPos, Direction face, AABB patch) {
@@ -132,7 +166,9 @@ public final class SurfaceAdhesiveService {
     }
 
     private static boolean hasUncoveredArea(SurfaceRect contact, List<SurfaceRect> covered) {
-        if (covered.isEmpty()) return true;
+        if (covered.isEmpty()) {
+            return true;
+        }
         List<Double> firstCuts = new ArrayList<>();
         List<Double> secondCuts = new ArrayList<>();
         firstCuts.add(contact.firstMin());

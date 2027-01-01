@@ -1,5 +1,7 @@
 package dev.anvilcraft.plasticraft.client.hud;
 
+import com.google.common.base.Strings;
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import dev.anvilcraft.plasticraft.item.HighViscosityResinBucketItem;
@@ -11,6 +13,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.util.Util;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
@@ -23,12 +26,16 @@ import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 /** 方块和实体共用同一放置方向，滚轮转动时不移动已固定的预览中心。 */
 @EventBusSubscriber(modid = AnvilcraftPlasticraft.MOD_ID, value = Dist.CLIENT)
 public final class ImprintHud {
+    private static final Scroll SCROLL = new Scroll();
+
     private ImprintHud() {
     }
 
-    private static boolean active(Player player) {
+    /** 双持时只为主手物品处理预览、按键和提示。 */
+    public static boolean placingSheet(Player player) {
         var main = player.getMainHandItem();
-        if (player.isSpectator() || main.is(ItemTags.AXES) || main.is(ModItems.BUILDING_ROD)) {
+        if (player.isSpectator() || main.is(ItemTags.AXES) || main.is(ModItems.BUILDING_ROD)
+            || main.getItem() instanceof HighViscosityResinBucketItem) {
             return false;
         }
         return main.getItem() instanceof ImprintedSheetItem || player.getOffhandItem().getItem() instanceof ImprintedSheetItem;
@@ -38,16 +45,38 @@ public final class ImprintHud {
     public static void scroll(InputEvent.MouseScrollingEvent event) {
         var minecraft = Minecraft.getInstance();
         var player = minecraft.player;
-        if (player == null || !minecraft.hasAltDown() || !minecraft.isWindowActive() || event.getScrollDeltaY() == 0 || !active(player)) {
+        int steps = event.getAccumulatedScrollY();
+        if (player == null || !minecraft.hasAltDown() || !minecraft.isWindowActive() || steps == 0 || !placingSheet(player)) {
             return;
         }
         event.setCanceled(true);
-        int steps = event.getAccumulatedScrollY();
         int current = player.getData(PlasticraftAttachments.IMPRINT_ROTATION);
-        int turns = Math.floorMod(current + steps, 4);
-        if (turns != current) {
-            player.setData(PlasticraftAttachments.IMPRINT_ROTATION, turns);
-            ClientPacketDistributor.sendToServer(new ImprintRotationPacket(turns));
+        int degrees = SCROLL.rotate(current, steps, Util.getMillis());
+        if (degrees != current) {
+            player.setData(PlasticraftAttachments.IMPRINT_ROTATION, degrees);
+            ClientPacketDistributor.sendToServer(new ImprintRotationPacket(degrees));
+        }
+    }
+
+    @SubscribeEvent
+    public static void release(InputEvent.Key event) {
+        if (event.getAction() == InputConstants.RELEASE
+            && (event.getKey() == InputConstants.KEY_LALT || event.getKey() == InputConstants.KEY_RALT)) {
+            SCROLL.direction = 0;
+        }
+    }
+
+    static final class Scroll {
+        private long last;
+        private int direction;
+
+        int rotate(int current, int steps, long now) {
+            int sign = Integer.signum(steps);
+            // 首格和换向用于微调。同向滚动按两次输入的间隔加速，限制同一帧内的最大步长。
+            int speed = sign == this.direction ? Math.clamp(160 / Math.max(1, now - this.last), 1, 12) : 1;
+            this.last = now;
+            this.direction = sign;
+            return Math.floorMod(current + (long) steps * speed, 360);
         }
     }
 
@@ -55,9 +84,23 @@ public final class ImprintHud {
     public static void clonePlayer(ClientPlayerNetworkEvent.Clone event) {
         // 切换维度时服务端可能保留原玩家，客户端会创建新的玩家实例。
         if (event.getOldPlayer().hasData(PlasticraftAttachments.IMPRINT_ROTATION)) {
-            int turns = event.getPlayer().getData(PlasticraftAttachments.IMPRINT_ROTATION);
-            ClientPacketDistributor.sendToServer(new ImprintRotationPacket(turns));
+            int degrees = event.getPlayer().getData(PlasticraftAttachments.IMPRINT_ROTATION);
+            ClientPacketDistributor.sendToServer(new ImprintRotationPacket(degrees));
         }
+    }
+
+    private static Component key(Component label) {
+        return Component.literal("[").append(label).append("]").withStyle(ChatFormatting.YELLOW);
+    }
+
+    private static Component altKey(Component control) {
+        // 两侧 Alt 均有效。用同侧 Ctrl 的译名识别方位词，兼容方位词在键名前后的语言。
+        var alt = InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_LALT).getDisplayName();
+        String name = alt.getString();
+        String ctrl = control.getString();
+        String label = name.substring(Strings.commonPrefix(name, ctrl).length());
+        label = label.substring(0, label.length() - Strings.commonSuffix(label, ctrl).length()).strip();
+        return key(label.isEmpty() ? alt : Component.literal(label));
     }
 
     public static void render(GuiGraphicsExtractor graphics) {
@@ -66,27 +109,22 @@ public final class ImprintHud {
         if (player == null || minecraft.gui.screen() != null || minecraft.gui.hud.isHidden() || player.isSpectator()) {
             return;
         }
-        var bucket = player.getMainHandItem().getItem() instanceof HighViscosityResinBucketItem
-            ? player.getMainHandItem() : player.getOffhandItem();
-        int amount = HighViscosityResinBucketItem.amount(bucket);
-        if (amount == 0 && !active(player)) {
+        boolean sheet = placingSheet(player);
+        if (!sheet && HighViscosityResinBucketItem.amount(player.getMainHandItem()) == 0
+            && HighViscosityResinBucketItem.amount(player.getOffhandItem()) == 0) {
             return;
         }
-        var use = minecraft.options.keyUse.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.GREEN);
-        var alt = Component.literal("Alt").withStyle(ChatFormatting.AQUA);
-        var ctrl = Component.literal("Ctrl").withStyle(ChatFormatting.AQUA);
-        Component hint;
-        if (amount > 0) {
-            if (amount == HighViscosityResinBucketItem.CAPACITY) {
-                var shift = minecraft.options.keyShift.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.AQUA);
-                hint = Component.translatable("hud.anvilcraftplasticraft.resin.full", alt, use, ctrl, use, amount, shift, use);
-            } else {
-                hint = Component.translatable("hud.anvilcraftplasticraft.resin.partial", alt, use, ctrl, use, amount);
-            }
-        } else {
-            var wheel = Component.translatable("hud.anvilcraftplasticraft.imprint.wheel").withStyle(ChatFormatting.AQUA);
-            int degrees = player.getData(PlasticraftAttachments.IMPRINT_ROTATION) * 90;
-            hint = Component.translatable("hud.anvilcraftplasticraft.imprint.controls", use, ctrl, alt, alt, wheel, degrees);
+        boolean alt = minecraft.hasAltDown();
+        var control = InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_LCONTROL).getDisplayName();
+        var hint = !sheet && !alt
+            ? Component.translatable("hud.anvilcraftplasticraft.resin.apply", altKey(control))
+            : Component.translatable("hud.anvilcraftplasticraft.free_placement", key(control));
+        if (sheet) {
+            hint.append("\n").append(alt
+                ? Component.translatable("hud.anvilcraftplasticraft.imprint.rotate",
+                    key(Component.translatable("hud.anvilcraftplasticraft.imprint.wheel")),
+                    player.getData(PlasticraftAttachments.IMPRINT_ROTATION))
+                : Component.translatable("hud.anvilcraftplasticraft.imprint.pin", altKey(control)));
         }
         var font = minecraft.font;
         var lines = font.split(hint, graphics.guiWidth() - 20);
@@ -95,8 +133,8 @@ public final class ImprintHud {
         for (var line : lines) {
             int width = font.width(line);
             int left = (graphics.guiWidth() - width) / 2;
-            graphics.fill(left - 3, y - 1, left + width + 3, y + 9, 0x80000000);
-            graphics.text(font, line, left, y, 0xFFFFFFFF, false);
+            graphics.fill(left - 3, y - 1, left + width + 3, y + 10, 0x80000000);
+            graphics.centeredText(font, line, graphics.guiWidth() / 2, y, 0xFFFFFFFF);
             y += 10;
         }
     }

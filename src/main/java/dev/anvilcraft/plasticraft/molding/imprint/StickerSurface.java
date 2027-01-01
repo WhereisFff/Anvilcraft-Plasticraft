@@ -1,11 +1,15 @@
 package dev.anvilcraft.plasticraft.molding.imprint;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticConvexShape;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
+import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker.Patch;
 import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker.Plane;
 import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker.Point;
 import dev.anvilcraft.plasticraft.molding.imprint.StickerPatchIndex.Bounds;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -15,6 +19,8 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -23,7 +29,8 @@ public final class StickerSurface {
     private static final double EPSILON = 1e-9;
     private static final Map<PlasticEntityGeometry, StickerSurface> MODELS = new WeakHashMap<>();
     private final List<PlasticConvexShape> solids;
-    private final Map<Plane, StickerPatchIndex<List<Point>>> exposedFaces = new ConcurrentHashMap<>();
+    private final Map<Plane, List<List<Point>>> visible = new ConcurrentHashMap<>();
+    private final Cache<Plane, StickerPatchIndex<List<Point>>> exposedFaces = CacheBuilder.newBuilder().maximumSize(64).build();
     private final List<Face> faces = new ArrayList<>();
 
     private StickerSurface(PlasticEntityGeometry geometry) {
@@ -112,26 +119,53 @@ public final class StickerSurface {
     }
 
     public List<Patch> paint(Plane plane, Point center, ImprintPattern pattern) {
-        return cut(plane, center, pattern, ImprintTile.rectangles(pattern), false);
+        return this.paint(plane, center, new ImprintPlacement.Print(pattern, 0));
+    }
+
+    EntitySticker place(Plane plane, Point center, ImprintPlacement.Print print, PlasticMaterial material, DyeColor color) {
+        if (print.angle() == 0) {
+            return new EntitySticker(UUID.randomUUID(), material, color, plane, this.paint(plane, center, print));
+        }
+        var oriented = plane.oriented(print.angle());
+        var point = oriented.project(plane.point(center.u(), center.v()));
+        var origin = new Point(point.u() - print.pattern().width() / 32d, point.v() - print.pattern().height() / 32d);
+        return new EntitySticker(UUID.randomUUID(), material, color, oriented, this.coverage(plane, center, print),
+            Optional.of(new EntitySticker.Ink(origin, print.pattern())));
+    }
+
+    public List<Patch> paint(Plane plane, Point center, ImprintPlacement.Print print) {
+        return this.cut(plane, center, print, ImprintTile.rectangles(print.pattern()), false);
     }
 
     public List<Patch> coverage(Plane plane, Point center, ImprintPattern pattern) {
-        return cut(plane, center, pattern, ImprintTile.coverage(pattern), false);
+        return this.coverage(plane, center, new ImprintPlacement.Print(pattern, 0));
     }
 
-    boolean touches(Plane plane, Point center, ImprintPattern pattern) {
-        return !cut(plane, center, pattern, ImprintTile.coverage(pattern), true).isEmpty();
+    List<Patch> coverage(Plane plane, Point center, ImprintPlacement.Print print) {
+        return this.cut(plane, center, print, ImprintTile.coverage(print.pattern()), false);
     }
 
-    private List<Patch> cut(Plane plane, Point center, ImprintPattern pattern, List<ImprintTile.Area> areas, boolean firstOnly) {
-        var surface = this.exposedFaces.computeIfAbsent(plane, key -> {
+    boolean touches(Plane plane, Point center, ImprintPlacement.Print print) {
+        return !this.cut(plane, center, print, ImprintTile.coverage(print.pattern()), true).isEmpty();
+    }
+
+    private List<Patch> cut(Plane plane, Point center, ImprintPlacement.Print print, List<ImprintTile.Area> areas, boolean firstOnly) {
+        Plane oriented = plane.oriented(print.angle());
+        if (oriented != plane) {
+            center = oriented.project(plane.point(center.u(), center.v()));
+        }
+        var surface = this.exposedFaces.asMap().computeIfAbsent(oriented, key -> {
             var index = new StickerPatchIndex<List<Point>>();
-            exposed(key).forEach(face -> index.add(face, face));
+            for (var face : this.visible.computeIfAbsent(plane, this::exposed)) {
+                var points = key == plane ? face
+                    : face.stream().map(p -> key.project(plane.point(p.u(), p.v()))).toList();
+                index.add(points, points);
+            }
             return index;
         });
         List<Patch> result = new ArrayList<>();
-        double left = center.u() - pattern.width() / 32d;
-        double top = center.v() - pattern.height() / 32d;
+        double left = center.u() - print.pattern().width() / 32d;
+        double top = center.v() - print.pattern().height() / 32d;
         for (var area : areas) {
             double low = left + area.x() / 16;
             double high = left + area.endX() / 16;
@@ -211,7 +245,8 @@ public final class StickerSurface {
         if (remaining == null) {
             return old;
         }
-        return remaining.isEmpty() ? null : new EntitySticker(old.sheetId(), old.material(), old.color(), old.plane(), remaining);
+        return remaining.isEmpty() ? null
+            : new EntitySticker(old.sheetId(), old.material(), old.color(), old.plane(), remaining, old.ink());
     }
 
     private static void appendPatch(List<Patch> patches, int color, List<Point> polygon) {
@@ -279,7 +314,7 @@ public final class StickerSurface {
         return signedArea(ring) > EPSILON * EPSILON ? ring : List.of();
     }
 
-    private static List<List<Point>> subtract(List<List<Point>> polygons, List<Point> mask) {
+    static List<List<Point>> subtract(List<List<Point>> polygons, List<Point> mask) {
         List<List<Point>> result = new ArrayList<>();
         for (var polygon : polygons) {
             if (intersect(polygon, mask).isEmpty()) {
@@ -300,7 +335,7 @@ public final class StickerSurface {
         return result;
     }
 
-    private static List<Point> intersect(List<Point> polygon, List<Point> mask) {
+    static List<Point> intersect(List<Point> polygon, List<Point> mask) {
         for (int index = 0; index < mask.size() && !polygon.isEmpty(); index++) {
             polygon = half(polygon, mask.get(index), mask.get((index + 1) % mask.size()));
         }
@@ -352,7 +387,7 @@ public final class StickerSurface {
         return (end.u() - start.u()) * (point.v() - start.v()) - (end.v() - start.v()) * (point.u() - start.u());
     }
 
-    private static double signedArea(List<Point> ring) {
+    static double signedArea(List<Point> ring) {
         double area = 0;
         for (int index = 1; index + 1 < ring.size(); index++) {
             area += side(ring.getFirst(), ring.get(index), ring.get(index + 1));

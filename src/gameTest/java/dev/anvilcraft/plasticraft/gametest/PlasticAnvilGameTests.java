@@ -2599,7 +2599,7 @@ public final class PlasticAnvilGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate("20x6x7")
-    @TestHolder(description = "Anvil hammer radial selections rotate all free plastic products in place")
+    @TestHolder(description = "铁砧锤轮盘能让自由塑料制品在原位切换六个附着面及各面的四种朝向")
     static void anvilHammerChangesPlasticAttachmentFaces(ExtendedGameTestHelper helper) {
         PlasticEntityOrientation initial = new PlasticEntityOrientation(Direction.EAST, 2);
         HardenedResinAnvilEntity hardened = createAnvil(
@@ -2649,16 +2649,16 @@ public final class PlasticAnvilGameTests {
         for (AbstractPlasticEntity target : List.of(hardened, resin, pot, universal)) {
             check(target.supportsAnvilHammerOrientationMenu(), "plastic product did not expose its orientation menu");
             for (Direction face : Direction.values()) {
-                check(
-                    target.plasticraft$changeAttachmentFace(player, InteractionHand.MAIN_HAND, face),
-                    "anvil hammer rejected attachment face " + face
-                );
-                check(target.getOrientation().attachmentFace() == face, "anvil hammer selected the wrong attachment face");
-                check(target.getOrientation().quarterTurn() == 2, "changing attachment face changed the in-plane rotation");
-                check(
-                    close(target.position(), originalPositions.get(targetIndex)),
-                    "changing attachment face moved the free plastic entity"
-                );
+                for (int turn = 0; turn < 4; turn++) {
+                    var orientation = new PlasticEntityOrientation(face, turn);
+                    String choice = target.getType() + " " + orientation;
+                    check(
+                        target.plasticraft$rotateWithHammer(player, InteractionHand.MAIN_HAND, orientation),
+                        "铁砧锤拒绝了可用朝向 " + choice
+                    );
+                    check(target.getOrientation().equals(orientation), "铁砧锤未应用选中的朝向 " + choice);
+                    check(close(target.position(), originalPositions.get(targetIndex)), "旋转移动了自由制品 " + choice);
+                }
             }
             targetIndex++;
         }
@@ -2730,13 +2730,13 @@ public final class PlasticAnvilGameTests {
         player.setItemInHand(InteractionHand.MAIN_HAND, ModItems.ANVIL_HAMMER.asStack());
         check(!floorTarget.canHammerRotateTo(upright), "floor did not obstruct the upright target shape");
         check(
-            !floorTarget.plasticraft$changeAttachmentFace(player, InteractionHand.MAIN_HAND, Direction.UP),
+            !floorTarget.plasticraft$rotateWithHammer(player, InteractionHand.MAIN_HAND, upright),
             "anvil hammer rotated the floor target into a block"
         );
         check(floorTarget.getOrientation().equals(side), "blocked floor rotation changed the entity orientation");
         check(!entityTarget.canHammerRotateTo(upright), "entity did not obstruct the upright target shape");
         check(
-            !entityTarget.plasticraft$changeAttachmentFace(player, InteractionHand.MAIN_HAND, Direction.UP),
+            !entityTarget.plasticraft$rotateWithHammer(player, InteractionHand.MAIN_HAND, upright),
             "anvil hammer rotated the target into another entity"
         );
         check(entityTarget.getOrientation().equals(side), "blocked entity rotation changed the entity orientation");
@@ -2746,11 +2746,11 @@ public final class PlasticAnvilGameTests {
         check(floorTarget.canHammerRotateTo(upright), "cleared floor target remained obstructed");
         check(entityTarget.canHammerRotateTo(upright), "cleared entity target remained obstructed");
         check(
-            floorTarget.plasticraft$changeAttachmentFace(player, InteractionHand.MAIN_HAND, Direction.UP),
+            floorTarget.plasticraft$rotateWithHammer(player, InteractionHand.MAIN_HAND, upright),
             "anvil hammer rejected the cleared floor target"
         );
         check(
-            entityTarget.plasticraft$changeAttachmentFace(player, InteractionHand.MAIN_HAND, Direction.UP),
+            entityTarget.plasticraft$rotateWithHammer(player, InteractionHand.MAIN_HAND, upright),
             "anvil hammer rejected the cleared entity target"
         );
 

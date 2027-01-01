@@ -14,9 +14,10 @@ items:
 
 Choose a product type on the left of the [chamber](../004_molding/index.md) before modeling. The same hollow shell stores items as a crate or liquids as a tank.
 
-- [Crates and tanks](000_storage.md): sealed hollow containers; crates, anvils, and trays also support [portable inventory use](005_portable_use.md).
+- [Crates and tanks](000_storage.md): sealed hollow containers; crates, anvils, chutes, and trays also support [portable inventory use](005_portable_use.md).
 - [Cauldrons](010_cauldron.md): open-top pots; widen the mouth to upgrade into a [large cauldron](020_large_cauldron.md).
 - [Plastic anvils](030_anvils.md): flat base, narrow waist, thick top; processes every block under its footprint.
+- [Plastic chutes](035_chute.md) split items between outlets and route excess to overflow.
 - [Redstone tray](040_tray.md): thin panel carrying movable redstone components.
 - [Plastic seats](055_seats.md): single stools or multi-rider benches.
 - [Button caps](050_caps.md): customize big red buttons.

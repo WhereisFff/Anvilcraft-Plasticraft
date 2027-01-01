@@ -31,7 +31,7 @@ final class BottleCapModel {
     static UniversalPlasticItemRenderer.Appearance appearance(ItemStackTemplate material) {
         var source = RENDERER.extractArgument(material.create());
         return new UniversalPlasticItemRenderer.Appearance(PlasticEntityRenderTransforms.canonicalize(source.state()), source.data(),
-            source.outlet(), source.resin(), source.ink());
+            source.outlet(), source.resin(), source.ink(), source.modes());
     }
 
     static AABB bounds(UniversalPlasticItemRenderer.Appearance appearance) {

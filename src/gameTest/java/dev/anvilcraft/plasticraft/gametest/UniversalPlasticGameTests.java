@@ -35,9 +35,11 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.network.LockPlasticPlacementPacket;
+import dev.dubhe.anvilcraft.api.fluid.network.FluidNetworkScanner;
 import dev.dubhe.anvilcraft.block.RedstoneWireBlock;
 import dev.dubhe.anvilcraft.block.RedstoneWireNetworkManager;
 import dev.dubhe.anvilcraft.block.entity.CreativeLaserBlockEntity;
+import dev.dubhe.anvilcraft.block.fluid.PipeBlock;
 import dev.dubhe.anvilcraft.block.laser.CreativeLaserBlock;
 import dev.dubhe.anvilcraft.block.logistics.sliding.SlidingRailBlock;
 import dev.dubhe.anvilcraft.block.power.consumer.HeaterBlock;
@@ -92,6 +94,7 @@ import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import net.neoforged.neoforge.fluids.FluidStack;
+import net.neoforged.neoforge.transfer.fluid.FluidStacksResourceHandler;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
 import net.neoforged.testframework.gametest.ExtendedGameTestHelper;
@@ -106,6 +109,73 @@ public final class UniversalPlasticGameTests {
     private static final double EPSILON = 1.0E-6D;
 
     private UniversalPlasticGameTests() {
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "3x4x3", floor = true)
+    @TestHolder(description = "五种塑料粒都能用主手和副手持续盘动，松手后保留原有颜色和数量")
+    static void rollPlasticGranules(ExtendedGameTestHelper helper) {
+        var player = helper.makeMockPlayer(GameType.SURVIVAL);
+        for (var material : PlasticMaterial.values()) {
+            for (var hand : InteractionHand.values()) {
+                var stack = new ItemStack(material.granule(), 7);
+                PlasticMeltColor.set(stack, DyeColor.CYAN);
+                var original = stack.copy();
+                player.setItemInHand(hand, stack);
+                var result = stack.use(helper.getLevel(), player, hand);
+                check(result.consumesAction() && player.isUsingItem() && player.getUsedItemHand() == hand,
+                    material.key() + " 没有从 " + hand + " 开始盘动");
+                player.releaseUsingItem();
+                check(!player.isUsingItem() && ItemStack.matches(original, player.getItemInHand(hand)),
+                    material.key() + " 停止盘动后改变了 " + hand + " 的物品");
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 110)
+    @EmptyTemplate(value = "7x7x3", floor = true)
+    @TestHolder(description = "弹性塑料粒落地后逐次弹低并停稳，蜂蜜块会吸收回弹，拾取后保留颜色与数量")
+    static void droppedElasticGranulesBounce(ExtendedGameTestHelper helper) {
+        var original = new ItemStack(PlasticMaterial.ELASTIC.granule(), 7);
+        PlasticMeltColor.set(original, DyeColor.CYAN);
+        var level = helper.getLevel();
+        Vec3 start = helper.absoluteVec(new Vec3(1.5, 5, 1.5));
+        double floor = helper.absolutePos(new BlockPos(1, 2, 1)).getY();
+        var surface = new BlockPos(5, 2, 1);
+        helper.setBlock(surface, Blocks.STONE_SLAB.defaultBlockState().setValue(BlockStateProperties.WATERLOGGED, true));
+        var wet = new ItemEntity(level, start.x + 4, floor + 1.1, start.z, original.copy(), 0, -0.7, 0);
+        wet.tick();
+        helper.assertTrue(close(wet.getY(), floor + 0.5) && wet.getDeltaMovement().y <= 0, "弹性塑料粒入水当刻从含水台阶上弹起");
+        helper.setBlock(surface, Blocks.HONEY_BLOCK);
+        var elastic = new ItemEntity(level, start.x, start.y, start.z, original.copy(), 0, 0, 0);
+        var ordinary = new ItemEntity(level, start.x + 2, start.y, start.z, new ItemStack(PlasticMaterial.UNIVERSAL.granule()), 0, 0, 0);
+        var honey = new ItemEntity(level, start.x + 4, start.y, start.z, original.copy(), 0, 0, 0);
+        for (var drop : List.of(elastic, ordinary, honey)) {
+            helper.assertTrue(level.addFreshEntity(drop), "塑料粒掉落物生成失败");
+        }
+        var peaks = new ArrayList<Double>();
+        helper.startSequence().thenExecuteFor(80, () -> {
+            helper.assertTrue(ordinary.getDeltaMovement().y <= 0, "通用塑料粒在普通地面上弹起");
+            helper.assertTrue(honey.getDeltaMovement().y <= 0, "弹性塑料粒在蜂蜜块上弹起");
+            double height = elastic.getY() - floor;
+            if (close(elastic.yo, floor) && height > EPSILON) {
+                peaks.add(height);
+            } else if (!peaks.isEmpty() && height > peaks.getLast()) {
+                peaks.set(peaks.size() - 1, height);
+            }
+        }).thenExecute(() -> {
+            helper.assertTrue(peaks.size() >= 2 && peaks.getFirst() > 0.5, "弹性塑料粒落地后没有连续弹起");
+            for (int i = 1; i < peaks.size(); i++) {
+                helper.assertTrue(peaks.get(i) < peaks.get(i - 1), "弹性塑料粒的回弹高度没有逐次降低");
+            }
+        }).thenExecuteFor(16, () -> {
+            helper.assertTrue(elastic.onGround() && close(elastic.getY(), floor), "弹性塑料粒停稳后又开始跳动");
+        }).thenExecute(() -> {
+            var player = helper.makeMockPlayer(GameType.SURVIVAL);
+            elastic.playerTouch(player);
+            helper.assertTrue(ItemStack.matches(original, findInventoryStack(player, original.getItem())), "拾取的弹性塑料粒颜色或数量改变");
+        }).thenSucceed();
     }
 
     @GameTest(timeoutTicks = 20)
@@ -236,6 +306,78 @@ public final class UniversalPlasticGameTests {
         assertMoldedTankRetainsLava(helper, PlasticMaterial.HEAT_RESISTANT, new BlockPos(6, 2, 3));
         assertBondedMoldedTankRetainsLava(helper, new BlockPos(10, 2, 3));
         assertBondedMoldedCauldronRetainsLava(helper, new BlockPos(10, 2, 5));
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "先铺竖管再放两个成型储罐，接收罐粘合后管网仍能自动输水")
+    static void tanksJoinExistingPipe(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var bottom = new BlockPos(3, 2, 3);
+        helper.setBlock(bottom.above(), ModBlocks.PIPE_STRAIGHT.getDefaultState().setValue(PipeBlock.AXIS, Direction.Axis.Y));
+        var source = newMoldedProduct(helper, PlasticMaterial.CLEAR, bottom.above(2), MoldingProductTypes.TANK_ID, "上罐");
+        var target = newMoldedProduct(helper, PlasticMaterial.UNIVERSAL, bottom, MoldingProductTypes.TANK_ID, "下罐");
+        source.setPos(source.position().add(0, 0.125, 0));
+        var water = new FluidStack(Fluids.WATER, 375);
+        source.getMoldedFluidHandler().setFluids(List.of(water));
+        helper.startSequence()
+            .thenExecuteAfter(2, () -> helper.assertTrue(level.addFreshEntity(source) && level.addFreshEntity(target), "储罐生成失败"))
+            .thenWaitUntil(() -> helper.assertTrue(source.getMoldedFluidHandler().getBottomFluid().isEmpty()
+                && FluidStack.matches(target.getMoldedFluidHandler().getBottomFluid(), water), "预先铺设的竖管未将上罐的水全部输送到下罐"))
+            .thenExecute(() -> {
+                helper.setBlock(bottom, target.getDisplayState().setValue(AbstractPlasticEntityBlock.BONDED, true));
+                var bonded = (BondedEntityBlockEntity) level.getBlockEntity(helper.absolutePos(bottom));
+                helper.assertTrue(bonded != null
+                    && bonded.initialize(target, target.getDisplayState(), Direction.UP, PlasticEntityOrientation.DEFAULT, true), "下罐粘合失败");
+                target.discard();
+                source.getMoldedFluidHandler().setFluids(List.of(water));
+            })
+            .thenWaitUntil(() -> {
+                var bonded = (BondedEntityBlockEntity) level.getBlockEntity(helper.absolutePos(bottom));
+                var fluids = bonded == null ? null : bonded.getCapabilityFluidHandler();
+                helper.assertTrue(fluids != null && fluids.getAmountAsInt(0) == 2 * water.getAmount()
+                    && source.getMoldedFluidHandler().getBottomFluid().isEmpty(), "下罐粘合后管网未继续输水或水量不守恒");
+            })
+            .thenSucceed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "9x6x7", floor = true)
+    @TestHolder(description = "跨格储罐的侧壁能接收管道进液，移开后断开，粘合到原位后重新接通")
+    static void tankPipeAtOuterWall(ExtendedGameTestHelper helper) {
+        var anchor = new BlockPos(4, 2, 3);
+        var model = EditableMoldingModel.empty().withRequestedType(MoldingProductTypes.TANK_ID).withElements(List.of(
+            MoldingElement.cube("底板", MoldingVec3.ZERO, new MoldingVec3(48, 1, 16)),
+            MoldingElement.cube("顶板", new MoldingVec3(0, 15, 0), new MoldingVec3(48, 16, 16)),
+            MoldingElement.cube("西壁", new MoldingVec3(0, 1, 0), new MoldingVec3(1, 15, 16)),
+            MoldingElement.cube("东壁", new MoldingVec3(47, 1, 0), new MoldingVec3(48, 15, 16)),
+            MoldingElement.cube("北壁", new MoldingVec3(1, 1, 0), new MoldingVec3(47, 15, 1)),
+            MoldingElement.cube("南壁", new MoldingVec3(1, 1, 15), new MoldingVec3(47, 15, 16))
+        ));
+        var tank = moldedSupport(helper, anchor.above(), model, PlasticEntityOrientation.DEFAULT);
+        var level = helper.getLevel();
+        var wall = helper.absolutePos(anchor).west();
+        var pipe = wall.west();
+        level.setBlockAndUpdate(pipe, ModBlocks.PIPE_STRAIGHT.getDefaultState().setValue(PipeBlock.AXIS, Direction.Axis.X));
+        var network = FluidNetworkScanner.scan(level, pipe);
+        var water = new FluidStack(Fluids.WATER, 250);
+        var source = new FluidStacksResourceHandler(1, 500);
+        FluidTransfer.EXECUTE.fill(source, water.copyWithAmount(500));
+        helper.assertTrue(network != null && wall.equals(network.pushExact(source, pipe.west(), pipe, pipe.getY() + 1, water))
+            && FluidStack.matches(tank.getMoldedFluidHandler().getBottomFluid(), water), "管道未向实体储罐的跨格侧壁注水");
+        tank.setPos(tank.position().add(0, 0, 2));
+        helper.assertTrue(network.pushExact(source, pipe.west(), pipe, pipe.getY() + 1, water) == null
+            && source.getAmountAsInt(0) == 250, "实体储罐移开后仍从原管口接收流体");
+        helper.setBlock(anchor, tank.getDisplayState().setValue(AbstractPlasticEntityBlock.BONDED, true));
+        var bonded = (BondedEntityBlockEntity) level.getBlockEntity(helper.absolutePos(anchor));
+        helper.assertTrue(bonded != null
+            && bonded.initialize(tank, tank.getDisplayState(), Direction.UP, PlasticEntityOrientation.DEFAULT, true), "储罐粘合失败");
+        tank.discard();
+        var connected = FluidNetworkScanner.scan(level, pipe);
+        var fluids = bonded.getCapabilityFluidHandler();
+        helper.assertTrue(connected != null && wall.equals(connected.pushExact(source, pipe.west(), pipe, pipe.getY() + 1, water))
+            && fluids != null && fluids.getAmountAsInt(0) == 500 && source.getAmountAsInt(0) == 0, "粘合储罐未从跨格侧壁继续进液");
         helper.succeed();
     }
 
@@ -771,7 +913,7 @@ public final class UniversalPlasticGameTests {
         player.setPos(helper.absoluteVec(new Vec3(4.5D, 3.0D, 1.5D)));
         player.setItemInHand(InteractionHand.MAIN_HAND, PlasticraftItems.RESIN_ANVIL_HAMMER.asStack());
         check(
-            rotated.plasticraft$changeAttachmentFace(player, InteractionHand.MAIN_HAND, Direction.WEST),
+            rotated.plasticraft$rotateWithHammer(player, InteractionHand.MAIN_HAND, west),
             "hammer rotation to west was rejected"
         );
         check(rotated.getOrientation().equals(west), "hammer rotation did not apply the west orientation");

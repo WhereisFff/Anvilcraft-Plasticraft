@@ -45,6 +45,7 @@ import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
 import dev.anvilcraft.plasticraft.molding.model.MoldingTextures;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
+import dev.anvilcraft.plasticraft.molding.type.MoldingChute;
 import dev.anvilcraft.plasticraft.molding.type.MoldingSeat;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
 import dev.dubhe.anvilcraft.event.giantanvil.GiantAnvilLandingEventListener;
@@ -1776,20 +1777,35 @@ public final class PlasticMoldingProductionGameTests {
     @TestHolder(description = "同一张板凳经铸造和打印均保留座位功能")
     static void seatProduction(ExtendedGameTestHelper helper) {
         for (boolean printing : new boolean[]{false, true}) {
-            UniversalPlasticEntity product = produceSeat(helper, MoldingSeat.defaultModel(), printing);
+            UniversalPlasticEntity product = produceFunctionalEntity(helper, MoldingSeat.defaultModel(), printing);
             check(product.isMoldedSeat(), (printing ? "打印" : "铸造") + "丢失座位类型");
         }
         helper.succeed();
     }
 
-    private static UniversalPlasticEntity produceSeat(ExtendedGameTestHelper helper, EditableMoldingModel model, boolean printing) {
+    @GameTest(timeoutTicks = 30)
+    @EmptyTemplate(value = "25x9x13", floor = true)
+    @TestHolder(description = "溜槽经欠料铸造和足量打印都能产出带两个端口的实体")
+    static void chuteProduction(ExtendedGameTestHelper helper) {
+        for (boolean printing : List.of(false, true)) {
+            var product = produceFunctionalEntity(helper, MoldingChute.defaultModel(), printing);
+            check(product.isMoldedChute() && product.chute().ports().size() == 2
+                && product.chute().layout().inputs().size() == 1 && product.chute().layout().outputs().size() == 1,
+                (printing ? "足量打印" : "欠料铸造") + "没有生成正常输送的溜槽");
+        }
+        helper.succeed();
+    }
+
+    private static UniversalPlasticEntity produceFunctionalEntity(
+        ExtendedGameTestHelper helper, EditableMoldingModel model, boolean printing
+    ) {
         var requirements = MoldingModelBaker.bake(model).analysis();
         AABB bounds;
         if (printing) {
             var printer = prepareAutomaticPrinter(helper, new BlockPos(18, 2, 3), MoldingProductionMode.SINGLE,
                 requirements.minimumMeltMillibuckets());
-            check(printer.replaceEditableModel(model, printer.revision()).accepted(), "打印机未接受座位模型");
-            check(printer.requestLock().accepted(), "打印座位时无法锁定模型");
+            check(printer.replaceEditableModel(model, printer.revision()).accepted(), "打印机未接受模型 " + model.name());
+            check(printer.requestLock().accepted(), "打印时无法锁定模型 " + model.name());
             waitForPrintingDischarge(printer);
             bounds = PlasticMoldingChamberStructure.regionBounds(printer.getBlockPos(), Direction.NORTH);
         } else {
@@ -1800,7 +1816,7 @@ public final class PlasticMoldingProductionGameTests {
             bounds = ready.bounds();
         }
         var products = productEntities(helper.getLevel(), bounds);
-        check(products.size() == 1, (printing ? "打印" : "铸造") + "未产出一张板凳");
+        check(products.size() == 1, (printing ? "打印" : "铸造") + "未产出唯一的 " + model.name());
         return products.getFirst();
     }
 

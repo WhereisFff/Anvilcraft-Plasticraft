@@ -10,6 +10,7 @@ import dev.anvilcraft.plasticraft.block.ElasticPlasticBlock;
 import dev.anvilcraft.plasticraft.block.EngineeringPlasticBlock;
 import dev.anvilcraft.plasticraft.block.HardenedResinAnvilBlock;
 import dev.anvilcraft.plasticraft.block.HardenedResinCauldronBlock;
+import dev.anvilcraft.plasticraft.block.HardenedResinCrateBlock;
 import dev.anvilcraft.plasticraft.block.HeatResistantPlasticBlock;
 import dev.anvilcraft.plasticraft.block.HighHeatFuelCauldronBlock;
 import dev.anvilcraft.plasticraft.block.HighViscosityResinBlock;
@@ -32,6 +33,7 @@ import dev.anvilcraft.plasticraft.item.ElasticPlasticBlockItem;
 import dev.anvilcraft.plasticraft.item.EngineeringPlasticBlockItem;
 import dev.anvilcraft.plasticraft.item.HardenedResinAnvilItem;
 import dev.anvilcraft.plasticraft.item.HardenedResinCauldronItem;
+import dev.anvilcraft.plasticraft.item.HardenedResinCrateItem;
 import dev.anvilcraft.plasticraft.item.HeatResistantPlasticBlockItem;
 import dev.anvilcraft.plasticraft.item.HighViscosityResinBlockItem;
 import dev.anvilcraft.plasticraft.item.Plastic3DPrintingComponentItem;
@@ -595,6 +597,21 @@ public final class PlasticraftBlocks {
         ))
         .lang("Hardened Resin Cauldron")
 .tag(PlasticraftItemTags.PLASTIC_CAULDRONS, PlasticraftItemTags.BUOYANT_PLASTIC_ITEMS)
+        .model(() -> PlasticraftModelData.magneticItem())
+        .build()
+        .register();
+
+    public static final BlockEntry<HardenedResinCrateBlock> HARDENED_RESIN_CRATE = AnvilcraftPlasticraft.REGISTRUM
+        .block("hardened_resin_crate", HardenedResinCrateBlock::new)
+        .initialProperties(() -> Blocks.CAULDRON)
+        .properties(properties -> properties.noOcclusion().strength(2f, 20f).pushReaction(PushReaction.PUSH_PULL))
+        .lang("Hardened Resin Crate")
+        .tag(BlockTags.MINEABLE_WITH_PICKAXE, ModBlockTags.END_PORTAL_UNABLE_CHANGE)
+        .loot(RegistrumBlockLootTables::dropSelf)
+        .blockstate(DataGenUtil::noExtraModelOrState)
+        .item(HardenedResinCrateItem::new)
+        .lang("Hardened Resin Crate")
+        .tag(PlasticraftItemTags.BUOYANT_PLASTIC_ITEMS)
         .model(() -> PlasticraftModelData.magneticItem())
         .build()
         .register();

@@ -41,15 +41,19 @@ final class WindowGroup {
         List<Integer> left = ordered.subList(0, sideCount);
         List<Integer> right = ordered.subList(ordered.size() - sideCount, ordered.size());
         List<Integer> center = new ArrayList<>(ordered.subList(sideCount, ordered.size() - sideCount));
-        List<List<Integer>> columns = List.of(left, center, right);
+        var columns = List.of(left, center, right);
         for (var column : columns) {
             column.sort(Comparator.comparingInt(i -> all.get(i).centerY()));
         }
         center.add(center.size() == 1 && all.get(center.getFirst()).centerY() < parent.height() / 2 ? 1 : center.size() / 2, 0);
+        if (tiles.size() == 1) {
+            columns = tiles.getFirst().centerX() < parent.width() / 2 ? List.of(List.of(1), List.of(0)) : List.of(List.of(0), List.of(1));
+        }
         int gap = Math.clamp(width / 18, 24, 36);
+        int gaps = (columns.size() - 1) * gap;
         int totalWidth = columns.stream().mapToInt(column -> columnWidth(column, all)).sum();
         int maxHeight = columns.stream().mapToInt(column -> columnHeight(column, all)).max().orElseThrow();
-        double fit = Math.min(1, Math.min((width - 2d * (MARGIN + gap)) / totalWidth, (height - 2d * MARGIN) / maxHeight));
+        double fit = Math.min(1, Math.min((width - 2d * MARGIN - gaps) / totalWidth, (height - 2d * MARGIN) / maxHeight));
         double scale = 0;
         double x = 0;
         int prefix = 0;
@@ -69,7 +73,7 @@ final class WindowGroup {
                 scale = candidate;
                 double gapCenter = prefix * scale + before + (split == 0 ? -gap / 2d : gap / 2d);
                 double preferred = source.centerX() - gapCenter;
-                x = Math.clamp(preferred, MARGIN, Math.max(MARGIN, width - totalWidth * scale - 2 * gap - MARGIN));
+                x = Math.clamp(preferred, MARGIN, Math.max(MARGIN, width - totalWidth * scale - gaps - MARGIN));
             }
             if (split < columns.size()) {
                 prefix += columnWidth(columns.get(split), all);

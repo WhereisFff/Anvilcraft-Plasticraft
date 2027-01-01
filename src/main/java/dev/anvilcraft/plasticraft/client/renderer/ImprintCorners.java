@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintGrid;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.minecraft.core.BlockPos;
@@ -13,7 +14,9 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.ToIntFunction;
 
 /** 按原始棱线上的接触区间拼合外偏的图案表面；每个制品只绘制靠近自己的半个倒角。 */
 final class ImprintCorners {
@@ -22,11 +25,13 @@ final class ImprintCorners {
     private final BlockPos origin;
     private final Map<Line, List<Span>> outlines;
     private final Map<GridLine, long[]> splits;
+    private final Map<ImprintTile.Area, List<Vec3>> junctions;
 
-    private ImprintCorners(BlockPos origin, Map<GridLine, long[]> splits, Map<Line, List<Span>> outlines) {
-        this.outlines = outlines;
+    private ImprintCorners(BlockPos origin, Section section) {
+        this.outlines = section.outlines;
         this.origin = origin;
-        this.splits = splits;
+        this.splits = section.splits;
+        this.junctions = section.junctions;
     }
 
     /** 编译区段时共用轮廓与接点，以世界定点坐标匹配区段边界两侧的裁片。 */
@@ -35,16 +40,26 @@ final class ImprintCorners {
         private final Map<ImprintTile, List<ImprintRim.Edge>> rims = new IdentityHashMap<>();
         private final Map<ImprintTile, List<ImprintRim.Edge>> materialRims = new IdentityHashMap<>();
         private final Map<ImprintTile, WallpaperParts> wallpaper = new IdentityHashMap<>();
+        private final Map<ImprintTile, List<ImprintTile.Area>> joined = new IdentityHashMap<>();
         private final Map<BlockPos, ImprintCorners> corners = new HashMap<>();
         private final Map<GridLine, long[]> splits = new HashMap<>();
         private final Map<Line, List<Span>> outlines = new HashMap<>();
+        private final Map<ImprintTile.Area, List<Vec3>> junctions = new IdentityHashMap<>();
 
         Section(Map<BlockPos, List<ImprintTile>> tiles) {
+            this(tiles, List.of(), tile -> -1);
+        }
+
+        Section(Map<BlockPos, List<ImprintTile>> tiles, List<ImprintTile> local, ToIntFunction<ImprintTile> light) {
             this.tiles = tiles;
+            this.joinGrids(local, light);
             Map<GridLine, LongArrayList> nodes = new HashMap<>();
             int axes = 0;
             for (var parts : tiles.values()) {
                 for (var tile : parts) {
+                    if (this.joined.containsKey(tile)) {
+                        continue;
+                    }
                     axes |= 1 << tile.face().getAxis().ordinal();
                     ImprintRim.NodeConsumer collect = (side, line, coordinate) -> {
                         boolean vertical = side == ImprintRim.Side.LEFT;
@@ -54,7 +69,7 @@ final class ImprintCorners {
                         var key = GridLine.at(tile.face(), axis, edgeAxis, point, tile.pos(), 0);
                         nodes.computeIfAbsent(key, ignored -> new LongArrayList()).add(fixed(point.get(axis)) + offset(tile.pos(), axis));
                     };
-                    this.rims.put(tile, ImprintRim.boundaries(tile.areas(), neighbors(tile, false), collect));
+                    this.rims.put(tile, ImprintRim.boundaries(tile.areas(), neighbors(tile, false), collect, this.junctions));
                     if (tile.wallpaper()) {
                         indexWallpaper(tile, collect);
                     }
@@ -65,6 +80,32 @@ final class ImprintCorners {
                 this.rims.forEach((tile, edges) -> index(this.outlines, tile, edges));
                 this.outlines.replaceAll((line, spans) -> merge(spans));
                 shareBevelNodes();
+            }
+        }
+
+        // 只合并同一区段内、背面被遮住且亮度一致的整张贴纸。缺格、裁切或叠贴后继续逐格绘制。
+        private void joinGrids(List<ImprintTile> local, ToIntFunction<ImprintTile> light) {
+            Map<UUID, List<ImprintTile>> groups = new HashMap<>();
+            for (var tile : local) {
+                if (!tile.wallpaper() && tile.areas() instanceof ImprintGrid grid && grid.cells() > 1) {
+                    groups.computeIfAbsent(tile.sheetId(), ignored -> new ArrayList<>()).add(tile);
+                }
+            }
+            for (var pieces : groups.values()) {
+                var first = pieces.getFirst();
+                var grid = (ImprintGrid) first.areas();
+                int value = light.applyAsInt(first);
+                if (pieces.size() != grid.cells() || value == -1 || pieces.stream().anyMatch(tile -> light.applyAsInt(tile) != value)) {
+                    continue;
+                }
+                for (var tile : pieces) {
+                    this.joined.put(tile, List.of());
+                    this.rims.put(tile, List.of());
+                }
+                var image = grid.joined(pieces);
+                boolean pixels = pieces.stream().allMatch(tile -> ((ImprintGrid) tile.areas()).unitPixels());
+                this.joined.put(first, image);
+                this.rims.put(first, ImprintRim.whole(image, pixels, this.junctions));
             }
         }
 
@@ -145,13 +186,13 @@ final class ImprintCorners {
             if (!covered.equals(tile.areas())) {
                 var pieces = new ArrayList<>(visible);
                 pieces.addAll(covered);
-                ImprintRim.boundaries(pieces, List.of(), nodes);
+                ImprintRim.boundaries(pieces, List.of(), nodes, this.junctions);
             }
         }
 
         List<ImprintTile.Area> visibleWallpaper(ImprintTile tile) {
             var parts = this.wallpaper.get(tile);
-            return parts == null ? tile.areas() : parts.visible;
+            return parts == null ? this.joined.getOrDefault(tile, tile.areas()) : parts.visible;
         }
 
         List<ImprintTile.Area> coveredWallpaper(ImprintTile tile) {
@@ -185,12 +226,44 @@ final class ImprintCorners {
         }
 
         ImprintCorners at(BlockPos center) {
-            return this.corners.computeIfAbsent(center, pos -> new ImprintCorners(pos, this.splits, this.outlines));
+            return this.corners.computeIfAbsent(center, pos -> new ImprintCorners(pos, this));
         }
+    }
+
+    void front(ImprintTile tile, ImprintTile.Area area, double bias, Consumer<Vec3[]> output) {
+        double depth = tile.depth() + bias;
+        var ring = this.junctions.get(area);
+        if (ring == null) {
+            faces(tile, area, depth, area.polygon().isEmpty() ? face -> this.front(tile, face, bias, output) : output);
+            return;
+        }
+        // 斜边量化后不再严格共线，长边和短边必须使用同一组接点。
+        Vec3 center = ring.stream().reduce(Vec3.ZERO, Vec3::add).scale(1d / ring.size());
+        Vec3 pivot = tile.point(center.x, center.y, depth);
+        Vec3 previous = tile.point(ring.getLast().x, ring.getLast().y, depth);
+        for (var point : ring) {
+            Vec3 current = tile.point(point.x, point.y, depth);
+            output.accept(new Vec3[]{pivot, current, previous, previous});
+            previous = current;
+        }
+    }
+
+    static void faces(ImprintTile tile, ImprintTile.Area area, double depth, Consumer<Vec3[]> output) {
+        if (area.polygon().isEmpty()) {
+            output.accept(new Vec3[]{tile.point(area.x(), area.y(), depth), tile.point(area.x(), area.endY(), depth),
+                tile.point(area.endX(), area.endY(), depth), tile.point(area.endX(), area.y(), depth)});
+            return;
+        }
+        area.forEachQuad((a, b, c, d) -> output.accept(new Vec3[]{
+            tile.point(a.u(), a.v(), depth), tile.point(b.u(), b.v(), depth),
+            tile.point(c.u(), c.v(), depth), tile.point(d.u(), d.v(), depth)}));
     }
 
     private static void index(Map<Line, List<Span>> outlines, ImprintTile tile, List<ImprintRim.Edge> edges) {
         for (var edge : edges) {
+            if (edge.slanted()) {
+                continue;
+            }
             Vec3 start = edge.point(tile, edge.start(), tile.depth());
             Vec3 end = edge.point(tile, edge.end(), tile.depth());
             var line = Line.at(tile.face(), edge.side().direction(tile.face()), start).translate(tile.pos());
@@ -210,7 +283,7 @@ final class ImprintCorners {
         return found < 0 ? -found - 1 : found + 1;
     }
 
-    void front(ImprintTile tile, Vec3[] face, double bias, Consumer<Vec3[]> output) {
+    private void front(ImprintTile tile, Vec3[] face, double bias, Consumer<Vec3[]> output) {
         Direction.Axis right = ImprintTile.right(tile.face()).getAxis();
         Direction.Axis down = ImprintTile.down(tile.face()).getAxis();
         List<Vec3> ring = null;
@@ -313,6 +386,10 @@ final class ImprintCorners {
     }
 
     void emit(ImprintTile tile, ImprintRim.Edge edge, double bias, Consumer<Vec3[]> output) {
+        if (edge.slanted()) {
+            output.accept(edge.wall(tile, tile.depth() + bias, tile.depth()));
+            return;
+        }
         Vec3 a = edge.point(tile, edge.start(), tile.depth());
         var line = Line.at(tile.face(), edge.side().direction(tile.face()), a);
         List<Span> opposing = this.outlines.get(line.opposite().translate(this.origin));

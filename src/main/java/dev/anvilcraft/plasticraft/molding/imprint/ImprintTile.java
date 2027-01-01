@@ -6,6 +6,8 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker.Point;
+import it.unimi.dsi.fastutil.doubles.DoubleList;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -17,6 +19,7 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -31,10 +34,14 @@ import java.util.NavigableSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
-/** 每个宿主格只保存裁到格内的着色矩形，跨格像素在两侧保留原图连续坐标。 */
+/** 每个宿主格只保存裁到格内的墨迹，跨格像素在两侧保留原图连续坐标。 */
 public final class ImprintTile {
     public static final int SIZE = 16;
+    private static final int SUBPIXELS = 8;
+    private static final int STEPS = SIZE * SUBPIXELS;
+    private static final DoubleList GRID = DoubleList.of(IntStream.rangeClosed(0, STEPS).mapToDouble(i -> (double) i / STEPS).toArray());
     public static final double THICKNESS = 1d / 64;
     static final double EPSILON = 1.0E-6;
     static final Codec<PlasticMaterial> MATERIAL = Codec.STRING.comapFlatMap(key -> PlasticMaterial.fromKey(key)
@@ -63,6 +70,7 @@ public final class ImprintTile {
     private final PlasticMaterial material;
     private final DyeColor color;
     private final List<Area> areas;
+    final boolean angled;
     private volatile @Nullable VoxelShape selection;
     private volatile @Nullable List<AABB> selectionBoxes;
     private volatile @Nullable List<Area> coverage;
@@ -77,10 +85,14 @@ public final class ImprintTile {
         this.wallpaper = wallpaper;
         this.material = material;
         this.color = color;
-        this.areas = List.copyOf(areas);
+        this.areas = areas instanceof ImprintGrid ? areas : List.copyOf(areas);
+        this.angled = areas instanceof ImprintGrid || this.areas.stream().anyMatch(area -> !area.polygon.isEmpty());
     }
 
     private VoxelShape buildSelection() {
+        if (this.angled) {
+            return this.areas instanceof ImprintGrid grid ? grid.selection(this) : this.voxelMask();
+        }
         List<Area> mask = coverageAreas();
         if (mask.isEmpty()) {
             return Shapes.empty();
@@ -102,6 +114,53 @@ public final class ImprintTile {
             count = merged;
         }
         return boxes[0].optimize();
+    }
+
+    // 原版碰撞箱只支持轴对齐的面。仅在生成碰撞形状时按每像素八行取样，墨迹和裁切仍使用原始顶点。
+    VoxelShape voxelMask() {
+        int scale = SUBPIXELS;
+        int stride = STEPS;
+        var axis = this.face.getAxis();
+        var pixels = new BitSetDiscreteVoxelShape(axis == Direction.Axis.X ? 1 : stride,
+            axis == Direction.Axis.Y ? 1 : stride, axis == Direction.Axis.Z ? 1 : stride);
+        for (var area : this.coverageAreas()) {
+            var ring = area.vertices();
+            for (int row = (int) (area.y * scale); row < Math.ceil(area.endY * scale); row++) {
+                double y = (Math.max(area.y, (double) row / scale) + Math.min(area.endY, (row + 1d) / scale)) / 2;
+                double left = SIZE;
+                double right = 0;
+                Point a = ring.getLast();
+                for (Point b : ring) {
+                    if ((a.v() > y) != (b.v() > y)) {
+                        double x = a.u() + (b.u() - a.u()) * ((y - a.v()) / (b.v() - a.v()));
+                        left = Math.min(left, x);
+                        right = Math.max(right, x);
+                    }
+                    a = b;
+                }
+                int end = (int) Math.ceil(right * scale);
+                for (int u = (int) (left * scale); u < end; u++) {
+                    switch (this.face) {
+                        case SOUTH -> pixels.fill(u, stride - 1 - row, 0);
+                        case NORTH -> pixels.fill(stride - 1 - u, stride - 1 - row, 0);
+                        case EAST -> pixels.fill(0, stride - 1 - row, stride - 1 - u);
+                        case WEST -> pixels.fill(0, stride - 1 - row, u);
+                        case UP -> pixels.fill(u, 0, row);
+                        case DOWN -> pixels.fill(u, 0, stride - 1 - row);
+                    }
+                }
+            }
+        }
+        double low = Math.max(0, this.backDepth());
+        double high = Math.min(1, this.depth);
+        var thickness = this.face.getAxisDirection() == Direction.AxisDirection.POSITIVE
+            ? DoubleList.of(low, high) : DoubleList.of(1 - high, 1 - low);
+        return new VoxelShape(pixels) {
+            @Override
+            public DoubleList getCoords(Direction.Axis direction) {
+                return direction == axis ? thickness : GRID;
+            }
+        };
     }
 
     private VoxelShape selectionBox(Area area) {
@@ -157,7 +216,7 @@ public final class ImprintTile {
     public List<Area> coverageAreas() {
         List<Area> value = coverage;
         if (value == null) {
-            value = coverageOf(areas);
+            value = this.areas instanceof ImprintGrid grid ? grid.mask() : coverageOf(this.areas);
             coverage = value;
         }
         return value;
@@ -166,6 +225,9 @@ public final class ImprintTile {
     static List<Area> coverageOf(List<Area> areas) {
         if (areas.isEmpty()) {
             return List.of();
+        }
+        if (areas.stream().anyMatch(area -> !area.polygon.isEmpty())) {
+            return areas.stream().map(area -> new Area(area.x, area.y, area.endX, area.endY, -1, area.polygon)).toList();
         }
         if (areas.size() == 1) {
             Area area = areas.getFirst();
@@ -203,6 +265,9 @@ public final class ImprintTile {
     }
 
     private static List<Area> sweep(List<Area> rectangles, @Nullable Area paint) {
+        if (paint != null && (!paint.polygon.isEmpty() || rectangles.stream().anyMatch(area -> !area.polygon.isEmpty()))) {
+            return Area.subtractAll(List.of(paint), rectangles);
+        }
         var edges = new TreeMap<Double, List<Edge>>();
         if (paint != null) {
             addEdges(edges, paint, 1);
@@ -310,7 +375,7 @@ public final class ImprintTile {
     }
 
     private static List<Area> compactInk(List<Area> areas) {
-        if (areas.size() < 2) {
+        if (areas.size() < 2 || areas.stream().anyMatch(area -> !area.polygon.isEmpty())) {
             return areas;
         }
         var counts = new Int2IntOpenHashMap();
@@ -373,6 +438,17 @@ public final class ImprintTile {
         if (Math.max(start, finish) < low || Math.min(start, finish) > high) {
             return null;
         }
+        if (this.angled && (start > high || start < low)) {
+            double plane = start > high ? Math.min(1, this.depth) : Math.max(0, this.backDepth());
+            double t = (plane - start) / (finish - start);
+            if (t >= 0 && t <= 1) {
+                Vec3 point = from.lerp(end, t);
+                if (this.containsFacePoint(point.subtract(Vec3.atLowerCornerOf(this.pos)))) {
+                    return new BlockHitResult(point, start > high ? this.face : this.face.getOpposite(), this.pos, false);
+                }
+                return null;
+            }
+        }
         // VoxelShape.clip 将起点沿射线前移千分之一以判断 inside。远处射线的探测点仍在薄层外时，可直接复用同一组盒。
         double probe = start + (finish - start) * 0.001;
         if ((start < low - 1 && probe < low) || (start > high + 1 && probe > high)) {
@@ -395,9 +471,15 @@ public final class ImprintTile {
         return value;
     }
 
+    boolean containsFacePoint(Vec3 point) {
+        return this.contains(ImprintPlacement.along(right(this.face), point) * SIZE,
+            ImprintPlacement.along(down(this.face), point) * SIZE);
+    }
+
     public boolean contains(double u, double v) {
         return coverageAreas().stream().anyMatch(area -> u >= area.x - EPSILON && u <= area.endX + EPSILON
-            && v >= area.y - EPSILON && v <= area.endY + EPSILON);
+            && v >= area.y - EPSILON && v <= area.endY + EPSILON
+            && (area.polygon.isEmpty() || StickerSurface.contains(area.polygon, new Point(u, v))));
     }
 
     public Vec3 point(double u, double v, double normal) {
@@ -533,14 +615,56 @@ public final class ImprintTile {
         }
     }
 
-    public record Area(double x, double y, double endX, double endY, int color) {
+    /** 轴对齐墨迹只存边界，斜边墨迹另存按正面积顺序排列的凸多边形。 */
+    public record Area(double x, double y, double endX, double endY, int color, List<Point> polygon) {
+        public Area(double x, double y, double endX, double endY, int color) {
+            this(x, y, endX, endY, color, List.of());
+        }
+
+        public Area {
+            polygon = List.copyOf(polygon);
+        }
+
+        static Area polygon(List<Point> ring, int color) {
+            var box = StickerPatchIndex.Bounds.of(ring);
+            return new Area(box.minU(), box.minV(), box.maxU(), box.maxV(), color, ring);
+        }
+
+        public List<Point> vertices() {
+            return this.polygon.isEmpty() ? List.of(new Point(this.x, this.y), new Point(this.endX, this.y),
+                new Point(this.endX, this.endY), new Point(this.x, this.endY)) : this.polygon;
+        }
+
+        /** 面内纵坐标向下，反向输出凸片使正面朝向玩家，末尾的三角形重复最后一个顶点。 */
+        public void forEachQuad(Quad output) {
+            var ring = this.vertices();
+            for (int i = ring.size() - 1; i > 1; i -= 2) {
+                output.accept(ring.getFirst(), ring.get(i), ring.get(i - 1), ring.get(Math.max(1, i - 2)));
+            }
+        }
+
+        /** 预览和区块网格共用裁片的顶点顺序。 */
+        @FunctionalInterface
+        public interface Quad {
+            void accept(Point a, Point b, Point c, Point d);
+        }
+
         Area move(double dx, double dy) {
+            if (!this.polygon.isEmpty()) {
+                var ring = new Point[this.polygon.size()];
+                for (int i = 0; i < ring.length; i++) {
+                    var point = this.polygon.get(i);
+                    ring[i] = new Point(point.u() + dx, point.v() + dy);
+                }
+                return new Area(this.x + dx, this.y + dy, this.endX + dx, this.endY + dy, this.color, List.of(ring));
+            }
             return new Area(x + dx, y + dy, endX + dx, endY + dy, color);
         }
 
         boolean overlaps(Area bounds) {
             return Math.min(endX, bounds.endX) - Math.max(x, bounds.x) > EPSILON
-                && Math.min(endY, bounds.endY) - Math.max(y, bounds.y) > EPSILON;
+                && Math.min(endY, bounds.endY) - Math.max(y, bounds.y) > EPSILON
+                && (this.polygon.isEmpty() && bounds.polygon.isEmpty() || this.clip(bounds) != null);
         }
 
         static boolean anyOverlap(List<Area> placed, List<Area> mask) {
@@ -573,7 +697,25 @@ public final class ImprintTile {
             double startY = Math.max(y, bounds.y);
             double maxX = Math.min(endX, bounds.endX);
             double maxY = Math.min(endY, bounds.endY);
-            return maxX - startX > EPSILON && maxY - startY > EPSILON ? new Area(startX, startY, maxX, maxY, color) : null;
+            if (maxX - startX <= EPSILON || maxY - startY <= EPSILON) {
+                return null;
+            }
+            if (bounds.polygon.isEmpty() && startX == this.x && startY == this.y && maxX == this.endX && maxY == this.endY) {
+                return this;
+            }
+            if (this.polygon.isEmpty() && bounds.polygon.isEmpty()) {
+                return new Area(startX, startY, maxX, maxY, this.color);
+            }
+            var ring = StickerSurface.intersect(this.vertices(), bounds.vertices());
+            if (ring.isEmpty() || StickerSurface.signedArea(ring) <= EPSILON * EPSILON) {
+                return null;
+            }
+            if (ring == this.polygon) {
+                return this;
+            }
+            // 浮点求交可能把共用格界算成略小于 0 或略大于 16。
+            return polygon(ring.stream().map(p -> new Point(Math.clamp(p.u(), startX, maxX),
+                Math.clamp(p.v(), startY, maxY))).toList(), this.color);
         }
 
         public static List<Area> subtract(List<Area> placed, List<Area> obstacles) {
@@ -613,7 +755,7 @@ public final class ImprintTile {
             return result;
         }
 
-        /** 仅保留遮罩内的着色部分，每个结果矩形保留原墨色。 */
+        /** 仅保留遮罩内的着色部分，每个裁片保留原墨色。 */
         public static List<Area> intersect(List<Area> placed, List<Area> mask) {
             if (placed.isEmpty() || mask.isEmpty()) {
                 return List.of();
@@ -659,6 +801,18 @@ public final class ImprintTile {
         }
 
         void subtract(Area blocked, List<Area> output) {
+            if (!this.polygon.isEmpty() || !blocked.polygon.isEmpty()) {
+                if (!this.overlaps(blocked)) {
+                    output.add(this);
+                    return;
+                }
+                for (var part : StickerSurface.subtract(List.of(this.vertices()), blocked.vertices())) {
+                    if (StickerSurface.signedArea(part) > EPSILON * EPSILON) {
+                        output.add(polygon(part, this.color));
+                    }
+                }
+                return;
+            }
             Area cut = clip(blocked);
             if (cut == null) {
                 output.add(this);

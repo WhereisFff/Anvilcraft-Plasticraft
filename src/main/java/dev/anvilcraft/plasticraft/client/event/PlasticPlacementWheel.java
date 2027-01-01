@@ -1,16 +1,13 @@
 package dev.anvilcraft.plasticraft.client.event;
 
-import com.google.common.base.Suppliers;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.anvilcraft.lib.v2.wheel.api.WheelEntry;
-import dev.anvilcraft.lib.v2.wheel.api.WheelMenuBuilder;
 import dev.anvilcraft.lib.v2.wheel.api.WheelMenuModel;
 import dev.anvilcraft.lib.v2.wheel.api.WheelOpenMode;
 import dev.anvilcraft.lib.v2.wheel.client.gui.component.WheelWidget;
 import dev.anvilcraft.lib.v2.wheel.client.gui.screen.WheelScreen;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticOrientationIcon;
-import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.AbstractPlasticEntityItem;
 import dev.anvilcraft.plasticraft.mixin.WheelScreenAccessor;
@@ -19,7 +16,6 @@ import dev.dubhe.anvilcraft.client.init.ModKeyMappings;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
@@ -40,11 +36,6 @@ import java.util.Objects;
 
 @EventBusSubscriber(modid = AnvilcraftPlasticraft.MOD_ID, value = Dist.CLIENT)
 public final class PlasticPlacementWheel {
-    private static final List<Direction> FACES = List.of(
-        Direction.UP, Direction.DOWN, Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST
-    );
-    private static final int TURNS = 4;
-
     private static @Nullable Selection active;
 
     private PlasticPlacementWheel() {
@@ -124,25 +115,11 @@ public final class PlasticPlacementWheel {
 
     private static void open(Minecraft client, LocalPlayer player, InteractionHand hand, ItemStack stack, AbstractPlasticEntityItem<?> item) {
         var level = player.level();
-        var builder = WheelMenuBuilder.create().slotsPerPage(TURNS);
         byte slot = (byte) player.getInventory().getSelectedSlot();
-        for (Direction face : FACES) {
-            for (int turn = 0; turn < TURNS; turn++) {
-                var orientation = new PlasticEntityOrientation(face, turn);
-                var preview = Suppliers.memoize(() -> item.createOrientationPreview(level, stack, orientation));
-                var label = Component.translatable("screen.anvilcraftplasticraft.placement_orientation",
-                    Component.translatable("screen.anvilcraftplasticraft.hammer_direction." + face.getName()), turn * 90);
-                builder.action(face.getName() + "_" + turn, label,
-                    (graphics, pose, width, height) -> {
-                        var entity = preview.get();
-                        if (entity != null) {
-                            PlasticOrientationIcon.renderWheel(graphics, Math.min(width, height), entity, orientation);
-                        }
-                    },
-                    context -> ClientPacketDistributor.sendToServer(new LockPlasticPlacementPacket(hand, slot, item, orientation.pack())));
-            }
-        }
-        var rotations = builder.build();
+        var rotations = PlasticOrientationWheel.menu(
+            orientation -> item.createOrientationPreview(level, stack, orientation),
+            orientation -> ClientPacketDistributor.sendToServer(new LockPlasticPlacementPacket(hand, slot, item, orientation.pack()))
+        ).build();
         var screen = stack.has(PlasticraftDataComponents.PLACEMENT_ORIENTATION.get())
             ? lockedWheel(rotations, LockPlasticPlacementPacket.unlock(hand, slot, item))
             : WheelScreen.hold(rotations);
