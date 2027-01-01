@@ -19,7 +19,7 @@ Aim at a surface. The preview snaps to the pixel grid. Right-click to apply it.
 
 - Hold `Ctrl` for free placement.
 - Hold `Alt` to pin the preview while moving the crosshair. Release to keep the new offset.
-- Hold `Alt` and scroll to rotate 90° per notch. The translucent preview shows what will stick. Red means you cannot place it here.
+- Hold `Alt` and scroll slowly to rotate 1° per notch. Scroll faster to turn more quickly. Pause or reverse direction for fine adjustments. The translucent preview shows what will stick. Red means you cannot place it here.
 
 A sticker fits one product at a time. Protruding parts are trimmed to the surface, even on slopes and flat faces.
 

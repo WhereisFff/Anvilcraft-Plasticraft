@@ -16,12 +16,14 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -34,6 +36,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** 由世界熔体凝固得到的无专用功能通用塑料制品。 */
 public class UniversalPlasticBlock extends AbstractPlasticEntityBlock<UniversalPlasticEntity> {
+    // 比较器在查询方块实体之前先检查方块状态，普通粘合塑料仍需允许读取后方容器。
+    public static final BooleanProperty CHUTE = BooleanProperty.create("chute");
     private static final Map<PlasticEntityOrientation, VoxelShape> BONDED_INTERACTION_SHAPES = new ConcurrentHashMap<>();
     private static final Map<PlasticEntityOrientation, VoxelShape> BONDED_COLLISION_SHAPES = new ConcurrentHashMap<>();
 
@@ -42,7 +46,8 @@ public class UniversalPlasticBlock extends AbstractPlasticEntityBlock<UniversalP
         BlockState defaultState = this.defaultBlockState()
             .setValue(FACING, Direction.NORTH)
             .setValue(MAGNETIZED, false)
-            .setValue(BONDED, false);
+            .setValue(BONDED, false)
+            .setValue(CHUTE, false);
         if (this.hasColorState()) defaultState = defaultState.setValue(DyeableMaterial.COLOR, DyeColor.WHITE);
         this.registerDefaultState(defaultState);
     }
@@ -50,7 +55,22 @@ public class UniversalPlasticBlock extends AbstractPlasticEntityBlock<UniversalP
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
         super.createBlockStateDefinition(builder);
+        builder.add(CHUTE);
         if (this.hasColorState()) builder.add(DyeableMaterial.COLOR);
+    }
+
+    @Override
+    public boolean hasAnalogOutputSignal(BlockState state) {
+        return state.getValue(BONDED) && state.getValue(CHUTE) || super.hasAnalogOutputSignal(state);
+    }
+
+    @Override
+    protected int getAnalogOutputSignal(BlockState state, Level level, BlockPos pos) {
+        if (level.getBlockEntity(pos) instanceof BondedEntityBlockEntity bonded
+            && bonded.getOrCreateRenderEntity() instanceof UniversalPlasticEntity plastic && plastic.isMoldedChute()) {
+            return plastic.chute().inventory().signal();
+        }
+        return super.getAnalogOutputSignal(state, level, pos);
     }
 
     protected boolean hasColorState() {
@@ -130,7 +150,7 @@ public class UniversalPlasticBlock extends AbstractPlasticEntityBlock<UniversalP
         BlockEntity blockEntity = level.getBlockEntity(pos);
         if (blockEntity instanceof BondedEntityBlockEntity bonded
             && bonded.getOrCreateRenderEntity() instanceof UniversalPlasticEntity plastic
-            && (!plastic.stickers().isEmpty()
+            && (plastic.isMoldedChute() || !plastic.stickers().isEmpty()
                 || plastic.getMoldedData().filter(data -> MoldingProductTypes.isTank(data.finalType())).isPresent())) {
             return plastic.getPickResult();
         }

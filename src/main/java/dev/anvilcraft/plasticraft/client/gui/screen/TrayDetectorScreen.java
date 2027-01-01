@@ -166,9 +166,4 @@ final class TrayDetectorScreen extends Screen {
         }
         return false;
     }
-
-    @Override
-    public void removed() {
-        this.editor.removed();
-    }
 }

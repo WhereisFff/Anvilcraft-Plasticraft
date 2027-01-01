@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.molding.bake;
 
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import org.jspecify.annotations.Nullable;
 
 import java.util.AbstractList;
 import java.util.BitSet;
@@ -92,11 +93,30 @@ public final class MoldingShellAnalyzer {
         Set<MoldingBarrierFace> barriers,
         BitSet exterior
     ) {
+        floodExterior(volume, barriers, exterior, null);
+    }
+
+    static void floodExterior(
+        MoldingVolumeMask volume, Set<MoldingBarrierFace> barriers, BitSet exterior, MoldingFaceDirection.@Nullable Axis fixed
+    ) {
         int sizeX = volume.sizeX() + 2;
         int sizeZ = volume.sizeZ() + 2;
         IntArrayFIFOQueue queue = new IntArrayFIFOQueue();
-        queue.enqueue(0);
-        exterior.set(0);
+        // 固定一轴时，各截面的外围彼此隔开，分别从填充层的角落出发。
+        int step = fixed == null ? 1 : switch (fixed) {
+            case X -> sizeZ;
+            case Y -> sizeX * sizeZ;
+            case Z -> 1;
+        };
+        int count = fixed == null ? 1 : switch (fixed) {
+            case X -> sizeX;
+            case Y -> volume.sizeY() + 2;
+            case Z -> sizeZ;
+        };
+        for (int i = 0; i < count; i++) {
+            queue.enqueue(i * step);
+            exterior.set(i * step);
+        }
         while (!queue.isEmpty()) {
             int cell = queue.dequeueInt();
             int x = cell / sizeZ % sizeX - 1;
@@ -106,7 +126,7 @@ public final class MoldingShellAnalyzer {
                 int nx = x + direction.stepX();
                 int ny = y + direction.stepY();
                 int nz = z + direction.stepZ();
-                if (!inPaddedBounds(volume, nx, ny, nz)) {
+                if (direction.axis() == fixed || !inPaddedBounds(volume, nx, ny, nz)) {
                     continue;
                 }
                 int next = paddedIndex(volume, nx, ny, nz);

@@ -1,14 +1,13 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.lib.v2.cube.client.CubeSelection;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.UniversalPlasticShape;
+import dev.anvilcraft.plasticraft.client.hud.ImprintHud;
 import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
 import dev.anvilcraft.plasticraft.item.ImprintedSheetItem;
-import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPlacement;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
@@ -103,7 +102,6 @@ public final class ImprintedSurfaceRenderer {
     static void renderSection(BlockPos origin, List<ImprintTile> tiles, Map<BlockPos, List<ImprintTile>> nearby, TextureAtlasSprite ink,
                               Function<ResourceLocation, TextureAtlasSprite> materialSprites, BlockModelShaper models,
                               BlockAndTintGetter region, Function<RenderType, VertexConsumer> getBuffer) {
-        var section = new ImprintCorners.Section(nearby);
         var occlusion = new ImprintOcclusion();
         Map<BlockPos, Host> hosts = new HashMap<>();
         Map<RenderType, VertexConsumer> layers = new HashMap<>();
@@ -116,11 +114,18 @@ public final class ImprintedSurfaceRenderer {
             tints[side.ordinal()] = shade(-1, shades[side.ordinal()]);
         }
         for (var tile : tiles) {
-            var host = hosts.computeIfAbsent(tile.pos(), pos -> {
+            hosts.computeIfAbsent(tile.pos(), pos -> {
                 var state = region.getBlockState(pos);
                 boolean opaque = opaqueState(state, region, pos) && occlusion.opaque(models, pos, state);
                 return new Host(Vec3.atLowerCornerOf(pos.subtract(origin)), lights(region, pos), opaque);
             });
+        }
+        var section = new ImprintCorners.Section(nearby, tiles, tile -> {
+            var host = hosts.get(tile.pos());
+            return hidesBack(tile, host.opaque) ? host.lights[tile.face().ordinal()] : -1;
+        });
+        for (var tile : tiles) {
+            var host = hosts.get(tile.pos());
             var material = materials.computeIfAbsent(tile.material().sprite(tile.color()), materialSprites);
             boolean hideBack = hidesBack(tile, host.opaque);
             renderTile(tile, host.offset, ink, material, section, buffers, host.lights, tints, shades[tile.face().ordinal()], hideBack);
@@ -220,8 +225,8 @@ public final class ImprintedSurfaceRenderer {
         Direction back = front.getOpposite();
         double backDepth = tile.wallpaper() ? tile.backDepth() : tile.depth();
         for (var area : tile.coverageAreas()) {
-            materialFace(plastic, material, back, corners(tile, area, backDepth), true, offset,
-                tints[back.ordinal()], lights[back.ordinal()]);
+            ImprintCorners.faces(tile, area, backDepth, face -> materialFace(plastic, material, back, face, true, offset,
+                tints[back.ordinal()], lights[back.ordinal()]));
         }
         if (tile.wallpaper()) {
             for (var edge : section.materialRim(tile)) {
@@ -238,15 +243,12 @@ public final class ImprintedSurfaceRenderer {
         for (var area : areas) {
             var buffer = buffers.apply(inkLayer(area.color()));
             int tint = shade(area.color(), shade);
-            var face = corners(tile, area, tile.depth() + bias);
-            if (corners.isUnsplitPixel(area)) {
-                var normal = tile.face();
-                for (var point : face) {
+            var normal = tile.face();
+            corners.front(tile, area, bias, patch -> {
+                for (var point : patch) {
                     vertex(buffer, point, offset, tint, u, v, light, normal.getStepX(), normal.getStepY(), normal.getStepZ());
                 }
-            } else {
-                corners.front(tile, face, bias, patch -> inkFace(buffer, patch, offset, tint, u, v, light));
-            }
+            });
         }
     }
 
@@ -259,11 +261,6 @@ public final class ImprintedSurfaceRenderer {
         for (Vec3 p : corners) {
             vertex(buffer, p, offset, tint, u, v, light, (float) normal.x, (float) normal.y, (float) normal.z);
         }
-    }
-
-    private static Vec3[] corners(ImprintTile tile, ImprintTile.Area area, double depth) {
-        return new Vec3[]{tile.point(area.x(), area.y(), depth), tile.point(area.x(), area.endY(), depth),
-            tile.point(area.endX(), area.endY(), depth), tile.point(area.endX(), area.y(), depth)};
     }
 
     private static void materialFace(VertexConsumer buffer, TextureAtlasSprite sprite, Direction face, Vec3[] corners, boolean reverse,
@@ -298,15 +295,15 @@ public final class ImprintedSurfaceRenderer {
 
     private static @Nullable UseOnContext aim(Minecraft minecraft) {
         var player = minecraft.player;
-        if (player == null || player.isSpectator() || minecraft.screen != null || !minecraft.isWindowActive()) {
+        if (player == null || !ImprintHud.placingSheet(player) || minecraft.screen != null || !minecraft.isWindowActive()) {
             clearEntityAim();
             return null;
         }
         InteractionHand hand = player.getMainHandItem().getItem() instanceof ImprintedSheetItem
             ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
         var stack = player.getItemInHand(hand);
-        var pattern = ImprintPlacement.pattern(player, stack);
-        if (!(stack.getItem() instanceof ImprintedSheetItem) || pattern == null) {
+        var print = ImprintPlacement.print(player, stack);
+        if (!(stack.getItem() instanceof ImprintedSheetItem) || print == null) {
             clearEntityAim();
             return null;
         }
@@ -324,7 +321,7 @@ public final class ImprintedSurfaceRenderer {
             ? block : null;
         AIM.select(player.level(), hand, player.getInventory().selected, stack);
         float partialTick = minecraft.getTimer().getGameTimeDeltaPartialTick(true);
-        BlockHitResult hit = AIM.resolve(pointed, pattern, Screen.hasAltDown(), Screen.hasControlDown(),
+        BlockHitResult hit = AIM.resolve(pointed, print.pattern(), Screen.hasAltDown(), Screen.hasControlDown(),
             InteractionSpace.eye(player, partialTick), player.getViewVector(partialTick), player.blockInteractionRange(), partialTick);
         return hit == null ? null : new UseOnContext(player, hand, hit);
     }
@@ -427,7 +424,8 @@ public final class ImprintedSurfaceRenderer {
         var minecraft = Minecraft.getInstance();
         var buffers = minecraft.renderBuffers().bufferSource();
         var pose = event.getPoseStack();
-        if (!minecraft.options.hideGui && EntityStickerAim.plasticHit(minecraft)
+        if (minecraft.player != null && ImprintHud.placingSheet(minecraft.player)
+            && !minecraft.options.hideGui && EntityStickerAim.plasticHit(minecraft)
             && ENTITY_AIM.preview(minecraft, event.getCamera().getPosition(), pose, buffers)) {
             buffers.endBatch(RenderType.debugQuads());
             cached = null;
@@ -439,17 +437,19 @@ public final class ImprintedSurfaceRenderer {
             return;
         }
         var stack = context.getItemInHand();
-        var pattern = ImprintPlacement.pattern(minecraft.player, stack);
-        if (pattern == null || !(stack.getItem() instanceof ImprintedSheetItem item)) {
+        var print = ImprintPlacement.print(minecraft.player, stack);
+        if (print == null || !(stack.getItem() instanceof ImprintedSheetItem item)) {
             return;
         }
-        var frame = ImprintPlacement.frame(context, pattern);
+        var frame = ImprintPlacement.frame(context, print.pattern());
         ClientLevel level = minecraft.level;
         long tick = level.getGameTime();
-        if (cached == null || cached.level != level || cached.tick != tick || cached.pattern != pattern || cached.item != item
-            || !cached.frame.equals(frame)) {
-            cached = new Preview(level, tick, frame, pattern, item,
-                canReachTarget(minecraft.player, context) ? ImprintPlacement.plan(context) : List.of());
+        if (cached == null || cached.level != level || cached.item != item || cached.tick != tick
+            || !cached.blocks.print().equals(print) || !cached.blocks.frame().equals(frame)) {
+            var preview = canReachTarget(minecraft.player, context) ? ImprintPlacement.preview(context, frame, print)
+                : ImprintPlacement.Preview.INVALID;
+            var blocks = ImprintGhost.Blocks.build(cached == null ? null : cached.blocks, frame, print, preview);
+            cached = new Preview(level, tick, item, blocks);
         }
         Vec3 origin = Vec3.atLowerCornerOf(frame.pos());
         float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(true);
@@ -457,14 +457,14 @@ public final class ImprintedSurfaceRenderer {
         pose.pushPose();
         try {
             pose.mulPose(space.model(origin, event.getCamera().getPosition()));
-            ImprintGhost.blocks(pose.last(), buffers.getBuffer(RenderType.debugQuads()), frame, pattern, cached.tiles);
+            pose.mulPose(cached.blocks.rotation());
+            cached.blocks.mesh().emitColors(pose.last(), buffers.getBuffer(RenderType.debugQuads()));
         } finally {
             pose.popPose();
         }
         buffers.endBatch(RenderType.debugQuads());
     }
 
-    private record Preview(ClientLevel level, long tick, ImprintPlacement.Frame frame, ImprintPattern pattern,
-                           ImprintedSheetItem item, List<ImprintTile> tiles) {
+    private record Preview(ClientLevel level, long tick, ImprintedSheetItem item, ImprintGhost.Blocks blocks) {
     }
 }

@@ -1,7 +1,5 @@
 package dev.anvilcraft.plasticraft.entity;
 
-import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
-import dev.anvilcraft.plasticraft.entity.collision.BondedPlasticShapeIndex;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.PlasticCauldronLayout;
 import dev.dubhe.anvilcraft.api.fluid.FluidHandlerWrapper;
@@ -17,14 +15,9 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
 import net.neoforged.neoforge.fluids.FluidUtil;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.items.IItemHandler;
@@ -42,46 +35,6 @@ public final class MoldedLargeCauldronInteraction {
     private static final double EPSILON = 1.0E-4;
 
     private MoldedLargeCauldronInteraction() {
-    }
-
-    public static void registerCapabilities(RegisterCapabilitiesEvent event) {
-        // 仅为空气或水中伸出的部件提供有方向的接口，其他方块继续使用自身的管道能力。
-        Block[] spaces = {Blocks.AIR, Blocks.CAVE_AIR, Blocks.VOID_AIR, Blocks.WATER};
-        event.registerBlock(Capabilities.ItemHandler.BLOCK, (level, pos, state, block, side) -> {
-            UniversalPlasticEntity pot = connectedPot(level, pos, side);
-            return pot == null || side == null ? null : itemAccess(pot, side, pos.getCenter().relative(side, 0.5));
-        }, spaces);
-        event.registerBlock(Capabilities.FluidHandler.BLOCK, (level, pos, state, block, side) -> {
-            UniversalPlasticEntity pot = connectedPot(level, pos, side);
-            return pot == null ? null : fluidAccess(pot, side);
-        }, spaces);
-    }
-
-    private static @Nullable UniversalPlasticEntity connectedPot(Level level, BlockPos pos, @Nullable Direction side) {
-        if (side == null) {
-            return null;
-        }
-        AABB cell = new AABB(pos).deflate(EPSILON);
-        UniversalPlasticEntity found = null;
-        for (var entry : BondedPlasticShapeIndex.extendedCollisionEntries(level, cell)) {
-            if (entry.travel() != null || !level.hasChunkAt(entry.anchor())
-                || !(level.getBlockEntity(entry.anchor()) instanceof BondedEntityBlockEntity bonded)
-                || bonded.isRemoved() || !(bonded.getOrCreateRenderEntity() instanceof UniversalPlasticEntity pot) || !applies(pot)) {
-                continue;
-            }
-            AABB bounds = entry.collisionBox().bounds();
-            if (bounds.intersects(new AABB(pos.relative(side)).deflate(EPSILON))) {
-                continue;
-            }
-            if (side != pot.getOrientation().attachmentFace() && entry.collisionBox().components().stream().noneMatch(cell::intersects)) {
-                continue;
-            }
-            if (found != null) {
-                return null;
-            }
-            found = pot;
-        }
-        return found;
     }
 
     public static boolean applies(UniversalPlasticEntity pot) {

@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.molding.product.storage;
 import dev.anvilcraft.lib.v2.util.stack.UnlimitedItemStack;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.PlasticraftStorageTypes;
+import dev.anvilcraft.plasticraft.item.HardenedResinCrateItem;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContentSummary;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContents;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
@@ -31,8 +32,9 @@ public final class MoldedPlasticCrateStorage extends BaseStorage<OverflowDisposa
         this.getItems().addSpaceSize(current -> space);
     }
 
-    private static boolean accepts(ItemStack stack) {
-        return !(stack.getItem() instanceof TerminalItem) && !stack.has(PlasticraftDataComponents.MOLDED_PLASTIC.get());
+    public static boolean accepts(ItemStack stack) {
+        return !(stack.getItem() instanceof TerminalItem) && !(stack.getItem() instanceof HardenedResinCrateItem)
+            && !stack.has(PlasticraftDataComponents.MOLDED_PLASTIC.get());
     }
 
     @Override

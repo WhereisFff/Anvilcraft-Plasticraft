@@ -6,8 +6,10 @@ import dev.dubhe.anvilcraft.api.plasma.PlasmaJetBehavior;
 import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
 import dev.dubhe.anvilcraft.block.entity.PlasmaJetsBlockEntity;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.AbstractCauldronBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** 强化喷流的热源、伤害与时长。 */
@@ -27,6 +29,12 @@ public final class EnhancedPlasmaJetBehavior implements PlasmaJetBehavior {
         if (mode == EnhancedPlasmaJetFuel.FuelMode.LAYERED) {
             jet.setDuration(EnhancedPlasmaJetFuel.LAYERED_DURATION);
         }
+    }
+
+    @Override
+    public boolean shouldStopRaising(PlasmaJetsBlockEntity jet) {
+        Level level = jet.getLevel();
+        return level != null && HeatedContainer.hasPotAbove(level, jet.getBlockPos());
     }
 
     @Override
@@ -76,11 +84,14 @@ public final class EnhancedPlasmaJetBehavior implements PlasmaJetBehavior {
         return true;
     }
 
-    /** 顶层粒子和管壁加热共用锅底判定，涵盖锅底的九个位置。 */
-    public static boolean isLargeCauldronBottom(BlockState stateAbove) {
-        return stateAbove.getBlock() instanceof LargeCauldronBlock
-            && stateAbove.hasProperty(LargeCauldronBlock.HALF)
-            && stateAbove.getValue(LargeCauldronBlock.HALF).getOffsetY() == 0;
+    /** 顶层粒子和管壁加热共用锅底判定。 */
+    public static boolean isUnderContainer(Level level, BlockPos jetPos) {
+        BlockState stateAbove = level.getBlockState(jetPos.above());
+        if (stateAbove.getBlock() instanceof LargeCauldronBlock) {
+            return stateAbove.getValue(LargeCauldronBlock.HALF).getOffsetY() == 0;
+        }
+        return stateAbove.getBlock() instanceof AbstractCauldronBlock || stateAbove.is(ModBlocks.FISH_TANK)
+            || HeatedContainer.hasPotAbove(level, jetPos);
     }
 
     @Override

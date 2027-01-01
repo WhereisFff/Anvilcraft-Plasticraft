@@ -3,11 +3,13 @@ package dev.anvilcraft.plasticraft.mixin;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticBlockEpoch;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticFaceSupport;
 import dev.anvilcraft.plasticraft.entity.physics.PlasticRestIndex;
+import dev.anvilcraft.plasticraft.fluid.LayeredCauldronFluids;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
 import dev.anvilcraft.plasticraft.recipe.PlasticOilCatalysis;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.AbstractCauldronBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Mixin;
@@ -47,6 +49,9 @@ abstract class PlasticWorldChangeMixin implements PlasticFaceSupport.Access {
         if (chunk != null && previous != current && chunk.getBlockState(pos) == current) {
             ImprintedSurfaces.hostChanged(chunk, pos, previous, current);
             if (chunk.getLevel() instanceof ServerLevel server) {
+                if (previous.getBlock() instanceof AbstractCauldronBlock && !(current.getBlock() instanceof AbstractCauldronBlock)) {
+                    LayeredCauldronFluids.clearEvaporatingLayer(chunk, pos);
+                }
                 PlasticOilCatalysis.hostChanged(server, pos, previous, current);
             }
         }

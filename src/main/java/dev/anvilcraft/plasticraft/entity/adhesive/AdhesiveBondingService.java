@@ -4,6 +4,7 @@ import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.BlockAdhesionState;
 import dev.anvilcraft.plasticraft.block.BondedFallingBlockInfo;
 import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
+import dev.anvilcraft.plasticraft.block.ResinPatch;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.block.piston.PistonAdhesionController;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
@@ -247,15 +248,11 @@ public final class AdhesiveBondingService {
             || AdhesiveSelectionManager.hasSelection(player)) {
             return false;
         }
-        if (reclaimClickedPatch(player, level, supportPos, face)) {
-            return true;
-        }
         if (!canUseSupport(player, level, supportPos, face)) {
             return false;
         }
-        BlockPos patchSpace = supportPos.relative(face);
-        if (!level.getBlockState(patchSpace).canBeReplaced()
-            || !BondedFallingBlocks.putPatch(level, supportPos, face, offset)) {
+        // 服务端已按视线校验命中面，台阶等方块只占据相邻格的一部分。
+        if (!BondedFallingBlocks.putPatch(level, supportPos, face, offset, player)) {
             return false;
         }
         HighViscosityResinBucketItem.consumeGlue(player, hand);
@@ -317,6 +314,45 @@ public final class AdhesiveBondingService {
         return true;
     }
 
+    public static boolean reclaimPatch(Player player, InteractionHand hand, SurfaceAdhesiveService.PatchHit target) {
+        if (!(player.level() instanceof ServerLevel level) || player.isShiftKeyDown() || player.isSpectator()
+            || !player.getItemInHand(hand).is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get())
+            || AdhesiveSelectionManager.hasSelection(player)) {
+            return false;
+        }
+        var pos = target.pos();
+        var patch = target.patch();
+        var state = BondedFallingBlocks.getAdhesion(level, pos);
+        double reach = player.blockInteractionRange() + 0.01;
+        if (state == null || !state.matches(level.getBlockState(pos)) || !player.getAbilities().mayBuild
+            || !level.getWorldBorder().isWithinBounds(pos) || !level.mayInteract(player, pos)
+            || player.getEyePosition().distanceToSqr(target.point()) > reach * reach) {
+            return false;
+        }
+        if (!state.patches().contains(patch)) {
+            return patch.offset().equals(Vec3.ZERO) && reclaimClickedPatch(player, level, pos, patch.face());
+        }
+        if (!patch.canEditContacts(level, player, pos) || !BondedFallingBlocks.replacePatch(level, pos, patch, null)) {
+            return false;
+        }
+        for (var id : patch.entities()) {
+            var entity = level.getEntity(id);
+            if (entity == null) {
+                continue;
+            }
+            var adhesion = entity.getExistingDataOrNull(PlasticraftAttachments.ENTITY_ADHESION.get());
+            if (adhesion != null && adhesion.supportPos().equals(pos) && adhesion.attachmentFace() == patch.face()
+                && adhesion.patchOffset().filter(patch.offset()::equals).isPresent()) {
+                release(entity, adhesion);
+            }
+        }
+        if (patch.touches(patch.face()) && !BondedFallingBlocks.hasBlockBond(level, pos, patch.face())) {
+            releaseBondedBlockAt(level, pos.relative(patch.face()), pos);
+        }
+        playReclaimSound(level, pos);
+        return true;
+    }
+
     private static boolean reclaimClickedPatch(
         Player player,
         ServerLevel level,
@@ -324,14 +360,15 @@ public final class AdhesiveBondingService {
         Direction clickedFace
     ) {
         BlockAdhesionState state = BondedFallingBlocks.getAdhesion(level, clickedPos);
-        if (state == null
-            || !state.hasPatch(clickedFace)
-                && !state.hasBlockBond(clickedFace)
-                && !state.hasEntityBond(clickedFace)
-            || !canUseSupport(player, level, clickedPos, clickedFace)) {
+        if (state == null || !state.hasDirectAdhesive(clickedFace) || !canUseSupport(player, level, clickedPos, clickedFace)) {
             return false;
         }
         reclaimFace(level, clickedPos, clickedFace);
+        playReclaimSound(level, clickedPos);
+        return true;
+    }
+
+    private static void playReclaimSound(ServerLevel level, BlockPos clickedPos) {
         level.playSound(
             null,
             clickedPos,
@@ -340,32 +377,36 @@ public final class AdhesiveBondingService {
             1.0F,
             0.9F + level.random.nextFloat() * 0.2F
         );
-        return true;
     }
 
     private static void reclaimFace(ServerLevel level, BlockPos supportPos, Direction face) {
         BlockAdhesionState state = BondedFallingBlocks.getAdhesion(level, supportPos);
-        if (state == null) return;
-        if (state.hasEntityBond(face)) {
+        if (state == null) {
+            return;
+        }
+        if (state.hasDirectEntityBond(face)) {
             List<Entity> attached = new ArrayList<>();
             for (Entity entity : level.getAllEntities()) {
                 EntityAdhesion adhesion = entity.getExistingDataOrNull(PlasticraftAttachments.ENTITY_ADHESION.get());
                 if (adhesion != null
                     && adhesion.supportPos().equals(supportPos)
-                    && adhesion.attachmentFace() == face) {
+                    && adhesion.attachmentFace() == face && adhesion.patchOffset().isEmpty()) {
                     attached.add(entity);
                 }
             }
-            for (Entity entity : attached) release(entity);
+            for (Entity entity : attached) {
+                release(entity);
+            }
             BondedFallingBlocks.setEntityBond(level, supportPos, face, false);
         }
-        if (state.hasBlockBond(face)) {
+        if (state.hasDirectBond(face)) {
             BlockPos otherPos = supportPos.relative(face);
             BondedFallingBlocks.disconnect(level, supportPos, face);
-            releaseBondedBlockAt(level, supportPos, otherPos);
-            releaseBondedBlockAt(level, otherPos, supportPos);
+            if (!BondedFallingBlocks.hasBlockBond(level, supportPos, face)) {
+                releaseBondedBlockAt(level, supportPos, otherPos);
+                releaseBondedBlockAt(level, otherPos, supportPos);
+            }
         }
-        BondedFallingBlocks.removePatch(level, supportPos, face);
     }
 
     private static void releaseBondedBlockAt(ServerLevel level, BlockPos pos, BlockPos supportPos) {
@@ -991,7 +1032,8 @@ public final class AdhesiveBondingService {
                 level,
                 giantAnvil,
                 transit.supportPos(),
-                transit.attachmentFace()
+                transit.attachmentFace(),
+                null
             )) {
                 cancelTransit(entity, transit);
                 return;
@@ -1017,14 +1059,16 @@ public final class AdhesiveBondingService {
                 transit.attachmentFace(),
                 PlasticEntityOrientation.unpack(transit.targetOrientation()),
                 transit.sourceFace(),
-                transit.originalNoGravity()
+                transit.originalNoGravity(),
+                null
             )
             : blockifies
                 ? bondFallingBlock(
                     level,
                     (FallingBlockEntity) entity,
                     transit.supportPos(),
-                    transit.attachmentFace()
+                    transit.attachmentFace(),
+                    null
                 )
                 : bondOrdinaryEntity(level, entity, transit);
         if (!bonded) {
@@ -1182,6 +1226,10 @@ public final class AdhesiveBondingService {
                 && !adhesion.supportBlockId().equals(BuiltInRegistries.BLOCK.getKey(
                     entity.level().getBlockState(adhesion.supportPos()).getBlock()
                 ));
+            if (!supportChanged && adhesion.patchOffset().isPresent() && entity.level().hasChunkAt(adhesion.supportPos())) {
+                var patch = adhesion.patch(entity.level());
+                supportChanged = patch == null || !patch.entities().contains(entity.getUUID());
+            }
             if (movedAway || supportChanged) {
                 release(entity, adhesion);
                 return;
@@ -1322,6 +1370,16 @@ public final class AdhesiveBondingService {
         if (adhesion != null) release(entity, adhesion);
     }
 
+    private static boolean connectPlaced(ServerLevel level, BlockPos support, BlockPos placed, @Nullable ResinPatch patch) {
+        if (patch == null) {
+            return BondedFallingBlocks.connect(level, support, placed);
+        }
+        BondedFallingBlocks.blockPlaced(level, placed);
+        var state = BondedFallingBlocks.getAdhesion(level, support);
+        var current = state == null ? null : state.patch(patch.face(), patch.offset());
+        return current != null && (current.touches(patch.face()) || BondedFallingBlocks.attachBlock(level, support, current, placed));
+    }
+
     private static boolean bondPlasticEntity(
         ServerLevel level,
         AbstractPlasticEntity entity,
@@ -1329,7 +1387,8 @@ public final class AdhesiveBondingService {
         Direction attachmentFace,
         PlasticEntityOrientation orientation,
         Direction localFace,
-        boolean originalNoGravity
+        boolean originalNoGravity,
+        @Nullable ResinPatch patch
     ) {
         BlockPos occupiedPos = supportPos.relative(attachmentFace);
         BlockState replacedState = level.getBlockState(occupiedPos);
@@ -1354,7 +1413,7 @@ public final class AdhesiveBondingService {
             level.setBlock(occupiedPos, replacedState, Block.UPDATE_ALL);
             return false;
         }
-        if (!BondedFallingBlocks.connect(level, supportPos, occupiedPos)) {
+        if (!connectPlaced(level, supportPos, occupiedPos, patch)) {
             level.setBlock(occupiedPos, replacedState, Block.UPDATE_ALL);
             return false;
         }
@@ -1366,7 +1425,8 @@ public final class AdhesiveBondingService {
         ServerLevel level,
         FallingBlockEntity entity,
         BlockPos supportPos,
-        Direction attachmentFace
+        Direction attachmentFace,
+        @Nullable ResinPatch patch
     ) {
         BlockPos occupiedPos = supportPos.relative(attachmentFace);
         BlockState replacedState = level.getBlockState(occupiedPos);
@@ -1386,7 +1446,7 @@ public final class AdhesiveBondingService {
             BuiltInRegistries.BLOCK.getKey(level.getBlockState(supportPos).getBlock()),
             pistonMovable
         ));
-        if (!BondedFallingBlocks.connect(level, supportPos, occupiedPos)) {
+        if (!connectPlaced(level, supportPos, occupiedPos, patch)) {
             BondedFallingBlocks.remove(level, occupiedPos);
             level.setBlock(occupiedPos, replacedState, Block.UPDATE_ALL);
             return false;
@@ -1433,28 +1493,34 @@ public final class AdhesiveBondingService {
         BlockPos supportPos,
         Direction attachmentFace
     ) {
+        var state = BondedFallingBlocks.getAdhesion(level, supportPos);
+        if (state != null) {
+            for (var patch : state.patches()) {
+                if (patch.face() == attachmentFace && bondEntityFromPatch(level, target, supportPos, patch)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static boolean bondEntityFromPatch(ServerLevel level, Entity target, BlockPos supportPos, ResinPatch patch) {
+        Direction attachmentFace = patch.face();
         if (!target.isAlive()
             || target instanceof Player
             || target.hasData(PlasticraftAttachments.ENTITY_ADHESION)
             || target.hasData(PlasticraftAttachments.ADHESIVE_TRANSIT)
-            || EntityBondManager.hasBonds(target)) {
+            || EntityBondManager.hasBonds(target)
+            || !SurfaceAdhesiveService.hasUncoveredContact(level, target, supportPos, attachmentFace, patch.exposedBounds(supportPos))) {
             return false;
         }
-        var patchState = BondedFallingBlocks.getAdhesion(level, supportPos);
-        if (patchState == null || !patchState.hasPatch(attachmentFace)) {
-            return false;
-        }
-        Vec3 offset = patchState.offset(attachmentFace);
-        AABB patch = SurfaceAdhesiveService.patchBounds(supportPos, attachmentFace, offset);
-        if (!SurfaceAdhesiveService.hasUncoveredContact(level, target, supportPos, attachmentFace, patch)) {
-            return false;
-        }
-        boolean invisible = patchState.isInvisible(attachmentFace);
+        Vec3 offset = patch.offset();
         // 内凹面与相邻方块格之间有空隙，保留实体形态才能贴住实际表面。
         boolean flush = Math.abs(offset.get(attachmentFace.getAxis())) < 1e-6;
         boolean bonded;
         switch (target) {
-            case FallingGiantAnvilEntity giantAnvil when flush -> bonded = bondGiantAnvil(level, giantAnvil, supportPos, attachmentFace);
+            case FallingGiantAnvilEntity giantAnvil when flush ->
+                bonded = bondGiantAnvil(level, giantAnvil, supportPos, attachmentFace, patch);
             case AbstractPlasticEntity plasticEntity when flush -> bonded = bondPlasticEntity(
                 level,
                 plasticEntity,
@@ -1462,9 +1528,11 @@ public final class AdhesiveBondingService {
                 attachmentFace,
                 plasticEntity.getOrientation(),
                 plasticEntity.getOrientation().localDirection(attachmentFace.getOpposite()),
-                plasticEntity.isNoGravity()
+                plasticEntity.isNoGravity(),
+                patch
             );
-            case FallingBlockEntity fallingBlock when flush -> bonded = bondFallingBlock(level, fallingBlock, supportPos, attachmentFace);
+            case FallingBlockEntity fallingBlock when flush ->
+                bonded = bondFallingBlock(level, fallingBlock, supportPos, attachmentFace, patch);
             default -> {
                 Vec3 fixedPosition = alignToSupportFace(target, supportPos, attachmentFace, offset);
                 EntityAdhesion adhesion = new EntityAdhesion(
@@ -1473,10 +1541,11 @@ public final class AdhesiveBondingService {
                     BuiltInRegistries.BLOCK.getKey(level.getBlockState(supportPos).getBlock()),
                     fixedPosition,
                     target.isNoGravity(),
-                    invisible
+                    patch.invisible(),
+                    Optional.of(offset)
                 );
                 target.setData(PlasticraftAttachments.ENTITY_ADHESION, adhesion);
-                bonded = BondedFallingBlocks.setEntityBond(level, supportPos, attachmentFace, true);
+                bonded = BondedFallingBlocks.replacePatch(level, supportPos, patch, patch.withEntity(target.getUUID(), true));
                 if (bonded) {
                     enforce(target, adhesion);
                 } else {
@@ -1521,7 +1590,8 @@ public final class AdhesiveBondingService {
         ServerLevel level,
         FallingGiantAnvilEntity entity,
         BlockPos supportPos,
-        Direction attachmentFace
+        Direction attachmentFace,
+        @Nullable ResinPatch patch
     ) {
         if (!(entity.getBlockState().getBlock() instanceof GiantAnvilBlock giantAnvil)
             || EntityBondManager.component(level, entity).size() != 1) {
@@ -1563,7 +1633,7 @@ public final class AdhesiveBondingService {
                 }
                 placed.add(entry.getKey());
             }
-            if (!BondedFallingBlocks.connect(level, supportPos, adhesivePart)) {
+            if (!connectPlaced(level, supportPos, adhesivePart, patch)) {
                 rollbackGiantAnvil(level, placed, replacedStates);
                 return false;
             }
@@ -1613,7 +1683,9 @@ public final class AdhesiveBondingService {
         BlockPos supportPos,
         Direction attachmentFace
     ) {
-        if (!level.isLoaded(supportPos) || level.getBlockState(supportPos).isAir()) return false;
+        if (!level.isLoaded(supportPos) || level.getBlockState(supportPos).isAir()) {
+            return false;
+        }
         BlockPos occupiedPos = supportPos.relative(attachmentFace);
         if (!level.isLoaded(occupiedPos)
             || !level.getWorldBorder().isWithinBounds(occupiedPos)
@@ -1716,7 +1788,12 @@ public final class AdhesiveBondingService {
         entity.removeData(PlasticraftAttachments.ADHESIVE_ELASTIC_MOTION);
         entity.removeData(PlasticraftAttachments.ENTITY_ADHESION);
         if (entity.level() instanceof ServerLevel level) {
-            if (!hasAttachedEntity(level, adhesion.supportPos(), adhesion.attachmentFace())) {
+            if (adhesion.patchOffset().isPresent()) {
+                var patch = adhesion.patch(level);
+                if (patch != null && patch.entities().contains(entity.getUUID())) {
+                    BondedFallingBlocks.replacePatch(level, adhesion.supportPos(), patch, patch.withEntity(entity.getUUID(), false));
+                }
+            } else if (!hasAttachedEntity(level, adhesion.supportPos(), adhesion.attachmentFace())) {
                 BondedFallingBlocks.setEntityBond(level, adhesion.supportPos(), adhesion.attachmentFace(), false);
             }
             BlockState supportState = level.getBlockState(adhesion.supportPos());
@@ -1736,7 +1813,7 @@ public final class AdhesiveBondingService {
             EntityAdhesion adhesion = candidate.getExistingDataOrNull(PlasticraftAttachments.ENTITY_ADHESION.get());
             if (adhesion != null
                 && adhesion.supportPos().equals(supportPos)
-                && adhesion.attachmentFace() == attachmentFace) {
+                && adhesion.attachmentFace() == attachmentFace && adhesion.patchOffset().isEmpty()) {
                 return true;
             }
         }

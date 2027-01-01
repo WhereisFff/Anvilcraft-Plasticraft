@@ -47,12 +47,11 @@ public final class PlasticraftLanguageData {
         provider.add("item.anvilcraftplasticraft.plastic_imprinting_component", "Plastic Imprinting Component");
         provider.add("item.anvilcraftplasticraft.plastic_molding_chamber", "Plastic Molding Chamber");
         provider.add("item.anvilcraftplasticraft.molded_product_suffix.bottle_cap", "Bottle Cap");
-        provider.add("hud.anvilcraftplasticraft.imprint.wheel", "Scroll");
-        provider.add("hud.anvilcraftplasticraft.resin.full",
-            "%s + %s Apply or remove glue   %s Free placement\n%s Select or fill   %s mB   %s + %s Pour");
-        provider.add("hud.anvilcraftplasticraft.resin.partial",
-            "%s + %s Apply or remove glue   %s Free placement\n%s Select or fill   %s mB   Full bucket required to pour");
-        provider.add("hud.anvilcraftplasticraft.imprint.controls", "%s Place   %s Free placement   %s Pin preview\n%s + %s Rotate (%s°)");
+        provider.add("hud.anvilcraftplasticraft.resin.apply", "Hold %s to apply glue");
+        provider.add("hud.anvilcraftplasticraft.free_placement", "Hold %s for free placement");
+        provider.add("hud.anvilcraftplasticraft.imprint.pin", "Hold %s to pin the preview");
+        provider.add("hud.anvilcraftplasticraft.imprint.wheel", "Scroll Wheel");
+        provider.add("hud.anvilcraftplasticraft.imprint.rotate", "Use %s to rotate (%s°)");
         provider.add("tooltip.anvilcraftplasticraft.plastic_sticker", "Sticks to blocks and plastic entities. Remove with an axe.");
         provider.add("tooltip.anvilcraftplasticraft.plastic_wallpaper", "Rigid sheet, attaches wherever it fits; remove with an axe");
         provider.add("screen.anvilcraftplasticraft.molding.texture.search", "Search textures");
@@ -158,8 +157,13 @@ public final class PlasticraftLanguageData {
         );
         provider.add("item.anvilcraftplasticraft.hardend_resin_anvil", "Hardened Resin Anvil");
         provider.add("item.anvilcraftplasticraft.hardend_resin_cauldron", "Hardened Resin Cauldron");
+        provider.add("item.anvilcraftplasticraft.hardened_resin_crate", "Hardened Resin Crate");
         provider.add("item.anvilcraftplasticraft.resin_anvil", "Resin Anvil");
         provider.add("item.anvilcraftplasticraft.universal_plastic", "Universal Plastic Block");
+        provider.add("material.anvilcraftplasticraft.hardened_resin", "Hardened Resin");
+        provider.add("tooltip.anvilcraftplasticraft.resin_crate_window",
+            "Right-click to open or deposit items. This crate cannot hold a terminal.");
+        provider.add("tooltip.anvilcraftplasticraft.roll_granule", "Hold right-click to roll the bead in your palm");
         provider.add("material.anvilcraftplasticraft.universal_plastic", "Universal Plastic");
         provider.add("item.anvilcraftplasticraft.engineering_plastic", "Engineering Plastic Block");
         provider.add("material.anvilcraftplasticraft.engineering_plastic", "Engineering Plastic");
@@ -255,6 +259,8 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.molding.type.normal", "Normal");
         provider.add("screen.anvilcraftplasticraft.molding.type.crate", "Crate");
         provider.add("screen.anvilcraftplasticraft.molding.type.tank", "Tank");
+        provider.add("screen.anvilcraftplasticraft.molding.type.chute", "Chute");
+        provider.add("message.anvilcraftplasticraft.molding.type_chute_disconnected", "Connect at least two openings with one hollow tube");
         provider.add("screen.anvilcraftplasticraft.molding.type.anvil", "Anvil");
         provider.add("screen.anvilcraftplasticraft.molding.type.cauldron", "Cauldron");
         // 大型炼药锅不在类型面板中显示，该名称只用于成品后缀。
@@ -472,6 +478,19 @@ public final class PlasticraftLanguageData {
         provider.add("tooltip.anvilcraftplasticraft.crate_window",
             "Right-click to open or deposit items. Equip a terminal in the side slot to access linked storage.");
         provider.add("tooltip.anvilcraftplasticraft.terminal_slot", "Terminal slot");
+        provider.add("screen.anvilcraftplasticraft.chute.ports", "Configure chute ports");
+        provider.add("screen.anvilcraftplasticraft.chute.needs_magnet", "Magnetize the chute to configure its ports");
+        provider.add("screen.anvilcraftplasticraft.chute.input", "Input");
+        provider.add("screen.anvilcraftplasticraft.chute.output", "Output");
+        provider.add("screen.anvilcraftplasticraft.chute.overflow", "Overflow");
+        provider.add("message.anvilcraftplasticraft.chute_needs_slot", "Free an inventory slot to separate one chute from the stack");
+        provider.add("tooltip.anvilcraftplasticraft.molded_chute",
+            "Moves items downhill. Ports connect across gaps of up to one pixel.");
+        provider.add("tooltip.anvilcraftplasticraft.chute_magnetic",
+            "Set input, output and overflow ports for horizontal or uphill transport.");
+        provider.add("tooltip.anvilcraftplasticraft.chute_magnetize",
+            "Magnetize to configure ports and transfer items at the same height.");
+        provider.add("tooltip.anvilcraftplasticraft.chute_buffer", "Buffer slots in use: %1$s/9");
         provider.add("tooltip.anvilcraftplasticraft.inventory_window", "Right-click in your inventory to open or close");
         provider.add("tooltip.anvilcraftplasticraft.tray_filter",
             "Click with an item to set the filter. Right-click empty-handed to clear");
@@ -602,7 +621,7 @@ public final class PlasticraftLanguageData {
             "message.anvilcraftplasticraft.molding.confirm_blueprint_overwrite",
             "Replace %1$s [%2$s] with %3$s [%4$s]? Click the same control again to confirm"
         );
-        provider.add("message.anvilcraftplasticraft.molding.open_folder_failed", "Unable to open the model folder; path copied");
+        provider.add("message.anvilcraftplasticraft.molding.open_folder_failed", "Unable to open the model folder %s");
         provider.add("message.anvilcraftplasticraft.molding.import_failed", "Unable to import %s");
         provider.add("message.anvilcraftplasticraft.molding.import_confirm", "Import these models?");
         provider.add(
@@ -773,7 +792,8 @@ public final class PlasticraftLanguageData {
         provider.add("jei.anvilcraftplasticraft.environment.oil",
             "Oil vapor accelerates fire spread, doubles blast power and raises the jet height limit by 50%.");
         provider.add("jei.anvilcraftplasticraft.environment.experience",
-            "Experience vapor multiplies XP gains by 1–2, trains villagers and enables lapis ore time warping.");
+            "Players and employed adult villagers each absorb 1 mB/t. Player XP gains increase by 1–2× only if infinite EXP Fluid"
+                + " is allowed. Experience vapor enables lapis ore time warping.");
         provider.add("jei.anvilcraftplasticraft.environment.range",
             "At 5 mB/t the cloud covers 3×3×3 blocks. Each doubling adds one block of radius.");
         provider.add("jei.anvilcraftplasticraft.experience_step",
@@ -782,6 +802,7 @@ public final class PlasticraftLanguageData {
             "Fit a PigeonPlus nozzle to a large cauldron and ignite high-heat fuel with liquid oxygen."
                 + " The white hydrogen plume uses 800 mB of fuel and 500 mB of oxygen every 20 ticks.");
         provider.add("jei.anvilcraftplasticraft.vaporization_rate", "Vaporization rate: %s mB/gt");
+        provider.add("jei.anvilcraftplasticraft.small_container_limit", "Fish tanks and small cauldrons: up to %s mB/gt each");
 
         // 树脂砧锤方向选择界面的六个方向名称。
         provider.add("screen.anvilcraftplasticraft.placement_orientation", "%s, %s°");

@@ -12,6 +12,7 @@ import java.util.Objects;
 /** 大型炼药锅气化方法的全局注册表。 */
 public final class VaporizationSources {
     private static final Map<ResourceLocation, VaporizationSource> SOURCES = new LinkedHashMap<>();
+    private static volatile List<VaporizationSource> ordered = List.of();
 
     private VaporizationSources() {
     }
@@ -22,12 +23,13 @@ public final class VaporizationSources {
         if (SOURCES.putIfAbsent(id, source) != null) {
             throw new IllegalArgumentException("A vaporization source is already registered as " + id);
         }
-    }
-
-    public static synchronized List<VaporizationSource> getSources() {
         List<VaporizationSource> result = new ArrayList<>(SOURCES.values());
         result.sort(Comparator.comparingInt(VaporizationSource::priority).reversed()
-            .thenComparing(source -> source.id().toString()));
-        return List.copyOf(result);
+            .thenComparing(entry -> entry.id().toString()));
+        ordered = List.copyOf(result);
+    }
+
+    public static List<VaporizationSource> getSources() {
+        return ordered;
     }
 }

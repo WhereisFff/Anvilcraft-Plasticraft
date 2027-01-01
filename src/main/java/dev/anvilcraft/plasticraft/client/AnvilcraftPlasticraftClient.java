@@ -16,6 +16,7 @@ import dev.anvilcraft.plasticraft.client.particle.FluidVaporParticle;
 import dev.anvilcraft.plasticraft.client.particle.GaseousOilFlameParticle;
 import dev.anvilcraft.plasticraft.client.renderer.AdhesivePatchRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.DynamicPlasticTextureManager;
+import dev.anvilcraft.plasticraft.client.renderer.GranuleInHand;
 import dev.anvilcraft.plasticraft.client.renderer.HighViscosityResinFluidExtension;
 import dev.anvilcraft.plasticraft.client.renderer.IgnitedFluidFlameRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.ImprintedSurfaceRenderer;
@@ -67,6 +68,7 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -106,6 +108,7 @@ public final class AnvilcraftPlasticraftClient {
         modEventBus.addListener(PlasticPreviewRenderTypes::registerShader);
         modEventBus.addListener(StickerRenderTypes::registerShader);
         modEventBus.addListener(PlasticTextureSpriteSource::registerType);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOW, GranuleInHand::renderHand);
         NeoForge.EVENT_BUS.addListener(PlasticItemTooltipHandler::onItemTooltip);
         NeoForge.EVENT_BUS.addListener(AnvilcraftPlasticraftClient::clearPlasticTextureCache);
         NeoForge.EVENT_BUS.addListener(StickerAtlas.INSTANCE::clientTick);
@@ -174,7 +177,7 @@ public final class AnvilcraftPlasticraftClient {
                 PlasticraftFluids.FLOWING_ELASTIC_PLASTIC_MELT.get(), RenderType.translucent());
             ItemBlockRenderTypes.setRenderLayer(PlasticraftBlocks.ELASTIC_PLASTIC.get(), RenderType.translucent());
             for (var block : List.of(PlasticraftBlocks.HARDEND_RESIN_ANVIL, PlasticraftBlocks.RESIN_ANVIL,
-                PlasticraftBlocks.HARDEND_RESIN_CAULDRON)) {
+                PlasticraftBlocks.HARDEND_RESIN_CAULDRON, PlasticraftBlocks.HARDENED_RESIN_CRATE)) {
                 ItemProperties.register(block.asItem(), AnvilcraftPlasticraft.of("has_stickers"),
                     (stack, level, entity, seed) -> stack.has(PlasticraftDataComponents.ENTITY_STICKERS.get()) ? 1 : 0);
             }
@@ -265,7 +268,7 @@ public final class AnvilcraftPlasticraftClient {
             }
         }, PlasticraftItems.PLASTIC_STICKER.get(), PlasticraftItems.PLASTIC_WALLPAPER.get(),
             PlasticraftBlocks.RESIN_ANVIL.asItem(), PlasticraftBlocks.HARDEND_RESIN_ANVIL.asItem(),
-            PlasticraftBlocks.HARDEND_RESIN_CAULDRON.asItem());
+            PlasticraftBlocks.HARDEND_RESIN_CAULDRON.asItem(), PlasticraftBlocks.HARDENED_RESIN_CRATE.asItem());
         event.registerItem(new IClientItemExtensions() {
             @Override
             public BlockEntityWithoutLevelRenderer getCustomRenderer() {
@@ -328,6 +331,7 @@ public final class AnvilcraftPlasticraftClient {
         event.registerEntityRenderer(PlasticraftEntities.HARDEND_RESIN_ANVIL.get(), HardenedResinAnvilRenderer::new);
         event.registerEntityRenderer(PlasticraftEntities.HARDEND_RESIN_CAULDRON.get(), HardenedResinCauldronRenderer::new);
         event.registerEntityRenderer(PlasticraftEntities.RESIN_ANVIL.get(), ResinAnvilRenderer::new);
+        event.registerEntityRenderer(PlasticraftEntities.HARDENED_RESIN_CRATE.get(), UniversalPlasticEntityRenderer::new);
         event.registerEntityRenderer(PlasticraftEntities.UNIVERSAL_PLASTIC.get(), UniversalPlasticEntityRenderer::new);
         event.registerEntityRenderer(PlasticraftEntities.ENGINEERING_PLASTIC.get(), UniversalPlasticEntityRenderer::new);
         event.registerEntityRenderer(PlasticraftEntities.HEAT_RESISTANT_PLASTIC.get(), UniversalPlasticEntityRenderer::new);

@@ -10,7 +10,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.PushReaction;
 
 import javax.annotation.Nullable;
-import java.util.ArrayList;
 import java.util.List;
 
 /** 让树脂胶连接的 DESTROY 方块按普通可推方块加入活塞和滑轨结构。 */
@@ -52,24 +51,9 @@ public final class BondedPistonReactions {
             : original;
     }
 
-    public static List<Direction> blockBondFaces(Level level, BlockPos pos, Direction pushDirection) {
-        BlockAdhesionState adhesion = groupedAdhesion(level, pos, level.getBlockState(pos), pushDirection);
-        if (adhesion == null) return List.of();
-        ArrayList<Direction> result = new ArrayList<>();
-        for (Direction face : Direction.values()) {
-            if (adhesion.hasBlockBond(face)) result.add(face);
-        }
-        return result;
-    }
-
-    public static boolean hasBlockBond(
-        Level level,
-        BlockPos pos,
-        Direction face,
-        @Nullable Direction pushDirection
-    ) {
-        BlockAdhesionState adhesion = groupedAdhesion(level, pos, level.getBlockState(pos), pushDirection);
-        return adhesion != null && adhesion.hasBlockBond(face);
+    public static List<BlockPos> bondedNeighbors(Level level, BlockPos pos, @Nullable Direction pushDirection) {
+        var adhesion = groupedAdhesion(level, pos, level.getBlockState(pos), pushDirection);
+        return adhesion == null ? List.of() : adhesion.neighbors(pos);
     }
 
     public static boolean claimDestroyBlock(
@@ -155,13 +139,9 @@ public final class BondedPistonReactions {
         if (!state.matches(level.getBlockState(pos))) {
             return true;
         }
-        for (Direction face : Direction.values()) {
-            if (!state.hasBlockBond(face)) {
-                continue;
-            }
-            BlockPos partner = pos.relative(face);
+        for (var partner : state.neighbors(pos)) {
             BlockAdhesionState other = matchingGroupedAdhesion(level, partner, null);
-            if (other != null && other.hasBlockBond(face.getOpposite()) && !other.matches(level.getBlockState(partner))
+            if (other != null && other.linksTo(partner, pos) && !other.matches(level.getBlockState(partner))
                 && other.matches(level.getBlockState(partner.relative(pushDirection.getOpposite())))) {
                 return true;
             }
@@ -176,7 +156,9 @@ public final class BondedPistonReactions {
     ) {
         if (!level.hasChunkAt(pos)) return null;
         BlockAdhesionState adhesion = BondedFallingBlocks.getAdhesion(level, pos);
-        if (adhesion == null || adhesion.blockBondMask() == 0) return null;
+        if (adhesion == null || !adhesion.hasBlockBonds()) {
+            return null;
+        }
         if (state != null && !adhesion.matches(state)) return null;
         return adhesion;
     }

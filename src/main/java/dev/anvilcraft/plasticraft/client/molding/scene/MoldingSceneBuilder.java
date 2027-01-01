@@ -56,12 +56,6 @@ public final class MoldingSceneBuilder {
         {0, 1}, {0, 2}, {0, 4}, {1, 3}, {1, 5}, {2, 3},
         {2, 6}, {3, 7}, {4, 5}, {4, 6}, {5, 7}, {6, 7}
     };
-    private static final int[][] CUBE_FACES = {
-        {0, 4, 6, 2}, {1, 3, 7, 5},
-        {0, 1, 5, 4}, {2, 6, 7, 3},
-        {0, 2, 3, 1}, {4, 5, 7, 6}
-    };
-
     private MoldingSceneBuilder() {
     }
 
@@ -694,7 +688,8 @@ public final class MoldingSceneBuilder {
     ) {
         Map<UUID, MoldingGroup> groups = model.groupMap();
         List<ElementFaces> visible = new ArrayList<>(model.elements().size());
-        List<List<Vector3d>> faces = new ArrayList<>();
+        var bodies = new ArrayList<PreviewCube>();
+        var cuts = new ArrayList<PreviewCube>();
         for (MoldingElement element : model.elements()) {
             if (cancelled.getAsBoolean()) {
                 throw new CancellationException();
@@ -706,24 +701,31 @@ public final class MoldingSceneBuilder {
             List<Vector3d> vertices = transformed.stream().map(MoldingSceneBuilder::vector).toList();
             boolean inward = element.hasVolume() ? MoldingModelBaker.hasNegativeOrientation(transformed)
                 : MoldingModelBaker.mirroredSheet(element, groups);
-            visible.add(new ElementFaces(element, vertices, inward));
-            if (occlusion) {
-                if (element.hasVolume()) {
-                    for (int i = 0; i < CUBE_FACES.length; i++) {
-                        if (element.faces().get(i).equals(FaceUv.HIDDEN)) {
-                            continue;
-                        }
-                        int[] face = CUBE_FACES[i];
-                        faces.add(List.of(vertices.get(face[0]), vertices.get(face[1]), vertices.get(face[2]), vertices.get(face[3])));
-                    }
-                } else if (!element.faces().sheet(element, false, inward).equals(FaceUv.HIDDEN)
-                    || !element.faces().sheet(element, true, inward).equals(FaceUv.HIDDEN)) {
-                    faces.add(vertices);
-                }
+            var cube = element.hasVolume() ? new PreviewCube(vertices, inward) : null;
+            if (cube != null) {
+                (inward ? cuts : bodies).add(cube);
             }
+            visible.add(new ElementFaces(element, vertices, inward, cube));
         }
-        if (cancelled.getAsBoolean()) {
-            throw new CancellationException();
+        List<List<Vector3d>> faces = new ArrayList<>();
+        for (var shape : visible) {
+            if (cancelled.getAsBoolean()) {
+                throw new CancellationException();
+            }
+            var mapping = shape.element.faces();
+            if (shape.cube != null) {
+                shape.cube.cut(bodies, cuts);
+                if (occlusion) {
+                    for (int i = 0; i < shape.cube.faces.size(); i++) {
+                        if (!mapping.get(i).equals(FaceUv.HIDDEN)) {
+                            faces.addAll(shape.cube.faces.get(i).parts);
+                        }
+                    }
+                }
+            } else if (occlusion && (!mapping.sheet(shape.element, false, shape.inward).equals(FaceUv.HIDDEN)
+                || !mapping.sheet(shape.element, true, shape.inward).equals(FaceUv.HIDDEN))) {
+                faces.add(shape.vertices);
+            }
         }
         MoldingAmbientOcclusion lighting = occlusion ? new MoldingAmbientOcclusion(faces) : null;
         var atlas = ModelAtlasLayout.of(model.textures());
@@ -745,25 +747,27 @@ public final class MoldingSceneBuilder {
         }
     }
 
-    private record ElementFaces(MoldingElement element, List<Vector3d> vertices, boolean inward) {
+    private record ElementFaces(MoldingElement element, List<Vector3d> vertices, boolean inward, @Nullable PreviewCube cube) {
     }
 
     private static void addElementSurface(
         MeshAccumulator mesh, ElementFaces shape, int color, @Nullable MoldingAmbientOcclusion lighting, boolean editor
     ) {
         List<Vector3d> vertices = shape.vertices;
-        if (shape.element.hasVolume()) {
-            boolean inward = shape.inward;
-            Vector3d center = new Vector3d();
-            vertices.forEach(center::add);
-            center.div(vertices.size());
-            for (int i = 0; i < CUBE_FACES.length; i++) {
-                int[] face = CUBE_FACES[i];
-                Vector3d first = vertices.get(face[0]);
-                Vector3d second = vertices.get(face[1]);
-                Vector3d third = vertices.get(face[2]);
-                Vector3d fourth = vertices.get(face[3]);
-                addDirectedSurface(mesh, center, first, second, third, fourth, color, inward, lighting, shape.element.faces().get(i));
+        if (shape.cube != null) {
+            for (int i = 0; i < shape.cube.faces.size(); i++) {
+                var face = shape.cube.faces.get(i);
+                var uv = shape.element.faces().get(i);
+                if (uv.equals(FaceUv.HIDDEN)) {
+                    continue;
+                }
+                for (var polygon : face.parts) {
+                    if (polygon == face.corners) {
+                        addLitSurface(mesh, polygon.get(0), polygon.get(1), polygon.get(2), polygon.get(3), color, lighting, uv);
+                    } else {
+                        addCutSurface(mesh, face, polygon, color, lighting, uv);
+                    }
+                }
             }
             return;
         }
@@ -776,27 +780,38 @@ public final class MoldingSceneBuilder {
         }
     }
 
-    private static void addDirectedSurface(
-        MeshAccumulator mesh,
-        Vector3d center,
-        Vector3d first,
-        Vector3d second,
-        Vector3d third,
-        Vector3d fourth,
-        int color,
-        boolean inward,
-        @Nullable MoldingAmbientOcclusion lighting,
-        FaceUv face
+    // 保留原面坐标系，避免开口两侧的图案被拉伸到各自的裁片上。
+    private static void addCutSurface(
+        MeshAccumulator mesh, PreviewCube.Face face, List<Vector3d> polygon, int color,
+        @Nullable MoldingAmbientOcclusion lighting, FaceUv uv
     ) {
-        Vector3d normal = new Vector3d(second).sub(first).cross(new Vector3d(third).sub(first));
-        Vector3d faceCenter = new Vector3d(first).add(second).add(third).add(fourth).mul(0.25D);
-        boolean pointsInward = normal.dot(new Vector3d(faceCenter).sub(center)) < 0.0D;
-        // cube 的端点顺序同时决定可见正面和逐面光照，两者必须使用同一绕序。
-        if (pointsInward != inward) {
-            addLitSurface(mesh, fourth, third, second, first, color, lighting, face.reversed());
-            return;
+        var origin = face.corners.getFirst();
+        var u = new Vector3d(face.corners.get(1)).sub(origin);
+        var v = new Vector3d(face.corners.getLast()).sub(origin);
+        var horizontal = new Vector3d(v).cross(face.normal);
+        var vertical = new Vector3d(face.normal).cross(u);
+        horizontal.div(horizontal.dot(u));
+        vertical.div(vertical.dot(v));
+        int shade = shadeSurface(color, origin, face.corners.get(1), face.corners.get(2));
+        var center = new Vector3d();
+        polygon.forEach(center::add);
+        center.div(polygon.size());
+        int first = mesh.vertices.size();
+        for (var point : polygon) {
+            var delta = new Vector3d(point).sub(origin);
+            int tint = lighting == null ? shade : lighting.color(color, new Vector3d(point).lerp(center, 0.005), face.normal);
+            mesh.surfaceVertex(point, tint, uv, (float) delta.dot(horizontal), (float) delta.dot(vertical));
         }
-        addLitSurface(mesh, first, second, third, fourth, color, lighting, face);
+        if (polygon.size() != 4) {
+            var ring = List.copyOf(mesh.vertices.subList(first, mesh.vertices.size()));
+            mesh.vertices.subList(first, mesh.vertices.size()).clear();
+            for (int i = 2; i < ring.size(); i++) {
+                mesh.vertices.add(ring.getFirst());
+                mesh.vertices.add(ring.get(i - 1));
+                mesh.vertices.add(ring.get(i));
+                mesh.vertices.add(ring.get(i));
+            }
+        }
     }
 
     private static void addLitSurface(

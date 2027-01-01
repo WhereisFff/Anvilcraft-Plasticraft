@@ -94,9 +94,6 @@ class WindowBoundsTest {
                 var tiles = new ArrayList<WindowGroup.Tile>();
                 for (int i = 0; i < 9; i++) {
                     tiles.add(new WindowGroup.Tile(176, i % 3 == 0 ? 166 : 77, new ScreenRectangle(57, 63, 14, 14)));
-                    if (tiles.size() < 2) {
-                        continue;
-                    }
                     var layout = WindowGroup.arrange(width, height, preview, source, tiles);
                     for (int j = 0; j < layout.size(); j++) {
                         var bounds = layout.get(j);

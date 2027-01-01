@@ -1,17 +1,22 @@
 package dev.anvilcraft.plasticraft.gametest;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.CondenserTowerBlock;
+import dev.anvilcraft.plasticraft.block.HighHeatFuelCauldronBlock;
+import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.block.entity.CondenserTowerBlockEntity;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronEntity;
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticAnvilAbilities;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
+import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlockEntities;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.init.entity.PlasticraftEntities;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
+import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.recipe.CondenserGas;
 import dev.anvilcraft.plasticraft.recipe.CondenserTowerProcess;
 import dev.anvilcraft.plasticraft.recipe.EnhancedPlasmaJets;
@@ -24,16 +29,22 @@ import dev.anvilcraft.plasticraft.vapor.VaporCapabilities;
 import dev.anvilcraft.plasticraft.vapor.VaporStack;
 import dev.anvilcraft.plasticraft.vapor.VaporizationContext;
 import dev.anvilcraft.plasticraft.vapor.VaporizationOffer;
+import dev.dubhe.anvilcraft.AnvilCraft;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
 import dev.dubhe.anvilcraft.api.fluid.LargeCauldronFluidHandler;
 import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
+import dev.dubhe.anvilcraft.block.Layered4LevelCauldronBlock;
+import dev.dubhe.anvilcraft.block.entity.FishTankBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.PlasmaJetsBlockEntity;
 import dev.dubhe.anvilcraft.block.fluid.PipeBlock;
+import dev.dubhe.anvilcraft.block.HeaterBlock;
+import dev.dubhe.anvilcraft.block.PlasmaJetsBlock;
 import dev.dubhe.anvilcraft.block.state.Cube3x3PartHalf;
 import dev.dubhe.anvilcraft.block.CorruptedBeaconBlock;
 import dev.dubhe.anvilcraft.event.giantanvil.GiantAnvilLandingEventListener;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
+import dev.dubhe.anvilcraft.init.block.ModFluidTags;
 import dev.dubhe.anvilcraft.init.block.ModFluids;
 import dev.dubhe.anvilcraft.init.item.ModItemTags;
 import dev.dubhe.anvilcraft.recipe.anvil.outcome.RoyalPreferenceOutcome;
@@ -63,6 +74,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.block.LayeredCauldronBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -497,6 +509,28 @@ public final class CondenserTowerGameTests {
     }
 
     @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("11x11x11")
+    @TestHolder(description = "塑料大锅一次扣完超过一组的喷流原料，物品配方产生的液层覆盖余料")
+    static void plasmaConsumesWholeBatch(ExtendedGameTestHelper helper) {
+        var cell = new BlockPos(5, 3, 5);
+        var pot = MoldedPlasticAnvilGameTests.createCauldronProduct(
+            helper, cell, 0, 46, 31, MoldingProductTypes.LARGE_CAULDRON_ID, false, true
+        );
+        var input = pot.getMoldedItemHandler().inputView();
+        var output = pot.getMoldedItemHandler().outputView();
+        helper.assertTrue(input.insertItem(0, new ItemStack(Items.AMETHYST_SHARD, 81), false).isEmpty(), "未能装入大批量原料");
+        pot.getMoldedFluidHandler().setFluids(List.of(new FluidStack(Fluids.WATER, 100)));
+        setJet(helper.getLevel(), helper.absolutePos(cell).below());
+        CondenserTowerProcess.tickPlasticCauldron(helper.getLevel(), pot);
+        helper.assertTrue(input.getStackInSlot(0).getCount() == 1 && output.getStackInSlot(0).is(Items.DIAMOND),
+            "大锅未一次扣除 80 个紫水晶碎片并产出钻石，输入剩余 " + input.getStackInSlot(0));
+        var layers = pot.getMoldedFluidHandler().copyFluids();
+        helper.assertTrue(layers.size() == 2 && FluidStack.matches(layers.getFirst(), new FluidStack(Fluids.WATER, 50))
+            && FluidStack.matches(layers.getLast(), new FluidStack(Fluids.LAVA, 50)), "物品联产后液体数量或层序错误 " + layers);
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
     @EmptyTemplate("11x20x11")
     @TestHolder(description = "A full middle layer in an open condenser lets vapor continue to higher layers")
     static void openFullMiddleTowerPassesVaporUpward(ExtendedGameTestHelper helper) {
@@ -690,7 +724,7 @@ public final class CondenserTowerGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate("13x14x13")
-    @TestHolder(description = "经验环境只放大实际获取的经验，同类范围合并且不改变扣除量")
+    @TestHolder(description = "经验雾仅在允许无限经验液时增幅经验点和等级，同类范围合并且不改变扣除量")
     static void experienceAmplifiesGains(ExtendedGameTestHelper helper) {
         var level = helper.getLevel();
         var pot = placeLargeCauldron(helper, new BlockPos(4, 2, 6));
@@ -702,9 +736,11 @@ public final class CondenserTowerGameTests {
         setJet(level, pot.getBlockPos().below(2));
         setJet(level, pot.getBlockPos().below(2).east());
         CondenserTowerProcess.tickLargeCauldron(level, pot);
-        check(pot.getTopFluid().isEmpty() && player.totalExperience == 0, "蒸发经验液直接给玩家增加了经验");
+        check(pot.getTopFluid().isEmpty() && player.totalExperience == 0, "排气时提前结算了玩家的吸收量");
         var overlap = new VaporizationContext(level, new LargeCauldronVaporHost(other));
         release(overlap, CondenserGas.GASEOUS_EXPERIENCE, 10);
+        boolean limited = ModFluids.EXP_FLUID.is(ModFluidTags.CANNOT_BE_INFINITE);
+        player.getRandom().setSeed(0);
         int smallest = Integer.MAX_VALUE;
         int largest = 0;
         for (int i = 0; i < 32; i++) {
@@ -715,29 +751,77 @@ public final class CondenserTowerGameTests {
             smallest = Math.min(smallest, gain);
             largest = Math.max(largest, gain);
         }
-        check(smallest < largest, "经验增幅没有随机变化");
+        if (limited) {
+            check(smallest == 4 && largest == 4, "禁止无限经验液时经验雾仍增幅了经验点");
+        } else {
+            check(smallest < largest, "经验增幅没有随机变化");
+        }
         int beforeSingles = player.totalExperience;
         for (int i = 0; i < 64; i++) {
             player.giveExperiencePoints(1);
         }
         int total = player.totalExperience;
-        check(total - beforeSingles > 64 && total - beforeSingles < 128, "单点经验没有按概率获得额外收益");
+        int singles = total - beforeSingles;
+        check(limited ? singles == 64 : singles > 64 && singles < 128, "单点经验增幅与经验液无限供给规则不符");
         player.giveExperiencePoints(-7);
         outside.giveExperiencePoints(8);
         check(player.totalExperience == total - 7 && outside.totalExperience == 8, "扣除经验或范围外的经验受到了增幅");
         int previous = player.experienceLevel;
-        boolean boosted = false;
-        for (int i = 0; i < 32; i++) {
-            player.giveExperienceLevels(8);
-            int granted = player.experienceLevel - previous;
-            check(granted >= 8 && granted <= 16, "直接获得的经验等级超出增幅范围");
-            boosted |= granted > 8;
-            player.giveExperienceLevels(-granted);
-            check(player.experienceLevel == previous, "扣除等级时重复增幅");
+        for (int i = 0; i < 8; i++) {
+            player.giveExperienceLevels(1);
         }
-        check(boosted, "经验环境未增幅直接授予的等级");
+        int granted = player.experienceLevel - previous;
+        check(limited ? granted == 8 : granted > 8 && granted <= 16, "直接获得的等级增幅与经验液无限供给规则不符");
+        player.giveExperienceLevels(-granted);
+        check(player.experienceLevel == previous, "扣除等级时重复增幅");
         check(level.getEntitiesOfClass(ExperienceOrb.class, new AABB(pot.getBlockPos()).inflate(4)).isEmpty(),
             "蒸发经验液生成了经验球");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("13x14x13")
+    @TestHolder(description = "玩家每刻吸收 1 mB 经验雾，离开范围保留进度，重叠区域只吸收一次，禁止无限经验液时按原值结算")
+    static void playerAbsorbsExperienceVapor(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var pot = placeLargeCauldron(helper, new BlockPos(4, 2, 6));
+        var other = placeLargeCauldron(helper, new BlockPos(8, 2, 6));
+        var context = new VaporizationContext(level, new LargeCauldronVaporHost(pot));
+        release(context, CondenserGas.GASEOUS_EXPERIENCE, 10);
+        release(new VaporizationContext(level, new LargeCauldronVaporHost(other)), CondenserGas.GASEOUS_EXPERIENCE, 10);
+        var inside = Vec3.atCenterOf(context.outletPos().east(2));
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var spectator = helper.makeTickingMockServerPlayerInLevel(GameType.SPECTATOR);
+        player.setPos(inside);
+        spectator.setPos(inside);
+        player.getRandom().setSeed(0);
+        int perBucket = AnvilCraft.CONFIG.world.expFluidXpPerBlock;
+        EscapingVaporEffects.tickEntity(player);
+        int initial = player.totalExperience;
+        player.setPos(inside.add(0, 0, 3));
+        for (int i = 0; i < FluidType.BUCKET_VOLUME; i++) {
+            EscapingVaporEffects.tickEntity(player);
+            EscapingVaporEffects.tickEntity(spectator);
+        }
+        check(player.totalExperience == initial, "离开经验雾后玩家仍在吸收");
+        check(spectator.totalExperience == 0, "旁观者吸收了经验雾");
+        player.setPos(inside);
+        int gains = initial > 0 ? 1 : 0;
+        for (int tick = 2; tick <= FluidType.BUCKET_VOLUME; tick++) {
+            int before = player.totalExperience;
+            EscapingVaporEffects.tickEntity(player);
+            int gain = player.totalExperience - before;
+            if (gain != 0) {
+                check(gain == 1 || gain == 2, "吸收单点经验时增幅超出范围");
+                gains++;
+            }
+            check(gains == tick * perBucket / FluidType.BUCKET_VOLUME, "玩家在第 " + tick + " 刻换算经验的进度错误");
+        }
+        if (ModFluids.EXP_FLUID.is(ModFluidTags.CANNOT_BE_INFINITE)) {
+            check(player.totalExperience == perBucket, "禁止无限经验液时吸收所得仍被增幅");
+        } else if (perBucket >= 32) {
+            check(player.totalExperience > perBucket && player.totalExperience < 2 * perBucket, "吸收一桶经验雾时未出现单倍和双倍收益");
+        }
         helper.succeed();
     }
 
@@ -785,14 +869,16 @@ public final class CondenserTowerGameTests {
         villager.moveTo(Vec3.atCenterOf(context.outletPos().east(2)));
         check(level.addFreshEntity(villager), "未能放置职业村民");
         release(context, CondenserGas.GASEOUS_EXPERIENCE, 5);
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 256; i++) {
             EscapingVaporEffects.tickEntity(villager);
         }
         check(villager.getVillagerXp() == 249, "范围外的村民获得了经验");
         villager.moveTo(Vec3.atCenterOf(context.outletPos().above()));
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 255; i++) {
             EscapingVaporEffects.tickEntity(villager);
         }
+        check(villager.getVillagerXp() == 249, "村民吸收不足 256 mB 就获得了职业经验");
+        EscapingVaporEffects.tickEntity(villager);
         check(villager.getVillagerData().getLevel() == 5 && villager.getVillagerXp() == 250, "职业村民未能晋升大师");
         helper.succeed();
     }
@@ -1098,6 +1184,199 @@ public final class CondenserTowerGameTests {
             check(pot.getInput().getStackInSlot(slot).isEmpty(),
                 "flint and steel was inserted into cauldron input slot " + slot);
         }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("24x12x9")
+    @TestHolder(description = "鱼缸、硬化树脂锅和塑料小锅允许喷流启动，强化喷流每刻最多向紧贴的塔送入 10 mB 水汽")
+    static void smallContainersFeedTower(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var names = List.of("鱼缸", "硬化树脂锅", "塑料小锅", "粘合塑料小锅");
+        for (int i = 0; i < names.size(); i++) {
+            var cell = new BlockPos(4 + 5 * i, 4, 4);
+            var pos = helper.absolutePos(cell);
+            var tower = placeTower(helper, pos.above());
+            var water = new FluidStack(Fluids.WATER, 1000);
+            if (i == 0) {
+                level.setBlockAndUpdate(pos, ModBlocks.FISH_TANK.getDefaultState());
+                var fish = (FishTankBlockEntity) level.getBlockEntity(pos);
+                fish.getFluidHandler().fill(water, IFluidHandler.FluidAction.EXECUTE);
+                heatContainer(helper, pos, true);
+                helper.assertTrue(fish.getFluidHandler().getFluidInTank(0).getAmount() == 990, "鱼缸扣水量错误");
+            } else {
+                var pot = i == 1 ? new HardenedResinCauldronEntity(
+                    PlasticraftEntities.HARDEND_RESIN_CAULDRON.get(), level, Vec3.atBottomCenterOf(pos),
+                    PlasticraftBlocks.HARDEND_RESIN_CAULDRON.getDefaultState(), PlasticraftBlocks.HARDEND_RESIN_CAULDRON.asStack(),
+                    PlasticEntityOrientation.DEFAULT
+                ) : MoldedPlasticAnvilGameTests.createCauldronProduct(helper, cell, 16, 14, 15, MoldingProductTypes.CAULDRON_ID);
+                if (i == 1) {
+                    pot.setNoGravity(true);
+                    helper.assertTrue(level.addFreshEntity(pot), "无法放置硬化树脂锅");
+                }
+                pot.getFluidHandler().fill(water, IFluidHandler.FluidAction.EXECUTE);
+                if (i == 3) {
+                    level.setBlockAndUpdate(pos, pot.getDisplayState().setValue(AbstractPlasticEntityBlock.BONDED, true));
+                    var bonded = (BondedEntityBlockEntity) level.getBlockEntity(pos);
+                    helper.assertTrue(bonded != null
+                        && bonded.initialize(pot, pot.getDisplayState(), Direction.DOWN, PlasticEntityOrientation.DEFAULT, true),
+                        "小锅无法粘合到冷凝塔底");
+                    pot.discard();
+                    heatContainer(helper, pos, true);
+                    bonded.tickFunctionalEntity();
+                } else {
+                    heatContainer(helper, pos, true);
+                    pot.tick();
+                    helper.assertTrue(pot.plasticraft$bottomFluid().getAmount() == 990, names.get(i) + "扣水量错误");
+                }
+            }
+            helper.assertTrue(FluidStack.matches(tower.getStoredFluid(), water.copyWithAmount(10)), names.get(i) + "未按上限入塔");
+        }
+        helper.succeed();
+    }
+
+    private static void heatContainer(ExtendedGameTestHelper helper, BlockPos pos, boolean enhanced) {
+        var level = helper.getLevel();
+        BlockPos jet = pos.below();
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            level.setBlockAndUpdate(jet.relative(side), Blocks.STONE.defaultBlockState());
+        }
+        level.setBlockAndUpdate(jet.below(2), ModBlocks.HEATER.getDefaultState().setValue(HeaterBlock.OVERLOAD, false));
+        level.setBlockAndUpdate(jet.below(), enhanced
+            ? PlasticraftBlocks.HIGH_HEAT_FUEL_CAULDRON.get().fullFilled().setValue(HighHeatFuelCauldronBlock.IGNITED, true)
+            : ModBlocks.FIRE_CAULDRON.get().fullFilled());
+        helper.assertTrue(PlasmaJetsBlock.trySpawn(jet, level), "容器阻断了喷流启动 " + pos);
+        PlasmaJetsBlockEntity.tick(level, jet, level.getBlockState(jet), (PlasmaJetsBlockEntity) level.getBlockEntity(jet));
+        helper.assertTrue(level.getBlockState(jet).is(ModBlocks.PLASMA_JETS), "喷流未保持在容器下方 " + pos);
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("11x12x9")
+    @TestHolder(description = "分层锅先扣一层，普通喷流中断后继续蒸发余量，拆锅清空余量")
+    static void ordinaryCauldronResumesVaporization(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = helper.absolutePos(new BlockPos(4, 4, 4));
+        var tower = placeTower(helper, pos.above());
+        level.setBlockAndUpdate(pos, Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL, 3));
+        level.setBlockAndUpdate(pos.above(4), Blocks.STONE.defaultBlockState());
+        heatContainer(helper, pos, false);
+        helper.assertTrue(level.getBlockState(pos).getValue(LayeredCauldronBlock.LEVEL) == 2
+            && tower.getStoredFluid().getAmount() == 5, "水锅没有先扣一层再按普通喷流速率入塔");
+        level.removeBlock(pos.below(), false);
+        heatContainer(helper, pos, true);
+        helper.assertTrue(level.getBlockState(pos).getValue(LayeredCauldronBlock.LEVEL) == 2
+            && tower.getStoredFluid().getAmount() == 15, "喷流恢复后未接着汽化已扣除的水层");
+        level.removeBlock(pos, false);
+        level.setBlockAndUpdate(pos, ModBlocks.OIL_CAULDRON.getDefaultState().setValue(Layered4LevelCauldronBlock.LEVEL, 1));
+        CondenserTowerProcess.tickSmallContainerAboveJet(level, pos.below());
+        helper.assertTrue(level.getBlockState(pos).is(Blocks.CAULDRON)
+            && tower.getStoredFluids().stream().anyMatch(fluid -> fluid.is(PlasticraftFluids.HIGH_HEAT_FUEL.get())
+                && fluid.getAmount() == 10), "换锅后未按新锅最后一层原油汽化");
+        for (int tick = 0; tick < 25; tick++) {
+            CondenserTowerProcess.tickSmallContainerAboveJet(level, pos.below());
+        }
+        helper.assertTrue(tower.getGasAmount() == 240,
+            "最后一层扣完后没有继续送完余下的油气，或额外生成了气体");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("11x14x11")
+    @TestHolder(description = "塑料大锅合并锅底喷流，只蒸发表层并向对齐的多层冷凝塔送气")
+    static void moldedLargeCauldronFeedsTower(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var cell = new BlockPos(5, 3, 5);
+        var pos = helper.absolutePos(cell);
+        var pot = MoldedPlasticAnvilGameTests.createCauldronProduct(
+            helper, cell, 0, 46, 31, MoldingProductTypes.LARGE_CAULDRON_ID, false, true
+        );
+        var bottom = new FluidStack(Fluids.WATER, 500);
+        pot.getMoldedFluidHandler().setFluids(List.of(bottom, new FluidStack(ModFluids.OIL.get(), 200)));
+        var lower = placeTower(helper, pos.above(2));
+        var upper = placeTower(helper, pos.above(5));
+        setJet(level, pos.below().west());
+        setJet(level, pos.below().east());
+        EnhancedPlasmaJets.setEnhanced((PlasmaJetsBlockEntity) level.getBlockEntity(pos.below().east()), true);
+        pot.getEntityData().packDirty();
+        pot.tick();
+        var delta = pot.getEntityData().packDirty();
+        helper.assertTrue(delta != null && !delta.isEmpty() && delta.stream().noneMatch(value -> value.value() instanceof ItemStack),
+            "塑料大锅汽化后未同步液位或重复发送了完整成型物品");
+        helper.assertTrue(FluidStack.matches(bottom, pot.plasticraft$bottomFluid()) && pot.plasticraft$ignitionFluid().getAmount() == 145,
+            "塑料大锅未按两道喷流的合计速率蒸发表层");
+        helper.assertTrue(lower.getStoredFluid().is(PlasticraftFluids.HIGH_HEAT_FUEL.get())
+            && upper.getStoredFluid().is(PlasticraftFluids.PLASTIC_OIL.get()), "塑料大锅的油气未进入两节冷凝塔");
+        level.removeBlock(pos.below().east(), false);
+        level.setBlockAndUpdate(upper.getBlockPos().above(2), Blocks.STONE.defaultBlockState());
+        var resin = new FluidStack(PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get(), 50);
+        pot.getMoldedFluidHandler().setFluids(List.of(bottom, resin));
+        int before = lower.getGasAmount();
+        pot.tick();
+        var layers = pot.getMoldedFluidHandler().copyFluids();
+        helper.assertTrue(layers.size() == 3 && FluidStack.matches(layers.getFirst(), bottom)
+            && FluidStack.matches(layers.get(1), new FluidStack(PlasticraftFluids.PLASTIC_OIL.get(), 4))
+            && FluidStack.matches(layers.getLast(), resin.copyWithAmount(45)) && lower.getGasAmount() == before + 1,
+            "塑料大锅联产配方结算异常，锅内液层 " + layers + "，塔内气体 " + lower.getStoredGases()
+                + "，上层气体 " + upper.getStoredGases() + "，锅底喷流 " + level.getBlockState(pos.below().west()));
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("13x9x13")
+    @TestHolder(description = "塑料锅与塔底有缝、越界或未完整覆盖中心格时，气体不能进入冷凝塔")
+    static void moldedCauldronMustFitTower(ExtendedGameTestHelper helper) {
+        var cell = new BlockPos(6, 3, 6);
+        var pos = helper.absolutePos(cell);
+        var tower = placeTower(helper, pos.above());
+        setJet(helper.getLevel(), pos.below());
+        for (int size : new int[]{13, 14, 46}) {
+            var type = size == 46 ? MoldingProductTypes.LARGE_CAULDRON_ID : MoldingProductTypes.CAULDRON_ID;
+            UniversalPlasticEntity pot = MoldedPlasticAnvilGameTests.createCauldronProduct(helper, cell, 0, size, 15, type);
+            pot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE);
+            var origin = pot.position();
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                pot.setPos(origin.relative(side, 0.0625));
+                int before = pot.plasticraft$bottomFluid().getAmount();
+                pot.tick();
+                helper.assertTrue(pot.plasticraft$bottomFluid().getAmount() < before
+                    && tower.getStoredFluid().isEmpty() && tower.getGasAmount() == 0,
+                    "偏移的塑料锅应向环境排气 " + size + "，偏移方向 " + side);
+            }
+            pot.discard();
+        }
+        var shortPot = MoldedPlasticAnvilGameTests.createCauldronProduct(helper, cell, 0, 30, 14, MoldingProductTypes.CAULDRON_ID);
+        shortPot.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE);
+        setJet(helper.getLevel(), pos.below().east());
+        setJet(helper.getLevel(), pos.below().west());
+        shortPot.tick();
+        helper.assertTrue(shortPot.plasticraft$bottomFluid().getAmount() == 990 && tower.getStoredFluid().isEmpty(),
+            "留缝的小锅应合并三道喷流并向环境排出 10 mB 水汽");
+        shortPot.setPos(shortPot.position().add(0.5, 0.0625, 0));
+        shortPot.tick();
+        helper.assertTrue(tower.getStoredFluid().getAmount() == 10, "偏心但完整盖住中心格的塑料锅未能向塔内送气");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate("9x10x9")
+    @TestHolder(description = "封顶冷凝塔满载时保留普通锅的液位，腾出空间后继续冷凝")
+    static void ordinaryCauldronBackpressure(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = helper.absolutePos(new BlockPos(4, 3, 4));
+        var tower = placeTower(helper, pos.above());
+        level.setBlockAndUpdate(pos, Blocks.WATER_CAULDRON.defaultBlockState());
+        level.setBlockAndUpdate(pos.above(4), Blocks.STONE.defaultBlockState());
+        tower.collect(new FluidStack(Fluids.WATER, TOWER_CAPACITY));
+        tower.collectGas(CondenserGas.GASEOUS_WATER, TOWER_CAPACITY);
+        setJet(level, pos.below());
+        CondenserTowerProcess.tickSmallContainerAboveJet(level, pos.below());
+        helper.assertTrue(level.getBlockState(pos).is(Blocks.WATER_CAULDRON) && level.getBlockState(pos.below()).isAir(),
+            "封顶满塔仍扣除了普通锅的水层或没有熄灭喷流");
+        tower.getFluidHandler().drain(1000, IFluidHandler.FluidAction.EXECUTE);
+        setJet(level, pos.below());
+        CondenserTowerProcess.tickSmallContainerAboveJet(level, pos.below());
+        helper.assertTrue(level.getBlockState(pos).is(Blocks.CAULDRON) && tower.getGasAmount() == TOWER_CAPACITY - 45,
+            "解除背压后未先冷凝缓存水汽并接收新的水汽");
         helper.succeed();
     }
 

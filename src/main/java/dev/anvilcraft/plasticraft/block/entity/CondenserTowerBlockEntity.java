@@ -323,7 +323,7 @@ public class CondenserTowerBlockEntity extends BlockEntity implements IFluidHand
         return main == null ? null : main.outputHandler;
     }
 
-    /** Exposes vapor input only on the bottom-center face connected to a large cauldron. */
+    /** 只有塔底中心接收蒸汽，容器的覆盖范围由喷流结算时的实际形状决定。 */
     public static @Nullable IVaporConsumer vaporCapability(
         Level level,
         BlockPos pos,

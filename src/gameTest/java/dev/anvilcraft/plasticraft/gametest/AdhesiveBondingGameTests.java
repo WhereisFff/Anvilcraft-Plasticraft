@@ -68,6 +68,7 @@ import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.piston.PistonMovingBlockEntity;
@@ -125,11 +126,11 @@ public final class AdhesiveBondingGameTests {
         BlockAdhesionState splashState = BondedFallingBlocks.getAdhesion(helper.getLevel(), absoluteSplash);
         BlockAdhesionState lingeringState = BondedFallingBlocks.getAdhesion(helper.getLevel(), absoluteLingering);
         check(
-            splashState != null && splashState.hasPatch(Direction.UP) && splashState.isInvisible(Direction.UP),
+            splashState != null && splashState.hasPatch(Direction.UP) && splashState.patches().getFirst().invisible(),
             "splash invisibility potion did not hide its patch"
         );
         check(
-            lingeringState != null && lingeringState.hasPatch(Direction.UP) && lingeringState.isInvisible(Direction.UP),
+            lingeringState != null && lingeringState.hasPatch(Direction.UP) && lingeringState.patches().getFirst().invisible(),
             "lingering invisibility potion did not hide its patch"
         );
 
@@ -519,7 +520,9 @@ public final class AdhesiveBondingGameTests {
                 if (amount == 950) {
                     BlockPos support = helper.absolutePos(new BlockPos(2, 1, 2));
                     check(AdhesiveBondingService.placePatch(player, hand, support, Direction.UP), "could not use resin");
-                    BondedFallingBlocks.removePatch(level, support, Direction.UP);
+                    var state = BondedFallingBlocks.getAdhesion(level, support);
+                    helper.assertTrue(state != null && BondedFallingBlocks.replacePatch(level, support, state.patches().getFirst(), null),
+                        "转移树脂前未能移除计量用的胶斑");
                     helper.getBlockState(pot).useItemOn(player.getMainHandItem(), level, player, hand, blockHit(helper, pot));
                     check(helper.getBlockState(pot).is(Blocks.CAULDRON), "partial bucket filled ordinary cauldron");
                     check(!PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get().emptyContents(
@@ -626,7 +629,7 @@ public final class AdhesiveBondingGameTests {
         Vec3 offset = new Vec3(-0.25, 0, 0);
         check(BondedFallingBlocks.putPatch(helper.getLevel(), offsetPos, Direction.UP, offset), "offset patch rejected");
         var saved = BondedFallingBlocks.getAdhesion(helper.getLevel(), offsetPos);
-        check(saved != null && BlockAdhesionState.load(saved.save()).offset(Direction.UP).equals(offset),
+        check(saved != null && BlockAdhesionState.load(saved.save()).patch(Direction.UP, offset) != null,
             "patch position lost during save");
         Zombie miss = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new Vec3(2.9, 3, 3.5));
         SurfaceAdhesiveService.tickEntity(miss);
@@ -687,96 +690,71 @@ public final class AdhesiveBondingGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "8x6x8", floor = true)
-    @TestHolder(description = "A resin bucket reclaims adhesive only from the directly clicked block face")
-    static void resinBucketReclaimsOnlyClickedBlockFace(ExtendedGameTestHelper helper) {
+    @TestHolder(description = "准星只拆除命中的胶斑，保留相邻方块、同面其它胶斑及其实体")
+    static void resinBucketReclaimsOnlyPointedPatch(ExtendedGameTestHelper helper) {
         BlockPos support = new BlockPos(3, 1, 3);
-        BlockPos adjacentGround = support.east();
+        var level = helper.getLevel();
+        var owner = helper.absolutePos(support);
+        var hand = InteractionHand.MAIN_HAND;
         helper.setBlock(support, Blocks.STONE);
-        helper.setBlock(adjacentGround, Blocks.STONE);
-        GameTestPlayer player = bucketPlayer(helper, new Vec3(3.5D, 2.0D, 1.5D));
+        helper.setBlock(support.east(), Blocks.STONE);
+        helper.setBlock(support.north(), Blocks.AIR);
+        var player = bucketPlayer(helper, new Vec3(3.5, 2, 1.5));
+        helper.assertTrue(BondedFallingBlocks.putPatch(level, owner, Direction.UP), "顶面涂胶失败");
+        helper.assertTrue(BondedFallingBlocks.putPatch(level, owner, Direction.NORTH), "北面涂胶失败");
+        helper.assertTrue(AdhesiveBondingService.placePatch(player, hand, owner.east(), Direction.UP), "相邻方块涂胶失败");
+        helper.assertTrue(BondedFallingBlocks.hasPatch(level, owner, Direction.UP), "给相邻方块涂胶时误拆了顶面的胶");
+        helper.assertTrue(BondedFallingBlocks.hasPatch(level, owner, Direction.NORTH), "给相邻方块涂胶时误拆了北面的胶");
+        helper.assertTrue(HighViscosityResinBucketItem.amount(player.getMainHandItem()) == 950, "涂胶未消耗一份树脂");
 
-        check(
-            BondedFallingBlocks.putPatch(helper.getLevel(), helper.absolutePos(support), Direction.UP),
-            "exact-face reclaim patch could not be placed"
-        );
-        check(
-            BondedFallingBlocks.putPatch(helper.getLevel(), helper.absolutePos(support), Direction.NORTH),
-            "secondary patch for face-specific reclaim could not be placed"
-        );
-        check(
-            AdhesiveBondingService.placePatch(
-                player,
-                InteractionHand.MAIN_HAND,
-                helper.absolutePos(adjacentGround),
-                Direction.UP
-            ),
-            "neighboring face could not receive its own adhesive patch"
-        );
-        check(
-            BondedFallingBlocks.hasPatch(helper.getLevel(), helper.absolutePos(support), Direction.UP),
-            "clicking a neighboring face reclaimed the original adhesive"
-        );
-        check(
-            BondedFallingBlocks.hasPatch(helper.getLevel(), helper.absolutePos(adjacentGround), Direction.UP),
-            "clicking a neighboring face did not place adhesive on that face"
-        );
-        check(
-            BondedFallingBlocks.hasPatch(helper.getLevel(), helper.absolutePos(support), Direction.NORTH),
-            "clicking a neighboring face reclaimed another face of the original block"
-        );
-        check(
-            HighViscosityResinBucketItem.amount(player.getMainHandItem()) == 950,
-            "placing a patch did not consume exactly 50 mB"
-        );
+        var center = Vec3.atBottomCenterOf(owner.above());
+        var hit = SurfaceAdhesiveService.pick(level, player.getEyePosition(), center);
+        helper.assertTrue(hit != null, "准星漏选面中心的胶");
+        new AdhesivePlacePatchPacket(hand, hit).handleOnServer(player);
+        helper.assertTrue(!BondedFallingBlocks.hasPatch(level, owner, Direction.UP), "拆胶后原胶仍在");
+        helper.assertTrue(BondedFallingBlocks.hasPatch(level, owner.east(), Direction.UP), "误拆邻块的胶");
+        helper.assertTrue(HighViscosityResinBucketItem.amount(player.getMainHandItem()) == 950, "拆胶消耗了树脂");
 
-        player.setItemInHand(InteractionHand.MAIN_HAND, PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.asStack());
-        check(
-            AdhesiveBondingService.placePatch(
-                player,
-                InteractionHand.MAIN_HAND,
-                helper.absolutePos(support),
-                Direction.UP
-            ),
-            "clicking the exact adhesive face did not reclaim it"
-        );
-        check(
-            !BondedFallingBlocks.hasPatch(helper.getLevel(), helper.absolutePos(support), Direction.UP),
-            "exact-face reclaim left the adhesive patch behind"
-        );
-        check(
-            BondedFallingBlocks.hasPatch(helper.getLevel(), helper.absolutePos(adjacentGround), Direction.UP),
-            "exact-face reclaim removed adhesive from the neighboring block"
-        );
-        check(
-            player.getMainHandItem().is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get()),
-            "exact-face reclaim consumed the held resin bucket"
-        );
+        var left = new Vec3(-0.375, 0, 0);
+        var right = new Vec3(0.375, 0, 0);
+        for (var offset : List.of(left, right)) {
+            var aim = new BlockHitResult(center.add(offset), Direction.UP, owner, false);
+            new AdhesivePlacePatchPacket(hand, aim, true).handleOnServer(player);
+        }
+        helper.assertTrue(HighViscosityResinBucketItem.amount(player.getMainHandItem()) == 850, "同面空白处未能独立涂胶");
+        helper.assertTrue(SurfaceAdhesiveService.pick(level, player.getEyePosition(), center) == null, "瞄准两块胶之间的空白处选中了胶");
+        var first = spawnStuckSnowball(helper, new Vec3(3.125, 2, 3.5));
+        var second = spawnStuckSnowball(helper, new Vec3(3.875, 2, 3.5));
+        SurfaceAdhesiveService.tickEntity(first);
+        SurfaceAdhesiveService.tickEntity(second);
+        helper.assertTrue(first.hasData(PlasticraftAttachments.ENTITY_ADHESION) && second.hasData(PlasticraftAttachments.ENTITY_ADHESION),
+            "同面两块胶没有分别粘住雪球");
+        var overhang = center.add(-0.58, 0.06, 0);
+        var outside = SurfaceAdhesiveService.pick(level, player.getEyePosition(), overhang);
+        helper.assertTrue(outside != null && outside.pos().equals(owner) && outside.point().x < owner.getX(), "未选中伸出支撑面的胶");
+        var remove = new AdhesivePlacePatchPacket(hand, outside);
+        helper.setBlock(new BlockPos(3, 2, 2), Blocks.STONE);
+        remove.handleOnServer(player);
+        helper.assertTrue(first.hasData(PlasticraftAttachments.ENTITY_ADHESION), "穿过遮挡方块拆除了胶");
+        helper.setBlock(new BlockPos(3, 2, 2), Blocks.AIR);
+        remove.handleOnServer(player);
+        remove.handleOnServer(player);
+        helper.assertTrue(!first.hasData(PlasticraftAttachments.ENTITY_ADHESION) && second.hasData(PlasticraftAttachments.ENTITY_ADHESION),
+            "拆除伸出支撑面的胶没有单独释放对应的雪球");
+        helper.assertTrue(HighViscosityResinBucketItem.amount(player.getMainHandItem()) == 850, "重复拆胶请求误涂胶");
+        helper.assertTrue(BondedFallingBlocks.hasPatch(level, owner, Direction.NORTH), "误拆了其它面的胶");
 
-        check(
-            BondedFallingBlocks.connect(
-                helper.getLevel(),
-                helper.absolutePos(support),
-                helper.absolutePos(adjacentGround)
-            ),
-            "block bond for direct reclaim could not be created"
-        );
-        check(
-            AdhesiveBondingService.placePatch(
-                player,
-                InteractionHand.MAIN_HAND,
-                helper.absolutePos(support),
-                Direction.EAST
-            ),
-            "clicking a block adhesive face did not reclaim it"
-        );
-        check(
-            !BondedFallingBlocks.hasBlockBond(helper.getLevel(), helper.absolutePos(support), Direction.EAST),
-            "direct reclaim left the block bond behind"
-        );
-        check(
-            BondedFallingBlocks.hasPatch(helper.getLevel(), helper.absolutePos(support), Direction.NORTH),
-            "direct reclaim removed adhesive from another block face"
-        );
+        var slab = new BlockPos(2, 2, 5);
+        helper.setBlock(slab, Blocks.STONE_SLAB);
+        helper.setBlock(slab.east(), Blocks.STONE_SLAB);
+        var absolute = helper.absolutePos(slab);
+        helper.assertTrue(BondedFallingBlocks.connect(level, absolute, absolute.east()), "台阶直接粘合失败");
+        var joint = Vec3.atCenterOf(absolute).add(0.5, 0, 0);
+        player.setPos(joint.add(0, 0.5, 0));
+        var seal = SurfaceAdhesiveService.pick(level, player.getEyePosition(), joint);
+        helper.assertTrue(seal != null, "未选中台阶接缝露出的直接粘合胶");
+        new AdhesivePlacePatchPacket(hand, seal).handleOnServer(player);
+        helper.assertTrue(!BondedFallingBlocks.hasBlockBond(level, absolute, Direction.EAST), "未解除台阶的直接粘合");
         helper.succeed();
     }
 
@@ -912,6 +890,85 @@ public final class AdhesiveBondingGameTests {
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "8x7x7", floor = true)
+    @TestHolder(description = "交点上的一块胶能把两侧先后放置的八个方块粘成一组")
+    static void cornerPatchBondsAllTouchingBlocks(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var player = bucketPlayer(helper, new Vec3(2.5, 2, 1.5));
+        var support = new BlockPos(3, 3, 3);
+        var owner = helper.absolutePos(support);
+        helper.setBlock(support, Blocks.STONE);
+        helper.setBlock(support.east(), Blocks.STONE);
+        helper.assertTrue(BondedFallingBlocks.putPatch(level, owner, Direction.UP, new Vec3(0.5, 0, 0.5)), "交点涂胶失败");
+        helper.assertTrue(BondedFallingBlocks.isBonded(level, owner.east()), "涂胶时漏掉同侧已有方块");
+        placeByPatch(helper, player, support.offset(1, 1, 1), Blocks.STONE);
+        helper.assertTrue(HighViscosityPistonBudget.effectivePushCount(level, List.of(owner, owner.offset(1, 1, 1))) == 1,
+            "隔角接触的方块没有一起计入活塞推力");
+        var group = new ArrayList<BlockPos>();
+        for (var pos : BlockPos.betweenClosed(support, support.offset(1, 1, 1))) {
+            if (helper.getBlockState(pos).isAir()) {
+                placeByPatch(helper, player, pos.immutable(), Blocks.STONE);
+            }
+            var absolute = helper.absolutePos(pos.immutable());
+            helper.assertTrue(BondedFallingBlocks.isBonded(level, absolute), "交点胶漏粘方块 " + pos);
+            group.add(absolute);
+        }
+        helper.assertTrue(HighViscosityPistonBudget.effectivePushCount(level, group) == 1, "八块方块未合成一个活塞组");
+        var resolver = new PistonStructureResolver(level, owner.offset(2, 1, 1), Direction.WEST, true);
+        helper.assertTrue(resolver.resolve() && resolver.getToPush().containsAll(group), "从对角推动时未带动整组");
+        BondedFallingBlocks.removeAll(level, owner.above());
+        helper.assertTrue(!BondedFallingBlocks.isBonded(level, owner.above()) && BondedFallingBlocks.isBonded(level, owner.south()),
+            "拆掉一块方块影响了其它接触点");
+        var state = BondedFallingBlocks.getAdhesion(level, owner);
+        helper.assertTrue(state != null && BlockAdhesionState.load(state.save()).neighbors(owner).contains(owner.offset(1, 1, 1)),
+            "保存重载丢失了对角方块");
+        helper.assertTrue(state != null && BondedFallingBlocks.replacePatch(level, owner, state.patches().getFirst(), null),
+            "交点拆胶失败");
+        for (var pos : group) {
+            helper.assertTrue(!BondedFallingBlocks.isBonded(level, pos), "拆胶后方块仍有连接 " + pos);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "8x7x7", floor = true)
+    @TestHolder(description = "同面两块胶共享方块时，拆掉其中一块只释放它单独粘住的方块")
+    static void patchesKeepSharedContacts(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var support = new BlockPos(3, 3, 3);
+        var pos = helper.absolutePos(support);
+        var player = bucketPlayer(helper, new Vec3(3.5, 4, 1.5));
+        helper.setBlock(support, Blocks.STONE);
+        helper.setBlock(support.west(), Blocks.STONE);
+        helper.setBlock(support.east(), Blocks.STONE);
+        for (double x : new double[]{-0.4, 0.4}) {
+            helper.assertTrue(BondedFallingBlocks.putPatch(level, pos, Direction.UP, new Vec3(x, 0, 0)), "涂胶失败");
+        }
+        placeByPatch(helper, player, support.above(), Blocks.STONE);
+        var aim = Vec3.atBottomCenterOf(pos.above()).add(-0.6, 0.1, 0);
+        player.setPos(aim.add(0, 0.5, 0));
+        var hit = SurfaceAdhesiveService.pick(level, player.getEyePosition(), aim);
+        helper.assertTrue(hit != null, "未选中方块侧面露出的胶");
+        new AdhesivePlacePatchPacket(InteractionHand.MAIN_HAND, hit).handleOnServer(player);
+        helper.assertTrue(!BondedFallingBlocks.isBonded(level, pos.west()), "左侧方块仍然粘住");
+        helper.assertTrue(BondedFallingBlocks.isBonded(level, pos.east())
+            && BondedFallingBlocks.hasBlockBond(level, pos.above(), Direction.DOWN), "误拆右侧或共用方块的连接");
+        level.destroyBlock(pos, false);
+        BondedFallingBlocks.validate(level, pos.east());
+        BondedFallingBlocks.validate(level, pos.above());
+        helper.assertTrue(!BondedFallingBlocks.isBonded(level, pos.east()) && !BondedFallingBlocks.isBonded(level, pos.above()),
+            "支撑消失后仍有残留连接");
+        helper.succeed();
+    }
+
+    private static void placeByPatch(ExtendedGameTestHelper helper, GameTestPlayer player, BlockPos pos, Block block) {
+        var level = helper.getLevel();
+        var snapshot = BlockSnapshot.create(level.dimension(), level, helper.absolutePos(pos));
+        helper.setBlock(pos, block);
+        BondedFallingBlockEvents.blockPlaced(new BlockEvent.EntityPlaceEvent(snapshot, block.defaultBlockState(), player));
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "8x7x7", floor = true)
     @TestHolder(description = "Placing a block into a bare patch creates a bidirectional floating block bond")
     static void blockPlacedAtBarePatchBondsBothBlocks(ExtendedGameTestHelper helper) {
         BlockPos support = new BlockPos(4, 3, 3);
@@ -934,6 +991,13 @@ public final class AdhesiveBondingGameTests {
         BondedFallingBlockEvents.blockPlaced(new BlockEvent.EntityPlaceEvent(snapshot, helper.getBlockState(support), player));
         check(!BondedFallingBlocks.hasBlockBond(helper.getLevel(), absolutePlaced, Direction.EAST),
             "bottom slab bonded to a patch on the upper half of the wall");
+        var wall = helper.absolutePos(support);
+        var point = Vec3.atCenterOf(wall).add(-0.5, 0.25, -0.4375);
+        var aim = new BlockHitResult(point, Direction.WEST, wall, false);
+        new AdhesivePlacePatchPacket(InteractionHand.MAIN_HAND, aim, false).handleOnServer(player);
+        var state = BondedFallingBlocks.getAdhesion(helper.getLevel(), wall);
+        helper.assertTrue(state != null && state.patches().size() == 2, "下半台阶阻挡了上方露出的墙面涂胶");
+        helper.assertTrue(!BondedFallingBlocks.isBonded(helper.getLevel(), absolutePlaced), "下半台阶粘住了上半面的胶");
         helper.setBlock(placed, Blocks.SAND);
         BondedFallingBlockEvents.blockPlaced(new BlockEvent.EntityPlaceEvent(
             snapshot,
@@ -3910,6 +3974,40 @@ public final class AdhesiveBondingGameTests {
 
     @GameTest(timeoutTicks = 55)
     @EmptyTemplate(value = "10x7x7", floor = true)
+    @TestHolder(description = "粘性活塞从对角推动和拉回八个方块后，交点的胶仍保留原位置和连接")
+    static void stickyPistonMovesCornerPatch(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var piston = new BlockPos(2, 2, 3);
+        var first = piston.east();
+        var last = first.offset(1, 1, 1);
+        helper.setBlock(piston, Blocks.STICKY_PISTON.defaultBlockState().setValue(BlockStateProperties.FACING, Direction.EAST));
+        for (var pos : BlockPos.betweenClosed(first, last)) {
+            helper.setBlock(pos.immutable(), Blocks.GLASS);
+        }
+        var owner = helper.absolutePos(last);
+        var offset = new Vec3(-0.5, 0, -0.5);
+        helper.assertTrue(BondedFallingBlocks.putPatch(level, owner, Direction.DOWN, offset), "未能在八方块交点涂胶");
+        helper.setBlock(piston.west(), Blocks.REDSTONE_BLOCK);
+        helper.runAfterDelay(5, () -> {
+            for (var pos : BlockPos.betweenClosed(first, last)) {
+                helper.assertTrue(helper.getBlockState(pos.east()).is(Blocks.GLASS), "伸出时漏推方块 " + pos);
+            }
+            helper.assertTrue(BondedFallingBlocks.bondedNeighbors(level, owner.east()).size() == 7, "伸出时胶斑连接丢失");
+            helper.setBlock(piston.west(), Blocks.AIR);
+            helper.runAfterDelay(5, () -> {
+                for (var pos : BlockPos.betweenClosed(first, last)) {
+                    helper.assertTrue(helper.getBlockState(pos).is(Blocks.GLASS), "收回时漏拉方块 " + pos);
+                }
+                var state = BondedFallingBlocks.getAdhesion(level, owner);
+                helper.assertTrue(state != null && state.patch(Direction.DOWN, offset) != null && state.neighbors(owner).size() == 7,
+                    "往返后胶斑偏移或连接丢失");
+                helper.succeed();
+            });
+        });
+    }
+
+    @GameTest(timeoutTicks = 55)
+    @EmptyTemplate(value = "10x7x7", floor = true)
     @TestHolder(description = "A sticky piston moves a bonded block pair together in both directions")
     static void stickyPistonMovesBondedBlocksBothWays(ExtendedGameTestHelper helper) {
         BlockPos piston = new BlockPos(2, 2, 3);
@@ -4558,11 +4656,13 @@ public final class AdhesiveBondingGameTests {
 
         helper.runAfterDelay(10, () -> {
             player.setItemInHand(InteractionHand.MAIN_HAND, PlasticraftItems.RESIN_ANVIL_HAMMER.asStack());
-            new BondedPlasticHammerRotatePacket(
-                helper.absolutePos(occupied),
-                InteractionHand.MAIN_HAND,
-                Direction.EAST
-            ).handleOnServer(player);
+            var original = bondedBlockEntity(helper, occupied).getPlasticOrientation();
+            var turned = new PlasticEntityOrientation(original.attachmentFace(), original.quarterTurn() + 1);
+            var pos = helper.absolutePos(occupied);
+            new BondedPlasticHammerRotatePacket(pos, InteractionHand.MAIN_HAND, turned.pack()).handleOnServer(player);
+            check(bondedBlockEntity(helper, occupied).getPlasticOrientation().equals(turned), "胶粘方块未应用同一面内的旋转");
+            var tilted = new PlasticEntityOrientation(Direction.EAST, 2);
+            new BondedPlasticHammerRotatePacket(pos, InteractionHand.MAIN_HAND, tilted.pack()).handleOnServer(player);
 
             check(
                 helper.getBlockState(occupied).is(PlasticraftBlocks.HARDEND_RESIN_ANVIL.get()),
@@ -4570,15 +4670,14 @@ public final class AdhesiveBondingGameTests {
             );
             BondedEntityBlockEntity deflected = bondedBlockEntity(helper, occupied);
             check(
-                deflected.getPlasticOrientation().attachmentFace() == Direction.EAST
-                    && deflected.isHammerDeflected(),
-                "six-face hammer selection did not temporarily deflect the bonded block"
+                deflected.getPlasticOrientation().equals(tilted) && deflected.isHammerDeflected(),
+                "胶粘方块未按轮盘选中的面和角度偏转"
             );
             helper.runAfterDelay(3, () -> {
                 BondedEntityBlockEntity returned = bondedBlockEntity(helper, occupied);
                 check(
-                    returned.getPlasticOrientation().attachmentFace() == Direction.UP,
-                    "bonded block did not return to its original direction after two ticks"
+                    returned.getPlasticOrientation().equals(original),
+                    "胶粘方块连续偏转后未恢复最初的面和角度"
                 );
                 check(
                     BondedFallingBlocks.hasBlockBond(
@@ -4621,18 +4720,18 @@ public final class AdhesiveBondingGameTests {
         GameTestPlayer player = bucketPlayer(helper, new Vec3(4.5D, 2.0D, 1.5D));
         player.setItemInHand(InteractionHand.MAIN_HAND, PlasticraftItems.RESIN_ANVIL_HAMMER.asStack());
 
-        new PlasticEntityHammerRotatePacket(
-            cauldron.getId(), InteractionHand.MAIN_HAND, Direction.EAST
-        ).handleOnServer(player);
-        new PlasticEntityHammerRotatePacket(
-            anvil.getId(), InteractionHand.MAIN_HAND, Direction.NORTH
-        ).handleOnServer(player);
+        var potStart = cauldron.getOrientation();
+        var anvilStart = anvil.getOrientation();
+        var potTarget = new PlasticEntityOrientation(Direction.EAST, 2);
+        var anvilTarget = new PlasticEntityOrientation(Direction.NORTH, 2);
+        new PlasticEntityHammerRotatePacket(cauldron.getId(), InteractionHand.MAIN_HAND, potTarget.pack()).handleOnServer(player);
+        new PlasticEntityHammerRotatePacket(anvil.getId(), InteractionHand.MAIN_HAND, anvilTarget.pack()).handleOnServer(player);
         check(
-            cauldron.getOrientation().attachmentFace() == Direction.EAST && cauldron.isHammerDeflected(),
+            cauldron.getOrientation().equals(potTarget) && cauldron.isHammerDeflected(),
             "entity bond did not temporarily deflect the plastic pot"
         );
         check(
-            anvil.getOrientation().attachmentFace() == Direction.NORTH && anvil.isHammerDeflected(),
+            anvil.getOrientation().equals(anvilTarget) && anvil.isHammerDeflected(),
             "ordinary-entity bond did not temporarily deflect the plastic anvil"
         );
         check(
@@ -4644,9 +4743,8 @@ public final class AdhesiveBondingGameTests {
 
         helper.runAfterDelay(3, () -> {
             check(
-                cauldron.getOrientation().attachmentFace() == Direction.UP
-                    && anvil.getOrientation().attachmentFace() == Direction.UP,
-                "entity-bonded plastic entities did not return after two ticks"
+                cauldron.getOrientation().equals(potStart) && anvil.getOrientation().equals(anvilStart),
+                "胶粘实体偏转后未恢复最初的面和角度"
             );
             check(
                 EntityBondManager.hasBonds(cauldron)

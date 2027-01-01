@@ -406,6 +406,12 @@ public final class StickerGeometry implements MultiBufferSource {
             this.vertices = vertices;
         }
 
+        void emitColors(PoseStack.Pose pose, VertexConsumer out) {
+            for (int index = 0; index < this.size; index += STRIDE) {
+                out.addVertex(pose, value(index), value(index + 1), value(index + 2)).setColor(this.vertices[index + 3]);
+            }
+        }
+
         int vertexCount() {
             return size / STRIDE;
         }

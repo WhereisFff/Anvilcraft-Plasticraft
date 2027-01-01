@@ -1,7 +1,6 @@
 package dev.anvilcraft.plasticraft.molding.product.storage;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
-import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.item.UniversalPlasticBlockItem;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticItemHandler;
@@ -120,7 +119,7 @@ public final class InventoryCrateAccess {
     }
 
     public static ItemStack insert(ServerPlayer player, Slot entry, ItemStack carried) {
-        if (carried.getItem() instanceof TerminalItem || carried.has(PlasticraftDataComponents.MOLDED_PLASTIC.get())) {
+        if (carried.getItem() instanceof TerminalItem || MoldedPlasticData.get(carried).isPresent()) {
             return carried;
         }
         var storage = prepare(player, entry);
@@ -152,7 +151,8 @@ public final class InventoryCrateAccess {
         var original = session.slot.getItem().copy();
         var data = MoldedPlasticData.get(original).orElseThrow();
         var terminal = data.contents().terminal();
-        if (!ItemStack.matches(cursor, expected) || !ItemStack.matches(terminal, installed)
+        if (!MoldingProductTypes.supportsTerminal(data.finalType())
+            || !ItemStack.matches(cursor, expected) || !ItemStack.matches(terminal, installed)
             || !cursor.isEmpty() && (cursor.getCount() != 1 || !(cursor.getItem() instanceof TerminalItem))) {
             return;
         }

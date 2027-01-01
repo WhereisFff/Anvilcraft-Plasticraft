@@ -1,12 +1,9 @@
 package dev.anvilcraft.plasticraft.client.event;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import dev.anvilcraft.lib.v2.wheel.api.WheelMenuBuilder;
 import dev.anvilcraft.lib.v2.wheel.api.WheelMenuModel;
 import dev.anvilcraft.lib.v2.wheel.client.gui.screen.WheelScreen;
 import dev.anvilcraft.lib.v2.wheel.client.input.WheelScreenController;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
-import dev.anvilcraft.plasticraft.client.renderer.PlasticOrientationIcon;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.mixin.WheelScreenAccessor;
@@ -20,20 +17,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
-import java.util.List;
-
 /** 一次铁砧锤交互共享目标、轮盘选项和世界预览，确保确认的方向与预览一致。 */
 @NullMarked
 public final class PlasticHammerWheel {
-    private static final List<Direction> DIRECTIONS = List.of(
-        Direction.UP, Direction.DOWN, Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST
-    );
     private static final int HOLD_DELAY_MS = 150;
 
     private final AbstractPlasticEntity target;
@@ -78,26 +69,19 @@ public final class PlasticHammerWheel {
         if (this.model != null || !client.options.keyUse.isDown() || Util.getMillis() - this.startedAt < HOLD_DELAY_MS) {
             return;
         }
-        var builder = WheelMenuBuilder.create()
-            .slotsPerPage(DIRECTIONS.size())
+        var current = this.target.getOrientation();
+        var menu = PlasticOrientationWheel.menu(orientation -> this.target, this::rotate)
             .focusTarget(this.bondedBlockPos == null ? BlockPos.containing(this.target.getBoundingBox().getCenter()) : this.bondedBlockPos)
-            .focusSelection((direction, currentIndex) -> DIRECTIONS.indexOf(direction));
-        for (Direction direction : DIRECTIONS) {
-            builder.action(
-                direction.getName(),
-                Component.translatable("screen.anvilcraftplasticraft.hammer_direction." + direction.getName()),
-                (graphics, pose, width, height) -> this.renderIcon(pose, Math.min(width, height), direction),
-                context -> this.rotate(direction)
-            );
-        }
-        this.model = builder.build();
+            .focusSelection(new PlasticOrientationWheel.Focus(current.quarterTurn()))
+            .build();
+        this.model = menu;
         this.controller.onHoldKeyPressed(this.model);
     }
 
     void selectCurrentFace(WheelScreen screen) {
-        var widget = ((WheelScreenAccessor) screen).plasticraft$widget();
-        if (widget != null) {
-            widget.setCurrentIndex(DIRECTIONS.indexOf(this.target.getOrientation().attachmentFace()));
+        var wheel = (WheelScreenAccessor) screen;
+        if (wheel.plasticraft$widget() != null) {
+            wheel.plasticraft$selectFocusEntry(PlasticOrientationWheel.ORIENTATIONS.indexOf(this.target.getOrientation()));
             var client = Minecraft.getInstance();
             var window = client.getWindow();
             screen.holdSelectionAt(client.mouseHandler.xpos() * window.getGuiScaledWidth() / window.getScreenWidth(),
@@ -136,11 +120,10 @@ public final class PlasticHammerWheel {
             return null;
         }
         int index = wheel.plasticraft$selectedEntryIndex();
-        return index < 0 ? null : this.preview(DIRECTIONS.get(index));
+        return index < 0 ? null : this.preview(PlasticOrientationWheel.ORIENTATIONS.get(index));
     }
 
-    private HammerPreview preview(Direction direction) {
-        var orientation = new PlasticEntityOrientation(direction, this.target.getOrientation().quarterTurn());
+    private HammerPreview preview(PlasticEntityOrientation orientation) {
         if (this.bondedBlockPos == null) {
             return new HammerPreview(orientation, this.target.canHammerRotateTo(orientation));
         }
@@ -150,20 +133,15 @@ public final class PlasticHammerWheel {
         return new HammerPreview(orientation, valid);
     }
 
-    private void rotate(Direction direction) {
-        if (!this.preview(direction).valid()) {
+    private void rotate(PlasticEntityOrientation orientation) {
+        if (!this.preview(orientation).valid()) {
             return;
         }
         if (this.bondedBlockPos == null) {
-            PacketDistributor.sendToServer(new PlasticEntityHammerRotatePacket(this.target.getId(), this.hand, direction));
+            PacketDistributor.sendToServer(new PlasticEntityHammerRotatePacket(this.target.getId(), this.hand, orientation.pack()));
         } else {
-            PacketDistributor.sendToServer(new BondedPlasticHammerRotatePacket(this.bondedBlockPos, this.hand, direction));
+            PacketDistributor.sendToServer(new BondedPlasticHammerRotatePacket(this.bondedBlockPos, this.hand, orientation.pack()));
         }
-    }
-
-    private void renderIcon(PoseStack pose, int size, Direction direction) {
-        var orientation = new PlasticEntityOrientation(direction, this.target.getOrientation().quarterTurn());
-        PlasticOrientationIcon.renderWheel(pose, size, this.target, orientation);
     }
 
     public record HammerPreview(PlasticEntityOrientation orientation, boolean valid) {

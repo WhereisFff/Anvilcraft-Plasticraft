@@ -28,7 +28,8 @@ public final class PlasticItemTooltipManager {
             "Highly adhesive and non-volatile; it appears to need thousands of years to solidify",
             """
                 Right-click an entity, then right-click a block or another entity to bond the two
-                Alt + right-click to apply or remove glue. Each bond or patch uses 50 mB (20 per bucket)
+                Hold Alt and right-click a bare spot to apply glue or a patch to remove it
+                One patch can hold several blocks. Each bond or patch uses 50 mB (20 per bucket)
                 Right-click a tank to transfer the remaining resin
                 Only full buckets can fill a cauldron or pour into the world with Shift + right-click"""
         );
@@ -89,7 +90,7 @@ public final class PlasticItemTooltipManager {
         );
         registerNormal(
             AnvilcraftPlasticraft.of("elastic_plastic_granule"),
-            "Elastic plastic feedstock for bouncy molded products"
+            "Used to mold elastic products. Bounces when dropped."
         );
         register(
             AnvilcraftPlasticraft.of("elastic_plastic"),

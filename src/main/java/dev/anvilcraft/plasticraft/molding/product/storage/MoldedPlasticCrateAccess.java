@@ -34,6 +34,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -60,10 +61,16 @@ public final class MoldedPlasticCrateAccess {
         SESSIONS.put(player.getUUID(), new Session(
             source, player.level().dimension(), entity.getUUID(), bondedPos, storage.getId()
         ));
-        var melt = entity.getMoldedData().orElseThrow().material();
+        var data = entity.getMoldedData().orElseThrow();
         PacketDistributor.sendToPlayer(player, new MoldedPlasticCrateOpenPacket(BlockPos.of(source), entity.getDisplayName(),
-            PlasticMaterial.fromMelt(melt).orElse(PlasticMaterial.UNIVERSAL), PlasticMeltColor.get(melt)));
+            Optional.ofNullable(panelMaterial(data)), PlasticMeltColor.get(data.materialView())));
         return source;
+    }
+
+    /** 只有硬化树脂箱使用原色底板，扩展箱仍可使用通用塑料色板。 */
+    public static @Nullable PlasticMaterial panelMaterial(MoldedPlasticData data) {
+        return MoldingProductTypes.RESIN_CRATE_ID.equals(data.finalType())
+            ? null : PlasticMaterial.fromMelt(data.materialView()).orElse(PlasticMaterial.UNIVERSAL);
     }
 
     static long newSource() {

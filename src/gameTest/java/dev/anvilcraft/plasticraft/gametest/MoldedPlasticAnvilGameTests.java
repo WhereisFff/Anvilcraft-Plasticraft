@@ -32,7 +32,9 @@ import dev.dubhe.anvilcraft.AnvilCraft;
 import dev.dubhe.anvilcraft.api.event.AnvilEvent;
 import dev.dubhe.anvilcraft.api.event.GiantAnvilEvent;
 import dev.dubhe.anvilcraft.block.GiantAnvilBlock;
+import dev.dubhe.anvilcraft.api.fluid.network.FluidNetworkScanner;
 import dev.dubhe.anvilcraft.block.LargeCauldronBlock;
+import dev.dubhe.anvilcraft.block.fluid.PipeBlock;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
 import dev.dubhe.anvilcraft.block.state.Cube3x3PartHalf;
 import dev.dubhe.anvilcraft.init.block.ModBlocks;
@@ -77,6 +79,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
+import net.neoforged.neoforge.fluids.capability.templates.FluidTank;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.testframework.annotation.TestHolder;
 import net.neoforged.testframework.gametest.EmptyTemplate;
@@ -1034,6 +1037,44 @@ public final class MoldedPlasticAnvilGameTests {
     }
 
     @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "13x9x13", floor = true)
+    @TestHolder(description = "管网可向成型大锅的跨格侧壁注液，移开锅后原管口立即失效")
+    static void largeCauldronPipeInput(ExtendedGameTestHelper helper) {
+        var level = helper.getLevel();
+        var pot = createCauldronProduct(helper, new BlockPos(6, 2, 6), 2, 41, 40, MoldingProductTypes.LARGE_CAULDRON_ID);
+        var bounds = pot.getBoundingBox();
+        var wall = BlockPos.containing(bounds.minX + 0.01, bounds.maxY - 0.1, bounds.getCenter().z);
+        var pipe = wall.west();
+        level.setBlockAndUpdate(pipe, ModBlocks.PIPE_STRAIGHT.getDefaultState().setValue(PipeBlock.AXIS, Direction.Axis.X));
+        var network = FluidNetworkScanner.scan(level, pipe);
+        var source = new FluidTank(2000);
+        var water = new FluidStack(Fluids.WATER, 1000);
+        source.fill(water.copyWithAmount(2000), IFluidHandler.FluidAction.EXECUTE);
+        helper.assertTrue(network != null && wall.equals(network.pushExact(source, pipe.west(), pipe, pipe.getY() + 1, water))
+            && FluidStack.matches(pot.getMoldedFluidHandler().getBottomFluid(), water), "管道未能向实体大锅的跨格侧壁注水");
+        pot.setPos(pot.position().add(2, 0, 0));
+        helper.assertTrue(network.pushExact(source, pipe.west(), pipe, pipe.getY() + 1, water) == null
+            && source.getFluidAmount() == 1000, "移开的实体大锅仍从原管口收水");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "11x12x11", floor = true)
+    @TestHolder(description = "先铺竖管再放上下两口塑料大锅，管网自动从上锅底部向下锅开口输水")
+    static void largeCauldronJoinsExistingPipe(ExtendedGameTestHelper helper) {
+        var lower = new BlockPos(5, 2, 5);
+        helper.setBlock(lower.above(3), ModBlocks.PIPE_STRAIGHT.getDefaultState().setValue(PipeBlock.AXIS, Direction.Axis.Y));
+        var top = createCauldronProduct(helper, lower.above(4), 2, 41, 40, MoldingProductTypes.LARGE_CAULDRON_ID);
+        var bottom = createCauldronProduct(helper, lower, 2, 41, 40, MoldingProductTypes.LARGE_CAULDRON_ID);
+        top.getMoldedFluidHandler().fill(new FluidStack(Fluids.WATER, 1000), IFluidHandler.FluidAction.EXECUTE);
+        helper.succeedWhen(() -> {
+            var received = bottom.plasticraft$bottomFluid();
+            helper.assertTrue(received.is(Fluids.WATER) && received.getAmount() + top.plasticraft$bottomFluid().getAmount() == 1000,
+                "预先铺设的竖管未连接两口大锅，或传输前后水量不守恒");
+        });
+    }
+
+    @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "11x9x11", floor = true)
     @TestHolder(description = "粘合大锅仅内壁可攀爬，物品与流体接口按实际接触格定位并随拆除失效")
     static void bondedLargeCauldronExposesWallCells(ExtendedGameTestHelper helper) {
@@ -1598,7 +1639,7 @@ public final class MoldedPlasticAnvilGameTests {
         return createCauldronProduct(helper, occupiedPos, min, interiorSize, wallHeight, expectedType, false, false);
     }
 
-    private static UniversalPlasticEntity createCauldronProduct(
+    static UniversalPlasticEntity createCauldronProduct(
         ExtendedGameTestHelper helper, BlockPos occupiedPos, int min, int interiorSize, int wallHeight,
         ResourceLocation expectedType, boolean typeOverride, boolean heatResistant
     ) {

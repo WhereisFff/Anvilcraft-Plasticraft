@@ -1,0 +1,9 @@
+{
+  "parent": "anvilcraft:block/crate",
+  "textures": {
+    "top": "anvilcraftplasticraft:block/hardened_resin_crate_top",
+    "side": "anvilcraftplasticraft:block/hardened_resin_crate_side",
+    "bottom": "anvilcraftplasticraft:block/hardened_resin_crate_bottom",
+    "particle": "anvilcraftplasticraft:block/hardened_resin_crate_side"
+  }
+}

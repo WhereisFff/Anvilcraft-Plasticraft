@@ -9,7 +9,7 @@ import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.dubhe.anvilcraft.item.AnvilHammerItem;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -17,11 +17,11 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.gameevent.GameEvent;
 
-/** 六向轮盘改变固定塑料制品朝向时先解除胶粘。 */
+/** 固定制品按轮盘选中的完整朝向短暂偏转，保留胶粘关系。 */
 public record BondedPlasticHammerRotatePacket(
     BlockPos pos,
     InteractionHand hand,
-    Direction attachmentFace
+    byte orientation
 ) implements IServerboundPacket {
     public static final Type<BondedPlasticHammerRotatePacket> TYPE = IPacket.type(
         AnvilcraftPlasticraft.of("bonded_plastic_hammer_rotate")
@@ -31,8 +31,8 @@ public record BondedPlasticHammerRotatePacket(
         BondedPlasticHammerRotatePacket::pos,
         StreamCodecUtil.enumStreamCodec(InteractionHand.class),
         BondedPlasticHammerRotatePacket::hand,
-        StreamCodecUtil.enumStreamCodec(Direction.class),
-        BondedPlasticHammerRotatePacket::attachmentFace,
+        ByteBufCodecs.BYTE,
+        BondedPlasticHammerRotatePacket::orientation,
         BondedPlasticHammerRotatePacket::new
     );
 
@@ -43,7 +43,8 @@ public record BondedPlasticHammerRotatePacket(
 
     @Override
     public void handleOnServer(Player player) {
-        if (!(player.getItemInHand(this.hand).getItem() instanceof AnvilHammerItem)
+        if (!PlasticEntityOrientation.isValidPacked(this.orientation)
+            || !(player.getItemInHand(this.hand).getItem() instanceof AnvilHammerItem)
             || player.isShiftKeyDown()
             || !player.getAbilities().mayBuild
             || !player.canInteractWithBlock(this.pos, 0.0D)
@@ -51,15 +52,10 @@ public record BondedPlasticHammerRotatePacket(
             || !(player.level().getBlockEntity(this.pos) instanceof BondedEntityBlockEntity bonded)
             || !bonded.isInitialized()
             || !bonded.isPlastic()
-            || bonded.getPlasticOrientation().attachmentFace() == this.attachmentFace) {
+            || bonded.getPlasticOrientation().pack() == this.orientation
+            || !bonded.startHammerDeflection(PlasticEntityOrientation.unpack(this.orientation))) {
             return;
         }
-
-        PlasticEntityOrientation current = bonded.getPlasticOrientation();
-        if (!bonded.startHammerDeflection(new PlasticEntityOrientation(
-            this.attachmentFace,
-            current.quarterTurn()
-        ))) return;
         player.level().playSound(
             null,
             this.pos,

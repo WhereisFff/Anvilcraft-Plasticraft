@@ -37,6 +37,64 @@ class ImprintCoverageTest {
     }
 
     @Test
+    void rotatedInkKeepsItsAreaAcrossCellsAndSurvivesSaving() {
+        var source = new ImprintPattern(3, 1, new int[]{0x80992266, 0, -1});
+        var frame = new ImprintPlacement.Frame(BlockPos.ZERO, Direction.UP, 14.5, 15.5, 1);
+        for (int degrees : new int[]{1, 17, 45, 89}) {
+            var print = new ImprintPlacement.Print(source, degrees);
+            var parts = ImprintPlacement.split(frame, print.ink());
+            var grid = ImprintPlacement.split(frame, print);
+            assertEquals(parts, grid);
+            grid.forEach((pos, areas) -> {
+                var saved = ImprintAreaCodec.CODEC.encodeStart(NbtOps.INSTANCE, areas).getOrThrow();
+                var restored = ImprintAreaCodec.CODEC.parse(NbtOps.INSTANCE, saved).getOrThrow();
+                assertEquals(parts.get(pos), restored);
+            });
+            double total = 0;
+            for (var part : parts.values()) {
+                var saved = ImprintAreaCodec.CODEC.encodeStart(NbtOps.INSTANCE, part).getOrThrow();
+                var restored = ImprintAreaCodec.CODEC.parse(NbtOps.INSTANCE, saved).getOrThrow();
+                assertEquals(part, restored);
+                for (var area : restored) {
+                    total += StickerSurface.signedArea(area.vertices());
+                }
+            }
+            assertEquals(2, total, 1e-10);
+            assertTrue(parts.containsKey(BlockPos.ZERO));
+            assertTrue(parts.containsKey(BlockPos.ZERO.east().south()));
+        }
+    }
+
+    @Test
+    void mixedInkKeepsItsOutlineWhenPickingNearADiagonalEdge() {
+        var pattern = new ImprintPattern(1, 1, new int[]{-1});
+        var pixel = new ImprintPlacement.Print(pattern, 45).ink().getFirst().move(7.5, 7.5);
+        var ink = List.of(pixel, new Area(1, 1, 2, 2, -1));
+        var saved = ImprintAreaCodec.CODEC.encodeStart(NbtOps.INSTANCE, ink).getOrThrow();
+        var decoded = ImprintAreaCodec.CODEC.parse(NbtOps.INSTANCE, saved).getOrThrow();
+        assertEquals(ink, decoded);
+        var tile = ImprintTileSamples.tile(BlockPos.ZERO, Direction.UP, true, PlasticMaterial.UNIVERSAL, decoded);
+        var corner = tile.point(8.37, 8.37, 2);
+        var center = tile.point(8, 8, 2);
+        assertNull(tile.clipSelection(corner, corner.add(0, -2, 0)));
+        assertNotNull(tile.clipSelection(center, center.add(0, -2, 0)));
+    }
+
+    @Test
+    void diagonalOverpaintLeavesTheOldInkInTheCornersAndHole() {
+        var pattern = new ImprintPattern(3, 1, new int[]{-1, 0, -1});
+        var mask = new ImprintPlacement.Print(pattern, 45).mask().stream().map(a -> a.move(6.5, 7.5)).toList();
+        var remaining = Area.subtract(List.of(new Area(6, 6, 10, 10, 0x80992266)), mask);
+        var tile = ImprintTileSamples.tile(BlockPos.ZERO, Direction.UP, false, PlasticMaterial.UNIVERSAL, remaining);
+        assertEquals(14, remaining.stream().mapToDouble(a -> StickerSurface.signedArea(a.vertices())).sum(), 1e-10);
+        assertTrue(tile.contains(8, 8));
+        assertTrue(tile.contains(7, 9));
+        assertFalse(tile.contains(7.3, 7.3));
+        assertFalse(Area.anyOverlap(remaining, mask));
+        assertFalse(tile.selectionShape().isEmpty());
+    }
+
+    @Test
     void denseChunkSyncPreservesUnchangedTilesAndRemovesOldOnes() {
         int[] pixels = new int[16 * 16];
         for (int i = 0; i < pixels.length; i++) {

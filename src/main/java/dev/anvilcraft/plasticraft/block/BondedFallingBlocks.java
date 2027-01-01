@@ -7,15 +7,18 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiPredicate;
 
 /** 对区块附件中的固定下落方块数据执行查询、增删和活塞迁移。 */
 public final class BondedFallingBlocks {
@@ -63,19 +66,37 @@ public final class BondedFallingBlocks {
         return state != null && state.hasEntityBond(face);
     }
 
-    public static List<Direction> blockBondFaces(Level level, BlockPos pos) {
-        if (level instanceof ServerLevel) get(level, pos);
-        BlockAdhesionState state = getAdhesion(level, pos);
-        if (state == null) return List.of();
-        List<Direction> result = new ArrayList<>();
-        for (Direction face : Direction.values()) {
-            if (state.hasBlockBond(face)) result.add(face);
+    public static List<BlockPos> bondedNeighbors(Level level, BlockPos pos) {
+        if (level instanceof ServerLevel) {
+            get(level, pos);
         }
-        return result;
+        BlockAdhesionState state = getAdhesion(level, pos);
+        return state == null ? List.of() : state.neighbors(pos);
     }
 
-    public static List<BlockPos> bondedNeighbors(Level level, BlockPos pos) {
-        return blockBondFaces(level, pos).stream().map(pos::relative).toList();
+    /** 遍历查询范围内的附件，跳过空区块。回调收到的坐标会复用，返回 true 即停止。 */
+    public static void visitAdhesions(Level level, BlockPos min, BlockPos max, BiPredicate<BlockPos, BlockAdhesionState> visit) {
+        for (int x = min.getX() >> 4; x <= max.getX() >> 4; x++) {
+            for (int z = min.getZ() >> 4; z <= max.getZ() >> 4; z++) {
+                var chunk = level.getChunkSource().getChunk(x, z, false);
+                if (chunk == null) {
+                    continue;
+                }
+                var data = chunk.getExistingDataOrNull(PlasticraftAttachments.BONDED_FALLING_BLOCKS.get());
+                if (data == null || data.adhesions().isEmpty()) {
+                    continue;
+                }
+                for (var pos : BlockPos.betweenClosed(
+                    Math.max(min.getX(), x << 4), min.getY(), Math.max(min.getZ(), z << 4),
+                    Math.min(max.getX(), (x << 4) + 15), max.getY(), Math.min(max.getZ(), (z << 4) + 15)
+                )) {
+                    var state = data.getAdhesion(pos);
+                    if (state != null && visit.test(pos, state)) {
+                        return;
+                    }
+                }
+            }
+        }
     }
 
     public static boolean putPatch(ServerLevel level, BlockPos pos, Direction face) {
@@ -83,20 +104,159 @@ public final class BondedFallingBlocks {
     }
 
     public static boolean putPatch(ServerLevel level, BlockPos pos, Direction face, Vec3 offset) {
-        if (!level.hasChunkAt(pos)) return false;
+        return putPatch(level, pos, face, offset, null);
+    }
+
+    public static boolean putPatch(ServerLevel level, BlockPos pos, Direction face, Vec3 offset, @Nullable Player player) {
+        if (!level.hasChunkAt(pos)) {
+            return false;
+        }
         BlockState blockState = level.getBlockState(pos);
-        if (blockState.isAir()) return false;
+        if (blockState.isAir()) {
+            return false;
+        }
         BlockAdhesionState state = currentAdhesion(level, pos, blockState);
-        if (state.hasPatch(face) || state.hasBlockBond(face)) return false;
-        putAdhesion(level, pos, state.withPatch(face, offset));
+        if (state.patch(face, offset) != null) {
+            return false;
+        }
+        var patch = new ResinPatch(face, offset);
+        var bounds = patch.bounds(pos);
+        int contacts = 0;
+        for (var other : BlockPos.betweenClosed(
+            BlockPos.containing(bounds.minX, bounds.minY, bounds.minZ),
+            BlockPos.containing(Math.nextDown(bounds.maxX), Math.nextDown(bounds.maxY), Math.nextDown(bounds.maxZ))
+        )) {
+            if (!pos.equals(other) && level.hasChunkAt(other) && touches(level, other, bounds)) {
+                contacts |= ResinPatch.bit(pos, other);
+            }
+        }
+        patch = patch.withContacts(contacts);
+        if (player != null && !patch.canEditContacts(level, player, pos)) {
+            return false;
+        }
+        var patches = new ArrayList<>(state.patches());
+        patches.add(patch);
+        storePatches(level, pos, state, patches);
         return true;
     }
 
-    public static boolean removePatch(ServerLevel level, BlockPos pos, Direction face) {
-        BlockAdhesionState state = getAdhesion(level, pos);
-        if (state == null || !state.hasPatch(face)) return false;
-        putAdhesion(level, pos, state.withoutPatch(face));
+    private static boolean touches(ServerLevel level, BlockPos pos, AABB bounds) {
+        if (!bounds.intersects(new AABB(pos))) {
+            return false;
+        }
+        var block = level.getBlockState(pos);
+        if (block.isAir()) {
+            return false;
+        }
+        var shape = block.getCollisionShape(level, pos);
+        for (var box : shape.toAabbs()) {
+            if (bounds.intersects(box.move(pos))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 后放的方块可能只碰到胶斑的一角，支撑方块可以位于三轴相邻的任意一格。 */
+    public static void blockPlaced(ServerLevel level, BlockPos pos) {
+        validate(level, pos);
+        visitAdhesions(level, pos.offset(-1, -1, -1), pos.offset(1, 1, 1), (owner, state) -> {
+            if (pos.equals(owner) || state.patches().isEmpty() || !state.matches(level.getBlockState(owner))) {
+                return false;
+            }
+            int bit = ResinPatch.bit(owner, pos);
+            List<ResinPatch> changed = null;
+            for (int i = 0; i < state.patches().size(); i++) {
+                var patch = state.patches().get(i);
+                boolean touching = touches(level, pos, patch.bounds(owner));
+                if (touching == ((patch.contacts() & bit) != 0)) {
+                    continue;
+                }
+                if (changed == null) {
+                    changed = new ArrayList<>(state.patches());
+                }
+                changed.set(i, patch.withContacts(patch.contacts() ^ bit));
+            }
+            if (changed != null) {
+                storePatches(level, owner.immutable(), state, changed);
+            }
+            return false;
+        });
+    }
+
+    /** 方块化前的实体已经接触胶斑，部分制品方块的碰撞形状由实体另行提供。 */
+    public static boolean attachBlock(ServerLevel level, BlockPos pos, ResinPatch patch, BlockPos other) {
+        return replacePatch(level, pos, patch, patch.withContacts(patch.contacts() | ResinPatch.bit(pos, other)));
+    }
+
+    public static boolean replacePatch(ServerLevel level, BlockPos pos, ResinPatch patch, @Nullable ResinPatch replacement) {
+        var state = getAdhesion(level, pos);
+        int index = state == null ? -1 : state.patches().indexOf(patch);
+        if (state == null || index < 0) {
+            return false;
+        }
+        var patches = new ArrayList<>(state.patches());
+        if (replacement == null) {
+            patches.remove(index);
+        } else {
+            patches.set(index, replacement);
+        }
+        storePatches(level, pos, state, patches);
         return true;
+    }
+
+    private static void storePatches(ServerLevel level, BlockPos pos, BlockAdhesionState before, List<ResinPatch> patches) {
+        var after = before.withPatches(patches);
+        int contacts = after.contacts();
+        // 同一对方块可以共用多块胶，只在第一块接触和最后一块离开时修改反向记录。
+        int changed = before.contacts() ^ contacts;
+        if (changed == 0) {
+            putAdhesion(level, pos, after);
+            return;
+        }
+        Map<BlockPos, BlockAdhesionState> updates = new LinkedHashMap<>();
+        updates.put(pos, after);
+        for (int mask = changed; mask != 0; mask &= mask - 1) {
+            var other = ResinPatch.neighbor(pos, mask);
+            if (!level.hasChunkAt(other)) {
+                continue;
+            }
+            int anchor = ResinPatch.bit(other, pos);
+            if ((contacts & Integer.lowestOneBit(mask)) != 0) {
+                var state = currentAdhesion(level, other, level.getBlockState(other));
+                updates.put(other, state.withAnchors(state.anchors() | anchor));
+            } else {
+                var state = getAdhesion(level, other);
+                if (state != null) {
+                    updates.put(other, state.withAnchors(state.anchors() & ~anchor));
+                }
+            }
+        }
+        storeAdhesions(level, updates);
+        for (var other : updates.keySet()) {
+            if (!other.equals(pos) && (contacts & ResinPatch.bit(pos, other)) == 0) {
+                removeSupportReference(level, other, pos);
+            }
+        }
+    }
+
+    private static void storeAdhesions(ServerLevel level, Map<BlockPos, BlockAdhesionState> updates) {
+        Map<LevelChunk, Map<BlockPos, BlockAdhesionState>> chunks = new LinkedHashMap<>();
+        updates.forEach((pos, state) -> {
+            var entries = chunks.computeIfAbsent(level.getChunkAt(pos), chunk -> {
+                var data = chunk.getExistingDataOrNull(PlasticraftAttachments.BONDED_FALLING_BLOCKS.get());
+                return data == null ? new LinkedHashMap<>() : new LinkedHashMap<>(data.adhesions());
+            });
+            if (state.isEmpty()) {
+                entries.remove(pos);
+            } else {
+                entries.put(pos.immutable(), state);
+            }
+        });
+        chunks.forEach((chunk, entries) -> {
+            var data = chunk.getExistingDataOrNull(PlasticraftAttachments.BONDED_FALLING_BLOCKS.get());
+            store(level, chunk, new BondedFallingChunkData(data == null ? Map.of() : data.entries(), entries));
+        });
     }
 
     public static boolean connect(ServerLevel level, BlockPos first, BlockPos second) {
@@ -110,9 +270,8 @@ public final class BondedFallingBlocks {
         BlockAdhesionState firstState = currentAdhesion(level, first, firstBlock);
         BlockAdhesionState secondState = currentAdhesion(level, second, secondBlock);
         boolean invisible = firstState.isInvisible(direction) || secondState.isInvisible(opposite);
-        Vec3 offset = firstState.hasPatch(direction) ? firstState.offset(direction) : secondState.offset(opposite);
-        BlockAdhesionState firstBond = firstState.withBlockBond(direction, offset);
-        BlockAdhesionState secondBond = secondState.withBlockBond(opposite, offset);
+        BlockAdhesionState firstBond = firstState.withBlockBond(direction, true);
+        BlockAdhesionState secondBond = secondState.withBlockBond(opposite, true);
         putAdhesion(level, first, invisible ? firstBond.withInvisible(direction) : firstBond);
         putAdhesion(level, second, invisible ? secondBond.withInvisible(opposite) : secondBond);
         return true;
@@ -120,11 +279,15 @@ public final class BondedFallingBlocks {
 
     public static boolean disconnect(ServerLevel level, BlockPos pos, Direction face) {
         BlockAdhesionState state = getAdhesion(level, pos);
-        if (state == null || !state.hasBlockBond(face)) return false;
-        putAdhesion(level, pos, state.withoutBlockBond(face));
+        if (state == null || !state.hasDirectBond(face)) {
+            return false;
+        }
+        putAdhesion(level, pos, state.withBlockBond(face, false));
         BlockPos otherPos = pos.relative(face);
         BlockAdhesionState other = getAdhesion(level, otherPos);
-        if (other != null) putAdhesion(level, otherPos, other.withoutBlockBond(face.getOpposite()));
+        if (other != null) {
+            putAdhesion(level, otherPos, other.withBlockBond(face.getOpposite(), false));
+        }
         removeSupportReference(level, pos, otherPos);
         removeSupportReference(level, otherPos, pos);
         return true;
@@ -134,26 +297,32 @@ public final class BondedFallingBlocks {
         if (!level.hasChunkAt(pos)) return false;
         BlockAdhesionState state = getAdhesion(level, pos);
         if (!bonded) {
-            if (state == null || !state.hasEntityBond(face)) return false;
-            putAdhesion(level, pos, state.withoutEntityBond(face));
+            if (state == null || !state.hasDirectEntityBond(face)) {
+                return false;
+            }
+            putAdhesion(level, pos, state.withEntityBond(face, false));
             return true;
         }
         BlockState blockState = level.getBlockState(pos);
         if (blockState.isAir()) return false;
         if (state == null || !state.matches(blockState)) state = BlockAdhesionState.empty(blockState);
-        putAdhesion(level, pos, state.withEntityBond(face));
+        putAdhesion(level, pos, state.withEntityBond(face, true));
         return true;
     }
 
     public static boolean setInvisible(ServerLevel level, BlockPos pos, Direction face) {
         BlockAdhesionState state = getAdhesion(level, pos);
-        if (state == null || !state.hasAdhesive(face) || state.isInvisible(face)) return false;
+        if (state == null || !state.hasDirectAdhesive(face) || state.isInvisible(face)) {
+            return false;
+        }
         putAdhesion(level, pos, state.withInvisible(face));
-        if (!state.hasBlockBond(face)) return true;
+        if (!state.hasDirectBond(face)) {
+            return true;
+        }
 
         BlockPos otherPos = pos.relative(face);
         BlockAdhesionState other = getAdhesion(level, otherPos);
-        if (other != null && other.hasBlockBond(face.getOpposite())) {
+        if (other != null && other.hasDirectBond(face.getOpposite())) {
             putAdhesion(level, otherPos, other.withInvisible(face.getOpposite()));
         }
         return true;
@@ -177,13 +346,32 @@ public final class BondedFallingBlocks {
 
     public static void removeAll(ServerLevel level, BlockPos pos) {
         remove(level, pos);
-        BlockAdhesionState state = removeAdhesionRaw(level, pos);
-        if (state == null) return;
+        var state = getAdhesion(level, pos);
+        if (state == null) {
+            return;
+        }
+        if (state.contacts() != 0) {
+            storePatches(level, pos, state, List.of());
+        }
+        removeAdhesionRaw(level, pos);
+        for (int mask = state.anchors(); mask != 0; mask &= mask - 1) {
+            var owner = ResinPatch.neighbor(pos, mask);
+            var support = getAdhesion(level, owner);
+            if (support != null) {
+                int bit = ResinPatch.bit(owner, pos);
+                var remaining = support.patches().stream().map(patch -> patch.withContacts(patch.contacts() & ~bit)).toList();
+                putAdhesion(level, owner, support.withPatches(remaining));
+            }
+        }
         for (Direction face : Direction.values()) {
-            if (!state.hasBlockBond(face)) continue;
+            if (!state.hasDirectBond(face)) {
+                continue;
+            }
             BlockPos otherPos = pos.relative(face);
             BlockAdhesionState other = getAdhesion(level, otherPos);
-            if (other != null) putAdhesion(level, otherPos, other.withoutBlockBond(face.getOpposite()));
+            if (other != null) {
+                putAdhesion(level, otherPos, other.withBlockBond(face.getOpposite(), false));
+            }
             removeSupportReference(level, otherPos, pos);
         }
     }
@@ -196,20 +384,55 @@ public final class BondedFallingBlocks {
             return;
         }
         for (Direction face : Direction.values()) {
-            if (!state.hasBlockBond(face)) continue;
+            if (!state.hasDirectBond(face)) {
+                continue;
+            }
             BlockPos otherPos = pos.relative(face);
-            if (!level.hasChunkAt(otherPos)) continue;
+            if (!level.hasChunkAt(otherPos)) {
+                continue;
+            }
             BlockState otherBlock = level.getBlockState(otherPos);
             BlockAdhesionState other = getAdhesion(level, otherPos);
             if (!otherBlock.isAir()
                 && other != null
                 && other.matches(otherBlock)
-                && other.hasBlockBond(face.getOpposite())) {
+                && other.hasDirectBond(face.getOpposite())) {
                 continue;
             }
             disconnect(level, pos, face);
             state = getAdhesion(level, pos);
-            if (state == null) return;
+            if (state == null) {
+                return;
+            }
+        }
+
+        int contacts = state.contacts();
+        int anchors = state.anchors();
+        int invalid = 0;
+        for (int mask = contacts | anchors; mask != 0; mask &= mask - 1) {
+            var otherPos = ResinPatch.neighbor(pos, mask);
+            if (!level.hasChunkAt(otherPos)) {
+                continue;
+            }
+            var other = getAdhesion(level, otherPos);
+            boolean matches = other != null && other.matches(level.getBlockState(otherPos));
+            int reverse = ResinPatch.bit(otherPos, pos);
+            int bit = Integer.lowestOneBit(mask);
+            if ((contacts & bit) != 0 && (!matches || (other.anchors() & reverse) == 0)) {
+                invalid |= bit;
+            }
+            if ((anchors & bit) != 0 && (!matches || (other.contacts() & reverse) == 0)) {
+                anchors &= ~bit;
+            }
+        }
+        if (anchors != state.anchors()) {
+            state = state.withAnchors(anchors);
+            putAdhesion(level, pos, state);
+        }
+        if (invalid != 0) {
+            int keep = ~invalid;
+            var patches = state.patches().stream().map(patch -> patch.withContacts(patch.contacts() & keep)).toList();
+            storePatches(level, pos, state, patches);
         }
     }
 
@@ -352,7 +575,9 @@ public final class BondedFallingBlocks {
     private static void migrateLegacyBond(ServerLevel level, BlockPos pos, BondedFallingBlockInfo info) {
         if (!info.hasSupport(level) || level.getBlockState(pos).isAir()) return;
         Direction face = directionBetween(pos, info.supportPos());
-        if (face == null || hasBlockBond(level, pos, face)) return;
+        if (face == null || pos.distManhattan(info.supportPos()) != 1 || hasBlockBond(level, pos, face)) {
+            return;
+        }
         connect(level, pos, info.supportPos());
     }
 
@@ -361,11 +586,14 @@ public final class BondedFallingBlocks {
         if (info == null || !info.supportPos().equals(removedSupportPos)) return;
         BlockAdhesionState state = getAdhesion(level, pos);
         if (state != null) {
-            for (Direction face : Direction.values()) {
-                if (!state.hasBlockBond(face)) continue;
-                BlockPos replacementSupport = pos.relative(face);
+            for (var replacementSupport : state.neighbors(pos)) {
+                if (!level.hasChunkAt(replacementSupport)) {
+                    continue;
+                }
                 BlockState replacementState = level.getBlockState(replacementSupport);
-                if (replacementState.isAir()) continue;
+                if (replacementState.isAir()) {
+                    continue;
+                }
                 put(level, pos, new BondedFallingBlockInfo(
                     info.blockState(),
                     replacementSupport,

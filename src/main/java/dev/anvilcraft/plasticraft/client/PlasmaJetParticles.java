@@ -27,7 +27,7 @@ final class PlasmaJetParticles implements PlasmaJetBehavior {
     @Override
     public void extraParticles(PlasmaJetsBlockEntity jet, ClientLevel level) {
         BlockPos jetPos = jet.getBlockPos();
-        if (!EnhancedPlasmaJetBehavior.isLargeCauldronBottom(level.getBlockState(jetPos.above()))) {
+        if (!EnhancedPlasmaJetBehavior.isUnderContainer(level, jetPos)) {
             return;
         }
         Vec3 start = jetPos.getBottomCenter().add(0d, 0.05D, 0d);

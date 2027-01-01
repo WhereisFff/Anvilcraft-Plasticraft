@@ -192,6 +192,14 @@ public final class PlasticraftRecipeData {
             .unlockedBy("has_hardend_resin", RegistrumRecipeProvider.has(ModItems.HARDENED_RESIN))
             .save(provider, AnvilcraftPlasticraft.of("hardend_resin_cauldron"));
 
+        ShapedRecipeBuilder.shaped(RecipeCategory.DECORATIONS, PlasticraftBlocks.HARDENED_RESIN_CRATE.asItem())
+            .pattern("HHH")
+            .pattern("H H")
+            .pattern("HHH")
+            .define('H', Ingredient.of(ModItems.HARDENED_RESIN.get()))
+            .unlockedBy("has_hardened_resin", RegistrumRecipeProvider.has(ModItems.HARDENED_RESIN))
+            .save(provider);
+
         // 有序合成：以储罐、结构扫描仪和超级电容器构成核心，输出继承电容器的满电或空电状态。
         ShapedRecipeBuilder.shaped(RecipeCategory.MISC, PlasticraftBlocks.PLASTIC_MOLDING_CHAMBER.asItem())
             .pattern(" P ")

@@ -12,6 +12,7 @@ import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import dev.anvilcraft.plasticraft.molding.product.ChuteContents;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticGeometry;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
@@ -115,6 +116,7 @@ public final class UniversalPlasticItemRenderer extends BlockEntityWithoutLevelR
                 tank -> MoldedPlasticMeshRenderer.prepareTankFluids(tank, new Vec3(0, 1, 0)));
             MoldedPlasticMeshRenderer.renderItemTankFluids(layers, pose, buffers, packedLight, translucent);
         }
+        boolean magneticChute = magnetized && MoldingProductTypes.isChute(data.finalType());
         MoldedPlasticMeshRenderer.render(
             data,
             pose,
@@ -122,7 +124,7 @@ public final class UniversalPlasticItemRenderer extends BlockEntityWithoutLevelR
             packedLight,
             0xFFFFFFFF,
             translucent,
-            magnetized,
+            magnetized && !magneticChute,
             null
         );
         if (outlet != null) {
@@ -135,6 +137,9 @@ public final class UniversalPlasticItemRenderer extends BlockEntityWithoutLevelR
                 translucent,
                 magnetized
             );
+        }
+        if (magneticChute) {
+            ChutePortRenderer.render(data, ChutePortRenderer.itemModes(data, ChuteContents.get(stack).modes()), pose, buffers, packedLight);
         }
         MoldedTrayComponentRenderer.render(
             data,

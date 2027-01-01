@@ -22,12 +22,12 @@ public record BakedMoldingModel(
         collisionShape = List.copyOf(collisionShape);
     }
 
-    static BakedMoldingModel overBudget(String hash) {
+    static BakedMoldingModel empty(String hash, boolean budgetExceeded) {
         MoldingVolumeMask empty = new MoldingVolumeMask();
         return new BakedMoldingModel(
             MoldingModelBaker.BAKE_VERSION, empty, Set.of(), List.of(), List.of(),
             new MoldingFunctionalAnalysis(empty, 0, 0, 0, false),
-            new MoldingAnalysis(0, 0, 0, 0, 0, 0, false, 0, 0), hash, true
+            new MoldingAnalysis(0, 0, 0, 0, 0, 0, false, 0, 0), hash, budgetExceeded
         );
     }
 
@@ -44,7 +44,8 @@ public record BakedMoldingModel(
     /** 估算三份占用掩码和几何对象，防止少数大模型占满缓存。 */
     long estimatedBytes() {
         return 1024L + this.volumeMask.cellCount() * 3L / 8 + this.barrierFaces.size() * 64L
-            + this.surfaceMesh.size() * 320L + this.collisionShape.size() * 48L;
+            + this.surfaceMesh.size() * 320L + this.collisionShape.size() * 48L
+            + this.functionalAnalysis.chutePorts().stream().mapToLong(port -> 64L + 160L * port.sections().size()).sum();
     }
 
     public int[] fillOrder() {

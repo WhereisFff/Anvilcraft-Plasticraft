@@ -8,6 +8,7 @@ import dev.anvilcraft.plasticraft.entity.ElasticPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.EngineeringPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.HardenedResinAnvilEntity;
 import dev.anvilcraft.plasticraft.entity.HardenedResinCauldronEntity;
+import dev.anvilcraft.plasticraft.entity.HardenedResinCrateEntity;
 import dev.anvilcraft.plasticraft.entity.HeatResistantPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.ResinAnvilEntity;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
@@ -31,6 +32,15 @@ public final class PlasticraftEntities {
             .clientTrackingRange(10)
             .updateInterval(1))
         .lang("Hardened Resin Cauldron")
+        .register();
+
+    public static final EntityEntry<HardenedResinCrateEntity> HARDENED_RESIN_CRATE = AnvilcraftPlasticraft.REGISTRUM
+        .<HardenedResinCrateEntity>entity("hardened_resin_crate", HardenedResinCrateEntity::new, MobCategory.MISC)
+        .properties(builder -> builder
+            .sized(UniversalPlasticEntity.COLLISION_SIZE, UniversalPlasticEntity.COLLISION_SIZE)
+            .clientTrackingRange(10)
+            .updateInterval(1))
+        .lang("Hardened Resin Crate")
         .register();
 
     public static final EntityEntry<ResinAnvilEntity> RESIN_ANVIL = AnvilcraftPlasticraft.REGISTRUM

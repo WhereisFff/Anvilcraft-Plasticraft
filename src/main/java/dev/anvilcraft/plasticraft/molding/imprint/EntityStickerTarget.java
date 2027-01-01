@@ -46,7 +46,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** 两端按同一条视线比较可移动实体、方块化模型与前方遮挡物。 */
 public record EntityStickerTarget(AbstractPlasticEntity entity, @Nullable BondedEntityBlockEntity bonded) {
@@ -264,20 +263,13 @@ public record EntityStickerTarget(AbstractPlasticEntity entity, @Nullable Bonded
     }
 
     public boolean canPlace(Player player, Contact contact, ItemStack held, Point center) {
-        var pattern = ImprintPlacement.pattern(player, held);
-        return pattern != null && validCenter(player, contact, held, center)
-            && StickerSurface.of(entity.plasticraft$getGeometry()).touches(contact.plane(), center, pattern);
+        var print = ImprintPlacement.print(player, held);
+        return print != null && validCenter(player, contact, held, center)
+            && StickerSurface.of(entity.plasticraft$getGeometry()).touches(contact.plane(), center, print);
     }
 
-    public List<EntitySticker.Patch> plan(Player player, Contact contact, ItemStack held, Point center) {
-        var pattern = ImprintPlacement.pattern(player, held);
-        if (pattern == null || !validCenter(player, contact, held, center)) {
-            return List.of();
-        }
-        return StickerSurface.of(entity.plasticraft$getGeometry()).paint(contact.plane(), center, pattern);
-    }
-
-    private boolean validCenter(Player player, Contact contact, ItemStack held, Point center) {
+    /** 固定预览仍需检查玩家距离、权限和遮挡，无需重建局部裁片。 */
+    public boolean validCenter(Player player, Contact contact, ItemStack held, Point center) {
         if (!isSticker(held) || !permitted(player, contact, held) || !Double.isFinite(center.u()) || !Double.isFinite(center.v())) {
             return false;
         }
@@ -328,21 +320,24 @@ public record EntityStickerTarget(AbstractPlasticEntity entity, @Nullable Bonded
             level.playSound(null, pos, SoundEvents.AXE_SCRAPE, SoundSource.BLOCKS, 1, 1);
             level.gameEvent(player, GameEvent.BLOCK_CHANGE, pos);
         } else {
-            var pattern = ImprintPlacement.pattern(player, held);
-            if (!isSticker(held) || pattern == null) {
+            var print = ImprintPlacement.print(player, held);
+            if (!isSticker(held) || print == null) {
                 return false;
             }
-            var center = center(contact.hit.point(), pattern, offsetRight, offsetDown, snap);
-            var placed = plan(player, contact, held, center);
-            if (placed.isEmpty()) {
+            var center = center(contact.hit.point(), print.pattern(), offsetRight, offsetDown, snap);
+            if (!this.validCenter(player, contact, held, center)) {
                 return false;
             }
             var material = PlasticMaterial.fromKey(PlasticItemData.getMaterial(held)).orElse(PlasticMaterial.UNIVERSAL);
-            var sheet = new EntitySticker(UUID.randomUUID(), material, PlasticMeltColor.get(held), contact.plane(), placed);
-            var old = entity.stickers();
             var surface = StickerSurface.of(entity.plasticraft$getGeometry());
+            var sheet = surface.place(contact.plane(), center, print, material, PlasticMeltColor.get(held));
+            if (sheet.patches().isEmpty()) {
+                return false;
+            }
+            var old = entity.stickers();
             stickers = old.isEmpty() ? List.of(sheet)
-                : StickerSurface.overpaint(old, sheet, surface.coverage(contact.plane(), center, pattern));
+                : StickerSurface.overpaint(old, sheet, sheet.ink().isPresent() ? sheet.patches()
+                    : surface.coverage(contact.plane(), center, print));
             held.consume(1, player);
             if (player instanceof ServerPlayer serverPlayer) {
                 PlasticraftTriggers.APPLY_STICKER.get().trigger(serverPlayer);

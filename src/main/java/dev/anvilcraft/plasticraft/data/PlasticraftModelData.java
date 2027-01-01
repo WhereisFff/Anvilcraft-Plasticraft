@@ -4,6 +4,7 @@ import dev.anvilcraft.lib.v2.registrum.providers.DataGenContext;
 import dev.anvilcraft.lib.v2.registrum.providers.RegistrumBlockstateProvider;
 import dev.anvilcraft.lib.v2.registrum.providers.RegistrumItemModelProvider;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
+import dev.anvilcraft.plasticraft.block.UniversalPlasticBlock;
 import dev.anvilcraft.plasticraft.block.UniversalPlasticShape;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
@@ -213,10 +214,10 @@ public final class PlasticraftModelData {
             models[index] = model;
             magneticModels[index] = magnetic;
         }
-        provider.getVariantBuilder(block).forAllStates(state -> {
+        provider.getVariantBuilder(block).forAllStatesExcept(state -> {
             int index = material.hasColorState() ? state.getValue(DyeableMaterial.COLOR).getId() : 0;
             ModelFile model = state.getValue(AbstractPlasticEntityBlock.MAGNETIZED) ? magneticModels[index] : models[index];
             return ConfiguredModel.builder().modelFile(model).build();
-        });
+        }, UniversalPlasticBlock.CHUTE);
     }
 }

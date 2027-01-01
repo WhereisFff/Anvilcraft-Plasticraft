@@ -1,5 +1,8 @@
 package dev.anvilcraft.plasticraft.entity;
 
+import dev.anvilcraft.plasticraft.block.UniversalPlasticBlock;
+import dev.anvilcraft.plasticraft.entity.chute.ChuteDisk;
+import dev.anvilcraft.plasticraft.entity.chute.MoldedChute;
 import dev.anvilcraft.plasticraft.entity.collision.BuiltInPlasticEntityModels;
 import dev.anvilcraft.plasticraft.entity.collision.PlasticEntityGeometry;
 import dev.anvilcraft.plasticraft.entity.redstone.MoldedPlasticRedstoneConductor;
@@ -11,11 +14,13 @@ import dev.anvilcraft.plasticraft.entity.redstone.MoldedTrayRedstoneRuntimeManag
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.inventory.HardenedResinAnvilMenu;
+import dev.anvilcraft.plasticraft.inventory.PlasticChuteMenu;
 import dev.anvilcraft.plasticraft.item.DyeableMaterial;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingTrayShapeAnalyzer;
+import dev.anvilcraft.plasticraft.molding.product.ChuteContents;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContentSummary;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticContents;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
@@ -37,6 +42,7 @@ import dev.dubhe.anvilcraft.api.giantanvil.IShockEntity;
 import dev.dubhe.anvilcraft.api.giantanvil.ShockAnvilBehavior;
 import dev.dubhe.anvilcraft.block.container.storage.CrateBlock;
 import dev.dubhe.anvilcraft.init.item.ModItemTags;
+import dev.dubhe.anvilcraft.init.item.ModItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -113,6 +119,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     private static final EntityDataAccessor<CompoundTag> SEAT_POSITIONS = SynchedEntityData.defineId(
         UniversalPlasticEntity.class, EntityDataSerializers.COMPOUND_TAG
     );
+    private static final EntityDataAccessor<ChuteContents> CHUTE_CONTENTS = SynchedEntityData.defineId(
+        UniversalPlasticEntity.class, PlasticraftDataComponents.CHUTE_SERIALIZER
+    );
     private static final int DISPLAY_ITEM_SLOTS = PlasticCauldronLayout.LARGE.totalSlots();
     private static Supplier<ItemStack> defaultDropSupplier = () -> ItemStack.EMPTY;
     private Optional<MoldedPlasticData> cachedMoldedData = Optional.empty();
@@ -142,6 +151,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     private PlasticEntityGeometry cachedCauldronEntryGeometry;
     private VoxelShape cachedCauldronEntryOpening;
     private @Nullable MoldedSeat seat;
+    private @Nullable MoldedChute chute;
     private long printingReleaseTime;
     private Runnable moldedContentsChanged = () -> {
     };
@@ -167,9 +177,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         ItemStack dropStack,
         PlasticEntityOrientation orientation
     ) {
-        super(entityType, level, position, displayState, MoldedPlasticCauldronState.withoutState(dropStack), orientation);
-        // 父类构造期间不能依赖动态回调同步子类数据，初始化完成后再写入一次同步槽
-        this.onDropStackChanged(this.getDropStack());
+        super(entityType, level);
+        // 首次同步制品会立即重算包围盒，此时必须已建好客户端的物品和流体列表。
+        this.initializePlacement(position, displayState, MoldedPlasticCauldronState.withoutState(dropStack), orientation);
         // 点燃校验依赖锅底流体，必须等完整仓储已同步后才恢复运行状态。
         MoldedPlasticCauldronState.get(dropStack).ifPresent(this::restorePickedCauldronState);
     }
@@ -183,12 +193,17 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         builder.define(DISPLAY_ITEMS, new CompoundTag());
         builder.define(DISPLAY_FLUIDS, new CompoundTag());
         builder.define(SEAT_POSITIONS, new CompoundTag());
+        builder.define(CHUTE_CONTENTS, ChuteContents.EMPTY);
     }
 
     @Override
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
+        if (this.level().isClientSide && CHUTE_CONTENTS.equals(key) && this.chute != null) {
+            this.chute.inventory().restore(this.entityData.get(CHUTE_CONTENTS));
+        }
         if (MOLDED_STACK.equals(key)) {
+            this.chute = null;
             this.seat = null;
             this.moldedDataCached = false;
             // 改动锅内的物品和液层不改变碰撞、支撑和锅口形状。
@@ -208,6 +223,10 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         }
         if (this.level().isClientSide && DISPLAY_FLUIDS.equals(key) && this.syncedFluids != null) {
             this.readSyncedFluids(this.entityData.get(DISPLAY_FLUIDS));
+            this.moldedDataCached = false;
+        }
+        if (this.level().isClientSide && MOLDED_SUMMARY.equals(key)) {
+            this.moldedDataCached = false;
         }
     }
 
@@ -291,9 +310,17 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     public Optional<MoldedPlasticData> getMoldedData() {
         if (!this.moldedDataCached) {
             Optional<MoldedPlasticData> synchronizedData = MoldedPlasticData.get(this.entityData.get(MOLDED_STACK));
-            this.cachedMoldedData = this.level().isClientSide && synchronizedData.isPresent()
-                ? synchronizedData
-                : MoldedPlasticData.get(this.getDropStack());
+            if (this.level().isClientSide && synchronizedData.isPresent()) {
+                var data = synchronizedData.orElseThrow();
+                if (MoldingProductTypes.isCauldron(data.finalType())) {
+                    // 客户端流体能力和渲染共用相同液层，锅体网格只随外形变化同步。
+                    data = data.withStorage(Optional.empty(), new MoldedPlasticContents(List.of(), this.syncedFluids),
+                        this.getMoldedContentSummary());
+                }
+                this.cachedMoldedData = Optional.of(data);
+            } else {
+                this.cachedMoldedData = MoldedPlasticData.get(this.getDropStack());
+            }
             this.moldedDataCached = true;
         }
         return this.cachedMoldedData;
@@ -302,6 +329,39 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     /** 透明材料覆写此入口，激光路径判定不依赖客户端渲染状态。 */
     public boolean canLaserPassThrough() {
         return false;
+    }
+
+    public boolean isMoldedChute() {
+        return this.getMoldedData().filter(data -> MoldingProductTypes.isChute(data.finalType())).isPresent();
+    }
+
+    public ChuteContents chuteContents() {
+        return this.entityData.get(CHUTE_CONTENTS);
+    }
+
+    public MoldedChute chute() {
+        if (this.chute == null) {
+            this.chute = new MoldedChute(this, this.entityData.get(CHUTE_CONTENTS), contents -> {
+                this.entityData.set(CHUTE_CONTENTS, contents);
+                this.moldedContentsChanged.run();
+            });
+        }
+        return this.chute;
+    }
+
+    public InteractionResult interactChute(Player player, InteractionHand hand, @Nullable BlockPos anchor) {
+        if (player.isSpectator() || player.isShiftKeyDown()) {
+            return InteractionResult.PASS;
+        }
+        var held = player.getItemInHand(hand);
+        if (held.is(ModItems.DISK)) {
+            return ChuteDisk.use(player, held, this.chute().inventory());
+        }
+        if (player instanceof ServerPlayer serverPlayer) {
+            PlasticChuteMenu.open(serverPlayer, this, anchor);
+            this.gameEvent(GameEvent.ENTITY_INTERACT, player);
+        }
+        return InteractionResult.SUCCESS;
     }
 
     public boolean isMoldedAnvil() {
@@ -497,6 +557,16 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         return this.moldedItemHandler;
     }
 
+    /** 喷流在同一刻可能反复试算和扣料，合并后只同步一次最终库存。 */
+    public void processHeatedContents(Runnable operation) {
+        this.moldedStorage.beginCauldronBatch();
+        try {
+            operation.run();
+        } finally {
+            this.moldedStorage.finishCauldronBatch();
+        }
+    }
+
     public MoldedPlasticFluidHandler getMoldedFluidHandler() {
         return this.moldedFluidHandler;
     }
@@ -512,9 +582,16 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     private void replaceMoldedData(MoldedPlasticData data) {
         this.allowAutomaticIgnition();
         ItemStack stack = this.getDropStack();
-        if (stack.isEmpty()) return;
+        if (stack.isEmpty()) {
+            return;
+        }
         MoldedPlasticData.set(stack, data);
-        this.setDropStack(stack);
+        if (MoldingProductTypes.isCauldron(data.finalType())) {
+            this.replaceDropContents(stack);
+            this.synchronizeMoldedContents(Optional.of(data));
+        } else {
+            this.setDropStack(stack);
+        }
         this.moldedContentsChanged.run();
     }
 
@@ -525,6 +602,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
 
     @Override
     protected InteractionResult interactNormally(Player player, InteractionHand hand) {
+        if (this.isMoldedChute()) {
+            return this.interactChute(player, hand, null);
+        }
         if (this.isMoldedSeat() && !player.getItemInHand(hand).is(ModItemTags.ANVIL_HAMMER)) {
             return this.seat().interact(player, player.position(), null);
         }
@@ -643,21 +723,33 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
 
     @Override
     protected void onDropStackChanged(ItemStack stack) {
+        this.chute = null;
+        this.entityData.set(CHUTE_CONTENTS, ChuteContents.get(stack));
         this.synchronizeMoldedStack(stack);
     }
 
     private void synchronizeMoldedStack(ItemStack stack) {
         Optional<MoldedPlasticData> moldedData = MoldedPlasticData.get(stack);
+        BlockState display = this.getDisplayState();
+        boolean chuteModel = moldedData.isPresent() && MoldingProductTypes.isChute(moldedData.get().finalType());
+        if (display.hasProperty(UniversalPlasticBlock.CHUTE) && display.getValue(UniversalPlasticBlock.CHUTE) != chuteModel) {
+            this.setDisplayState(display.setValue(UniversalPlasticBlock.CHUTE, chuteModel));
+        }
         ItemStack synchronizedStack = moldedData
             .map(data -> {
                 ItemStack copy = stack.copyWithCount(1);
                 copy.remove(PlasticraftDataComponents.ENTITY_STICKERS.get());
+                copy.remove(PlasticraftDataComponents.CHUTE_CONTENTS.get());
                 MoldedPlasticData setView = data.withContents(data.contents().renderView());
                 MoldedPlasticData.set(copy, setView.withOrientation(PlasticEntityOrientation.DEFAULT));
                 return copy;
             })
             .orElse(ItemStack.EMPTY);
         this.entityData.set(MOLDED_STACK, synchronizedStack);
+        this.synchronizeMoldedContents(moldedData);
+    }
+
+    private void synchronizeMoldedContents(Optional<MoldedPlasticData> moldedData) {
         CompoundTag summary = moldedData
             .map(data -> this.level().isClientSide || MoldingProductTypes.isCauldron(data.finalType())
                 ? data.summary()
@@ -747,6 +839,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
 
     @Override
     protected ItemStack prepareDropStack(ItemStack stack) {
+        this.entityData.get(CHUTE_CONTENTS).applyTo(stack);
         if (this.trayRuntimes != null) this.trayRuntimes.applyTo(stack);
         MoldedPlasticData.get(stack).ifPresent(data ->
             MoldedPlasticData.set(stack, data.withOrientation(PlasticEntityOrientation.DEFAULT))
@@ -758,6 +851,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     protected void addAdditionalSaveData(CompoundTag tag) {
         if (!this.level().isClientSide && this.trayRuntimes != null) this.trayRuntimes.persist();
         super.addAdditionalSaveData(tag);
+        if (this.chute != null && this.chute.readyAt() > this.level().getGameTime()) {
+            tag.putLong("ChuteReadyAt", this.chute.readyAt());
+        }
         if (this.isVehicle() && this.isMoldedSeat()) {
             tag.put("SeatPositions", this.entityData.get(SEAT_POSITIONS).copy());
         }
@@ -781,6 +877,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
         super.readAdditionalSaveData(tag);
         this.setExpansionDoor(tag.contains("ExpansionDoor") ? BlockPos.of(tag.getLong("ExpansionDoor")) : null);
         this.printingReleaseTime = tag.getLong("PrintingReleaseTime");
+        if (this.isMoldedChute()) {
+            this.chute().restoreCooldown(tag.getLong("ChuteReadyAt"));
+        }
         if (this.isMoldedSeat()) {
             this.entityData.set(SEAT_POSITIONS, tag.getCompound("SeatPositions"));
         }
@@ -835,6 +934,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
                 this.setExpansionDoor(null);
             }
             this.moldedItemHandler.refreshCrate();
+            if (this.printingReleaseTime == 0 && this.isMoldedChute()) {
+                this.chute().tick(level, this.plasticraft$getAnchorBlockPos());
+            }
             if (this.printingReleaseTime == 0 && this.isMoldedSeat()) {
                 this.seat().tick(level, null, Math.max(0, startY - this.getY()));
             }
@@ -884,7 +986,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
             return true;
         }
         MoldedPlasticData molded = data.orElseThrow();
-        if (MoldingProductTypes.isCrate(molded.finalType()) || this.isMoldedAnvil()) {
+        if (MoldingProductTypes.isCrate(molded.finalType()) || this.isMoldedAnvil() || this.isMoldedChute()) {
             return false;
         }
         ItemStack held = player.getItemInHand(hand);
@@ -1019,6 +1121,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     protected void onWorldRemoval(RemovalReason reason) {
         this.plasticraft$removeVirtualRedstone();
         super.onWorldRemoval(reason);
+        if (this.chute != null) {
+            this.chute.removeComparatorSource();
+        }
     }
 
     @Override
@@ -1047,6 +1152,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
 
     @Override
     protected ItemStack prepareInitialPickResult(ItemStack stack) {
+        stack.remove(PlasticraftDataComponents.CHUTE_CONTENTS.get());
         MoldedPlasticCauldronState.clear(stack);
         MoldedPlasticData.get(stack)
             .filter(data -> !MoldingProductTypes.isTank(data.finalType()))
@@ -1239,7 +1345,7 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
 
     @Override
     public IItemHandler getItemHandler() {
-        return this.moldedItemHandler;
+        return this.isMoldedChute() ? this.chute().inventory() : this.moldedItemHandler;
     }
 
     @Override
@@ -1248,6 +1354,9 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     }
 
     public @Nullable IItemHandler getAutomationItemHandler(@Nullable Direction side) {
+        if (this.isMoldedChute()) {
+            return this.chute().access(side, null);
+        }
         if (this.moldedItemHandler.getSlots() == 0) return null;
         Vec3 point = this.getBoundingBox().getCenter();
         if (side != null) {
@@ -1325,8 +1434,8 @@ public class UniversalPlasticEntity extends AbstractCauldronPlasticEntity implem
     public double getFluidSurfaceY() {
         int totalCapacity = this.cauldronTotalFluidCapacity();
         long totalAmount = 0L;
-        for (int tank = 0; tank < this.moldedFluidHandler.getTanks(); tank++) {
-            totalAmount += this.moldedFluidHandler.getFluidInTank(tank).getAmount();
+        for (FluidStack layer : this.moldedFluidHandler.copyFluids()) {
+            totalAmount += layer.getAmount();
         }
         double fill = totalCapacity <= 0
             ? 0.0D

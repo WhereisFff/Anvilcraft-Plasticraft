@@ -5,12 +5,11 @@ import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.compat.sable.InteractionSpace;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.item.ImprintedSheetItem;
-import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker.Patch;
 import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker.Point;
 import dev.anvilcraft.plasticraft.molding.imprint.EntityStickerTarget;
 import dev.anvilcraft.plasticraft.molding.imprint.EntityStickerTarget.Contact;
-import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPlacement;
+import dev.anvilcraft.plasticraft.molding.imprint.StickerSurface;
 import dev.anvilcraft.plasticraft.network.EntityStickerPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -41,7 +40,8 @@ final class EntityStickerAim {
     private ItemStack held = ItemStack.EMPTY;
     private @Nullable Preview cached;
 
-    private record Preview(Point center, ImprintPattern pattern, long tick, List<Patch> patches) {
+    private record Preview(Point center, ImprintPlacement.Print print, StickerSurface surface, boolean reachable,
+                           long tick, StickerGeometry.Batch mesh) {
     }
 
     void clear() {
@@ -92,8 +92,8 @@ final class EntityStickerAim {
             hand = selected;
             slot = currentSlot;
         }
-        var pattern = ImprintPlacement.pattern(player, stack);
-        if (pattern != null) {
+        var print = ImprintPlacement.print(player, stack);
+        if (print != null) {
             Point point = contact.hit().point();
             boolean alt = Screen.hasAltDown();
             if (center == null || !alt) {
@@ -101,7 +101,7 @@ final class EntityStickerAim {
                     offsetRight = center.u() - point.u();
                     offsetDown = center.v() - point.v();
                 }
-                center = EntityStickerTarget.center(point, pattern, offsetRight, offsetDown, !Screen.hasControlDown());
+                center = EntityStickerTarget.center(point, print.pattern(), offsetRight, offsetDown, !Screen.hasControlDown());
             }
             frozen = alt;
         }
@@ -133,8 +133,7 @@ final class EntityStickerAim {
         event.setCanceled(true);
         event.setSwingHand(false);
         var target = contact.target();
-        var pattern = ImprintPlacement.pattern(player, stack);
-        if (!axe && (pattern == null || center == null || !target.canPlace(player, contact, stack, center))) {
+        if (!axe && (center == null || !target.canPlace(player, contact, stack, center))) {
             return true;
         }
         Point aimed = contact.hit().point();
@@ -162,19 +161,31 @@ final class EntityStickerAim {
             return false;
         }
         var contact = resolve(minecraft, selected);
-        var pattern = ImprintPlacement.pattern(player, stack);
-        if (contact == null || center == null || pattern == null) {
+        var print = ImprintPlacement.print(player, stack);
+        if (contact == null || center == null || print == null) {
             return false;
         }
+        var target = contact.target();
         pose.pushPose();
         Vec3 origin = contact.pose().position();
         pose.mulPose(InteractionSpace.at(player.level(), origin, contact.partialTick()).model(origin, camera));
         pose.mulPose(contact.pose().matrix());
         long tick = player.level().getGameTime();
-        if (cached == null || cached.tick != tick || cached.pattern != pattern || !cached.center.equals(center)) {
-            cached = new Preview(center, pattern, tick, contact.target().plan(player, contact, stack, center));
+        var surface = StickerSurface.of(target.entity().plasticraft$getGeometry());
+        boolean changed = cached == null || cached.surface != surface || !cached.print.equals(print) || !cached.center.equals(center);
+        if (changed || cached.tick != tick) {
+            boolean reachable = target.validCenter(player, contact, stack, center);
+            StickerGeometry.Batch mesh;
+            if (changed || reachable != cached.reachable) {
+                mesh = new StickerGeometry.Batch(RenderType.debugQuads(), 0);
+                ImprintGhost.entity(new PoseStack().last(), mesh, contact.plane(), center, print,
+                    reachable ? surface.paint(contact.plane(), center, print) : List.of());
+            } else {
+                mesh = cached.mesh;
+            }
+            cached = new Preview(center, print, surface, reachable, tick, mesh);
         }
-        ImprintGhost.entity(pose.last(), buffers.getBuffer(RenderType.debugQuads()), contact.plane(), center, pattern, cached.patches);
+        cached.mesh.emitColors(pose.last(), buffers.getBuffer(RenderType.debugQuads()));
         pose.popPose();
         return true;
     }

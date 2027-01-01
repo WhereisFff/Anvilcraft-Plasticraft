@@ -5,6 +5,7 @@ import dev.anvilcraft.plasticraft.molding.bake.ManufacturedMoldingGeometry;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingAnvilShapeAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingBarrierFace;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingCauldronShapeAnalyzer;
+import dev.anvilcraft.plasticraft.molding.bake.MoldingChuteShapeAnalyzer;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingFunctionalAnalysis;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingNegativeCavityAnalyzer;
@@ -48,9 +49,7 @@ public record MoldingProductPreview(
 
     /** 存入制品数据的内腔掩码；炼药锅用它自己的开顶内腔，保证与派生容量自洽。 */
     public MoldingVolumeMask cavityMask() {
-        return this.analysis.cauldronShape().valid() && MoldingProductTypes.isCauldron(this.finalType)
-            ? this.analysis.cauldronShape().cavityMask()
-            : this.analysis.cavityMask();
+        return MoldingProductTypes.cavityMask(this.finalType, this.analysis);
     }
 
     public static MoldingProductPreview evaluate(
@@ -85,7 +84,7 @@ public record MoldingProductPreview(
             : MoldingModelBaker.createPaidVolumeMask(baked, maximumCells);
         boolean forced = typeOverride || creativeOverride;
         MoldingFunctionalAnalysis analysis;
-        if (forced) {
+        if (forced && !MoldingProductTypes.isChute(model.requestedType())) {
             analysis = maximumCaseAnalysis(baked, bakedVolume, MoldingModelBaker.createManufacturedGeometry(model, 1d));
         } else if (fullyFormed) {
             analysis = MoldingProductTypes.functionalAnalysis(model.requestedType(), model, baked);
@@ -109,6 +108,9 @@ public record MoldingProductPreview(
                 MoldingTrayShapeAnalyzer.analyze(clipped, geometry.surfaceMesh()),
                 !geometry.surfaceMesh().isEmpty() && baked.functionalAnalysis().bottleCapFits()
             );
+            if (MoldingProductTypes.isChute(model.requestedType())) {
+                analysis = MoldingChuteShapeAnalyzer.analyzeClipped(model, clipped, barriers, analysis, baked.functionalAnalysis(), cutY);
+            }
             if (MoldingProductTypes.isAnvil(model.requestedType())) {
                 analysis = analysis.withAnvilShape(MoldingAnvilShapeAnalyzer.analyze(model, clipped));
             }

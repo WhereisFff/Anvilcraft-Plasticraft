@@ -25,11 +25,11 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.Objects;
 
 /** 每格保留独立的编辑状态，复用本体控件而不向当前容器发送本体菜单操作。 */
-record TrayEditor(long source, int cell, boolean single) {
-    static FloatingScreens.Panel create(long source, MoldedTrayComponentPlacement placement, boolean single, ScreenRectangle area) {
+record TrayEditor(long source, int cell) {
+    static FloatingScreens.Panel create(long source, MoldedTrayComponentPlacement placement, ScreenRectangle area) {
         var player = Objects.requireNonNull(Minecraft.getInstance().player);
         var inventory = player.getInventory();
-        var editor = new TrayEditor(source, placement.cell().index(), single);
+        var editor = new TrayEditor(source, placement.cell().index());
         var component = placement.component();
         Component title = component.state().getBlock().getName();
         var entity = MoldedTrayComponentSupport.inventoryComponent(component, player.level());
@@ -51,12 +51,6 @@ record TrayEditor(long source, int cell, boolean single) {
     void send(InventoryTrayEdit.Change change) {
         if (Minecraft.getInstance().getConnection() != null) {
             PacketDistributor.sendToServer(new InventoryTrayEdit(this.source, this.cell, change));
-        }
-    }
-
-    void removed() {
-        if (this.single) {
-            InventoryWindows.release(this.source);
         }
     }
 
@@ -93,7 +87,6 @@ record TrayEditor(long source, int cell, boolean single) {
         @Override
         public void removed() {
             this.containerTick();
-            this.editor.removed();
             super.removed();
         }
     }
@@ -153,7 +146,6 @@ record TrayEditor(long source, int cell, boolean single) {
                 this.mouseReleased(this.dragX, this.dragY, this.dragButton);
             }
             this.containerTick();
-            this.editor.removed();
             super.removed();
         }
     }

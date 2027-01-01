@@ -57,13 +57,15 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
         return this.textureRef(data, magnetized, PlasticMeltColor.get(data.materialView()));
     }
 
-    synchronized MoldedTextureRef textureRef(MoldedPlasticData data, boolean magnetized, DyeColor color) {
-        String shapeHash = data.shapeHash();
-        FluidStack melt = data.materialView();
+    MoldedTextureRef textureRef(MoldedPlasticData data, boolean magnetized, DyeColor color) {
+        return this.textureRef(data.materialView(), data.shapeHash(), data.plasticSurfaces(), data.textureLayout(), magnetized, color);
+    }
+
+    synchronized MoldedTextureRef textureRef(FluidStack melt, String shapeHash, List<PlasticSurface> surfaces,
+                                              PlasticTextureLayout layout, boolean magnetized, DyeColor color) {
         PlasticMaterial resolved = PlasticMaterial.fromMeltOrNull(melt);
         PlasticMaterial material = resolved == null ? PlasticMaterial.UNIVERSAL : resolved;
         ResourceInputs currentResources = this.loadResources(material);
-        PlasticTextureLayout layout = data.textureLayout();
         AtlasKey key = new AtlasKey(
             shapeHash,
             material,
@@ -81,7 +83,7 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
                 .computeIfAbsent(key, ignored -> new HashMap<>())
                 .computeIfAbsent(color, ignored -> this.createOversizedTexture(
                     key,
-                    data.plasticSurfaces(),
+                    surfaces,
                     color,
                     currentResources,
                     paletteRow
@@ -95,7 +97,7 @@ public final class DynamicPlasticTextureManager implements ResourceManagerReload
             this.atlases.put(key, atlas);
         }
         if (!atlas.hasRow(paletteRow)) {
-            var generated = this.generate(shapeHash, data.plasticSurfaces(), material, currentResources, paletteRow);
+            var generated = this.generate(shapeHash, surfaces, material, currentResources, paletteRow);
             atlas.fillRow(paletteRow, generated, magnetized ? this.magneticOverlay : null);
         }
         return new MoldedTextureRef(atlas.id, paletteRow, rowCount);

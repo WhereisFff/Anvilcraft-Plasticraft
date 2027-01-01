@@ -12,6 +12,7 @@ A bucket holds 1,000 mB. The crate, tank, and small anvil in this guide take 976
 | --- | ---: | ---: |
 | [Stool](../004_molding/010_stool.md) | 250 | 108 |
 | [Anvil](030_anvils.md) | 300 | 107 |
+| [Straight chute](035_chute.md) | 320 | 107 |
 | [Crate](000_storage.md) | 338 | 107 |
 | [Tank](000_storage.md) | 338 | 107 |
 | [Tray](040_tray.md) | 384 | 107 |

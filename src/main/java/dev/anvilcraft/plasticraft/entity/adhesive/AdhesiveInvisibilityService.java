@@ -70,8 +70,14 @@ public final class AdhesiveInvisibilityService {
             if (!level.hasChunkAt(pos)) continue;
             BlockAdhesionState state = BondedFallingBlocks.getAdhesion(level, pos);
             if (state == null) continue;
+            for (var patch : state.patches()) {
+                if (!patch.invisible() && withinSplash(impact, patch.center(pos))
+                    && BondedFallingBlocks.replacePatch(level, pos, patch, patch.hidden())) {
+                    changed++;
+                }
+            }
             for (Direction face : Direction.values()) {
-                if (!state.hasAdhesive(face)
+                if (!state.hasDirectAdhesive(face)
                     || state.isInvisible(face)
                     || !withinSplash(impact, blockFaceCenter(pos, face))) {
                     continue;
@@ -85,14 +91,20 @@ public final class AdhesiveInvisibilityService {
     private static int makeEntityAdhesionInvisible(ServerLevel level, Vec3 impact, Entity entity) {
         EntityAdhesion adhesion = entity.getExistingDataOrNull(PlasticraftAttachments.ENTITY_ADHESION.get());
         if (adhesion == null || adhesion.invisible()) return 0;
-        Vec3 anchor = blockFaceCenter(adhesion.supportPos(), adhesion.attachmentFace());
+        var patch = adhesion.patch(level);
+        Vec3 anchor = patch == null
+            ? blockFaceCenter(adhesion.supportPos(), adhesion.attachmentFace()) : patch.center(adhesion.supportPos());
         Vec3 attachedPoint = AdhesiveFaces.worldFaceAlignmentPoint(
             entity,
             adhesion.attachmentFace().getOpposite()
         );
         if (!withinSplash(impact, anchor, attachedPoint)) return 0;
         entity.setData(PlasticraftAttachments.ENTITY_ADHESION, adhesion.withInvisible());
-        BondedFallingBlocks.setInvisible(level, adhesion.supportPos(), adhesion.attachmentFace());
+        if (patch == null) {
+            BondedFallingBlocks.setInvisible(level, adhesion.supportPos(), adhesion.attachmentFace());
+        } else if (!patch.invisible()) {
+            BondedFallingBlocks.replacePatch(level, adhesion.supportPos(), patch, patch.hidden());
+        }
         return 1;
     }
 

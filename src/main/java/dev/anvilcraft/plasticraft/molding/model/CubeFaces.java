@@ -24,6 +24,9 @@ public record CubeFaces(List<FaceUv> faces) {
 
     public CubeFaces {
         faces = List.copyOf(faces);
+        if (faces.stream().anyMatch(face -> face.cut() != null)) {
+            throw new IllegalArgumentException("A source cube requires rectangular UVs");
+        }
         if (!faces.isEmpty() && faces.size() != 6) {
             throw new IllegalArgumentException("Incomplete molding face list");
         }

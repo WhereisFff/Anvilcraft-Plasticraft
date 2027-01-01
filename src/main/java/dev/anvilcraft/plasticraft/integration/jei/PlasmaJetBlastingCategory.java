@@ -294,10 +294,7 @@ public final class PlasmaJetBlastingCategory implements IRecipeCategory<RecipeHo
                 tooltip.add(virtualFluidName(gas.id()));
                 VaporDrawableSet.addEnvironment(tooltip, gas.id());
                 if (CondenserGas.isGas(gas.id())) {
-                    tooltip.add(Component.translatable(
-                        "jei.anvilcraftplasticraft.vaporization_rate",
-                        vaporizationRate(enhanced)
-                    ));
+                    addVaporizationRate(tooltip, recipe, enhanced);
                 } else {
                     tooltip.add(Component.literal(gas.amount() + " mB"));
                 }
@@ -318,10 +315,15 @@ public final class PlasmaJetBlastingCategory implements IRecipeCategory<RecipeHo
                     ? "jei.anvilcraftplasticraft.plasma_jet.enhanced"
                     : "jei.anvilcraftplasticraft.plasma_jet.normal"
             ));
-            tooltip.add(Component.translatable(
-                "jei.anvilcraftplasticraft.vaporization_rate",
-                vaporizationRate(enhanced)
-            ));
+            addVaporizationRate(tooltip, recipe, enhanced);
+        }
+    }
+
+    private static void addVaporizationRate(ITooltipBuilder tooltip, PlasmaJetBlastingRecipe recipe, boolean enhanced) {
+        tooltip.add(Component.translatable("jei.anvilcraftplasticraft.vaporization_rate", vaporizationRate(enhanced)));
+        if (recipe.gasOutput().isPresent() && CondenserTowerProcess.isDirectVaporizationRecipe(recipe)) {
+            tooltip.add(Component.translatable("jei.anvilcraftplasticraft.small_container_limit",
+                CondenserTowerProcess.SMALL_CONTAINER_LIMIT));
         }
     }
 

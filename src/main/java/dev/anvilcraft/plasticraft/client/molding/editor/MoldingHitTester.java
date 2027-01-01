@@ -46,6 +46,7 @@ public final class MoldingHitTester {
         Vector3d origin = ray.origin();
         Vector3d direction = ray.direction();
         ElementHit closest = null;
+        boolean inward = false;
         for (Candidate candidate : this.candidates) {
             if (!candidate.intersects(origin, direction, closest == null ? Double.POSITIVE_INFINITY : closest.distance())) {
                 continue;
@@ -54,10 +55,13 @@ public final class MoldingHitTester {
             double distance = candidate.volume()
                 ? hitCube(ray, vertices)
                 : hitQuad(ray, vertices.get(0), vertices.get(1), vertices.get(2), vertices.get(3));
-            if (!Double.isFinite(distance) || closest != null && distance >= closest.distance()) {
+            // 同一平面上的开口属于负形，点击入口应当选中挖孔的元素。
+            if (!Double.isFinite(distance) || closest != null && (Math.abs(distance - closest.distance()) <= EPSILON
+                ? inward || !candidate.inward() : distance > closest.distance())) {
                 continue;
             }
             closest = new ElementHit(candidate.id(), distance, ray.pointAt(distance));
+            inward = candidate.inward();
         }
         this.lastRay = ray;
         this.lastHit = Optional.ofNullable(closest);
@@ -71,8 +75,8 @@ public final class MoldingHitTester {
             if (!selectable(element, groups)) {
                 continue;
             }
-            List<Vector3d> vertices = MoldingModelBaker.transformedVertices(groups, element).stream()
-                .map(MoldingHitTester::vector).toList();
+            var transformed = MoldingModelBaker.transformedVertices(groups, element);
+            List<Vector3d> vertices = transformed.stream().map(MoldingHitTester::vector).toList();
             Vector3d min = new Vector3d(Double.POSITIVE_INFINITY);
             Vector3d max = new Vector3d(Double.NEGATIVE_INFINITY);
             for (Vector3d vertex : vertices) {
@@ -83,12 +87,13 @@ public final class MoldingHitTester {
             double margin = EPSILON * (1 + 4 * min.distance(max));
             min.sub(margin, margin, margin);
             max.add(margin, margin, margin);
-            result.add(new Candidate(element.id(), element.hasVolume(), vertices, min, max));
+            result.add(new Candidate(element.id(), element.hasVolume(), MoldingModelBaker.hasNegativeOrientation(transformed),
+                vertices, min, max));
         }
         return result;
     }
 
-    private record Candidate(UUID id, boolean volume, List<Vector3d> vertices, Vector3d min, Vector3d max) {
+    private record Candidate(UUID id, boolean volume, boolean inward, List<Vector3d> vertices, Vector3d min, Vector3d max) {
         boolean intersects(Vector3d origin, Vector3d direction, double far) {
             double near = 0;
             for (int axis = 0; axis < 3; axis++) {

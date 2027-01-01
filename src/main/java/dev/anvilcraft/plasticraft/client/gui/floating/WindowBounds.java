@@ -124,6 +124,12 @@ record WindowBounds(double x, double y, int width, int height, double scale) {
             this.width, this.height, this.scale * ratio);
     }
 
+    WindowBounds fit(int screenWidth, int screenHeight) {
+        double size = Math.min(this.scale, Math.min((double) screenWidth / this.width, (double) screenHeight / this.height));
+        return new WindowBounds(Math.clamp(this.x, 0, Math.max(0, screenWidth - this.width * size)),
+            Math.clamp(this.y, 0, Math.max(0, screenHeight - this.height * size)), this.width, this.height, size);
+    }
+
     double centerX() {
         return this.x + this.width * this.scale / 2;
     }

@@ -11,15 +11,18 @@ import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
 import dev.anvilcraft.plasticraft.molding.machine.MeltLayers;
+import dev.anvilcraft.plasticraft.molding.product.ChuteContents;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.syncher.EntityDataSerializer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 import java.util.List;
 import java.util.function.Supplier;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 /** Plasticraft 物品数据组件注册入口。 */
 public final class PlasticraftDataComponents {
@@ -28,6 +31,11 @@ public final class PlasticraftDataComponents {
         AnvilcraftPlasticraft.MOD_ID
     );
 
+    private static final DeferredRegister<EntityDataSerializer<?>> ENTITY_SERIALIZERS = DeferredRegister.create(
+        NeoForgeRegistries.Keys.ENTITY_DATA_SERIALIZERS, AnvilcraftPlasticraft.MOD_ID
+    );
+    public static final EntityDataSerializer<ChuteContents> CHUTE_SERIALIZER =
+        EntityDataSerializer.forValueType(ChuteContents.STREAM_CODEC);
     /** 记录还能涂几次胶，避免工具修理和经验修补凭空补充树脂。 */
     public static final Supplier<DataComponentType<Integer>> RESIN_USES = COMPONENTS.register(
         "resin_uses", () -> DataComponentType.<Integer>builder()
@@ -61,6 +69,11 @@ public final class PlasticraftDataComponents {
             .persistent(MoldedPlasticData.CODEC)
             .networkSynchronized(MoldedPlasticData.STREAM_CODEC)
             .build()
+    );
+
+    public static final Supplier<DataComponentType<ChuteContents>> CHUTE_CONTENTS = COMPONENTS.register(
+        "chute_contents", () -> DataComponentType.<ChuteContents>builder()
+            .persistent(ChuteContents.CODEC).networkSynchronized(ChuteContents.STREAM_CODEC).build()
     );
 
     /** 硬化树脂锅 Ctrl 中键复制时保留的物品、流体与功能状态。 */
@@ -98,5 +111,7 @@ public final class PlasticraftDataComponents {
 
     public static void register(IEventBus eventBus) {
         COMPONENTS.register(eventBus);
+        ENTITY_SERIALIZERS.register("chute_contents", () -> CHUTE_SERIALIZER);
+        ENTITY_SERIALIZERS.register(eventBus);
     }
 }

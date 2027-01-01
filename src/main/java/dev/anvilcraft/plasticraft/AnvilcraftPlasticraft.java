@@ -8,7 +8,7 @@ import dev.anvilcraft.plasticraft.api.tooltip.PlasticItemTooltipManager;
 import dev.anvilcraft.plasticraft.block.entity.CondenserTowerBlockEntity;
 import dev.anvilcraft.plasticraft.config.PlasticraftClientConfig;
 import dev.anvilcraft.plasticraft.data.PlasticraftDatagen;
-import dev.anvilcraft.plasticraft.entity.MoldedLargeCauldronInteraction;
+import dev.anvilcraft.plasticraft.entity.MoldedContainerPorts;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveInvisibilityService;
 import dev.anvilcraft.plasticraft.event.AnvilCraftApiBootstrap;
 import dev.anvilcraft.plasticraft.event.HighViscosityResinEvents;
@@ -56,6 +56,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import org.slf4j.Logger;
 
 import java.util.Arrays;
+import java.util.stream.Stream;
 
 @Mod(AnvilcraftPlasticraft.MOD_ID)
 public final class AnvilcraftPlasticraft {
@@ -109,7 +110,7 @@ public final class AnvilcraftPlasticraft {
     }
 
     private static void registerCapabilities(RegisterCapabilitiesEvent event) {
-        MoldedLargeCauldronInteraction.registerCapabilities(event);
+        MoldedContainerPorts.registerCapabilities(event);
         event.registerEntity(
             Capabilities.ItemHandler.ENTITY,
             PlasticraftEntities.HARDEND_RESIN_CAULDRON.get(),
@@ -125,12 +126,16 @@ public final class AnvilcraftPlasticraft {
             PlasticraftEntities.HARDEND_RESIN_CAULDRON.get(),
             (cauldron, side) -> cauldron.isAlive() ? cauldron.getFluidHandler() : null
         );
+        event.registerEntity(Capabilities.ItemHandler.ENTITY, PlasticraftEntities.HARDENED_RESIN_CRATE.get(),
+            (crate, side) -> crate.isAlive() ? crate.getMoldedItemHandler() : null);
+        event.registerEntity(Capabilities.ItemHandler.ENTITY_AUTOMATION, PlasticraftEntities.HARDENED_RESIN_CRATE.get(),
+            (crate, side) -> crate.isAlive() ? crate.getAutomationItemHandler(side) : null);
         for (PlasticMaterial material : PlasticMaterial.values()) {
             event.registerEntity(
                 Capabilities.ItemHandler.ENTITY,
                 material.entityType(),
-                (plastic, side) -> plastic.isAlive() && plastic.getMoldedItemHandler().getSlots() > 0
-                    ? plastic.getMoldedItemHandler() : null
+                (plastic, side) -> plastic.isAlive() && (plastic.isMoldedChute() || plastic.getMoldedItemHandler().getSlots() > 0)
+                    ? plastic.getItemHandler() : null
             );
             event.registerEntity(
                 Capabilities.ItemHandler.ENTITY_AUTOMATION,
@@ -192,9 +197,10 @@ public final class AnvilcraftPlasticraft {
                 material.bucket()
             );
         }
-        Item[] plasticProducts = Arrays.stream(PlasticMaterial.values())
-            .map(material -> material.productBlock().asItem())
-            .toArray(Item[]::new);
+        Item[] plasticProducts = Stream.concat(
+            Arrays.stream(PlasticMaterial.values()).map(material -> material.productBlock().asItem()),
+            Stream.of(PlasticraftBlocks.HARDENED_RESIN_CRATE.asItem())
+        ).toArray(Item[]::new);
         event.registerItem(
             Capabilities.ItemHandler.ITEM,
             (stack, ignored) -> MoldedPlasticData.get(stack)
@@ -216,6 +222,6 @@ public final class AnvilcraftPlasticraft {
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        NetworkRegistrar.register(event.registrar("20"), MOD_ID);
+        NetworkRegistrar.register(event.registrar("25"), MOD_ID);
     }
 }

@@ -197,12 +197,26 @@ final class StickerRaster {
     static List<Tile> bake(List<EntitySticker> sheets) {
         var planes = new LinkedHashMap<Plane, List<EntitySticker>>();
         var matches = new HashMap<Plane, Plane>();
+        var result = new ArrayList<Tile>();
         for (var sheet : sheets) {
+            if (sheet.ink().isPresent()) {
+                var ink = sheet.ink().orElseThrow();
+                var print = ink.pattern();
+                var image = grid(ink.origin().u(), ink.origin().v(), print.width(), print.height(), print.pixels());
+                var material = new Substrate(sheet.material(), sheet.color());
+                var path = new Path2D.Double();
+                for (var patch : sheet.patches()) {
+                    path.append(StickerOutline.path(patch.vertices()), false);
+                }
+                var covered = new Area(path);
+                result.add(new Tile(sheet.plane(), image, material, StickerOutline.polygons(covered),
+                    backTiles(Map.of(material, covered), covered.getBounds2D())));
+                continue;
+            }
             var plane = matches.computeIfAbsent(sheet.plane(),
                 key -> planes.keySet().stream().filter(key::matches).findFirst().orElse(key));
             planes.computeIfAbsent(plane, ignored -> new ArrayList<>()).add(sheet);
         }
-        var result = new ArrayList<Tile>();
         planes.forEach((plane, group) -> bake(plane, group, result));
         return result;
     }

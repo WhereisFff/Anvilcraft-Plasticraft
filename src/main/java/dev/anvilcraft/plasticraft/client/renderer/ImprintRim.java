@@ -1,5 +1,8 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintGrid;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile.Area;
 import it.unimi.dsi.fastutil.doubles.Double2ObjectAVLTreeMap;
@@ -8,17 +11,53 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
 final class ImprintRim {
+    private static final Cache<List<Area>, Outline> OUTLINES = CacheBuilder.newBuilder().weakKeys().maximumSize(64).build();
+
     private ImprintRim() {
     }
 
+    private record Outline(List<Edge> edges, Map<Area, List<Vec3>> junctions) {
+    }
+
+    // 未裁切的整图不受邻格影响，区段重建时可复用已抵消的边和接点。
+    static List<Edge> whole(List<Area> image, boolean pixels, Map<Area, List<Vec3>> junctions) {
+        var outline = OUTLINES.asMap().computeIfAbsent(image, areas -> {
+            if (pixels || areas.size() == 1) {
+                return new Outline(pixelEdges(areas, List.of(), null), Map.of());
+            }
+            var nodes = new IdentityHashMap<Area, List<Vec3>>();
+            return new Outline(polygonEdges(areas, List.of(), null, nodes), nodes);
+        });
+        junctions.putAll(outline.junctions);
+        return outline.edges;
+    }
+
     static List<Edge> boundaries(List<Area> areas, List<Neighbor> neighbors, @Nullable NodeConsumer nodes) {
+        return boundaries(areas, neighbors, nodes, null);
+    }
+
+    static List<Edge> boundaries(List<Area> areas, List<Neighbor> neighbors, @Nullable NodeConsumer nodes,
+                                 @Nullable Map<Area, List<Vec3>> junctions) {
         if (areas.isEmpty()) {
             return List.of();
+        }
+        if (areas instanceof ImprintGrid grid && grid.cells() == 1 && neighbors.isEmpty() && junctions != null) {
+            return whole(areas, grid.unitPixels(), junctions);
+        }
+        if (areas instanceof ImprintGrid grid && grid.unitPixels()
+            && neighbors.stream().allMatch(part -> part.areas instanceof ImprintGrid)) {
+            return pixelEdges(grid, neighbors, nodes);
+        }
+        if (areas.stream().anyMatch(area -> !area.polygon().isEmpty())
+            || neighbors.stream().anyMatch(part -> part.areas.stream().anyMatch(area -> !area.polygon().isEmpty()))) {
+            return polygonEdges(areas, neighbors, nodes, junctions);
         }
         if (areas.size() == 1 && neighbors.isEmpty()) {
             var area = areas.getFirst();
@@ -80,6 +119,105 @@ final class ImprintRim {
         List<Edge> result = new ArrayList<>();
         collect(result, vertical, Side.LEFT, Side.RIGHT, nodes);
         collect(result, horizontal, Side.TOP, Side.BOTTOM, nodes);
+        return result;
+    }
+
+    private record Segment(Vec3 from, Vec3 to) {
+        Edge edge(int color) {
+            double dx = this.to.x - this.from.x;
+            double dy = this.to.y - this.from.y;
+            if (Math.abs(dy) > Math.abs(dx)) {
+                return dy > 0 ? new Edge(Side.RIGHT, this.from.x, this.from.y, this.to.y, color, this.to.x)
+                    : new Edge(Side.LEFT, this.to.x, this.to.y, this.from.y, color, this.from.x);
+            }
+            return dx > 0 ? new Edge(Side.TOP, this.from.y, this.from.x, this.to.x, color, this.to.y)
+                : new Edge(Side.BOTTOM, this.to.y, this.to.x, this.from.x, color, this.from.y);
+        }
+    }
+
+    // 等大的原像素只有整边相接。用同一量化坐标抵消共享边，省去逐点搜索共线顶点。
+    private static List<Edge> pixelEdges(List<Area> grid, List<Neighbor> neighbors, @Nullable NodeConsumer nodes) {
+        var boundary = new LinkedHashMap<Segment, Integer>();
+        for (var area : grid) {
+            var points = area.polygon();
+            var previous = points.getLast();
+            Vec3 from = vertex(previous.u(), previous.v());
+            for (var point : points) {
+                Vec3 to = vertex(point.u(), point.v());
+                if (boundary.remove(new Segment(to, from)) == null) {
+                    boundary.put(new Segment(from, to), area.color());
+                }
+                from = to;
+            }
+        }
+        var result = new ArrayList<Edge>(boundary.size());
+        boundary.forEach((segment, color) -> {
+            var edge = segment.edge(color);
+            if (!edge.slanted()) {
+                for (var neighbor : neighbors) {
+                    if (neighbor.side == edge.side) {
+                        return;
+                    }
+                }
+                if (nodes != null) {
+                    var axis = edge.side == Side.LEFT || edge.side == Side.RIGHT ? Side.LEFT : Side.TOP;
+                    nodes.accept(axis, edge.line, edge.start);
+                    nodes.accept(axis, edge.line, edge.end);
+                }
+            }
+            result.add(edge);
+        });
+        return result;
+    }
+
+    private static Vec3 vertex(double u, double v) {
+        return new Vec3(Math.rint(u * 1e9) / 1e9, Math.rint(v * 1e9) / 1e9, 0);
+    }
+
+    // 先按共线顶点拆边，长边才能与多个短边抵消。邻格只参与消除格界上的侧壁。
+    private static List<Edge> polygonEdges(List<Area> areas, List<Neighbor> neighbors, @Nullable NodeConsumer nodes,
+                                          @Nullable Map<Area, List<Vec3>> junctions) {
+        var vertices = new StickerEdges();
+        var rings = new ArrayList<List<Vec3>>();
+        for (var area : areas) {
+            rings.add(area.vertices().stream().map(p -> new Vec3(p.u(), p.v(), 0)).toList());
+        }
+        for (var neighbor : neighbors) {
+            int x = neighbor.side == Side.LEFT ? -ImprintTile.SIZE : neighbor.side == Side.RIGHT ? ImprintTile.SIZE : 0;
+            int y = neighbor.side == Side.TOP ? -ImprintTile.SIZE : neighbor.side == Side.BOTTOM ? ImprintTile.SIZE : 0;
+            for (var area : neighbor.areas) {
+                var seam = area.vertices().stream().map(p -> new Vec3(x + p.u(), y + p.v(), 0))
+                    .filter(p -> p.x >= 0 && p.x <= ImprintTile.SIZE && p.y >= 0 && p.y <= ImprintTile.SIZE).toList();
+                if (seam.size() >= 2) {
+                    rings.add(seam);
+                }
+            }
+        }
+        rings.forEach(vertices::index);
+        var boundary = new LinkedHashMap<Segment, Integer>();
+        for (int i = 0; i < rings.size(); i++) {
+            var ring = vertices.split(rings.get(i));
+            if (junctions != null && i < areas.size() && ring.size() > rings.get(i).size()) {
+                junctions.put(areas.get(i), ring);
+            }
+            for (int j = 0; j < ring.size(); j++) {
+                var from = ring.get(j);
+                var to = ring.get((j + 1) % ring.size());
+                if (boundary.remove(new Segment(to, from)) == null && i < areas.size()) {
+                    boundary.put(new Segment(from, to), areas.get(i).color());
+                }
+            }
+        }
+        var result = new ArrayList<Edge>(boundary.size());
+        boundary.forEach((segment, color) -> {
+            var edge = segment.edge(color);
+            result.add(edge);
+            if (nodes != null && !edge.slanted()) {
+                var axis = edge.side == Side.LEFT || edge.side == Side.RIGHT ? Side.LEFT : Side.TOP;
+                nodes.accept(axis, edge.line, edge.start);
+                nodes.accept(axis, edge.line, edge.end);
+            }
+        });
         return result;
     }
 
@@ -209,11 +347,20 @@ final class ImprintRim {
     record Neighbor(Side side, List<Area> areas) {
     }
 
-    record Edge(Side side, double line, double start, double end, int color) {
+    record Edge(Side side, double line, double start, double end, int color, double endLine) {
+        Edge(Side side, double line, double start, double end, int color) {
+            this(side, line, start, end, color, line);
+        }
+
+        boolean slanted() {
+            return this.line != this.endLine;
+        }
+
         Vec3 point(ImprintTile tile, double coordinate, double depth) {
+            double at = coordinate == this.end ? this.endLine : this.line;
             return this.side == Side.LEFT || this.side == Side.RIGHT
-                ? tile.point(this.line, coordinate, depth)
-                : tile.point(coordinate, this.line, depth);
+                ? tile.point(at, coordinate, depth)
+                : tile.point(coordinate, at, depth);
         }
 
         Vec3[] wall(ImprintTile tile, double top, double bottom) {

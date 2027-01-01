@@ -1,0 +1,20 @@
+{
+  "type": "anvilcraftplasticraft:plasma_jet_blasting",
+  "consume": 50,
+  "fluid": "minecraft:water",
+  "ingredients": [
+    {
+      "items": "minecraft:amethyst_shard",
+      "count": 80
+    }
+  ],
+  "results": [
+    {
+      "id": "minecraft:diamond"
+    }
+  ],
+  "transform": {
+    "id": "minecraft:lava",
+    "amount": 50
+  }
+}

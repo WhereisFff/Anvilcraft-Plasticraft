@@ -10,6 +10,7 @@ import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderTran
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
 import dev.anvilcraft.plasticraft.item.ImprintedSheetItem;
+import dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks;
 import dev.anvilcraft.plasticraft.item.PlasticItemData;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
@@ -87,7 +88,16 @@ public final class StickerItemRenderer extends BlockEntityWithoutLevelRenderer {
             renderResin(state, stack, local, output.getBuffer(FOIL_DEPTH), light, overlay);
             renderResin(state, stack, local, output.getBuffer(RenderType.glint()), light, overlay);
         }
-        renderStickers(stack, local, output, light, overlay, transparent);
+        if (stack.is(PlasticraftBlocks.HARDENED_RESIN_CRATE.asItem())) {
+            // 树脂箱使用方块模型，贴纸仍按成型蓝图的工作区坐标保存。
+            var bounds = MoldedPlasticDemoItemStacks.resinCrate().surfaceBounds();
+            local.pushPose();
+            local.translate(-bounds.minX, -bounds.minY, -bounds.minZ);
+            renderStickers(stack, local, output, light, overlay, false);
+            local.popPose();
+        } else {
+            renderStickers(stack, local, output, light, overlay, transparent);
+        }
         if (sorted != null) {
             sorted.draw(pose, buffers, context == ItemDisplayContext.GUI, StickerRenderTarget.forItem(context));
         }

@@ -1,0 +1,13 @@
+{
+  "parent": "anvilcraftplasticraft:block/hardened_resin_crate",
+  "overrides": [
+    {
+      "predicate": {"custom_model_data": 1},
+      "model": "anvilcraftplasticraft:item/hardened_resin_crate_magnetic"
+    },
+    {
+      "predicate": {"anvilcraftplasticraft:has_stickers": 1},
+      "model": "anvilcraftplasticraft:item/universal_plastic"
+    }
+  ]
+}

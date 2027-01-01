@@ -64,6 +64,7 @@ public final class PlasticraftTagData {
                 itemKey(PlasticraftBlocks.RESIN_ANVIL),
                 itemKey(PlasticraftBlocks.HARDEND_RESIN_ANVIL),
                 itemKey(PlasticraftBlocks.HARDEND_RESIN_CAULDRON),
+                itemKey(PlasticraftBlocks.HARDENED_RESIN_CRATE),
                 itemKey(PlasticraftItems.RESIN_ANVIL_HAMMER)
             );
 

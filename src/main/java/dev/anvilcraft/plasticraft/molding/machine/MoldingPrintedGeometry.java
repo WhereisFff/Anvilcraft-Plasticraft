@@ -66,12 +66,19 @@ public final class MoldingPrintedGeometry {
         var faces = geometry.printFaces();
         int side = 0;
         int volumeFaces = 0;
+        // 切割后碰撞体只生成施工截面，外壳按原始面裁片独立推进。
+        if (!geometry.cuts().isEmpty()) {
+            for (var hull : geometry.collisionHulls()) {
+                hulls.add(new HullSource(MoldingPreparedHull.prepare(hull), List.of()));
+            }
+        }
         for (MoldingQuad quad : geometry.surfaceMesh()) {
-            if (quad.doubleSided()) {
+            if (quad.doubleSided() || !geometry.cuts().isEmpty()) {
                 var points = List.of(quad.first(), quad.second(), quad.third(), quad.fourth());
-                var mapping = faces.isEmpty() ? null : Projection.of(points, faces.get(side), faces.get(side + 1).reversed());
-                sheets.add(new FaceAssembler(points, quad.normal(), true, mapping));
-                side += 2;
+                var mapping = faces.isEmpty() ? null : Projection.of(points, faces.get(side),
+                    quad.doubleSided() ? faces.get(side + 1).reversed() : faces.get(side));
+                sheets.add(new FaceAssembler(points, quad.normal(), quad.doubleSided(), mapping));
+                side += quad.doubleSided() ? 2 : 1;
             } else {
                 if (volumeFaces == 0) {
                     var hull = geometry.collisionHulls().get(hulls.size());
@@ -319,7 +326,8 @@ public final class MoldingPrintedGeometry {
         private float coordinate(MoldingVec3 point, MoldingVec3 axis) {
             double value = (point.x() - this.origin.x()) * axis.x() + (point.y() - this.origin.y()) * axis.y()
                 + (point.z() - this.origin.z()) * axis.z();
-            return (float) Math.clamp(value, 0, 1);
+            // 裁片可能是梯形或三角扇，第三个角的局部坐标可以超过 1。
+            return (float) (this.front.cut() == null ? Math.clamp(value, 0, 1) : value);
         }
     }
 
