@@ -2,14 +2,19 @@ package dev.anvilcraft.plasticraft.entity.adhesive;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
+import dev.anvilcraft.plasticraft.block.ResinPatch;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
+import java.util.Optional;
 
 /** 记录普通实体被高粘性树脂固定后所依赖的支撑面和精确位置。 */
 public record EntityAdhesion(
@@ -18,7 +23,8 @@ public record EntityAdhesion(
     Identifier supportBlockId,
     Vec3 fixedPosition,
     boolean originalNoGravity,
-    boolean invisible
+    boolean invisible,
+    Optional<Vec3> patchOffset
 ) {
     private static final Identifier DEFAULT_SUPPORT_BLOCK = Identifier.fromNamespaceAndPath(
         "minecraft",
@@ -32,7 +38,8 @@ public record EntityAdhesion(
             .forGetter(EntityAdhesion::supportBlockId),
         Vec3.CODEC.fieldOf("fixed_position").forGetter(EntityAdhesion::fixedPosition),
         Codec.BOOL.optionalFieldOf("original_no_gravity", false).forGetter(EntityAdhesion::originalNoGravity),
-        Codec.BOOL.optionalFieldOf("invisible", false).forGetter(EntityAdhesion::invisible)
+        Codec.BOOL.optionalFieldOf("invisible", false).forGetter(EntityAdhesion::invisible),
+        Vec3.CODEC.optionalFieldOf("patch_offset").forGetter(EntityAdhesion::patchOffset)
     ).apply(instance, EntityAdhesion::new));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, EntityAdhesion> STREAM_CODEC = StreamCodec.of(
@@ -45,6 +52,7 @@ public record EntityAdhesion(
             buffer.writeDouble(adhesion.fixedPosition.z);
             buffer.writeBoolean(adhesion.originalNoGravity);
             buffer.writeBoolean(adhesion.invisible);
+            buffer.writeOptional(adhesion.patchOffset, Vec3.STREAM_CODEC);
         },
         buffer -> new EntityAdhesion(
             BlockPos.STREAM_CODEC.decode(buffer),
@@ -52,7 +60,8 @@ public record EntityAdhesion(
             Identifier.STREAM_CODEC.decode(buffer),
             new Vec3(buffer.readDouble(), buffer.readDouble(), buffer.readDouble()),
             buffer.readBoolean(),
-            buffer.readBoolean()
+            buffer.readBoolean(),
+            buffer.readOptional(Vec3.STREAM_CODEC)
         )
     );
 
@@ -75,7 +84,26 @@ public record EntityAdhesion(
         Vec3 fixedPosition,
         boolean originalNoGravity
     ) {
-        this(supportPos, attachmentFace, supportBlockId, fixedPosition, originalNoGravity, false);
+        this(supportPos, attachmentFace, supportBlockId, fixedPosition, originalNoGravity, false, Optional.empty());
+    }
+
+    public EntityAdhesion(
+        BlockPos supportPos,
+        Direction attachmentFace,
+        Identifier supportBlockId,
+        Vec3 fixedPosition,
+        boolean originalNoGravity,
+        boolean invisible
+    ) {
+        this(supportPos, attachmentFace, supportBlockId, fixedPosition, originalNoGravity, invisible, Optional.empty());
+    }
+
+    public @Nullable ResinPatch patch(Level level) {
+        if (this.patchOffset.isEmpty()) {
+            return null;
+        }
+        var state = BondedFallingBlocks.getAdhesion(level, this.supportPos);
+        return state == null ? null : state.patch(this.attachmentFace, this.patchOffset.get());
     }
 
     public EntityAdhesion moved(Direction direction) {
@@ -85,7 +113,8 @@ public record EntityAdhesion(
             this.supportBlockId,
             this.fixedPosition.add(direction.getStepX(), direction.getStepY(), direction.getStepZ()),
             this.originalNoGravity,
-            this.invisible
+            this.invisible,
+            this.patchOffset
         );
     }
 
@@ -97,7 +126,8 @@ public record EntityAdhesion(
             this.supportBlockId,
             this.fixedPosition,
             this.originalNoGravity,
-            true
+            true,
+            this.patchOffset
         );
     }
 }

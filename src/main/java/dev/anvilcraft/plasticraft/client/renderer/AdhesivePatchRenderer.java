@@ -8,6 +8,8 @@ import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
 import dev.anvilcraft.plasticraft.block.BondedFallingChunkData;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.block.piston.PistonAdhesionController;
+import dev.anvilcraft.plasticraft.client.event.AdhesiveSelectionClientHandler;
+import dev.anvilcraft.plasticraft.client.hud.ImprintHud;
 import dev.anvilcraft.plasticraft.client.renderer.entity.PlasticEntityRenderTransforms;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
@@ -117,26 +119,35 @@ public final class AdhesivePatchRenderer {
     private static void renderPreview(Minecraft minecraft, ClientLevel level, PoseStack pose, MultiBufferSource buffers) {
         var player = minecraft.player;
         if (player == null || player.isSpectator() || player.isShiftKeyDown() || !minecraft.hasAltDown()
-            || minecraft.screen != null || AdhesiveSelectionManager.hasSelection(player)
+            || minecraft.screen != null || AdhesiveSelectionManager.hasSelection(player) || ImprintHud.placingSheet(player)
             || !(player.getMainHandItem().getItem() instanceof HighViscosityResinBucketItem
-                || player.getOffhandItem().getItem() instanceof HighViscosityResinBucketItem)
-            || !(minecraft.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
+                || player.getOffhandItem().getItem() instanceof HighViscosityResinBucketItem)) {
+            return;
+        }
+        var target = AdhesiveSelectionClientHandler.pointedPatch(minecraft, player);
+        var outline = new ArrayList<ThickLineRenderer.Segment>();
+        if (target != null) {
+            var bounds = target.patch().bounds(target.pos());
+            addFaceOutline(outline, bounds, Direction.DOWN, false);
+            addFaceOutline(outline, bounds, Direction.UP, false);
+            for (int i = 0; i < 4; i++) {
+                outline.add(new ThickLineRenderer.Segment(outline.get(i).from(), outline.get(i + 4).from()));
+            }
+            ThickLineRenderer.renderSegments(pose, buffers, outline, OUTLINE_ORANGE, 0.0125);
+            return;
+        }
+        if (!(minecraft.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
             return;
         }
         BlockPos pos = hit.getBlockPos();
         Direction face = hit.getDirection();
-        var state = BondedFallingBlocks.getAdhesion(level, pos);
-        boolean removing = state != null && state.hasAdhesive(face);
-        Vec3 offset = removing ? state.offset(face) : SurfaceAdhesiveService.offset(hit, minecraft.hasControlDown());
-        boolean valid = player.getAbilities().mayBuild && level.getWorldBorder().isWithinBounds(pos.relative(face))
-            && level.getBlockState(pos.relative(face)).canBeReplaced();
-        if (!removing && valid) {
+        Vec3 offset = SurfaceAdhesiveService.offset(hit, minecraft.hasControlDown());
+        boolean valid = player.getAbilities().mayBuild && level.getWorldBorder().isWithinBounds(pos.relative(face));
+        if (valid) {
             renderPatch(level, pose, buffers, pos, face, offset);
         }
-        var outline = new ArrayList<ThickLineRenderer.Segment>();
-        addFaceOutline(outline, SurfaceAdhesiveService.patchBounds(pos, face, offset), face);
-        int color = removing ? OUTLINE_ORANGE : valid ? 0xFF80FF80 : 0xFFFF4040;
-        ThickLineRenderer.renderSegments(pose, buffers, outline, color, 0.0125);
+        addFaceOutline(outline, SurfaceAdhesiveService.patchBounds(pos, face, offset), face, valid);
+        ThickLineRenderer.renderSegments(pose, buffers, outline, valid ? 0xFF80FF80 : 0xFFFF4040, 0.0125);
     }
 
     public static void renderContents(
@@ -174,7 +185,9 @@ public final class AdhesivePatchRenderer {
         }
 
         for (Patch patch : blockPatches(level, camera)) {
-            if (slidingPatchKeys.contains(patch.key())) continue;
+            if (!slidingPatchKeys.isEmpty() && slidingPatchKeys.contains(patch.key())) {
+                continue;
+            }
             renderPatch(
                 level,
                 pose,
@@ -208,16 +221,16 @@ public final class AdhesivePatchRenderer {
         for (SlidingAdhesionData.Part part : data.parts()) {
             BlockPos ownerPos = origin.offset(part.relativePos());
             BlockAdhesionState state = part.state();
-            for (Direction face : Direction.values()) {
-                if (state.isInvisible(face)) continue;
-                boolean shouldRender = state.hasPatch(face);
-                if (state.hasBlockBond(face)) {
-                    shouldRender = ownerPos.asLong() <= ownerPos.relative(face).asLong();
+            for (var patch : state.patches()) {
+                if (!patch.invisible() && renderedPatches.add(new PatchKey(ownerPos, patch.face(), patch.offset()))) {
+                    renderPatch(level, pose, buffers, ownerPos, patch.face(), movementOffset.add(patch.offset()));
                 }
-                if (!shouldRender) continue;
-                PatchKey key = new PatchKey(ownerPos, face);
-                if (!renderedPatches.add(key)) continue;
-                renderPatch(level, pose, buffers, ownerPos, face, movementOffset.add(state.offset(face)));
+            }
+            for (Direction face : Direction.values()) {
+                if (state.hasDirectBond(face) && !state.isInvisible(face) && ownerPos.asLong() < ownerPos.relative(face).asLong()
+                    && renderedPatches.add(new PatchKey(ownerPos, face, Vec3.ZERO))) {
+                    renderPatch(level, pose, buffers, ownerPos, face, movementOffset);
+                }
             }
         }
     }
@@ -231,6 +244,8 @@ public final class AdhesivePatchRenderer {
             return cachedBlockPatches;
         }
 
+        var player = Minecraft.getInstance().player;
+        boolean outlines = player != null && player.getItemBySlot(EquipmentSlot.HEAD).getItem() instanceof ResinAnvilHammerItem;
         Set<Patch> patches = new HashSet<>();
         Set<BondedFace> bondedFaces = new HashSet<>();
         for (int chunkX = cameraChunk.x() - CHUNK_RADIUS; chunkX <= cameraChunk.x() + CHUNK_RADIUS; chunkX++) {
@@ -244,33 +259,29 @@ public final class AdhesivePatchRenderer {
                 for (Map.Entry<BlockPos, BlockAdhesionState> entry : data.adhesions().entrySet()) {
                     BlockPos ownerPos = entry.getKey();
                     BlockAdhesionState state = entry.getValue();
+                    boolean hasModel = !state.patches().isEmpty() || state.blockBondMask() != 0;
+                    if (!outlines && !hasModel) {
+                        continue;
+                    }
+                    var piston = hasModel ? findMovingPiston(level, ownerPos, state.blockId()) : null;
+                    for (var patch : state.patches()) {
+                        if (!patch.invisible() && !(patch.touches(patch.face()) && isDeflectedBlockSeal(level, ownerPos, patch.face()))) {
+                            patches.add(new Patch(ownerPos, patch.face(), ownerPos, patch.offset(), piston));
+                        }
+                        if (outlines && patch.contacts() != 0) {
+                            bondedFaces.add(new BondedFace(ownerPos, patch.face()));
+                        }
+                    }
+                    if (!outlines && state.blockBondMask() == 0) {
+                        continue;
+                    }
                     for (Direction face : Direction.values()) {
-                        if (state.hasBlockBond(face) || state.hasEntityBond(face)) {
+                        if (outlines && (state.hasBlockBond(face) || state.hasEntityBond(face))) {
                             bondedFaces.add(new BondedFace(ownerPos, face));
                         }
-                        if (state.isInvisible(face)) continue;
-                        boolean suppressStaticSeal = state.hasBlockBond(face)
-                            && isDeflectedBlockSeal(level, ownerPos, face);
-                        if (state.hasPatch(face) && !suppressStaticSeal) {
-                            patches.add(new Patch(
-                                ownerPos,
-                                face,
-                                ownerPos,
-                                state.offset(face),
-                                findMovingPiston(level, ownerPos, state.blockId())
-                            ));
-                        }
-                        if (!state.hasBlockBond(face)) continue;
-                        BlockPos otherPos = ownerPos.relative(face);
-                        if (ownerPos.asLong() > otherPos.asLong()) continue;
-                        if (!suppressStaticSeal) {
-                            patches.add(new Patch(
-                                ownerPos,
-                                face,
-                                ownerPos,
-                                state.offset(face),
-                                findMovingPiston(level, ownerPos, state.blockId())
-                            ));
+                        if (state.hasDirectBond(face) && !state.isInvisible(face) && ownerPos.asLong() < ownerPos.relative(face).asLong()
+                            && !isDeflectedBlockSeal(level, ownerPos, face)) {
+                            patches.add(new Patch(ownerPos, face, ownerPos, Vec3.ZERO, piston));
                         }
                     }
                 }
@@ -282,7 +293,7 @@ public final class AdhesivePatchRenderer {
                         entry.getKey().getZ() - info.supportPos().getZ(), null
                     );
                     BlockAdhesionState state = data.getAdhesion(entry.getKey());
-                    if (face != null && (state == null || !state.hasBlockBond(face.getOpposite()))) {
+                    if (face != null && (state == null || !state.linksTo(entry.getKey(), info.supportPos()))) {
                         patches.add(new Patch(
                             info.supportPos(),
                             face,
@@ -346,16 +357,18 @@ public final class AdhesivePatchRenderer {
         float partialTick,
         Vec3 movementOffset
     ) {
-        if (isEntityAdhesiveInvisible(level, adhesion)) {
+        var state = BondedFallingBlocks.getAdhesion(level, adhesion.supportPos());
+        var patch = state == null || adhesion.patchOffset().isEmpty() ? null
+            : state.patch(adhesion.attachmentFace(), adhesion.patchOffset().get());
+        if (adhesion.invisible() || (patch != null ? patch.invisible() : state != null && state.isInvisible(adhesion.attachmentFace()))) {
             return;
         }
-        var state = BondedFallingBlocks.getAdhesion(level, adhesion.supportPos());
-        Vec3 offset = state == null ? Vec3.ZERO : state.offset(adhesion.attachmentFace());
+        Vec3 offset = adhesion.patchOffset().orElse(Vec3.ZERO);
         Vec3 anchor = adhesionAnchor(entity, adhesion, offset).add(movementOffset);
         Vec3 currentPosition = entity.getPosition(partialTick);
         Vec3 attachedPoint = anchor.add(currentPosition.subtract(adhesion.fixedPosition()));
         if (anchor.distanceToSqr(attachedPoint) <= STRETCH_EPSILON * STRETCH_EPSILON) {
-            if (state == null || !state.hasPatch(adhesion.attachmentFace())) {
+            if (adhesion.patchOffset().isEmpty()) {
                 renderPatch(level, pose, buffers, adhesion.supportPos(), adhesion.attachmentFace(), movementOffset.add(offset));
             }
             return;
@@ -518,7 +531,7 @@ public final class AdhesivePatchRenderer {
         pose.popPose();
     }
 
-    public static void renderAttachedPatch(
+    private static void renderAttachedPatch(
         ClientLevel level,
         PoseStack pose,
         MultiBufferSource buffers,
@@ -533,11 +546,6 @@ public final class AdhesivePatchRenderer {
             supportPos.getY() - renderOrigin.getY(),
             supportPos.getZ() - renderOrigin.getZ()
         );
-        var adhesion = BondedFallingBlocks.getAdhesion(level, supportPos);
-        if (adhesion != null) {
-            Vec3 offset = adhesion.offset(face);
-            pose.translate(offset.x, offset.y, offset.z);
-        }
         renderPatchModel(level, pose, buffers, supportPos, face, packedLight);
         pose.popPose();
     }
@@ -552,9 +560,15 @@ public final class AdhesivePatchRenderer {
     ) {
         BlockPos blockPos = blockEntity.getBlockPos();
         BlockAdhesionState adhesion = BondedFallingBlocks.getAdhesion(level, blockEntity.getSupportPos());
-        if (adhesion != null && adhesion.isInvisible(blockEntity.getAttachmentFace())) return;
+        Direction face = blockEntity.getAttachmentFace();
+        if (adhesion != null && adhesion.hasDirectBond(face) && adhesion.isInvisible(face)) {
+            return;
+        }
         if (!(blockEntity.getOrCreateRenderEntity() instanceof AbstractPlasticEntity entity)
             || !blockEntity.isHammerDeflected()) {
+            if (adhesion != null && !adhesion.hasDirectBond(face)) {
+                return;
+            }
             renderAttachedPatch(
                 level,
                 pose,
@@ -587,28 +601,19 @@ public final class AdhesivePatchRenderer {
             to,
             progress
         ));
-        Vec3 anchor = Vec3.atCenterOf(blockEntity.getSupportPos()).add(
-            Vec3.atLowerCornerOf(blockEntity.getAttachmentFace().getUnitVec3i()).scale(0.5D)
-        );
-        if (adhesion != null) {
-            anchor = anchor.add(adhesion.offset(blockEntity.getAttachmentFace()));
-        }
         Vec3 origin = Vec3.atLowerCornerOf(blockPos);
-        renderWrappedAdhesive(
-            level,
-            pose,
-            buffers,
-            blockPos,
-            anchor.subtract(origin),
-            attachedPoint.subtract(origin),
-            Vec3.atCenterOf(blockPos).subtract(origin)
-        );
-    }
-
-    private static boolean isEntityAdhesiveInvisible(ClientLevel level, EntityAdhesion adhesion) {
-        if (adhesion.invisible()) return true;
-        BlockAdhesionState state = BondedFallingBlocks.getAdhesion(level, adhesion.supportPos());
-        return state != null && state.isInvisible(adhesion.attachmentFace());
+        if (adhesion != null && !adhesion.hasDirectBond(face)) {
+            for (var patch : adhesion.patches()) {
+                if (patch.face() == face && patch.touches(face) && !patch.invisible()) {
+                    renderWrappedAdhesive(level, pose, buffers, blockPos, patch.center(blockEntity.getSupportPos()).subtract(origin),
+                        attachedPoint.subtract(origin), Vec3.atCenterOf(blockPos).subtract(origin));
+                }
+            }
+            return;
+        }
+        var anchor = Vec3.atCenterOf(blockEntity.getSupportPos()).relative(face, 0.5);
+        renderWrappedAdhesive(level, pose, buffers, blockPos, anchor.subtract(origin),
+            attachedPoint.subtract(origin), Vec3.atCenterOf(blockPos).subtract(origin));
     }
 
     private static boolean isDeflectedBlockSeal(ClientLevel level, BlockPos firstPos, Direction firstFace) {
@@ -689,10 +694,12 @@ public final class AdhesivePatchRenderer {
             }
             if (faces.isEmpty()) continue;
             AABB box = entity.getBoundingBox().move(entity.getPosition(partialTick).subtract(entity.position()));
-            for (Direction face : faces) addFaceOutline(outlineSegments, box, face);
+            for (Direction face : faces) {
+                addFaceOutline(outlineSegments, box, face, false);
+            }
         }
         for (BondedFace bondedFace : cachedBondedFaces) {
-            addFaceOutline(outlineSegments, new AABB(bondedFace.pos()), bondedFace.face());
+            addFaceOutline(outlineSegments, new AABB(bondedFace.pos()), bondedFace.face(), false);
         }
         ThickLineRenderer.renderSegments(
             pose,
@@ -703,16 +710,16 @@ public final class AdhesivePatchRenderer {
         );
     }
 
-    private static void addFaceOutline(
+    static void addFaceOutline(
         List<ThickLineRenderer.Segment> outlineSegments,
         AABB box,
-        Direction face
+        Direction face,
+        boolean contact
     ) {
-        double plane = switch (face.getAxis()) {
-            case X -> (face == Direction.EAST ? box.maxX : box.minX) + face.getStepX() * OUTLINE_OFFSET;
-            case Y -> (face == Direction.UP ? box.maxY : box.minY) + face.getStepY() * OUTLINE_OFFSET;
-            case Z -> (face == Direction.SOUTH ? box.maxZ : box.minZ) + face.getStepZ() * OUTLINE_OFFSET;
-        };
+        // 绿线贴在接触面，仍向胶块一侧偏移，避免线框埋进支撑方块。
+        Direction side = contact ? face.getOpposite() : face;
+        double plane = (side.getAxisDirection() == Direction.AxisDirection.POSITIVE ? box.max(face.getAxis()) : box.min(face.getAxis()))
+            + face.getAxisDirection().getStep() * OUTLINE_OFFSET;
         Vec3 first;
         Vec3 second;
         Vec3 third;
@@ -910,11 +917,11 @@ public final class AdhesivePatchRenderer {
         }
 
         private PatchKey key() {
-            return new PatchKey(this.supportPos, this.face);
+            return new PatchKey(this.supportPos, this.face, this.offset);
         }
     }
 
-    private record PatchKey(BlockPos supportPos, Direction face) {
+    private record PatchKey(BlockPos supportPos, Direction face, Vec3 offset) {
         private PatchKey {
             supportPos = supportPos.immutable();
         }

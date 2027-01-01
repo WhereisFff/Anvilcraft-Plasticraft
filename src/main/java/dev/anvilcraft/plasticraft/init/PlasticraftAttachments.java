@@ -1,5 +1,6 @@
 package dev.anvilcraft.plasticraft.init;
 
+import com.mojang.serialization.Codec;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.block.BondedFallingChunkData;
 import dev.anvilcraft.plasticraft.entity.CauldronCover;
@@ -15,10 +16,13 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -118,6 +122,14 @@ public final class PlasticraftAttachments {
         "imprinted_surfaces", () -> AttachmentType.builder(() -> ImprintedSurfaces.EMPTY)
             .serialize(ImprintedSurfaces.CODEC.fieldOf("tiles"))
             .sync(ImprintedSurfaces.SYNC)
+            .build()
+    );
+
+    public static final Supplier<AttachmentType<Map<Long, FluidStack>>> EVAPORATING_LAYERS = ATTACHMENTS.register(
+        "evaporating_layers",
+        () -> AttachmentType.<Map<Long, FluidStack>>builder(() -> new HashMap<>())
+            .serialize(Codec.unboundedMap(Codec.STRING.xmap(Long::parseLong, Object::toString), FluidStack.CODEC)
+                .<Map<Long, FluidStack>>xmap(HashMap::new, map -> map).fieldOf("layers"))
             .build()
     );
 

@@ -53,17 +53,21 @@ public final class HighViscosityPistonBudget {
         for (int index = 0; index < toPush.size(); index++) {
             BlockPos resinPos = toPush.get(index);
             BlockState resinState = level.getBlockState(resinPos);
+            for (var partner : BondedPistonReactions.bondedNeighbors(level, resinPos, pushDirection)) {
+                Integer otherIndex = indices.get(partner);
+                if (otherIndex != null) {
+                    union(parent, index, otherIndex);
+                }
+            }
+            if (!resinState.is(PlasticraftBlocks.HIGH_VISCOSITY_RESIN_BLOCK.get())) {
+                continue;
+            }
             for (Direction direction : Direction.values()) {
                 BlockPos otherPos = resinPos.relative(direction);
                 Integer otherIndex = indices.get(otherPos);
-                if (otherIndex == null) continue;
-                BlockState otherState = level.getBlockState(otherPos);
-                boolean resinBond = resinState.is(PlasticraftBlocks.HIGH_VISCOSITY_RESIN_BLOCK.get())
-                    && canStickTogether(resinPos, resinState, otherPos, otherState);
-                if (!resinBond && !BondedPistonReactions.hasBlockBond(level, resinPos, direction, pushDirection)) {
-                    continue;
+                if (otherIndex != null && canStickTogether(resinPos, resinState, otherPos, level.getBlockState(otherPos))) {
+                    union(parent, index, otherIndex);
                 }
-                union(parent, index, otherIndex);
             }
         }
 

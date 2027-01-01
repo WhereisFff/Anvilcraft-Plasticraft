@@ -33,6 +33,40 @@ class PrintedMeshTest {
     );
 
     @Test
+    void angledHoleKeepsOriginalTexelsThroughoutPrinting() {
+        var faces = new CubeFaces(List.of(FaceUv.PLAIN, FaceUv.PLAIN, FaceUv.PLAIN, IMAGE, FaceUv.PLAIN, FaceUv.PLAIN));
+        var block = model(new MoldingVec3(16, 16, 16), new MoldingVec3(24, 24, 24), faces);
+        var rotation = new MoldingTransform(MoldingVec3.ZERO, new MoldingVec3(0, 30, 0), MoldingVec3.ONE, new MoldingVec3(20, 20, 20));
+        var cut = new MoldingElement(UUID.randomUUID(), "切口", Optional.empty(), new MoldingVec3(18, 24, 18),
+            new MoldingVec3(22, 16, 22), rotation, true, false);
+        var model = block.withElements(List.of(block.elements().getFirst(), cut));
+        var baked = MoldingModelBaker.bake(model);
+        var geometry = MoldingModelBaker.createManufacturedGeometry(model, 1);
+        var uv = FaceUv.unpack(FaceUv.pack(geometry.printFaces()), geometry.printFaces().size());
+        var print = new MoldedPrint(PrintingPalette.FULL, TEXTURES, uv);
+        var mesh = PrintedMesh.create(print, geometry.surfaceMesh(), List.of(), -1L);
+        checkTopTexels(mesh.volume(), 16);
+        var plan = MoldingPrintingPlan.create(model, baked);
+        var progress = MoldingPrintedGeometry.prepare(model, plan);
+        var preview = new PrintingSurface(model, baked, MeltLayers.EMPTY, true);
+        for (int step : List.of(plan.size() - 12, plan.size())) {
+            progress.advanceTo(step);
+            checkTopTexels(preview.parts(step, progress, 0).getFirst().vertices(), 1);
+        }
+        assertTrue(progress.capTriangles().isEmpty());
+    }
+
+    private static void checkTopTexels(float[] vertices, int scale) {
+        var layout = ModelAtlasLayout.of(TEXTURES);
+        assertTrue(vertices.length > 0);
+        for (int i = 0; i < vertices.length; i += 8) {
+            assertEquals(24, scale * vertices[i + 1], 1e-5);
+            assertEquals(layout.u(0, (scale * vertices[i] - 16) / 8), vertices[i + 6], 1e-5);
+            assertEquals(layout.v(0, (scale * vertices[i + 2] - 16) / 8), vertices[i + 7], 1e-5);
+        }
+    }
+
+    @Test
     void mirroredSheetKeepsTheTopVisibleAndTheBottomHidden() {
         var faces = new CubeFaces(List.of(FaceUv.PLAIN, FaceUv.PLAIN, FaceUv.HIDDEN, IMAGE, FaceUv.PLAIN, FaceUv.PLAIN));
         for (boolean reverse : List.of(false, true)) {

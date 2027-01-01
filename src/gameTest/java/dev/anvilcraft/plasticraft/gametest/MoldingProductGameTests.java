@@ -6,6 +6,7 @@ import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
 import dev.anvilcraft.plasticraft.block.entity.BondedEntityBlockEntity;
 import dev.anvilcraft.plasticraft.entity.MoldedPlasticCauldronState;
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
+import dev.anvilcraft.plasticraft.entity.HardenedResinCrateEntity;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveBondingService;
 import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
@@ -33,6 +34,7 @@ import dev.anvilcraft.plasticraft.molding.bake.MoldingVolumeMask;
 import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
 import dev.anvilcraft.plasticraft.molding.imprint.EntityStickerTarget;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPlacement;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintedSurfaces;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
@@ -432,22 +434,41 @@ public final class MoldingProductGameTests {
         Player player = helper.makeMockPlayer(GameType.SURVIVAL);
         var level = helper.getLevel();
         var source = new ImprintPattern(3, 1, new int[]{-1, 0, 0x80884422});
-        var pos = helper.absolutePos(new BlockPos(2, 2, 2));
-        for (var item : List.of(PlasticraftItems.PLASTIC_STICKER, PlasticraftItems.PLASTIC_WALLPAPER)) {
-            level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
-            var hit = new BlockHitResult(Vec3.atCenterOf(pos).add(0, 0.5, 0), Direction.UP, pos, false);
-            var stack = item.asStack(2);
-            stack.set(PlasticraftDataComponents.IMPRINT_PATTERN.get(), source);
-            player.setItemInHand(InteractionHand.MAIN_HAND, stack);
-            new ImprintRotationPacket(1).handleOnServer(player);
-            check(stack.useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit)).consumesAction()
-                && stack.getCount() == 1 && source.equals(stack.get(PlasticraftDataComponents.IMPRINT_PATTERN.get())),
-                "旋转放置后剩余印品的数据或数量错误");
-            var data = ImprintedSurfaces.get(level, pos);
-            check(data != null && data.tilesAt(pos).stream().anyMatch(tile -> tile.contains(8, 7)
-                && tile.contains(8, 9) && !tile.contains(8, 8) && !tile.contains(7, 8)),
-                "旋转后未按竖向保留两端着色像素和透明孔");
-            pos = pos.east();
+        int z = 1;
+        for (int degrees : new int[]{1, 45, 90, 359}) {
+            var pos = helper.absolutePos(new BlockPos(2, 2, z++));
+            for (var item : List.of(PlasticraftItems.PLASTIC_STICKER, PlasticraftItems.PLASTIC_WALLPAPER)) {
+                level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+                var hit = new BlockHitResult(Vec3.atCenterOf(pos).add(0, 0.5, 0), Direction.UP, pos, false);
+                var stack = item.asStack(2);
+                stack.set(PlasticraftDataComponents.IMPRINT_PATTERN.get(), source);
+                player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+                new ImprintRotationPacket(degrees).handleOnServer(player);
+                var context = new UseOnContext(player, InteractionHand.MAIN_HAND, hit);
+                var print = ImprintPlacement.print(player, stack);
+                check(print != null && ImprintPlacement.preview(context, ImprintPlacement.frame(context, print.pattern()), print)
+                    .equals(ImprintPlacement.Preview.COMPLETE), degrees + "° 完整支撑面未显示整张旋转预览");
+                check(stack.useOn(context).consumesAction()
+                    && stack.getCount() == 1 && source.equals(stack.get(PlasticraftDataComponents.IMPRINT_PATTERN.get())),
+                    degrees + "° 旋转放置后剩余印品的数据或数量错误");
+                var data = ImprintedSurfaces.get(level, pos);
+                double dx = Math.cos(Math.toRadians(degrees));
+                double dy = Math.sin(Math.toRadians(degrees));
+                check(data != null && data.tilesAt(pos).stream().anyMatch(tile -> tile.contains(8 - dx, 8 - dy)
+                    && tile.contains(8 + dx, 8 + dy) && !tile.contains(8, 8) && !tile.contains(8 - dy, 8 + dx)),
+                    degrees + "° 旋转后未保留两端着色像素和透明孔");
+                if (item == PlasticraftItems.PLASTIC_WALLPAPER) {
+                    new ImprintRotationPacket(0).handleOnServer(player);
+                    int[] overlay = new int[16];
+                    Arrays.fill(overlay, 0x80992266);
+                    check(useSheet(player, hit, PlasticraftItems.PLASTIC_STICKER.asStack(), 4, 4, overlay),
+                        "半透明贴纸未能贴在斜放的墙纸上");
+                    var covered = ImprintedSurfaces.get(level, pos);
+                    check(covered != null && covered.tilesAt(pos).stream().anyMatch(tile -> !tile.wallpaper()
+                        && tile.areas().size() == 1 && tile.contains(8, 8)), "斜墙纸与方块重合处重复绘制了半透明贴纸");
+                }
+                pos = pos.east();
+            }
         }
         helper.succeed();
     }
@@ -570,14 +591,17 @@ public final class MoldingProductGameTests {
         helper.assertTrue(front.plane().normal().dot(back.plane().normal()) < -0.99d, "零厚度面的背面未被单独选取");
         ItemStack backSheet = stickerStack(3, 1);
         player.setItemInHand(InteractionHand.MAIN_HAND, backSheet);
-        new ImprintRotationPacket(3).handleOnServer(player);
+        new ImprintRotationPacket(287).handleOnServer(player);
         new EntityStickerPacket(thin.getId(), null, InteractionHand.MAIN_HAND, back.plane(), 0, 0, true, false).handleOnServer(player);
         helper.assertTrue(backSheet.isEmpty() && thin.stickers().size() == 3 && thin.stickers().contains(front),
             "两侧的图案共用同一重叠检查或背面贴放包未生效");
-        var rotated = thin.stickers().getLast().patches().getFirst().vertices();
+        var applied = thin.stickers().getLast();
+        var rotated = applied.patches().getFirst().vertices().stream()
+            .map(p -> back.plane().project(applied.plane().point(p.u(), p.v()))).toList();
         var width = rotated.stream().mapToDouble(p -> p.u()).summaryStatistics();
         var height = rotated.stream().mapToDouble(p -> p.v()).summaryStatistics();
-        helper.assertTrue(height.getMax() - height.getMin() > width.getMax() - width.getMin(),
+        helper.assertTrue(height.getMax() - height.getMin() > width.getMax() - width.getMin()
+            && width.getMax() - width.getMin() > 1d / 16,
             "实体表面未按旋转后的宽高贴放");
         new ImprintRotationPacket(0).handleOnServer(player);
         assertStickerSurfaceBoundaries(helper, player, adjacent);
@@ -1492,6 +1516,72 @@ public final class MoldingProductGameTests {
                 assertRegisteredProductCapabilities(helper, material, template);
             }
         }
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "5x5x5", floor = true)
+    @TestHolder(description = "硬化树脂板条箱从随身浮窗放到世界后沿用同一仓储，满箱保留多出的物品")
+    static void resinCrateStorage(ExtendedGameTestHelper helper) {
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        player.setPos(helper.absoluteVec(new Vec3(2.5, 2, 1.5)));
+        var inventory = player.getInventory();
+        inventory.setItem(9, PlasticraftBlocks.HARDENED_RESIN_CRATE.asStack());
+        long source = InventoryWindowSession.open(player, 0, 9);
+        validateCrateRequest(player, source);
+        var stack = inventory.getItem(9);
+        var stored = CrateTerminals.storage(stack);
+        check(stored != null && ItemUtil.insertItemReturnRemaining(stored.getItems(), new ItemStack(Items.DIAMOND, 2049),
+            false, null).getCount() == 1, "树脂箱应只退回第 2049 个钻石");
+        InventoryCrateAccess.close(player, source);
+        player.setItemInHand(InteractionHand.MAIN_HAND, inventory.removeItemNoUpdate(9));
+        var floor = helper.absolutePos(new BlockPos(2, 1, 3));
+        var hit = new BlockHitResult(Vec3.atCenterOf(floor).add(0, 0.5, 0), Direction.UP, floor, false);
+        check(player.getMainHandItem().useOn(new UseOnContext(player, InteractionHand.MAIN_HAND, hit)).consumesAction(),
+            "装满物品的硬化树脂板条箱没有放置成功");
+        var crate = helper.getLevel().getEntitiesOfClass(UniversalPlasticEntity.class, new AABB(floor.above())).getFirst();
+        check(crate.getType() == PlasticraftEntities.HARDENED_RESIN_CRATE.get()
+            && crate.getMoldedItemHandler().getStackInSlot(0).getCount() == 2048, "树脂箱放置后实体或仓储错误");
+        long placed = MoldedPlasticCrateAccess.open(player, crate, null);
+        validateCrateRequest(player, placed);
+        StorageServerStub.takeStorageItem(player.getUUID(), placed, 0, 0, false, new ItemStack(Items.DIAMOND));
+        check(player.containerMenu.getCarried().getCount() == 64
+            && crate.getMoldedItemHandler().getStackInSlot(0).getCount() == 1984, "树脂箱界面取出与实体仓储不一致");
+        var saved = PlasticraftTestData.save(crate);
+        var loaded = new HardenedResinCrateEntity(PlasticraftEntities.HARDENED_RESIN_CRATE.get(), helper.getLevel());
+        PlasticraftTestData.read(loaded.registryAccess(), saved, loaded::load);
+        check(loaded.getMoldedItemHandler().getStackInSlot(0).getCount() == 1984, "树脂箱重载后丢失库存");
+        player.containerMenu.setCarried(ItemStack.EMPTY);
+        player.setShiftKeyDown(true);
+        player.setItemInHand(InteractionHand.MAIN_HAND, PlasticraftItems.RESIN_ANVIL_HAMMER.asStack());
+        check(crate.interact(player, InteractionHand.MAIN_HAND).consumesAction() && crate.isRemoved(), "无法用铁砧锤收起树脂箱");
+        var recovered = player.inventoryMenu.slots.stream()
+            .filter(slot -> slot.getItem().is(PlasticraftBlocks.HARDENED_RESIN_CRATE.asItem())).findFirst().orElseThrow();
+        long reopened = InventoryWindowSession.open(player, 0, recovered.index);
+        validateCrateRequest(player, reopened);
+        check(StorageServerStub.craftingStorageContents(player.getUUID(), reopened, 0).items().getFirst().count() == 1984,
+            "收起树脂箱后浮窗未能读取剩余库存");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 40)
+    @EmptyTemplate(value = "5x5x5", floor = true)
+    @TestHolder(description = "硬化树脂板条箱拒绝专用槽换装和普通存入终端，鼠标保留原物品")
+    static void resinCrateRejectsTerminal(ExtendedGameTestHelper helper) {
+        var player = helper.makeTickingMockServerPlayerInLevel(GameType.SURVIVAL);
+        var inventory = player.getInventory();
+        inventory.setItem(9, PlasticraftBlocks.HARDENED_RESIN_CRATE.asStack());
+        long source = InventoryWindowSession.open(player, 0, 9);
+        validateCrateRequest(player, source);
+        var terminal = ModItems.LOCAL_TERMINAL.asStack();
+        player.containerMenu.setCarried(terminal.copy());
+        InventoryCrateAccess.swapTerminal(player, source, terminal, ItemStack.EMPTY);
+        var stack = inventory.getItem(9);
+        check(ItemStack.matches(player.containerMenu.getCarried(), terminal) && CrateTerminals.id(stack) == null,
+            "树脂箱安装了终端或吞掉鼠标物品");
+        var storage = CrateTerminals.storage(stack);
+        check(storage != null && ItemStack.matches(ItemUtil.insertItemReturnRemaining(storage.getItems(), terminal.copy(),
+            false, null), terminal), "树脂箱普通仓储允许放入终端");
         helper.succeed();
     }
 

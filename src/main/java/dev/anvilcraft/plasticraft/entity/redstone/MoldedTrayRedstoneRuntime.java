@@ -1,6 +1,7 @@
 package dev.anvilcraft.plasticraft.entity.redstone;
 
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.entity.chute.MoldedChute;
 import dev.anvilcraft.plasticraft.init.PlasticraftMenuTypes;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTrayCell;
@@ -587,6 +588,7 @@ public final class MoldedTrayRedstoneRuntime {
         if (sourceState.hasAnalogOutputSignal()) {
             return Math.clamp(sourceState.getAnalogOutputSignal(this.host.level(), source, worldDirection), 0, 15);
         }
+        signal = MoldedChute.comparatorSignal(this.host.level(), source, signal);
         if (signal >= 15 || !sourceState.isRedstoneConductor(this.host.level(), source)) {
             return Math.clamp(signal, 0, 15);
         }

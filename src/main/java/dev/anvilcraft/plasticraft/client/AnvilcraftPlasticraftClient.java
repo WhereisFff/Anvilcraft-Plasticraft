@@ -15,6 +15,8 @@ import dev.anvilcraft.plasticraft.client.particle.GaseousOilFlameParticle;
 import dev.anvilcraft.plasticraft.client.renderer.AdhesivePatchRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.ClearPlasticRenderTypes;
 import dev.anvilcraft.plasticraft.client.renderer.DynamicPlasticTextureManager;
+import dev.anvilcraft.plasticraft.client.renderer.GranuleInHand;
+import dev.anvilcraft.plasticraft.client.renderer.GranuleRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.HighViscosityResinFluidExtension;
 import dev.anvilcraft.plasticraft.client.renderer.IgnitedFluidFlameRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.ImprintedSurfaceRenderer;
@@ -57,6 +59,7 @@ import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.minecraft.resources.Identifier;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -102,6 +105,8 @@ public final class AnvilcraftPlasticraftClient {
         modEventBus.addListener(MoldingProjectionRenderTypes::register);
         modEventBus.addListener(MoldingViewportRenderer::register);
         modEventBus.addListener(PlasticGeometryPicture::register);
+        modEventBus.addListener(GranuleInHand::register);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOW, GranuleInHand::renderHand);
         modEventBus.addListener(PlasticTextureSpriteSource::registerType);
         NeoForge.EVENT_BUS.addListener(PlasticItemTooltipHandler::onItemTooltip);
         NeoForge.EVENT_BUS.addListener(AnvilcraftPlasticraftClient::clearPlasticTextureCache);
@@ -143,6 +148,7 @@ public final class AnvilcraftPlasticraftClient {
     }
 
     private static void registerSpecialModels(RegisterSpecialModelRendererEvent event) {
+        event.register(AnvilcraftPlasticraft.of("plastic_bead"), GranuleRenderer.Unbaked.CODEC);
         event.register(AnvilcraftPlasticraft.of("plastic"), UniversalPlasticItemRenderer.Unbaked.CODEC);
         event.register(AnvilcraftPlasticraft.of("entity_stickers"), StickerItemRenderer.Unbaked.CODEC);
     }
@@ -207,6 +213,7 @@ public final class AnvilcraftPlasticraftClient {
     private static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(PlasticraftEntities.HARDEND_RESIN_ANVIL.get(), HardenedResinAnvilRenderer::new);
         event.registerEntityRenderer(PlasticraftEntities.HARDEND_RESIN_CAULDRON.get(), HardenedResinCauldronRenderer::new);
+        event.registerEntityRenderer(PlasticraftEntities.HARDENED_RESIN_CRATE.get(), UniversalPlasticEntityRenderer::new);
         event.registerEntityRenderer(PlasticraftEntities.RESIN_ANVIL.get(), ResinAnvilRenderer::new);
         event.registerEntityRenderer(PlasticraftEntities.UNIVERSAL_PLASTIC.get(), UniversalPlasticEntityRenderer::new);
         event.registerEntityRenderer(PlasticraftEntities.ENGINEERING_PLASTIC.get(), UniversalPlasticEntityRenderer::new);

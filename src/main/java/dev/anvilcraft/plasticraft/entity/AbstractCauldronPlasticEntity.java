@@ -11,6 +11,7 @@ import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.item.ResinAnvilHammerItem;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.recipe.CauldronImpactRecipeProcessor;
+import dev.anvilcraft.plasticraft.recipe.CondenserTowerProcess;
 import dev.anvilcraft.plasticraft.recipe.PlasticOilCatalysis;
 import dev.dubhe.anvilcraft.api.fluid.network.FluidNetworkManager;
 import dev.dubhe.anvilcraft.api.itemhandler.ItemHandlerUtil;
@@ -97,7 +98,8 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         AbstractCauldronPlasticEntity.class, EntityDataSerializers.BOOLEAN
     );
 
-    private BlockPos fluidNetworkPos;
+    private @Nullable BlockPos fluidNetworkPos;
+    private @Nullable MoldedContainerPorts fluidPorts;
     private AbstractPlasticEntity activeRecipeContact;
     private final Set<@Nullable Entity> recipeImpactSources = new HashSet<>();
     private boolean activeRecipeContactFromSweep;
@@ -303,7 +305,18 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         this.stickEntitiesInPlasticMelt();
         if (this.burnIfCrossingLava(previousBox)) return;
         this.tickAdditionalState();
-        if (!this.level().isClientSide() && this.plasticraft$isCauldron()) this.tickFunctionalState();
+        if (this.level().isClientSide()) {
+            return;
+        }
+        if (this.isAddedToLevel() && this instanceof UniversalPlasticEntity container && MoldedContainerPorts.applies(container)) {
+            if (this.fluidPorts == null) {
+                this.fluidPorts = new MoldedContainerPorts();
+            }
+            this.fluidPorts.update(container);
+        }
+        if (this.plasticraft$isCauldron()) {
+            this.tickFunctionalState();
+        }
     }
 
     /** 宿主追加的每刻状态推进，两侧都会执行；实体已被移除或已被熔岩烧毁时不再调用。 */
@@ -319,6 +332,7 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         if (!this.ejectItemsIfNeeded()) this.absorbTouchingItems();
         if (this.level() instanceof ServerLevel serverLevel) {
             PlasticOilCatalysis.tickResinCauldron(serverLevel, this);
+            CondenserTowerProcess.tickPlasticCauldron(serverLevel, this);
         }
         this.spillFluidIfNeeded();
         this.trySpawnPlasmaJets();
@@ -518,8 +532,13 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
     }
 
     private void updateFluidNetworkRegistration() {
+        if (this instanceof UniversalPlasticEntity pot && MoldedLargeCauldronInteraction.applies(pot)) {
+            return;
+        }
         BlockPos currentPos = BlockPos.containing(this.getBoundingBox().getCenter());
-        if (currentPos.equals(this.fluidNetworkPos)) return;
+        if (currentPos.equals(this.fluidNetworkPos)) {
+            return;
+        }
         if (this.fluidNetworkPos != null) {
             FluidNetworkManager.INSTANCE.removeContainer(this.level(), this.fluidNetworkPos);
         }
@@ -527,16 +546,17 @@ public abstract class AbstractCauldronPlasticEntity extends AbstractPlasticEntit
         FluidNetworkManager.INSTANCE.addContainer(this.level(), this.fluidNetworkPos);
     }
 
-    private void unregisterFromFluidNetwork() {
-        if (this.fluidNetworkPos == null || this.level().isClientSide()) return;
-        FluidNetworkManager.INSTANCE.removeContainer(this.level(), this.fluidNetworkPos);
-        this.fluidNetworkPos = null;
-    }
-
     @Override
-    public void remove(Entity.RemovalReason reason) {
-        this.unregisterFromFluidNetwork();
-        super.remove(reason);
+    public void onRemovedFromLevel() {
+        if (this.fluidPorts != null) {
+            this.fluidPorts.clear(this.level());
+            this.fluidPorts = null;
+        }
+        if (this.fluidNetworkPos != null && !this.level().isClientSide()) {
+            FluidNetworkManager.INSTANCE.removeContainer(this.level(), this.fluidNetworkPos);
+            this.fluidNetworkPos = null;
+        }
+        super.onRemovedFromLevel();
     }
 
     private void absorbTouchingItems() {

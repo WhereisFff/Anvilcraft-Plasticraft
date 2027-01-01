@@ -3,10 +3,11 @@ package dev.anvilcraft.plasticraft.client.gui.screen;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.gui.floating.FloatingScreens;
 import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
-import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.mixin.StorageScreenAccessor;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.storage.CrateTerminals;
+import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticCrateAccess;
+import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.network.InventoryCrateCursor;
 import dev.dubhe.anvilcraft.client.gui.component.category.CategoryList;
 import dev.dubhe.anvilcraft.item.TerminalItem;
@@ -31,6 +32,7 @@ public final class InventoryCrateScreen extends PlasticCrateScreen implements Fl
     private static final Identifier EMPTY_TERMINAL = AnvilcraftPlasticraft.of("empty_terminal");
     private final BlockPos source;
     private final Slot crate;
+    private final boolean terminalSlot;
     private int terminalX;
     private final BooleanSupplier insert;
     private final boolean creativeInventory;
@@ -40,10 +42,11 @@ public final class InventoryCrateScreen extends PlasticCrateScreen implements Fl
     private boolean closing;
 
     InventoryCrateScreen(BlockPos source, Slot crate, MoldedPlasticData data, BooleanSupplier insert) {
-        super(source, crate.getItem().getHoverName(), PlasticMaterial.fromMelt(data.material()).orElse(PlasticMaterial.UNIVERSAL),
-            PlasticMeltColor.get(data.material()));
+        super(source, crate.getItem().getHoverName(), MoldedPlasticCrateAccess.panelMaterial(data),
+            PlasticMeltColor.get(data.materialView()));
         this.source = source;
         this.crate = crate;
+        this.terminalSlot = MoldingProductTypes.supportsTerminal(data.finalType());
         this.insert = insert;
         this.creativeInventory = this.minecraft.screen instanceof CreativeModeInventoryScreen;
     }
@@ -51,6 +54,11 @@ public final class InventoryCrateScreen extends PlasticCrateScreen implements Fl
     public void drawTerminal(GuiGraphicsExtractor graphics, boolean flipped, int mouseX, int mouseY) {
         this.terminalX = this.leftPos + (flipped ? 173 : 279);
         int y = this.topPos + 130;
+        if (!this.terminalSlot) {
+            // 浮窗底图自带凹槽，树脂箱的侧栏需要把槽框一起盖住。
+            graphics.fill(this.terminalX - 1, y - 1, this.terminalX + 17, y + 17, 0xFFC6C6C6);
+            return;
+        }
         var installed = CrateTerminals.terminal(this.crate.getItem());
         if (installed.isEmpty()) {
             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, EMPTY_TERMINAL, this.terminalX, y, 16, 16);
@@ -71,7 +79,7 @@ public final class InventoryCrateScreen extends PlasticCrateScreen implements Fl
     }
 
     private boolean overTerminal(double x, double y) {
-        return x >= this.terminalX && x < this.terminalX + 16 && y >= this.topPos + 130 && y < this.topPos + 146;
+        return this.terminalSlot && x >= this.terminalX && x < this.terminalX + 16 && y >= this.topPos + 130 && y < this.topPos + 146;
     }
 
     public boolean swapping() {

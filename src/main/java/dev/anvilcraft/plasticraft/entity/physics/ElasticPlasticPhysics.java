@@ -8,6 +8,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.FallingBlockEntity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -181,6 +183,19 @@ public final class ElasticPlasticPhysics {
             collider.needsSync = true;
             collider.hurtMarked = true;
         }
+    }
+
+    /** 只补充普通地面的回弹，保留弹性表面已给出的速度和水中的浮力。 */
+    public static void bounceGranule(ItemEntity item, double incidentSpeed) {
+        // 掉落物在移动结束后才刷新浸水状态，浅水处可能在同一刻入水并触底。
+        if (incidentSpeed <= MIN_BOUNCE_SPEED || item.getDeltaMovement().y > 0 || item.isSuppressingBounce()
+            || item.getBlockStateOn().is(Blocks.HONEY_BLOCK) || PlasticFluidPhysics.sample(item).isPresent()) {
+            return;
+        }
+        item.setDeltaMovement(item.getDeltaMovement().with(Direction.Axis.Y, incidentSpeed * BLOCK_RESTITUTION));
+        item.setOnGround(false);
+        item.resetFallDistance();
+        item.needsSync = true;
     }
 
     public static void bounceOnSmoothSurface(Entity collider) {

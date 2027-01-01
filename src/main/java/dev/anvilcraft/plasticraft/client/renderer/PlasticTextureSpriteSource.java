@@ -23,6 +23,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.List;
 
 /** 在方块图集准备阶段生成各颜色通用塑料精灵。 */
 public final class PlasticTextureSpriteSource implements SpriteSource {
@@ -50,6 +51,18 @@ public final class PlasticTextureSpriteSource implements SpriteSource {
     public void run(ResourceManager resourceManager, Output output) {
         PlasticTextureCache.clear();
         MagneticOverlay overlay = MagneticOverlay.load(resourceManager);
+        for (String face : List.of("top", "side", "bottom")) {
+            var base = AnvilcraftPlasticraft.of("block/hardened_resin_crate_" + face);
+            var magnetic = AnvilcraftPlasticraft.of("block/hardened_resin_crate_magnetic_" + face);
+            resourceManager.getResource(TEXTURE_ID_CONVERTER.idToFile(base)).ifPresent(resource -> output.add(magnetic, loader -> {
+                var sprite = loader.loadSprite(magnetic, resource);
+                if (sprite != null && overlay != null) {
+                    // 外框和斜撑共用一段纹理，降低重复出现的磁极标记的对比度。
+                    overlay.apply(sprite.getOriginalImage(), sprite.width(), sprite.height(), 0.6f);
+                }
+                return sprite;
+            }));
+        }
         for (PlasticMaterial material : PlasticMaterial.values()) {
             try {
                 PlasticTextureResourceLoader.LoadedResources resources = PlasticTextureResourceLoader.load(

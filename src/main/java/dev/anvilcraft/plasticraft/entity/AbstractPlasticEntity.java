@@ -260,6 +260,10 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         PlasticEntityOrientation orientation
     ) {
         this(entityType, level);
+        this.initializePlacement(position, displayState, dropStack, orientation);
+    }
+
+    final void initializePlacement(Vec3 position, BlockState displayState, ItemStack dropStack, PlasticEntityOrientation orientation) {
         this.setDisplayState(displayState);
         this.setOrientation(orientation);
         this.setDropStack(dropStack);
@@ -571,6 +575,11 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         }
         this.entityData.set(PICK_STACK, this.dropStack.copy());
         this.onDropStackChanged(this.dropStack.copy());
+    }
+
+    /** 只有内容另有同步字段时才能单独更新掉落物，避免每次液位变化都重发成型网格。 */
+    protected final void replaceDropContents(ItemStack stack) {
+        this.dropStack = stack.copy();
     }
 
     /** 子类可在回收前把当前实体状态写回物品组件。 */
@@ -2893,11 +2902,11 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
         return this.interactNormally(player, hand);
     }
 
-    /** 应用铁砧锤环形菜单选中的附着面。 */
-    public final boolean plasticraft$changeAttachmentFace(
+    /** 铁砧锤允许在同一附着面内旋转，胶粘实体偏转后恢复原朝向。 */
+    public final boolean plasticraft$rotateWithHammer(
         Player player,
         InteractionHand hand,
-        Direction attachmentFace
+        PlasticEntityOrientation target
     ) {
         ItemStack stack = player.getItemInHand(hand);
         BlockPos occupiedPos = this.plasticraft$getAnchorBlockPos();
@@ -2909,12 +2918,14 @@ public abstract class AbstractPlasticEntity extends FallingBlockEntity
             return false;
         }
 
-        PlasticEntityOrientation current = this.getOrientation();
-        if (current.attachmentFace() == attachmentFace) return true;
-        PlasticEntityOrientation changed = new PlasticEntityOrientation(attachmentFace, current.quarterTurn());
-        if (!this.canHammerRotateTo(changed)) return false;
-        if (!EntityBondManager.hasBonds(this) || !this.startHammerDeflection(changed)) {
-            this.setOrientation(changed);
+        if (this.getOrientation().equals(target)) {
+            return true;
+        }
+        if (!this.canHammerRotateTo(target)) {
+            return false;
+        }
+        if (!EntityBondManager.hasBonds(this) || !this.startHammerDeflection(target)) {
+            this.setOrientation(target);
         }
         this.needsSync = true;
         this.hurtMarked = true;

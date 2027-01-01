@@ -1,9 +1,7 @@
 package dev.anvilcraft.plasticraft.recipe;
 
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
-import dev.anvilcraft.plasticraft.init.PlasticraftRecipeTypes;
 import dev.anvilcraft.plasticraft.vapor.LargeCauldronVaporHost;
-import dev.anvilcraft.plasticraft.vapor.VaporAction;
 import dev.anvilcraft.plasticraft.vapor.VaporStack;
 import dev.anvilcraft.plasticraft.vapor.VaporizationContext;
 import dev.anvilcraft.plasticraft.vapor.VaporizationManager;
@@ -12,13 +10,11 @@ import dev.anvilcraft.plasticraft.vapor.VaporizationSource;
 import dev.dubhe.anvilcraft.block.entity.LargeCauldronBlockEntity;
 import dev.dubhe.anvilcraft.recipe.component.HasCauldronSimple;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.item.crafting.RecipeHolder;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 /** 把塑料工艺喷流配方接到气化源协议。 */
@@ -49,23 +45,15 @@ public final class PlasmaJetVaporizationSource implements VaporizationSource {
             && CondenserTowerProcess.isPhysicalOutletBlocked(context)) {
             return null;
         }
-        int inputRate = CondenserTowerProcess.getVaporizationRateBelow(
-            context.level(),
-            context.cauldronPos()
-        );
-        if (inputRate <= 0) return null;
-
-        List<RecipeHolder<PlasmaJetBlastingRecipe>> recipes = new ArrayList<>(
-            context.level().recipeAccess().recipeMap().byType(
-                PlasticraftRecipeTypes.PLASMA_JET_BLASTING_TYPE.get()
-            )
-        );
-        recipes.sort(Comparator.comparingInt(
-            (RecipeHolder<PlasmaJetBlastingRecipe> holder) -> holder.value().priority()
-        ).reversed());
-        for (RecipeHolder<PlasmaJetBlastingRecipe> holder : recipes) {
-            PlasmaJetBlastingRecipe recipe = holder.value();
-            if (!CondenserTowerProcess.isDirectVaporizationRecipe(recipe)) continue;
+        int inputRate = context.cauldron() instanceof HeatedContainer container ? container.rate()
+            : CondenserTowerProcess.getVaporizationRateBelow(context.level(), context.cauldronPos());
+        if (inputRate <= 0) {
+            return null;
+        }
+        if (context.cauldron() instanceof HeatedContainer container && !container.large()) {
+            maxVapor = Math.min(maxVapor, CondenserTowerProcess.SMALL_CONTAINER_LIMIT);
+        }
+        for (var recipe : PlasmaJetRecipes.get(context.level()).vaporization) {
             HasCauldronSimple definition = recipe.getHasCauldron();
             PlasmaJetBlastingRecipe.GasOutput gas = recipe.gasOutput().orElse(null);
             if (definition.consume() <= 0 || gas != null && gas.amount() <= 0) {
@@ -141,6 +129,10 @@ public final class PlasmaJetVaporizationSource implements VaporizationSource {
     @Override
     public void commit(VaporizationContext context, VaporizationOffer offer) {
         if (offer.output().isEmpty()) {
+            return;
+        }
+        if (context.cauldron() instanceof HeatedContainer container) {
+            CondenserTowerProcess.emitContainerVapor(container, offer.input());
             return;
         }
         LargeCauldronBlockEntity cauldron = LargeCauldronVaporHost.unwrap(context.cauldron());

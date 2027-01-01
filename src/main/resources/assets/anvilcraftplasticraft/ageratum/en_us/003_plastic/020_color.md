@@ -26,6 +26,8 @@ Drop a snowball into one bucket of melt. An anvil strike yields 16 granules in t
 
 <recipe id="anvilcraftplasticraft:solid_liquid/cool_universal_plastic_melt"/>
 
+Hold right-click with any type of plastic granule in hand to roll a handful in your palm. Release to let the granules settle. The stack keeps its color and count. Drop elastic plastic granules on the ground and each bounce gets lower until they come to rest.
+
 You can also combine one bucket of melt with one bucket of water or powder snow in a large cauldron. Drop a giant anvil on it. Both methods work for all five plastics.
 
 <tip>

@@ -15,9 +15,9 @@ import java.util.List;
 
 /** 打印成品携带原图和实际供料的调色方案。双面薄片依次保存正面和背面，避免改变碰撞形状。 */
 public record MoldedPrint(PrintingPalette palette, MoldingTextures textures, List<FaceUv> faces) {
-    private static final int MAX_FACES = 6 * EditableMoldingModel.MAX_ELEMENTS;
+    public static final int MAX_FACES = 6 * EditableMoldingModel.MAX_ELEMENTS;
     private static final Codec<List<FaceUv>> FACES = Codec.BYTE_BUFFER.comapFlatMap(input -> {
-        if (input.remaining() > MAX_FACES * 18) {
+        if (input.remaining() > MAX_FACES * FaceUv.MAX_BYTES) {
             return DataResult.error(() -> "Too many printed faces");
         }
         try {

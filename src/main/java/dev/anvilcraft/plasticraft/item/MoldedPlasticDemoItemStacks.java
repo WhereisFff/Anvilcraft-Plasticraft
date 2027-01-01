@@ -4,14 +4,13 @@ import dev.anvilcraft.plasticraft.init.block.PlasticraftFluids;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.bake.BakedMoldingModel;
 import dev.anvilcraft.plasticraft.molding.bake.MoldingModelBaker;
-import dev.anvilcraft.plasticraft.molding.blueprint.BlueprintException;
-import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprint;
 import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintCodec;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import dev.anvilcraft.plasticraft.molding.model.MoldingElement;
 import dev.anvilcraft.plasticraft.molding.model.MoldingVec3;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.type.MoldingBottleCap;
+import dev.anvilcraft.plasticraft.molding.type.MoldingChute;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.molding.type.MoldingSeat;
 import dev.anvilcraft.plasticraft.molding.type.MoldingTray;
@@ -20,19 +19,16 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.fluids.FluidStack;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 
 /** 从模组内置蓝图创建各材料、各功能类型的创造模式演示制品。 */
 public final class MoldedPlasticDemoItemStacks {
-    private static final String RESOURCE_ROOT = "/data/anvilcraftplasticraft/molding/demo/";
     private static final List<DemoDefinition> DEFINITIONS = List.of(
         new DemoDefinition("crate.json", MoldingProductTypes.CRATE_ID),
         new DemoDefinition("fluid-tank.json", MoldingProductTypes.TANK_ID),
+        new DemoDefinition(MoldingProductTypes.CHUTE_ID, MoldingChute::defaultModel),
         new DemoDefinition("anvil.json", MoldingProductTypes.ANVIL_ID),
         new DemoDefinition("cauldron.json", MoldingProductTypes.CAULDRON_ID),
         new DemoDefinition(MoldingProductTypes.TRAY_ID, MoldingTray::defaultModel),
@@ -44,6 +40,7 @@ public final class MoldedPlasticDemoItemStacks {
         MoldingProductTypes.NORMAL_ID,
         MoldingProductTypes.CRATE_ID,
         MoldingProductTypes.TANK_ID,
+        MoldingProductTypes.CHUTE_ID,
         MoldingProductTypes.ANVIL_ID,
         MoldingProductTypes.CAULDRON_ID,
         MoldingProductTypes.TRAY_ID,
@@ -67,14 +64,31 @@ public final class MoldedPlasticDemoItemStacks {
                 .withElements(List.of(
                     MoldingElement.cube("Base", new MoldingVec3(2, 0, 2), new MoldingVec3(14, 4, 14)),
                     MoldingElement.cube("Core", new MoldingVec3(6, 4, 6), new MoldingVec3(10, 10, 10)),
-                    MoldingElement.cube("Front", new MoldingVec3(5, 4, 4), new MoldingVec3(11, 10, 6)),
-                    MoldingElement.cube("Back", new MoldingVec3(5, 4, 10), new MoldingVec3(11, 10, 12)),
-                    MoldingElement.cube("Top", new MoldingVec3(3, 10, 0), new MoldingVec3(13, 16, 16))
+                    MoldingElement.cube("Front", new MoldingVec3(4, 4, 5), new MoldingVec3(6, 10, 11)),
+                    MoldingElement.cube("Back", new MoldingVec3(10, 4, 5), new MoldingVec3(12, 10, 11)),
+                    MoldingElement.cube("Top", new MoldingVec3(0, 10, 3), new MoldingVec3(16, 16, 13))
                 ));
             var data = load(new DemoDefinition(MoldingProductTypes.ANVIL_ID, () -> model));
             var melt = data.material();
             PlasticMeltColor.set(melt, DyeColor.CYAN);
             return data.withMaterial(melt);
+        }
+    }
+
+    /** 与成型箱共用板条几何。首次读取物品时流体组件已绑定，空箱可以共用不可变的模型。 */
+    public static MoldedPlasticData resinCrate() {
+        return ResinCrate.DATA;
+    }
+
+    private static final class ResinCrate {
+        private static final MoldedPlasticData DATA = create();
+
+        private static MoldedPlasticData create() {
+            var crate = load(new DemoDefinition("crate.json", MoldingProductTypes.CRATE_ID));
+            var type = MoldingProductTypes.RESIN_CRATE_ID;
+            var cavities = crate.cavityMask();
+            return crate.withFunction(type, MoldingProductTypes.capacityFor(type, cavities.volume()), cavities)
+                .withMaterial(new FluidStack(PlasticraftFluids.LIQUID_HIGH_VISCOSITY_RESIN.get(), 1));
         }
     }
 
@@ -141,23 +155,9 @@ public final class MoldedPlasticDemoItemStacks {
         return data;
     }
 
-    private static EditableMoldingModel loadModel(String fileName) {
-        String path = RESOURCE_ROOT + fileName;
-        try (InputStream input = MoldedPlasticDemoItemStacks.class.getResourceAsStream(path)) {
-            if (input == null) {
-                throw new IllegalStateException("Missing molded plastic demonstration blueprint " + path);
-            }
-            String text = new String(input.readAllBytes(), StandardCharsets.UTF_8);
-            MoldingBlueprint blueprint = MoldingBlueprintCodec.decode(text);
-            return blueprint.model();
-        } catch (IOException | BlueprintException exception) {
-            throw new IllegalStateException("Unable to load molded plastic demonstration blueprint " + path, exception);
-        }
-    }
-
     private record DemoDefinition(Identifier type, Supplier<EditableMoldingModel> model) {
         private DemoDefinition(String fileName, Identifier type) {
-            this(type, () -> loadModel(fileName));
+            this(type, () -> MoldingBlueprintCodec.loadDemoModel(fileName));
         }
     }
 

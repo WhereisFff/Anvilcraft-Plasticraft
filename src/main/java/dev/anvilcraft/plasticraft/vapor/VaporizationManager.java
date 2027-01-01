@@ -41,6 +41,9 @@ public final class VaporizationManager {
     }
 
     public static @Nullable IVaporConsumer findConsumer(VaporizationContext context) {
+        if (!context.cauldron().canConnectOutlet()) {
+            return null;
+        }
         return context.level().getCapability(
             VaporCapabilities.VAPOR_CONSUMER,
             context.outletPos(),
@@ -53,6 +56,9 @@ public final class VaporizationManager {
      * 消费者自行处理排气路径，因为其输入结构可能占用这些格子。
      */
     public static boolean isOutletBlocked(VaporizationContext context) {
+        if (!context.cauldron().canConnectOutlet()) {
+            return false;
+        }
         BlockPos center = context.outletPos();
         for (int x = -1; x <= 1; x++) {
             for (int z = -1; z <= 1; z++) {
@@ -65,7 +71,8 @@ public final class VaporizationManager {
         return true;
     }
 
-    private static void processFirstSource(VaporizationContext context) {
+    /** 单独处理气化，供不发布本体大锅事件的容器使用。 */
+    public static void processFirstSource(VaporizationContext context) {
         IVaporConsumer consumer = findConsumer(context);
         boolean sealedOutlet = consumer == null
             ? isOutletBlocked(context)
@@ -79,12 +86,18 @@ public final class VaporizationManager {
 
             VaporizationOffer offer = maximum;
             int accepted = simulateAcceptance(consumer, maximum.output(), context);
-            if (sealedOutlet && !maximum.output().isEmpty()) {
-                if (accepted <= 0) continue;
+            if (sealedOutlet && accepted < maximum.output().amount()) {
+                if (accepted <= 0) {
+                    continue;
+                }
                 offer = source.createOffer(context, available.copy(), accepted);
-                if (!isValidOffer(offer, available, accepted)) continue;
+                if (!isValidOffer(offer, available, accepted)) {
+                    continue;
+                }
                 accepted = simulateAcceptance(consumer, offer.output(), context);
-                if (accepted != offer.output().amount()) continue;
+                if (accepted != offer.output().amount()) {
+                    continue;
+                }
             }
 
             if (!context.cauldron().vaporize(offer, IFluidHandler.FluidAction.SIMULATE)) {

@@ -1,6 +1,8 @@
 package dev.anvilcraft.plasticraft.client.renderer;
 
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPattern;
+import dev.anvilcraft.plasticraft.molding.imprint.ImprintPlacement;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile.Area;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTileSamples;
@@ -25,6 +27,40 @@ class ImprintCornersTest {
     private static final Area FULL = new Area(0, 0, 16, 16, -1);
     private static final List<Area> PATCHES = List.of(new Area(0, 0, 8, 16, -1),
         new Area(8, 0, 16, 5, 0xFF445566), new Area(8, 5, 16, 16, 0xFF778899));
+
+    @Test
+    void uniformRotatedSheetOnlyJoinsAcrossFullySupportedEquallyLitCells() {
+        int[] pixels = new int[256];
+        Arrays.fill(pixels, -1);
+        var tiles = ImprintTileSamples.place(new ImprintPlacement.Print(new ImprintPattern(16, 16, pixels), 45));
+        var nearby = ImprintedSurfaceRenderer.neighboringTiles(BlockPos.ZERO, tiles, pos -> null);
+        var full = new ImprintCorners.Section(nearby, tiles, tile -> 0);
+        assertEquals(1, tiles.stream().mapToInt(tile -> full.visibleWallpaper(tile).size()).sum());
+        assertEquals(4, tiles.stream().mapToInt(tile -> full.rim(tile).size()).sum());
+        var shaded = new ImprintCorners.Section(nearby, tiles, tile -> tile.pos().getX());
+        assertTrue(tiles.stream().allMatch(tile -> shaded.visibleWallpaper(tile) == tile.areas()));
+        var partial = tiles.subList(1, tiles.size());
+        var clipped = new ImprintCorners.Section(ImprintedSurfaceRenderer.neighboringTiles(BlockPos.ZERO, partial, pos -> null),
+            partial, tile -> 0);
+        assertTrue(partial.stream().allMatch(tile -> clipped.visibleWallpaper(tile) == tile.areas()));
+    }
+
+    @Test
+    void rotatedPaintSharesJunctionsBetweenLongAndShortEdges() {
+        var pattern = new ImprintPattern(4, 2, new int[]{-1, -1, -1, -1, -2, -3, -3, -3});
+        var ink = new ImprintPlacement.Print(pattern, 1).ink();
+        var tile = tile(BlockPos.ZERO, Direction.UP, ink);
+        var section = new ImprintCorners.Section(Map.of(BlockPos.ZERO, List.of(tile)));
+        var middle = ink.get(1).vertices().get(1);
+        var junction = tile.point(middle.u(), middle.v(), tile.depth() + BIAS);
+        double total = 0;
+        for (var part : ink) {
+            var patches = front(section, tile, part);
+            assertTrue(patches.stream().flatMap(Arrays::stream).anyMatch(junction::equals));
+            total += area(patches, tile.face());
+        }
+        assertEquals(8d / 256, total, 1e-12);
+    }
 
     @Test
     void pairedEdgesCloseTrihedralCapsAndMismatchedPaint() {
@@ -222,11 +258,8 @@ class ImprintCornersTest {
     }
 
     private static List<Vec3[]> front(ImprintCorners.Section section, ImprintTile tile, Area area, double bias) {
-        double depth = tile.depth() + bias;
-        Vec3[] face = {tile.point(area.x(), area.y(), depth), tile.point(area.x(), area.endY(), depth),
-            tile.point(area.endX(), area.endY(), depth), tile.point(area.endX(), area.y(), depth)};
         List<Vec3[]> result = new ArrayList<>();
-        section.at(tile.pos()).front(tile, face, bias, result::add);
+        section.at(tile.pos()).front(tile, area, bias, result::add);
         return result;
     }
 

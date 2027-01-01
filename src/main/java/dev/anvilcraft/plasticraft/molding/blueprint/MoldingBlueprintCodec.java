@@ -11,6 +11,8 @@ import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /** 规范蓝图 JSON 的稳定字段顺序与输入边界。 */
@@ -21,6 +23,18 @@ public final class MoldingBlueprintCodec {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create();
 
     private MoldingBlueprintCodec() {
+    }
+
+    public static EditableMoldingModel loadDemoModel(String fileName) {
+        String path = "/data/anvilcraftplasticraft/molding/demo/" + fileName;
+        try (var input = MoldingBlueprintCodec.class.getResourceAsStream(path)) {
+            if (input == null) {
+                throw new IllegalStateException("Missing molded plastic demonstration blueprint " + path);
+            }
+            return decode(new String(input.readAllBytes(), StandardCharsets.UTF_8)).model();
+        } catch (IOException | BlueprintException exception) {
+            throw new IllegalStateException("Unable to load molded plastic demonstration blueprint " + path, exception);
+        }
     }
 
     public static String encode(MoldingBlueprint blueprint) {

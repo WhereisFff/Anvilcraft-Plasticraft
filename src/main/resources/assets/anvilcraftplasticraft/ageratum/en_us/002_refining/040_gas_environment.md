@@ -17,7 +17,11 @@ A zone activates at 5 mB/t (3×3×3), and each doubling of the escaping rate exp
 
 - **Steam (pale blue)**: puts out fires, campfires, candles, and burning entities.
 - **Oil vapor (amber)**: comes from crude oil, plastic oil, or high-heat fuel and can be ignited; fire spreads faster, explosions deal double power, and plasma jet height limits increase by half.
-- **Experience (yellow-green)**: multiplies player XP gains by 1× to 2×, and steadily levels up employed adult villagers standing inside.
+- **Experience (yellow-green)** lets you absorb 1 mB per tick. Each mB gives you one thousandth of the XP in a bucket of experience fluid. Fractions carry over until you earn a full point.
+
+When infinite experience fluid is allowed, the cloud randomly multiplies all XP and level gains by 1× to 2×, including absorbed XP. If experience fluid has the `anvilcraft:cannot_be_infinite` fluid tag, you still absorb vapor, and all gains stay at their base values.
+
+Employed adult villagers also absorb 1 mB per tick and earn 1 career XP per 256 mB until they reach Master.
 
 ## Synthesizing lapis lazuli ore
 

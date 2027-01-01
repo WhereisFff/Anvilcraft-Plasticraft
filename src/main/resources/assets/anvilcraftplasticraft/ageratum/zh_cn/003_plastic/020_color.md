@@ -26,6 +26,8 @@ items:
 
 <recipe id="anvilcraftplasticraft:solid_liquid/cool_universal_plastic_melt"/>
 
+把任意一种塑料粒拿在手上，按住右键就能在掌心盘动一小把颗粒。松手后颗粒会慢慢停下，数量和颜色都不变。把弹性塑料粒丢在地上，它会弹几下，越弹越低，最后停稳。
+
 五种塑料都能这样做。用大型炼药锅时，把一桶熔体和一桶水或细雪倒在一起，换巨型铁砧砸锅。
 
 <tip>

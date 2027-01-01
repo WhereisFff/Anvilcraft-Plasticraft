@@ -15,23 +15,25 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.DyeColor;
+import org.jspecify.annotations.Nullable;
 
 /** 塑料板条箱共用仓储背景，仅在分类栏底板露出的区域显示制品材质。 */
 public class PlasticCrateScreen extends StorageScreen {
     private static final int PANEL_ALPHA = 0x73;
     private static final Identifier PANEL = AnvilcraftPlasticraft.of("textures/gui/background/inventory_crate.png");
-    private final PlasticMaterial material;
+    private final @Nullable PlasticMaterial material;
     private final DyeColor dye;
     private final Identifier pattern;
 
-    PlasticCrateScreen(BlockPos source, Component title, PlasticMaterial material, DyeColor dye) {
+    PlasticCrateScreen(BlockPos source, Component title, @Nullable PlasticMaterial material, DyeColor dye) {
         super(source, title);
         this.material = material;
         this.dye = dye;
-        this.pattern = AnvilcraftPlasticraft.of("textures/gui/background/" + material.key() + "_crate.png");
+        String key = material == null ? "hardened_resin" : material.key();
+        this.pattern = AnvilcraftPlasticraft.of("textures/gui/background/" + key + "_crate.png");
     }
 
-    public static void open(BlockPos source, Component title, PlasticMaterial material, DyeColor dye) {
+    public static void open(BlockPos source, Component title, @Nullable PlasticMaterial material, DyeColor dye) {
         var client = Minecraft.getInstance();
         if (client.player != null) {
             var screen = new PlasticCrateScreen(source, title, material, dye);
@@ -53,8 +55,8 @@ public class PlasticCrateScreen extends StorageScreen {
         } else {
             this.drawSection(graphics, background, storage, 0, 194, 222);
         }
-        int color = PlasticPaletteTintManager.INSTANCE.tint(this.material, this.dye);
-        if (this.material.isTransparent()) {
+        int color = this.material == null ? -1 : PlasticPaletteTintManager.INSTANCE.tint(this.material, this.dye);
+        if (this.material != null && this.material.isTransparent()) {
             this.drawControls(graphics, background, category, crafting);
             // 两张纹理自带不同的 alpha，按各自的原值折算，使合成后的不透明度与铁砧底板一致。
             int textureAlpha = this.material == PlasticMaterial.CLEAR ? 158 : 235;

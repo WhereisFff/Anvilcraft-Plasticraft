@@ -7,6 +7,7 @@ import dev.anvilcraft.lib.v2.util.nullness.NonNullBiConsumer;
 import dev.anvilcraft.plasticraft.block.AbstractPlasticEntityBlock;
 import dev.anvilcraft.plasticraft.block.PlasticMoldingChamberBlock;
 import dev.anvilcraft.plasticraft.block.UniversalPlasticShape;
+import dev.anvilcraft.plasticraft.client.renderer.GranuleRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticPaletteItemTint;
 import dev.anvilcraft.plasticraft.client.renderer.StickerItemRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.UniversalPlasticItemRenderer;
@@ -29,15 +30,18 @@ import net.minecraft.client.data.models.model.TextureSlot;
 import net.minecraft.client.renderer.item.ItemModel;
 import net.minecraft.client.renderer.item.properties.conditional.HasComponent;
 import net.minecraft.client.renderer.item.properties.numeric.CustomModelDataProperty;
+import net.minecraft.client.renderer.item.properties.select.DisplayContext;
 import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.level.block.Block;
 import net.neoforged.neoforge.client.model.generators.template.ElementBuilder;
 
+import java.util.List;
 import java.util.Optional;
 
 /** 集中声明方块与物品模型数据生成器，避免注册表类在专用服务端加载客户端类型。 */
@@ -171,8 +175,14 @@ public final class PlasticraftModelData {
         return (ctx, generator) -> {
             var id = generator.modLoc("item/" + ctx.getName());
             var texture = new TextureMapping().put(TextureSlot.LAYER0, new Material(id, translucent));
-            generator.generateTintedModel(ctx.get(), ModelTemplates.FLAT_ITEM.create(id, texture, generator.modelOutput),
-                PlasticPaletteItemTint.INSTANCE);
+            var sprite = ModelTemplates.FLAT_ITEM.create(id, texture, generator.modelOutput);
+            var bead = ItemModelUtils.specialModel(generator.modLoc("item/plastic_bead"), GranuleRenderer.Unbaked.INSTANCE);
+            generator.itemModelOutput.accept(ctx.get(), ItemModelUtils.select(new DisplayContext(),
+                ItemModelUtils.tintedModel(sprite, PlasticPaletteItemTint.INSTANCE),
+                ItemModelUtils.when(List.of(
+                    ItemDisplayContext.FIRST_PERSON_RIGHT_HAND, ItemDisplayContext.FIRST_PERSON_LEFT_HAND,
+                    ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, ItemDisplayContext.THIRD_PERSON_LEFT_HAND
+                ), bead)));
         };
     }
 

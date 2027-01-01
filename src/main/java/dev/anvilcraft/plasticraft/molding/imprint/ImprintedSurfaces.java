@@ -1,25 +1,29 @@
 package dev.anvilcraft.plasticraft.molding.imprint;
 
+import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
+import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.imprint.ImprintTile.Area;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -43,8 +47,22 @@ public final class ImprintedSurfaces {
     public static final ImprintedSurfaces EMPTY = new ImprintedSurfaces(List.of());
     public static final Codec<ImprintedSurfaces> CODEC = ImprintTile.CODEC.listOf()
         .xmap(ImprintedSurfaces::new, data -> data.tiles);
-    // NeoForge 负责拆分大包，每个裁片分别使用有界 NBT 解码，避免把整个区块记入同一份读取限额。
-    private static final StreamCodec<ByteBuf, List<ImprintTile>> NETWORK = ByteBufCodecs.fromCodec(ImprintTile.CODEC)
+    // 跨格斜贴会产生较多小片，直接传输各格的紧凑像素数据，避免重复构建标签树。
+    private static final StreamCodec<ByteBuf, ImprintTile> GRID = StreamCodec.composite(
+        BlockPos.STREAM_CODEC, ImprintTile::pos,
+        BlockPos.STREAM_CODEC, tile -> tile.anchor,
+        UUIDUtil.STREAM_CODEC, ImprintTile::sheetId,
+        Direction.STREAM_CODEC, ImprintTile::face,
+        ByteBufCodecs.DOUBLE, ImprintTile::depth,
+        ByteBufCodecs.BOOL, ImprintTile::wallpaper,
+        ByteBufCodecs.STRING_UTF8.map(key -> PlasticMaterial.fromKey(key).orElseThrow(), PlasticMaterial::key), ImprintTile::material,
+        DyeColor.STREAM_CODEC, ImprintTile::color,
+        ImprintGrid.STREAM_CODEC, ImprintTile::areas,
+        ImprintTile::new
+    );
+    private static final StreamCodec<ByteBuf, List<ImprintTile>> NETWORK = ByteBufCodecs.either(
+        GRID, ByteBufCodecs.fromCodec(ImprintTile.CODEC, NbtAccounter::defaultQuota)
+    ).<ImprintTile>map(Either::unwrap, tile -> tile.areas() instanceof ImprintGrid ? Either.left(tile) : Either.right(tile))
         .apply(ByteBufCodecs.list());
     public static final AttachmentSyncHandler<ImprintedSurfaces> SYNC = new AttachmentSyncHandler<>() {
         @Override
@@ -205,18 +223,12 @@ public final class ImprintedSurfaces {
     }
 
     boolean overlaps(BlockPos pos, Direction face, double depth, List<Area> placed) {
-        VoxelShape existing = this.collisionAt(pos);
-        if (!existing.isEmpty()) {
-            for (Area area : ImprintTile.coverageOf(placed)) {
-                Vec3 a = ImprintTile.point(face, area.x(), area.y(), Math.max(0, depth - ImprintTile.THICKNESS));
-                Vec3 b = ImprintTile.point(face, area.endX(), area.endY(), Math.min(1, depth));
-                if (Shapes.joinIsNotEmpty(existing, Shapes.create(new AABB(a, b)), BooleanOp.AND)) {
+        for (ImprintTile tile : this.tilesAt(pos)) {
+            if (tile.matchesPlane(face, depth)) {
+                if (Area.anyOverlap(placed, tile.coverageAreas())) {
                     return true;
                 }
-            }
-        }
-        for (ImprintTile tile : this.tilesAt(pos)) {
-            if (tile.matchesPlane(face, depth) && Area.anyOverlap(placed, tile.coverageAreas())) {
+            } else if (tile.wallpaper && ImprintPlacement.crossesWallpaper(tile, face, depth, placed)) {
                 return true;
             }
         }
@@ -384,11 +396,20 @@ public final class ImprintedSurfaces {
                 || normal > tile.depth + hitTolerance + ImprintTile.EPSILON) {
                 continue;
             }
-            var surface = tile.selectionShape().closestPointTo(point);
-            if (surface.isEmpty()) {
-                continue;
+            double distance;
+            if (tile.angled && hit.getDirection().getAxis() == tile.face.getAxis()) {
+                if (!tile.containsFacePoint(point)) {
+                    continue;
+                }
+                double delta = normal - Math.clamp(normal, tile.backDepth(), tile.depth);
+                distance = delta * delta;
+            } else {
+                var surface = tile.selectionShape().closestPointTo(point);
+                if (surface.isEmpty()) {
+                    continue;
+                }
+                distance = surface.get().distanceToSqr(point);
             }
-            double distance = surface.get().distanceToSqr(point);
             if (distance < closest || distance == closest && picked != null
                 && (tile.face == hit.getDirection() && picked.face != hit.getDirection()
                 || tile.face == picked.face && !tile.wallpaper && picked.wallpaper)) {

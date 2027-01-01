@@ -18,6 +18,8 @@ import dev.anvilcraft.plasticraft.item.PlasticMeltColor;
 import dev.anvilcraft.plasticraft.item.ResinAnvilItem;
 import dev.anvilcraft.plasticraft.material.PlasticMaterial;
 import dev.anvilcraft.plasticraft.molding.imprint.EntitySticker;
+import dev.anvilcraft.plasticraft.molding.product.ChuteContents;
+import dev.anvilcraft.plasticraft.molding.product.ChuteMode;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticGeometry;
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
@@ -78,8 +80,9 @@ public final class UniversalPlasticItemRenderer implements SpecialModelRenderer<
         if (state.hasProperty(DyeableMaterial.COLOR)) {
             state = state.setValue(DyeableMaterial.COLOR, PlasticMeltColor.get(stack));
         }
+        boolean magnetic = PlasticItemData.isMagnetized(stack);
         if (state.hasProperty(AbstractPlasticEntityBlock.MAGNETIZED)) {
-            state = state.setValue(AbstractPlasticEntityBlock.MAGNETIZED, PlasticItemData.isMagnetized(stack));
+            state = state.setValue(AbstractPlasticEntityBlock.MAGNETIZED, magnetic);
         }
         var component = stack.get(PlasticraftDataComponents.MOLDED_PLASTIC.get());
         if (component == null && PlasticItemData.isAdvancementIcon(stack)) {
@@ -89,22 +92,26 @@ public final class UniversalPlasticItemRenderer implements SpecialModelRenderer<
         Direction outlet = data != null && MoldingProductTypes.isCauldron(data.finalType())
             ? MoldedPlasticCauldronState.get(stack).flatMap(MoldedPlasticCauldronState::outletSide).orElse(null) : null;
         List<EntitySticker> sheets = stack.getOrDefault(PlasticraftDataComponents.ENTITY_STICKERS.get(), List.of());
-        return new Appearance(state, data, outlet, stack.getItem() instanceof ResinAnvilItem, new StickerItemRenderer.Ink(sheets));
+        var modes = magnetic && data != null && MoldingProductTypes.isChute(data.finalType())
+            ? ChutePortRenderer.itemModes(data, ChuteContents.get(stack).modes())
+            : List.<ChuteMode>of();
+        return new Appearance(state, data, outlet, stack.getItem() instanceof ResinAnvilItem, new StickerItemRenderer.Ink(sheets), modes);
     }
 
     /** 原版物品图集每帧比较模型标识；不可变组件可直接用引用识别外观变化。 */
     public record Appearance(BlockState state, @Nullable MoldedPlasticData data, @Nullable Direction outlet, boolean resin,
-                             StickerItemRenderer.Ink ink) {
+                             StickerItemRenderer.Ink ink, List<ChuteMode> modes) {
         @Override
         public boolean equals(@Nullable Object other) {
             return other instanceof Appearance that && this.state == that.state && this.data == that.data
-                && this.resin == that.resin && this.outlet == that.outlet && this.ink.equals(that.ink);
+                && this.resin == that.resin && this.outlet == that.outlet && this.ink.equals(that.ink) && this.modes.equals(that.modes);
         }
 
         @Override
         public int hashCode() {
             int model = 31 * System.identityHashCode(this.state) + System.identityHashCode(this.data);
-            return 31 * (31 * model + System.identityHashCode(this.outlet)) + this.ink.hashCode();
+            int surface = 31 * (31 * model + System.identityHashCode(this.outlet)) + this.ink.hashCode();
+            return 31 * surface + this.modes.hashCode();
         }
     }
 
@@ -216,7 +223,7 @@ public final class UniversalPlasticItemRenderer implements SpecialModelRenderer<
             packedLight,
             0xFFFFFFFF,
             translucent,
-            magnetized,
+            magnetized && stack.modes.isEmpty(),
             null
         );
         if (outlet != null) {
@@ -229,6 +236,9 @@ public final class UniversalPlasticItemRenderer implements SpecialModelRenderer<
                 translucent,
                 magnetized
             );
+        }
+        if (!stack.modes.isEmpty()) {
+            ChutePortRenderer.render(data, stack.modes, pose, buffers, packedLight);
         }
         MoldedTrayComponentRenderer.render(
             data,

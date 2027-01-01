@@ -4,9 +4,19 @@ import net.minecraft.core.BlockPos;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 
-/** 气化运行时所需的大型炼药锅最小契约。 */
+/** 喷流加热的容器提供表层流体和实际排气位置。 */
 public interface VaporizationCauldron {
     BlockPos vaporizationPos();
+
+    /** 标准大型炼药锅以中层中心为原点，其余容器按实际高度定位。 */
+    default BlockPos outletPos() {
+        return this.vaporizationPos().above(2);
+    }
+
+    /** 只有贴合排气口时，上方的设备才能收到气体。 */
+    default boolean canConnectOutlet() {
+        return true;
+    }
 
     boolean isMainVaporizationPart();
 

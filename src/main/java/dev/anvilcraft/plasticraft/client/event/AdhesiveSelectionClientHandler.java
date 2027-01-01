@@ -3,6 +3,7 @@ package dev.anvilcraft.plasticraft.client.event;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
+import dev.anvilcraft.plasticraft.client.hud.ImprintHud;
 import dev.anvilcraft.plasticraft.client.renderer.MoldedTrayComponentRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticPreviewRenderTypes;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
@@ -18,6 +19,7 @@ import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveGroupTransform;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesivePathPlanner;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveSelectionManager;
 import dev.anvilcraft.plasticraft.entity.adhesive.AdhesiveTransit;
+import dev.anvilcraft.plasticraft.entity.adhesive.SurfaceAdhesiveService;
 import dev.anvilcraft.plasticraft.init.PlasticraftAttachments;
 import dev.anvilcraft.plasticraft.init.item.PlasticraftItems;
 import dev.anvilcraft.plasticraft.network.AdhesiveBondEntitiesPacket;
@@ -119,17 +121,28 @@ public final class AdhesiveSelectionClientHandler {
     private AdhesiveSelectionClientHandler() {
     }
 
+    public static SurfaceAdhesiveService.@Nullable PatchHit pointedPatch(Minecraft minecraft, LocalPlayer player) {
+        var hit = minecraft.hitResult;
+        float partialTick = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(minecraft.isPaused());
+        var eye = player.getEyePosition(partialTick);
+        var end = hit == null || hit.getType() == HitResult.Type.MISS
+            ? eye.add(player.getViewVector(partialTick).scale(player.blockInteractionRange()))
+            : hit.getLocation();
+        return SurfaceAdhesiveService.pick(player.level(), eye, end);
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onUseKey(InputEvent.InteractionKeyMappingTriggered event) {
         if (!event.isUseItem()) return;
         Minecraft minecraft = Minecraft.getInstance();
         LocalPlayer player = minecraft.player;
-        if (player == null || player.isSpectator() || player.isShiftKeyDown() || minecraft.getConnection() == null) {
+        if (player == null || player.isSpectator() || player.isShiftKeyDown() || minecraft.getConnection() == null
+            || ImprintHud.placingSheet(player)) {
             return;
         }
         InteractionHand hand = event.getHand();
         // 主手交互会先打开箱子，按住 Alt 时让副手树脂桶先涂胶。
-        if (minecraft.hasAltDown() && minecraft.hitResult instanceof BlockHitResult
+        if (minecraft.hasAltDown() && !AdhesiveSelectionManager.hasSelection(player)
             && !player.getMainHandItem().is(PlasticraftItems.LIQUID_HIGH_VISCOSITY_RESIN_BUCKET.get())) {
             hand = InteractionHand.OFF_HAND;
         }
@@ -143,6 +156,18 @@ public final class AdhesiveSelectionClientHandler {
 
         HitResult hitResult = minecraft.hitResult;
         Entity selected = getSelectedEntity(minecraft);
+        if (selected == null && minecraft.hasAltDown()) {
+            var patch = pointedPatch(minecraft, player);
+            if (patch != null || hitResult instanceof BlockHitResult && hitResult.getType() == HitResult.Type.BLOCK) {
+                patchPressed = true;
+                ClientPacketDistributor.sendToServer(patch != null
+                    ? new AdhesivePlacePatchPacket(hand, patch)
+                    : new AdhesivePlacePatchPacket(hand, (BlockHitResult) hitResult, minecraft.hasControlDown()));
+                player.swing(hand);
+                cancel(event);
+                return;
+            }
+        }
         AdhesivePathPlanner.Plan interactionPreview = selected == null
             ? null
             : previewAtHit(minecraft, selected, player);
@@ -197,15 +222,6 @@ public final class AdhesiveSelectionClientHandler {
                 blockHit.getBlockPos(),
                 blockHit.getDirection()
             ));
-            cancel(event);
-            return;
-        }
-
-        if (selected == null && minecraft.hasAltDown() && hitResult instanceof BlockHitResult blockHit
-            && blockHit.getType() == HitResult.Type.BLOCK) {
-            patchPressed = true;
-            ClientPacketDistributor.sendToServer(new AdhesivePlacePatchPacket(hand, blockHit, minecraft.hasControlDown()));
-            player.swing(hand);
             cancel(event);
         }
     }

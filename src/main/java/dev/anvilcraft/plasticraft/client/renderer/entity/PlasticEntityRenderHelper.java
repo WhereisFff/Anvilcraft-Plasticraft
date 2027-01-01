@@ -2,12 +2,14 @@ package dev.anvilcraft.plasticraft.client.renderer.entity;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.anvilcraft.plasticraft.client.renderer.ChutePortRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.ClearPlasticRenderTypes;
 import dev.anvilcraft.plasticraft.client.renderer.EntityStickerRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.MoldedPlasticMeshRenderer;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticBlockModel;
 import dev.anvilcraft.plasticraft.client.renderer.PlasticRenderGeometry;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
+import dev.anvilcraft.plasticraft.entity.HardenedResinCrateEntity;
 import dev.anvilcraft.plasticraft.entity.ResinAnvilEntity;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.init.block.PlasticraftBlocks;
@@ -65,7 +67,7 @@ public final class PlasticEntityRenderHelper {
         float green = (float) (tint >> 8 & 0xFF) / 255.0F;
         float blue = (float) (tint & 0xFF) / 255.0F;
         PlasticBlockModel.render(
-            pose.last(),
+            blockPose(entity, pose),
             consumer,
             model,
             red,
@@ -88,6 +90,7 @@ public final class PlasticEntityRenderHelper {
         int packedLight
     ) {
         if (entity instanceof UniversalPlasticEntity universal
+            && !(entity instanceof HardenedResinCrateEntity)
             && universal.getMoldedData().isPresent()) {
             var data = universal.getMoldedData().orElseThrow();
             boolean transparent = isTransparent(universal);
@@ -96,6 +99,7 @@ public final class PlasticEntityRenderHelper {
             final int first = output != null && data.contents().isEmpty() && universal.expansionDoor() == null
                 ? output.beginCube() : -1;
             renderStickers(entity, transparent, pose, buffers, packedLight);
+            boolean magneticChute = universal.isMagnetized() && universal.isMoldedChute();
             MoldedPlasticMeshRenderer.render(
                 data,
                 pose,
@@ -103,9 +107,12 @@ public final class PlasticEntityRenderHelper {
                 packedLight,
                 0xFFFFFFFF,
                 transparent,
-                universal.isMagnetized(),
+                universal.isMagnetized() && !magneticChute,
                 universal
             );
+            if (magneticChute) {
+                ChutePortRenderer.render(data, universal.chute().layout().modes(), pose, buffers, packedLight);
+            }
             if (first >= 0 && output != null) {
                 var shape = universal.plasticraft$getGeometry();
                 if (shape.convexShapes().size() == 1 && shape.sheetFaces().isEmpty() && shape.interactionVolumes().isEmpty()) {
@@ -162,6 +169,7 @@ public final class PlasticEntityRenderHelper {
         boolean valid
     ) {
         if (entity instanceof UniversalPlasticEntity universal
+            && !(entity instanceof HardenedResinCrateEntity)
             && universal.getMoldedData().isPresent()) {
             MoldedPlasticMeshRenderer.renderPreview(
                 universal.getMoldedData().orElseThrow(),
@@ -174,7 +182,18 @@ public final class PlasticEntityRenderHelper {
         }
         BlockState state = PlasticEntityRenderTransforms.canonicalize(entity.getDisplayState());
         BlockStateModel model = PlasticBlockModel.of(state);
-        renderHammerPreviewModel(state, model, pose, buffers, valid);
+        renderHammerPreviewModel(model, blockPose(entity, pose), buffers, valid);
+    }
+
+    // 碰撞和贴纸在蓝图工作区内定位，方块模型从局部原点开始。
+    private static PoseStack.Pose blockPose(AbstractPlasticEntity entity, PoseStack pose) {
+        if (entity instanceof HardenedResinCrateEntity crate && crate.getMoldedData().isPresent()) {
+            var bounds = crate.getMoldedData().orElseThrow().surfaceBounds();
+            var local = pose.last().copy();
+            local.translate((float) bounds.minX, (float) bounds.minY, (float) bounds.minZ);
+            return local;
+        }
+        return pose.last();
     }
 
     /** 合法姿态沿用本体淡蓝覆盖，碰撞姿态用红色顶点色将其转为淡红覆盖。 */
@@ -185,6 +204,10 @@ public final class PlasticEntityRenderHelper {
         MultiBufferSource buffers,
         boolean valid
     ) {
+        renderHammerPreviewModel(model, pose.last(), buffers, valid);
+    }
+
+    private static void renderHammerPreviewModel(BlockStateModel model, PoseStack.Pose pose, MultiBufferSource buffers, boolean valid) {
         int greenBlue = valid ? 255 : 26;
         VertexConsumer consumer = new PreviewColorVertexConsumer(
             buffers.getBuffer(ModRenderTypes.TRANSLUCENT_COLORED_OVERLAY),
@@ -193,12 +216,12 @@ public final class PlasticEntityRenderHelper {
             greenBlue
         );
         PlasticBlockModel.render(
-            pose.last(),
+            pose,
             consumer,
             model,
-            1.0F,
-            1.0F,
-            1.0F,
+            1f,
+            1f,
+            1f,
             LightCoordsUtil.pack(15, 0),
             OverlayTexture.NO_OVERLAY
         );

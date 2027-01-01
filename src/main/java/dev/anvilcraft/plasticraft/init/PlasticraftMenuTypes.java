@@ -3,10 +3,12 @@ package dev.anvilcraft.plasticraft.init;
 import dev.anvilcraft.lib.v2.registrum.util.entry.MenuEntry;
 import dev.anvilcraft.plasticraft.AnvilcraftPlasticraft;
 import dev.anvilcraft.plasticraft.client.gui.screen.HardenedResinAnvilScreen;
+import dev.anvilcraft.plasticraft.client.gui.screen.PlasticChuteScreen;
 import dev.anvilcraft.plasticraft.client.gui.screen.PlasticMoldingChamberScreen;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.redstone.MoldedTrayComponentSupport;
 import dev.anvilcraft.plasticraft.inventory.HardenedResinAnvilMenu;
+import dev.anvilcraft.plasticraft.inventory.PlasticChuteMenu;
 import dev.anvilcraft.plasticraft.inventory.PlasticMoldingChamberMenu;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTrayCell;
 import dev.anvilcraft.plasticraft.molding.product.MoldedTrayComponent;
@@ -38,6 +40,10 @@ public final class PlasticraftMenuTypes {
             (type, id, inventory, buffer) -> new HardenedResinAnvilMenu(type, id, inventory, buffer),
             () -> HardenedResinAnvilScreen::new
         )
+        .register();
+
+    public static final MenuEntry<PlasticChuteMenu> PLASTIC_CHUTE = AnvilcraftPlasticraft.REGISTRUM
+        .menu("plastic_chute", PlasticChuteMenu::new, () -> PlasticChuteScreen::new)
         .register();
 
     public static final MenuEntry<AdvancedComparatorMenu> TRAY_ADVANCED_COMPARATOR = AnvilcraftPlasticraft.REGISTRUM

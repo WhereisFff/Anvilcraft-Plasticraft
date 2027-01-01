@@ -7,6 +7,7 @@ import dev.anvilcraft.plasticraft.block.BondedFallingBlocks;
 import dev.anvilcraft.plasticraft.entity.AbstractCauldronPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.AbstractPlasticEntity;
 import dev.anvilcraft.plasticraft.entity.HardenedResinAnvilEntity;
+import dev.anvilcraft.plasticraft.entity.MoldedContainerPorts;
 import dev.anvilcraft.plasticraft.entity.MoldedLargeCauldronInteraction;
 import dev.anvilcraft.plasticraft.entity.PlasticCauldron;
 import dev.anvilcraft.plasticraft.entity.PlasticCauldrons;
@@ -21,6 +22,7 @@ import dev.anvilcraft.plasticraft.molding.product.storage.MoldedPlasticCrateAcce
 import dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes;
 import dev.anvilcraft.plasticraft.recipe.CauldronImpactRecipeProcessor;
 import dev.dubhe.anvilcraft.api.fluid.IFluidResourceHandlerHolder;
+import dev.dubhe.anvilcraft.api.fluid.network.FluidNetworkManager;
 import dev.dubhe.anvilcraft.api.injection.tooltip.ITooltipProviderExtension;
 import dev.dubhe.anvilcraft.item.tool.AnvilHammerItem;
 import net.minecraft.core.BlockPos;
@@ -114,7 +116,7 @@ public class BondedEntityBlockEntity extends BlockEntity
     private PlasticFaceSupport.@Nullable Registration faceSupport;
     private boolean releasing;
     private boolean unloading;
-    private @Nullable AABB cauldronPorts;
+    private @Nullable AABB containerPorts;
     private @Nullable VoxelShape bondedInteractionShape;
     private @Nullable VoxelShape bondedCollisionShape;
     private static final ResourceHandler<ItemResource> EMPTY_ITEM_HANDLER = EmptyResourceHandler.instance();
@@ -145,16 +147,17 @@ public class BondedEntityBlockEntity extends BlockEntity
         } else {
             this.clearFaceSupport(true);
         }
-        this.updateCauldronPorts(this.renderEntity instanceof UniversalPlasticEntity pot && MoldedLargeCauldronInteraction.applies(pot)
-            ? pot.getBoundingBox() : null);
+        this.updateContainerPorts(this.renderEntity instanceof UniversalPlasticEntity container && MoldedContainerPorts.applies(container)
+            ? container.getBoundingBox() : null);
     }
 
-    private void updateCauldronPorts(@Nullable AABB bounds) {
-        AABB previous = this.cauldronPorts;
-        this.cauldronPorts = bounds;
+    private void updateContainerPorts(@Nullable AABB bounds) {
+        AABB previous = this.containerPorts;
+        this.containerPorts = bounds;
         if (this.level instanceof ServerLevel level) {
             if (previous != null) {
                 invalidatePorts(level, previous);
+                FluidNetworkManager.INSTANCE.markDirty(level);
             }
             if (bounds != null && !bounds.equals(previous)) {
                 invalidatePorts(level, bounds);
@@ -170,6 +173,7 @@ public class BondedEntityBlockEntity extends BlockEntity
         )) {
             if (level.hasChunkAt(pos)) {
                 level.invalidateCapabilities(pos.immutable());
+                FluidNetworkManager.INSTANCE.addContainerAfterLoad(level, pos);
             }
         }
     }
@@ -203,7 +207,7 @@ public class BondedEntityBlockEntity extends BlockEntity
         }
         if (this.level != null) {
             BondedPlasticShapeIndex.remove(this.level, this.worldPosition);
-            this.updateCauldronPorts(null);
+            this.updateContainerPorts(null);
         }
         if (!this.releasing) {
             this.clearFaceSupport(!this.unloading);
@@ -438,6 +442,9 @@ public class BondedEntityBlockEntity extends BlockEntity
             }
             return InteractionResult.SUCCESS;
         }
+        if (!player.isShiftKeyDown() && plasticEntity instanceof UniversalPlasticEntity chute && chute.isMoldedChute()) {
+            return chute.interactChute(player, hand, this.worldPosition);
+        }
         if (plasticEntity instanceof UniversalPlasticEntity seat && seat.isMoldedSeat()) {
             return seat.interactBondedSeat(player, this.worldPosition, hit.getLocation());
         }
@@ -491,6 +498,10 @@ public class BondedEntityBlockEntity extends BlockEntity
         if (functionalEntity instanceof UniversalPlasticEntity universal) {
             universal.getMoldedItemHandler().refreshCrate();
             universal.plasticraft$tickRedstoneConductor();
+            if (universal.isMoldedChute()) {
+                universal.chute().tick(serverLevel, this.worldPosition);
+                return;
+            }
             if (universal.isMoldedSeat()) {
                 universal.tickBondedSeat(serverLevel, this.worldPosition);
                 return;
@@ -558,6 +569,9 @@ public class BondedEntityBlockEntity extends BlockEntity
     }
 
     public @Nullable ResourceHandler<ItemResource> getAutomationItemHandler(@Nullable Direction side) {
+        if (this.getOrCreateRenderEntity() instanceof UniversalPlasticEntity chute && chute.isMoldedChute()) {
+            return chute.chute().access(side, this.worldPosition);
+        }
         if (this.getOrCreateRenderEntity() instanceof UniversalPlasticEntity pot
             && MoldedLargeCauldronInteraction.applies(pot)) {
             Vec3 point = this.worldPosition.getCenter();
@@ -569,6 +583,9 @@ public class BondedEntityBlockEntity extends BlockEntity
 
     public @Nullable ResourceHandler<ItemResource> getItemHandler() {
         Entity entity = this.getOrCreateRenderEntity();
+        if (entity instanceof UniversalPlasticEntity chute && chute.isMoldedChute()) {
+            return chute.chute().inventory();
+        }
         if (entity instanceof PlasticCauldron cauldron) {
             return canAccessRecipeInventory(cauldron) ? cauldron.getItemHandler() : null;
         }
@@ -844,12 +861,17 @@ public class BondedEntityBlockEntity extends BlockEntity
         if (!this.renderEntity.save(output)) return;
         CompoundTag savedEntity = output.buildResult();
         this.entityTag = savedEntity;
-        if (this.renderEntity instanceof UniversalPlasticEntity pot && pot.isMoldedCauldron()
+        if (this.renderEntity instanceof UniversalPlasticEntity pot
+            && (pot.isMoldedCauldron() || pot.isMoldedChute() || MoldedContainerPorts.applies(pot))
             && this.displayState == pot.getDisplayState() && this.orientation == pot.getOrientation().pack()) {
             if (sync) {
                 this.setChanged();
                 BlockState state = this.getBlockState();
                 this.level.sendBlockUpdated(this.worldPosition, state, state, Block.UPDATE_CLIENTS);
+                if (pot.isMoldedChute()) {
+                    this.level.invalidateCapabilities(this.worldPosition);
+                    this.level.updateNeighbourForOutputSignal(this.worldPosition, state.getBlock());
+                }
             }
             return;
         }

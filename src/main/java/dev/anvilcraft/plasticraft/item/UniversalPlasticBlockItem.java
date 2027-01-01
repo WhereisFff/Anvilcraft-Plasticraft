@@ -2,6 +2,7 @@ package dev.anvilcraft.plasticraft.item;
 
 import dev.anvilcraft.plasticraft.entity.PlasticEntityOrientation;
 import dev.anvilcraft.plasticraft.entity.UniversalPlasticEntity;
+import dev.anvilcraft.plasticraft.init.PlasticraftDataComponents;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticData;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticItemHandler;
 import dev.anvilcraft.plasticraft.molding.product.MoldedPlasticNames;
@@ -66,6 +67,9 @@ public class UniversalPlasticBlockItem extends AbstractPlasticEntityItem<Univers
 
     @Override
     public int getMaxStackSize(ItemStack stack) {
+        if (stack.has(PlasticraftDataComponents.CHUTE_CONTENTS.get())) {
+            return 1;
+        }
         return MoldedPlasticData.get(stack)
             .filter(data -> data.hasStoredContents() || !data.contents().isEmpty())
             .isPresent()

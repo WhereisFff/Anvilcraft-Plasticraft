@@ -55,6 +55,7 @@ public final class PlasticraftTagData {
                 PlasticraftBlocks.RESIN_ANVIL.asItem(),
                 PlasticraftBlocks.HARDEND_RESIN_ANVIL.asItem(),
                 PlasticraftBlocks.HARDEND_RESIN_CAULDRON.asItem(),
+                PlasticraftBlocks.HARDENED_RESIN_CRATE.asItem(),
                 PlasticraftItems.RESIN_ANVIL_HAMMER.asItem()
             );
 
