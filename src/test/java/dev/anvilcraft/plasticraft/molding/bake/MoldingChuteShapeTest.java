@@ -33,6 +33,20 @@ class MoldingChuteShapeTest {
     }
 
     @Test
+    void chuteChannelExcludesSealedDecoration() {
+        var tube = straightTube();
+        var walls = new ArrayList<>(tube.elements());
+        walls.addAll(List.of(
+            part(0, 16, 0, 8, 17, 8), part(0, 23, 0, 8, 24, 8),
+            part(0, 17, 0, 1, 23, 8), part(7, 17, 0, 8, 23, 8),
+            part(1, 17, 0, 7, 23, 1), part(1, 17, 7, 7, 23, 8)
+        ));
+        var channel = MoldingModelBaker.bake(tube.withElements(walls)).functionalAnalysis().cavityMask();
+        assertTrue(channel.get(24, 20, 24));
+        assertFalse(channel.get(4, 20, 4));
+    }
+
+    @Test
     void elbowAndForkKeepRecessedOpeningsConnectedAroundCorners() {
         var elbow = new ArrayList<>(List.of(
             part(0, 0, 0, 16, 6, 1), part(0, 0, 5, 16, 6, 6),
@@ -81,6 +95,9 @@ class MoldingChuteShapeTest {
                 wall.groupId(), wall.from(), wall.to(), rotation, true, false)).toList();
             var ports = openings(rotated);
             assertEquals(2, ports.size());
+            var channel = MoldingModelBaker.bake(tube.withElements(rotated)).functionalAnalysis().cavityMask();
+            assertTrue(channel.get(24, 24, 24), "斜管中心未计入管腔，角度 " + angle);
+            assertFalse(channel.get(24, 24, 32), "斜管外壁旁的空气被计入管腔，角度 " + angle);
             var decorated = new ArrayList<>(rotated);
             decorated.add(part(0, 0, 0, 2, 2, 2));
             assertEquals(ports, openings(decorated));

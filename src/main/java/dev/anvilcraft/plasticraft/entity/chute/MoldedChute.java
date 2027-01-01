@@ -10,7 +10,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.PositionMoveRotation;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.Level;
@@ -139,7 +138,8 @@ public final class MoldedChute {
             }
             // 管内掉落物与入口是否接入容器无关，多入口也只检查一次管身。
             if (!this.inventory.full()) {
-                moved |= this.collectItems(level.getEntitiesOfClass(ItemEntity.class, this.host.getBoundingBox(), Entity::isAlive));
+                moved |= this.collectItems(level.getEntitiesOfClass(ItemEntity.class, this.host.getBoundingBox(),
+                    item -> item.isAlive() && this.insideChannel(item.getBoundingBox().getCenter())));
             }
             if (moved) {
                 this.delay(level.getGameTime());
@@ -176,6 +176,11 @@ public final class MoldedChute {
 
     void track(ItemEntity item) {
         this.ejected.add(item);
+    }
+
+    private boolean insideChannel(Vec3 center) {
+        var local = this.host.plasticraft$getGeometry().localPointAt(this.host.position(), this.host.getOrientation(), center);
+        return this.host.getMoldedData().orElseThrow().isInsideCavity(local);
     }
 
     boolean collectItems(List<ItemEntity> items) {

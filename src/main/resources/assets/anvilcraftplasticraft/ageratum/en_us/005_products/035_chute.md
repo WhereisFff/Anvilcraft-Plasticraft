@@ -25,7 +25,7 @@ Bends and branches work as long as the passage links at least two openings. Leav
 
 Face an input toward a chest, barrel, or container minecart. A gap of up to one pixel (1/16 block) still connects. An outlet facing open space ejects items.
 
-An open input collects loose items up to one block in front of it. Connecting a chest or barrel stops pickup in front of that input. The chute still collects loose items within its own bounding box.
+An open input collects items whose centers line up with the opening up to one block away. Connecting a chest or barrel stops pickup in front of that input. The chute still collects items caught inside the passage. Items resting against the outside wall or on the rim stay in place.
 
 Gravity determines height. Ports above the midpoint between the highest and lowest openings are inputs. Ports at or below it are outputs. Higher inputs and lower outputs go first. If every opening is at the same height, magnetize the chute to start it.
 

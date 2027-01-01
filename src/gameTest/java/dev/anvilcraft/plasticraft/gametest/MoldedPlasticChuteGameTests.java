@@ -581,8 +581,13 @@ public final class MoldedPlasticChuteGameTests {
         var inside = new ItemEntity(level, center.x, center.y, center.z, new ItemStack(Items.COPPER_INGOT, 3));
         var above = new ItemEntity(level, center.x, center.y + 1, center.z, new ItemStack(Items.COPPER_INGOT, 8));
         helper.assertTrue(level.addFreshEntity(inside) && level.addFreshEntity(above), "生成管内和入口前的铜锭失败");
+        // 下段侧壁在第 30 像素处，贴壁的掉落物仍与较宽的顶圈外接盒重叠。
+        var outside = dropAt(helper, restored, 32, 23, 24);
+        var straddling = dropAt(helper, restored, 24, 33, 24);
         restored.chute().restoreCooldown(0);
         loaded.tickFunctionalEntity();
+        helper.assertTrue(outside.isAlive() && outside.getItem().getCount() == 4, "连接木桶后吸入了贴着外壁的铜锭");
+        helper.assertTrue(straddling.isAlive() && straddling.getItem().getCount() == 4, "连接木桶后吸入了只有底部探入管口的铜锭");
         helper.assertTrue(inside.isRemoved() && restored.chute().inventory().getAmountAsInt(2) == 3
             && above.isAlive() && above.getItem().getCount() == 8, "连接木桶时应只吸入管内的铜锭");
 
@@ -591,6 +596,30 @@ public final class MoldedPlasticChuteGameTests {
         loaded.tickFunctionalEntity();
         helper.assertTrue(restored.chute().inventory().getAmountAsInt(2) == 5
             && above.isAlive() && above.getItem().getCount() == 3, "铜锭进入管内后未按过滤槽上限吸入");
+        helper.succeed();
+    }
+
+    @GameTest(timeoutTicks = 20)
+    @EmptyTemplate(value = "7x6x7", floor = true)
+    @TestHolder(description = "旋转弯管只吸入管腔内的物品，贴着外壁和落在弯管外侧空隙里的物品留在原地")
+    static void chuteElbowPickup(ExtendedGameTestHelper helper) {
+        var elbow = MoldingChute.defaultModel().withElements(List.of(
+            part(8, 10, 18, 40, 22, 20), part(8, 10, 28, 40, 22, 30),
+            part(8, 10, 20, 40, 12, 28), part(8, 12, 20, 10, 22, 28), part(18, 20, 20, 40, 22, 28),
+            part(8, 22, 18, 20, 38, 20), part(8, 22, 28, 20, 38, 30),
+            part(8, 22, 20, 10, 38, 28), part(18, 22, 20, 20, 38, 28)
+        ));
+        var chute = create(helper, elbow, CENTER, new PlasticEntityOrientation(Direction.UP, 1));
+        var bend = dropAt(helper, chute, 14, 16, 24);
+        var arm = dropAt(helper, chute, 30, 16, 24);
+        var side = dropAt(helper, chute, 22, 30, 24);
+        var top = dropAt(helper, chute, 30, 24, 24);
+        var gap = dropAt(helper, chute, 30, 30, 24);
+        tick(helper, chute);
+        helper.assertTrue(side.isAlive() && top.isAlive(), "弯管吸入了紧贴竖段侧壁或横段顶板的物品");
+        helper.assertTrue(gap.isAlive(), "弯管吸入了外接盒空角中的物品");
+        helper.assertTrue(bend.isRemoved() && arm.isRemoved() && chute.chute().inventory().getAmountAsInt(0) == 8,
+            "弯管未收齐拐角和横段内的铜锭");
         helper.succeed();
     }
 
@@ -606,14 +635,15 @@ public final class MoldedPlasticChuteGameTests {
         helper.assertTrue(level.addFreshEntity(item) && level.addFreshEntity(second), "生成入口掉落物失败");
         var center = chute.getBoundingBox().getCenter();
         var inside = new ItemEntity(level, center.x, center.y, center.z, new ItemStack(Items.CARROT, 3));
-        var outside = new ItemEntity(level, center.x + 1, center.y, center.z, new ItemStack(Items.CARROT, 4));
-        helper.assertTrue(level.addFreshEntity(inside) && level.addFreshEntity(outside), "生成管内和管外掉落物失败");
+        helper.assertTrue(level.addFreshEntity(inside), "生成管内掉落物失败");
+        // 物品底面贴住顶圈，只有边缘悬在开口上方。
+        var rim = dropAt(helper, chute, 31, 34, 24);
         tick(helper, chute);
+        helper.assertTrue(rim.isAlive() && rim.getItem().getCount() == 4, "溜槽吸入了停在入口实心边框上的掉落物");
         helper.assertTrue(item.isRemoved() && second.isRemoved() && chute.chute().inventory().getAmountAsInt(0) == 11
             && chute.chute().inventory().getAmountAsInt(1) == 5, "入口前一格的散落物没有全部进入缓存");
         helper.assertTrue(inside.isRemoved() && chute.chute().inventory().getAmountAsInt(2) == 3,
             "管内的散落物没有与入口前的物品同轮进入缓存");
-        helper.assertTrue(outside.isAlive() && outside.getItem().getCount() == 4, "溜槽吸入了侧壁外的掉落物");
         helper.setBlock(CENTER.below(), Blocks.STONE);
         chute.chute().restoreCooldown(0);
         tick(helper, chute);
@@ -778,6 +808,16 @@ public final class MoldedPlasticChuteGameTests {
             && placed.getFirst().chute().inventory().getSlotLimit(2) == 9 && placed.getFirst().chute().inventory().isEmpty(),
             "放置时未从副手磁盘读取过滤配置");
         helper.succeed();
+    }
+
+    /** 用模型像素坐标指定掉落物中心，物品实体的位置在底面。 */
+    private static ItemEntity dropAt(ExtendedGameTestHelper helper, UniversalPlasticEntity chute, int x, int y, int z) {
+        var local = new Vec3(x, y, z).scale(1 / 16d);
+        var center = chute.plasticraft$getGeometry().worldPointAt(chute.position(), chute.getOrientation(), local);
+        var item = new ItemEntity(helper.getLevel(), center.x, center.y, center.z, new ItemStack(Items.COPPER_INGOT, 4));
+        item.setPos(center.subtract(0, item.getBbHeight() / 2, 0));
+        helper.assertTrue(helper.getLevel().addFreshEntity(item), "生成溜槽附近的铜锭失败");
+        return item;
     }
 
     private static void tick(ExtendedGameTestHelper helper, UniversalPlasticEntity entity) {
