@@ -52,22 +52,18 @@ final class ChuteEndpoint implements ChuteDistribution.Outlet {
     }
 
     static boolean contacts(ChutePort port, AABB box) {
-        return contacts(port, box, GAP);
-    }
-
-    private static boolean contacts(ChutePort port, AABB box, double depth) {
         // 切向要求重叠面积大于零，只有沿管口法线才容许一像素缝隙。
         Vec3 normal = port.normal();
         boolean aligned = normal.distanceToSqr(Vec3.atLowerCornerOf(port.face().getNormal())) < EPSILON * EPSILON;
         for (var section : port.sections()) {
-            if (!section.bounds().expandTowards(normal.scale(depth + 2 * EPSILON)).deflate(EPSILON).intersects(box)) {
+            if (!section.bounds().expandTowards(normal.scale(GAP + 2 * EPSILON)).deflate(EPSILON).intersects(box)) {
                 continue;
             }
             if (aligned && section.u().distanceToSqr(Vec3.atLowerCornerOf(Direction.getNearest(section.u()).getNormal())
                 .scale(section.u().length())) < EPSILON * EPSILON) {
                 return true;
             }
-            if (intersects(section, box, normal, depth)) {
+            if (intersects(section, box, normal)) {
                 return true;
             }
         }
@@ -101,9 +97,9 @@ final class ChuteEndpoint implements ChuteDistribution.Outlet {
     }
 
     // 斜口的外接盒会穿过管壁。沿两个盒子的面法线和棱叉积检查分离轴，保留亚像素开口。
-    private static boolean intersects(ChutePort.Section area, AABB box, Vec3 normal, double depth) {
+    private static boolean intersects(ChutePort.Section area, AABB box, Vec3 normal) {
         Vec3 half = box.getMaxPosition().subtract(box.getCenter());
-        Vec3 reach = normal.scale(depth / 2 + EPSILON);
+        Vec3 reach = normal.scale(GAP / 2 + EPSILON);
         Vec3 offset = box.getCenter().subtract(area.center().add(reach));
         // 世界坐标的三根轴已经由外接盒检查过。
         for (Vec3 edge : List.of(area.u(), area.v(), normal)) {
@@ -231,27 +227,23 @@ final class ChuteEndpoint implements ChuteDistribution.Outlet {
         if (!suction || this.blocked) {
             return false;
         }
-        boolean moved = false;
         AABB area = this.port.opening().expandTowards(this.normal).inflate(EPSILON);
-        for (ItemEntity item : this.level.getEntitiesOfClass(ItemEntity.class, area, Entity::isAlive)) {
-            ItemStack stack = item.getItem();
-            if (stack.isEmpty() || this.chute.justEjected(item) || !contacts(this.port, item.getBoundingBox(), 1)) {
-                continue;
-            }
-            var remaining = ItemHandlerHelper.insertItem(inventory, stack.copy(), false);
-            if (remaining.getCount() < stack.getCount()) {
-                if (remaining.isEmpty()) {
-                    item.discard();
-                } else {
-                    item.setItem(remaining);
-                }
-                moved = true;
-            }
-            if (inventory.full()) {
-                break;
+        return this.chute.collectItems(this.level.getEntitiesOfClass(ItemEntity.class, area,
+            item -> item.isAlive() && this.inFrontOfInput(item.getBoundingBox().getCenter())));
+    }
+
+    // 只让中心对准开口的物品进入，避免吸走边缘悬在管口上方、底面仍贴着边框的物品。
+    private boolean inFrontOfInput(Vec3 center) {
+        for (var section : this.port.sections()) {
+            Vec3 offset = center.subtract(section.center());
+            double distance = offset.dot(this.normal);
+            if (distance >= -EPSILON && distance <= 1 + EPSILON
+                && Math.abs(offset.dot(section.u())) <= section.u().lengthSqr()
+                && Math.abs(offset.dot(section.v())) <= section.v().lengthSqr()) {
+                return true;
             }
         }
-        return moved;
+        return false;
     }
 
     @Override

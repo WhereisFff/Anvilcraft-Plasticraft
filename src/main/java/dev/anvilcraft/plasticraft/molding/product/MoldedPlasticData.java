@@ -514,6 +514,15 @@ public record MoldedPlasticData(
         return this.cavityMask.copy();
     }
 
+    /** 按模型局部坐标查询内腔，避免每次检查掉落物都复制完整掩码。 */
+    public boolean isInsideCavity(Vec3 localPoint) {
+        return this.cavityMask.get(
+            (int) Math.floor(localPoint.x * PIXELS_PER_BLOCK),
+            (int) Math.floor(localPoint.y * PIXELS_PER_BLOCK),
+            (int) Math.floor(localPoint.z * PIXELS_PER_BLOCK)
+        );
+    }
+
     /** 最矮锅沿以上不再计入容量，高壁旁仍可沿未被封住的内腔向上攀爬。 */
     public boolean hasOpenCavityBelow(Vec3 localPoint) {
         int x = (int) Math.floor(localPoint.x * PIXELS_PER_BLOCK);

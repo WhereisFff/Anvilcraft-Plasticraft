@@ -83,6 +83,9 @@ public final class MoldingChuteShapeAnalyzer {
     }
 
     record Channel(MoldingVolumeMask mask, List<ChutePort> ports) {
+        private static Channel empty(MoldingVolumeMask walls) {
+            return new Channel(new MoldingVolumeMask(walls.sizeX(), walls.sizeY(), walls.sizeZ()), List.of());
+        }
     }
 
     static Channel channel(MoldingVolumeMask walls, Set<MoldingBarrierFace> barriers) {
@@ -99,14 +102,7 @@ public final class MoldingChuteShapeAnalyzer {
         BitSet inside = new BitSet();
         collectInterior(walls, outside, inside);
         inside.andNot(walls.copyBits());
-        var channel = mask(walls, inside);
-        List<ChutePort> ports = ports(walls, channel, barriers);
-        if (ports.size() < 2) {
-            inside.clear();
-            channel = mask(walls, inside);
-            ports = List.of();
-        }
-        return new Channel(channel, ports);
+        return connectedChannel(walls, inside, barriers);
     }
 
     private static MoldingVolumeMask mask(MoldingVolumeMask dimensions, BitSet bits) {
@@ -122,11 +118,11 @@ public final class MoldingChuteShapeAnalyzer {
     }
 
     /** 遍历顺序只取决于模型局部坐标，翻转实体和重载后仍能按同一编号找到原管口。 */
-    private static List<ChutePort> ports(MoldingVolumeMask walls, MoldingVolumeMask channel, Set<MoldingBarrierFace> barriers) {
-        BitSet cells = channel.copyBits();
+    private static Channel connectedChannel(MoldingVolumeMask walls, BitSet cells, Set<MoldingBarrierFace> barriers) {
         if (cells.isEmpty()) {
-            return List.of();
+            return Channel.empty(walls);
         }
+        var channel = mask(walls, cells);
         List<ChutePort> ports = new ArrayList<>();
         BitSet openings = new BitSet();
         BitSet connected = new BitSet();
@@ -153,17 +149,20 @@ public final class MoldingChuteShapeAnalyzer {
             }
             for (int cell = openings.nextSetBit(0); cell >= 0; cell = openings.nextSetBit(cell + 1)) {
                 if (!connected.get(cell)) {
-                    return List.of();
+                    return Channel.empty(walls);
                 }
                 var port = takePort(walls, barriers, face, openings, cell);
                 if (port == null || total + port.sections().size() > ChutePort.MAX_PARTS) {
-                    return List.of();
+                    return Channel.empty(walls);
                 }
                 total += port.sections().size();
                 ports.add(port);
             }
         }
-        return List.copyOf(ports);
+        if (ports.size() < 2) {
+            return Channel.empty(walls);
+        }
+        return new Channel(connected.equals(cells) ? channel : mask(walls, connected), List.copyOf(ports));
     }
 
     private static BitSet connectedCells(MoldingVolumeMask channel, Set<MoldingBarrierFace> barriers, int start) {

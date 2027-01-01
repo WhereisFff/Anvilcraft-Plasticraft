@@ -485,7 +485,7 @@ public final class PlasticraftLanguageData {
         provider.add("screen.anvilcraftplasticraft.chute.overflow", "Overflow");
         provider.add("message.anvilcraftplasticraft.chute_needs_slot", "Free an inventory slot to separate one chute from the stack");
         provider.add("tooltip.anvilcraftplasticraft.molded_chute",
-            "Moves items downhill. Ports connect across gaps of up to one pixel.");
+            "Moves items downhill across one-pixel gaps. Collects drops inside and one block ahead of open inputs.");
         provider.add("tooltip.anvilcraftplasticraft.chute_magnetic",
             "Set input, output and overflow ports for horizontal or uphill transport.");
         provider.add("tooltip.anvilcraftplasticraft.chute_magnetize",

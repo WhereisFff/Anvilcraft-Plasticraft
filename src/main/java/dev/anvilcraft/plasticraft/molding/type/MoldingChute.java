@@ -7,7 +7,7 @@ import dev.anvilcraft.plasticraft.molding.blueprint.MoldingBlueprintCodec;
 import dev.anvilcraft.plasticraft.molding.model.EditableMoldingModel;
 import net.minecraft.resources.ResourceLocation;
 
-/** 溜槽的九格缓存与管腔体积无关，管腔只决定哪些开口能够互通。 */
+/** 溜槽的缓存固定为九格，连通的管腔决定可用管口和管内掉落物的吸取范围。 */
 public final class MoldingChute implements MoldingProductType {
     @Override
     public ResourceLocation id() {
