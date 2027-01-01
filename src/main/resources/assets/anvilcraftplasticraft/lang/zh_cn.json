@@ -270,7 +270,7 @@
   "screen.anvilcraftplasticraft.chute.output": "出口",
   "screen.anvilcraftplasticraft.chute.overflow": "溢流",
   "message.anvilcraftplasticraft.chute_needs_slot": "背包需要一个空位才能分出一根溜槽",
-  "tooltip.anvilcraftplasticraft.molded_chute": "沿引力方向从高处送往低处，管口可与一像素内的容器相连",
+  "tooltip.anvilcraftplasticraft.molded_chute": "向低处输送，管口可留一像素缝隙。吸入管内和未连接的入口前一格内的掉落物",
   "tooltip.anvilcraftplasticraft.chute_magnetic": "可设置入口、出口和溢流口，也可水平或逆向输送",
   "tooltip.anvilcraftplasticraft.chute_magnetize": "磁化后可设置管口方向并在同一高度输送",
   "tooltip.anvilcraftplasticraft.chute_buffer": "缓存已用 %1$s/9 格",

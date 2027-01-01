@@ -19,7 +19,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -230,30 +229,9 @@ final class ChuteEndpoint implements ChuteDistribution.Outlet {
         if (!suction || this.blocked) {
             return false;
         }
-        boolean moved = false;
         AABB area = this.port.opening().expandTowards(this.normal).inflate(EPSILON);
-        for (ItemEntity item : this.level.getEntitiesOfClass(ItemEntity.class, area, Entity::isAlive)) {
-            ItemStack stack = item.getItem();
-            if (stack.isEmpty() || this.chute.justEjected(item) || !contacts(this.port, item.getBoundingBox(), 1)) {
-                continue;
-            }
-            try (Transaction transaction = Transaction.openRoot()) {
-                int inserted = inventory.insert(ItemResource.of(stack), stack.getCount(), transaction);
-                if (inserted > 0) {
-                    transaction.commit();
-                    if (inserted == stack.getCount()) {
-                        item.discard();
-                    } else {
-                        item.setItem(stack.copyWithCount(stack.getCount() - inserted));
-                    }
-                    moved = true;
-                }
-            }
-            if (inventory.full()) {
-                break;
-            }
-        }
-        return moved;
+        return this.chute.collectItems(this.level.getEntitiesOfClass(ItemEntity.class, area,
+            item -> item.isAlive() && contacts(this.port, item.getBoundingBox(), 1)));
     }
 
     @Override

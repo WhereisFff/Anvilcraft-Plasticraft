@@ -574,12 +574,29 @@ public final class MoldedPlasticChuteGameTests {
             "重新放置后丢失过滤或物品");
         helper.assertTrue(ChuteContents.get(copy.getPickResult()).equals(ChuteContents.EMPTY)
             && ChuteContents.get(copy.getCompletePickResult()).equals(ChuteContents.get(stored)), "普通拾取和完整拾取混淆了缓存内容");
+
+        source.clearContent();
+        var center = restored.getBoundingBox().getCenter();
+        var level = helper.getLevel();
+        var inside = new ItemEntity(level, center.x, center.y, center.z, new ItemStack(Items.COPPER_INGOT, 3));
+        var above = new ItemEntity(level, center.x, center.y + 1, center.z, new ItemStack(Items.COPPER_INGOT, 8));
+        helper.assertTrue(level.addFreshEntity(inside) && level.addFreshEntity(above), "生成管内和入口前的铜锭失败");
+        restored.chute().restoreCooldown(0);
+        loaded.tickFunctionalEntity();
+        helper.assertTrue(inside.isRemoved() && restored.chute().inventory().getAmountAsInt(2) == 3
+            && above.isAlive() && above.getItem().getCount() == 8, "连接木桶时应只吸入管内的铜锭");
+
+        above.setPos(center);
+        restored.chute().restoreCooldown(0);
+        loaded.tickFunctionalEntity();
+        helper.assertTrue(restored.chute().inventory().getAmountAsInt(2) == 5
+            && above.isAlive() && above.getItem().getCount() == 3, "铜锭进入管内后未按过滤槽上限吸入");
         helper.succeed();
     }
 
     @GameTest(timeoutTicks = 20)
     @EmptyTemplate(value = "7x6x7", floor = true)
-    @TestHolder(description = "管口吸收散落物并在无容器的畅通出口排出，封堵出口保留缓存")
+    @TestHolder(description = "溜槽吸入入口前和管内的散落物，出口封堵时保留缓存，畅通时排出物品")
     static void chuteLooseItems(ExtendedGameTestHelper helper) {
         var chute = create(helper, MoldingChute.defaultModel(), CENTER, PlasticEntityOrientation.DEFAULT);
         var level = helper.getLevel();
@@ -587,9 +604,16 @@ public final class MoldedPlasticChuteGameTests {
         var item = new ItemEntity(level, position.x, position.y, position.z, new ItemStack(Items.APPLE, 11));
         var second = new ItemEntity(level, position.x, position.y, position.z, new ItemStack(Items.BREAD, 5));
         helper.assertTrue(level.addFreshEntity(item) && level.addFreshEntity(second), "生成入口掉落物失败");
+        var center = chute.getBoundingBox().getCenter();
+        var inside = new ItemEntity(level, center.x, center.y, center.z, new ItemStack(Items.CARROT, 3));
+        var outside = new ItemEntity(level, center.x + 1, center.y, center.z, new ItemStack(Items.CARROT, 4));
+        helper.assertTrue(level.addFreshEntity(inside) && level.addFreshEntity(outside), "生成管内和管外掉落物失败");
         tick(helper, chute);
         helper.assertTrue(item.isRemoved() && second.isRemoved() && chute.chute().inventory().getAmountAsInt(0) == 11
-            && chute.chute().inventory().getAmountAsInt(1) == 5, "同轮的散落物没有全部进入缓存");
+            && chute.chute().inventory().getAmountAsInt(1) == 5, "入口前一格的散落物没有全部进入缓存");
+        helper.assertTrue(inside.isRemoved() && chute.chute().inventory().getAmountAsInt(2) == 3,
+            "管内的散落物没有与入口前的物品同轮进入缓存");
+        helper.assertTrue(outside.isAlive() && outside.getItem().getCount() == 4, "溜槽吸入了侧壁外的掉落物");
         helper.setBlock(CENTER.below(), Blocks.STONE);
         chute.chute().restoreCooldown(0);
         tick(helper, chute);
@@ -601,6 +625,11 @@ public final class MoldedPlasticChuteGameTests {
         helper.assertTrue(drops.size() == 1 && drops.getFirst().getItem().getCount() == 11
             && chute.chute().inventory().getAmountAsInt(1) == 5,
             "出口排出的苹果数量与缓存不符");
+        var ejected = drops.getFirst();
+        ejected.setPos(center);
+        chute.chute().restoreCooldown(0);
+        tick(helper, chute);
+        helper.assertTrue(ejected.isAlive() && ejected.getItem().getCount() == 11, "溜槽立即吸回了刚排出的苹果");
         helper.succeed();
     }
 
