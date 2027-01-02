@@ -56,7 +56,7 @@ jobs:
     if: >-
       github.event_name == 'push' && !github.event.deleted &&
       github.repository == 'WhereisFff/Anvilcraft-Plasticraft' &&
-      github.ref == 'refs/heads/dev/26.4/26.12'
+      github.ref == 'refs/heads/dev/26.4/27.1'
     runs-on: ubuntu-latest
     permissions: {}
     steps:
