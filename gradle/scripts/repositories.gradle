@@ -14,8 +14,8 @@ repositories {
     exclusiveContent {
         forRepositories(
             // localRepository,
-            centralRepository,
-            anvilRepository
+            anvilRepository,
+            centralRepository
         )
         filter {
             includeGroup 'dev.anvilcraft.lib'
